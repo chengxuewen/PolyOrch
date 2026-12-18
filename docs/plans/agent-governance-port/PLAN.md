@@ -547,8 +547,8 @@ All eight walked adjudications are resolved: 1=A, 2=B, 3=A, 4=A, 5=A, 6=A+amendm
 ## 9.1 Execution record (2026-12-18)
 
 Landed on `feat/agent-governance-port`:
-- `.agents/` single source, templates, targets, MCP registry, 6 roles + 3 teams, 45 skills + TRIGGERS.
-- Memory split: status digest 5,042 B, history archive, backlog, decisions D1-D51 chunk + INDEX, active D52.
+- `.agents/` single source, templates, targets, MCP registry, 6 roles + 3 teams, 45 skills + TRIGGERS (at landing; see §9.2 for the post-audit skill retirement).
+- Memory split: status digest 5,042 B at landing (point-in-time snapshot), history archive, backlog, decisions D1-D51 chunk + INDEX, active D52 at landing (later D53-D55 appended).
 - `scripts/agents/` modular generator + MCP lifecycle (including Chromium install/status), `scripts/check.sh`
   tri-state registry (current count via `bash scripts/check.sh --list`) + `scripts/lib/` protocol, generic lints/selftests, hooks, CI workflow.
 - Rules: common communication/tool-routing/docker/constraints/agents/lesson-memory/testing/edit-safety
@@ -562,6 +562,35 @@ Landed on `feat/agent-governance-port`:
 - User-directed front door: `polyorch.sh` (static-first `-h`/`version`/`init`/`agents`/`mcp`/`check`/`ci`/`gate`, forwarded tasks via `POLYORCH_TOOLCHAIN=auto|pixi|native` into `.agents/pixi.toml`); `scripts/check-entry.sh` contract gate wired as the `entry` required leg; fixed `.agents/pixi.toml` task paths to `../scripts/...` because pixi runs tasks with the manifest directory (`.agents/`) as cwd (this also repaired the serena task).
 
 Verified: `bash scripts/check.sh --strict` green `ok=23 skip=0 optional_skip=1 fail=0` across 24 legs with `ruling-evidence`, `agents-links`, `mcp-probe` and `entry` legs (`legacy-gate` optional skip: ninja/cxx/cargo absent); `python3 scripts/agents/test_agents.py` green 15/15; `scripts/gate.sh` C1-C6 green; product suite baseline unchanged (`pass=84 fail=15 skip=50`, environment-class baseline failures pre-existing). Host provisioning completed: `mcp setup` / `.agents/pixi.lock` resolution done and all three MCP handshakes pass; optional/deferred items remain as listed in §9.
+
+---
+
+## 9.2 Post-audit adjudications (2026-12-18, user-adjudicated one by one)
+
+After the full repo-audit (`/repo-audit full`) the five adjudication points were decided one by
+one; results recorded as D55:
+
+1. **Skills ownership — B**: retire `ecosystem-scan`; `repo-audit` is the single owner of local
+   audit + external ecosystem scan; trigger row consolidated, `doc-audit` and `skill-router`
+   references updated.
+2. **OpenSpec skills — A**: remove the six `openspec-*` skills (no OpenSpec CLI in the repo;
+   stale CLI-generated copies with donor paths); no OpenSpec CLI adopted.
+3. **Stray tracked files + gate blind spot — B**: delete tracked root `keyword` and the
+   `tests/build --package .../` scratch directory; extend C4 to all text files including
+   extensionless and `.cmake` (translated one unmarked comment in `cmake/PolyOrchRustHelpers.cmake`);
+   add `scripts/check-tree-hygiene.py` + `tree-hygiene` leg (root/tests allowlists, whitespace-free
+   paths).
+4. **Doc inventory drift — B**: sync `AGENTS.md` STRUCTURE/metadata/commands to the tracked tree
+   and remove volatile header fields; sync `.agents/rules/README.md`; add
+   `scripts/agents/check-inventory.py` + `inventory` leg; C10 added; duplicated checks removed
+   from AGENTS in favor of `.agents/memorys/conventions.md`.
+5. **External P2 candidates — A**: defer skill behavior evals, OpenCode completion-gate plugin,
+   deterministic anti-slop gate, and MCP offensive review skill to `.agents/memorys/backlog.md`
+   with re-evaluation triggers.
+
+Execution evidence: `bash scripts/check.sh --strict` (current count in `.agents/memorys/status.md`);
+negative self-tests in `scripts/gate-i18n.sh`, `scripts/check-tree-hygiene.py`, and
+`scripts/agents/check-inventory.py`.
 
 ---
 

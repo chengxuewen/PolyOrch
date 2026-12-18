@@ -48,3 +48,28 @@ strengthened `gate-mcp.py` (dynamic servers), `check-manifest.py`, and
 `check-generated-tracked.py`; ignored `.serena/` and `.agents/.lsp-prefix/`; repaired stale
 documentation paths and counts. Evidence: `bash scripts/check.sh --strict`, `scripts/check-entry.sh`,
 and `python3 scripts/agents/test_agents.py` green (current counts live in status.md).
+
+
+## D55: repo-audit adjudications executed (2026-12-18, user-adjudicated one by one)
+
+After the full repo-audit, five adjudications were ruled one by one and applied together:
+1. **Skills ownership (B):** retire `ecosystem-scan`; `repo-audit` owns local audit plus external
+   ecosystem scan; trigger ownership consolidated in `.agents/skills/TRIGGERS.md`; `doc-audit`
+   and `skill-router` references updated.
+2. **OpenSpec skills (A):** remove the six `openspec-*` skills (no CLI installed; stale
+   CLI-generated copies with donor paths); no OpenSpec CLI adopted.
+3. **Stray tracked files + gate blind spot (B):** delete tracked `keyword` and the
+   `tests/build --package .../` scratch directory; C4 scans every text file (extensionless and
+   `.cmake` included) and translates one unmarked comment in `cmake/PolyOrchRustHelpers.cmake`;
+   add `scripts/check-tree-hygiene.py` and the `tree-hygiene` leg (root/tests allowlists,
+   whitespace-free tracked paths).
+4. **Inventory drift (B):** sync `AGENTS.md` STRUCTURE/metadata/commands and remove volatile
+   fields; sync `.agents/rules/README.md`; add `scripts/agents/check-inventory.py` and the
+   `inventory` leg; add C10; AGENTS COMMANDS points to `.agents/memorys/conventions.md`.
+5. **External P2 candidates (A):** defer skill behavior evals, OpenCode completion-gate plugin,
+   deterministic anti-slop gate, and MCP offensive review skill to `.agents/memorys/backlog.md`
+   with re-evaluation triggers.
+
+Evidence: `bash scripts/check.sh --strict`, `python3 scripts/agents/test_agents.py`, and the
+negative self-tests in `scripts/gate-i18n.sh`, `scripts/check-tree-hygiene.py`, and
+`scripts/agents/check-inventory.py`.

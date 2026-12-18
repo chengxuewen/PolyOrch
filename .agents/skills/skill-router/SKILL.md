@@ -24,12 +24,12 @@ Read the user message and classify as:
 | **Implementation** | "add" / "implement" / "create" / "modify" | `/think-before-act` + `/test-driven-development` |
 | **Fix** | "fix" / "bug" / "error" / "not working" | `/debugging-and-error-recovery` |
 | **Refactor** | "refactor" / "optimize" / "simplify" / "clean up" | `/think-before-act` + `/ai-slop-cleanup` |
-| **Design** | "design" / "architecture" / "approach" / "how to" | `/brainstorming` + `/openspec-propose` |
+| **Design** | "design" / "architecture" / "approach" / "how to" | `/brainstorming` + `/writing-plans` |
 | **Test** | "test" / "E2E" / "coverage" | `/test-driven-development` + `/browser-testing` |
 | **Adjudication** | "裁决逐项过" / "一个个来" / "decide between options" / "walk the options" | `/adjudication-walkthrough` |
 | **Docs** | "docs" / "README" / "documentation" | `/doc-audit` |
 | **Security** | "security" / "permissions" / "auth" | `/security-hardening` |
-| **Exploration** | "research" / "compare" / "what options" | `/ecosystem-scan` + librarian agent |
+| **Exploration** | "research" / "compare" / "what options" | `/repo-audit` + librarian agent |
 | **Ambiguous** | No clear keywords | Propose 2-3 possible directions, let user choose |
 
 ### Step 2: Context Check

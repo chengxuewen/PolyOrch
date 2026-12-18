@@ -7,10 +7,10 @@
 
 | Surface | Current | Cap | Rule |
 |---|---|---|---|
-| `instructions[]` total | 44732 | 65536 (64 KiB) | hard cap; only essential core mounted |
-| `.agents/memorys/status.md` | 5403 | 8000 | resident digest cap |
-| `AGENTS.md` | 14505 | 16384 (16 KiB) | compact entry map + generated digest |
-| active `.agents/memorys/decisions.md` | 3559 | 256000 | append ledger tail |
+| `instructions[]` total | 45728 | 65536 (64 KiB) | hard cap; only essential core mounted |
+| `.agents/memorys/status.md` | 6639 | 8000 | resident digest cap |
+| `AGENTS.md` | 13632 | 16384 (16 KiB) | compact entry map + generated digest |
+| active `.agents/memorys/decisions.md` | 5238 | 256000 | append ledger tail |
 | decision chunks | 1 chunks | each <= 256000 B, <= 64 entries | verbatim history under `.agents/memorys/decisions/` |
 | `docs/architecture.md` | 21807 | 65536 | design baseline |
 | other `docs/**/*.md` | - | 131072 (128 KiB); plans 262144 | split oversized docs |
@@ -19,9 +19,9 @@
 
 | Path | Bytes | State | Owner |
 |---|---|---|---|
-| `AGENTS.md` | 14505 | always-on | maintainer |
-| `.agents/memorys/status.md` | 5403 | always-on | maintainer |
-| `.agents/memorys/conventions.md` | 13883 | always-on | maintainer |
+| `AGENTS.md` | 13632 | always-on | maintainer |
+| `.agents/memorys/status.md` | 6639 | always-on | maintainer |
+| `.agents/memorys/conventions.md` | 14516 | always-on | maintainer |
 | `.agents/rules/common/constraints.md` | 2137 | always-on | maintainer |
 | `.agents/rules/common/security.md` | 1659 | always-on | maintainer |
 | `.agents/rules/common/edit-safety.md` | 3409 | always-on | maintainer |
@@ -33,7 +33,7 @@
 
 | Path | Bytes | State | Owner |
 |---|---|---|---|
-| `.agents/rules/README.md` | 4007 | on-demand | maintainer |
+| `.agents/rules/README.md` | 4203 | on-demand | maintainer |
 | `.agents/rules/common/agents.md` | 4084 | on-demand | maintainer |
 | `.agents/rules/common/code-review.md` | 4266 | on-demand | maintainer |
 | `.agents/rules/common/coding-style.md` | 7470 | on-demand | maintainer |
@@ -138,19 +138,12 @@
 | `deprecation-and-migration` | `deprecation-and-migration` | on-demand (TRIGGERS owner row) | maintainer |
 | `doc-audit` | `doc-audit` | on-demand (TRIGGERS owner row) | maintainer |
 | `documentation-and-adrs` | `documentation-and-adrs` | on-demand (TRIGGERS owner row) | maintainer |
-| `ecosystem-scan` | `ecosystem-scan` | on-demand (TRIGGERS owner row) | maintainer |
 | `executing-plans` | `executing-plans` | on-demand (TRIGGERS owner row) | maintainer |
 | `expert-panel-review` | `expert-panel-review` | on-demand (TRIGGERS owner row) | maintainer |
 | `incremental-implementation` | `incremental-implementation` | on-demand (TRIGGERS owner row) | maintainer |
 | `lesson-review` | `lesson-review` | on-demand (TRIGGERS owner row) | maintainer |
 | `mechanism-porting` | `mechanism-porting` | on-demand (TRIGGERS owner row) | maintainer |
 | `observability-and-instrumentation` | `observability-and-instrumentation` | on-demand (TRIGGERS owner row) | maintainer |
-| `openspec-apply-change` | `openspec-apply-change` | on-demand (TRIGGERS owner row) | maintainer |
-| `openspec-archive-change` | `openspec-archive-change` | on-demand (TRIGGERS owner row) | maintainer |
-| `openspec-explore` | `openspec-explore` | on-demand (TRIGGERS owner row) | maintainer |
-| `openspec-propose` | `openspec-propose` | on-demand (TRIGGERS owner row) | maintainer |
-| `openspec-sync-specs` | `openspec-sync-specs` | on-demand (TRIGGERS owner row) | maintainer |
-| `openspec-verify` | `openspec-verify` | on-demand (TRIGGERS owner row) | maintainer |
 | `parallel-subagent-delivery` | `parallel-subagent-delivery` | on-demand (TRIGGERS owner row) | maintainer |
 | `plan-brief` | `plan-brief` | on-demand (TRIGGERS owner row) | maintainer |
 | `repo-audit` | `repo-audit` | on-demand (TRIGGERS owner row) | maintainer |

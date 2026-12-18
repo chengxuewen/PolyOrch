@@ -106,6 +106,8 @@ Chinese is permitted in three places:
 
 ```bash
 # Only the canonical Chinese brand string may remain in artifacts.
+# Every text file is scanned, including extensionless files and non-script extensions
+# (.cmake etc.); binaries (NUL byte in the first 8 KiB) are skipped.
 # .omo/ is skipped entirely: it is the Chinese-permitted zone (plans + session state).
 # book-to-skill is skipped: vendored third-party code whose Chinese strings are FUNCTIONAL
 # DATA (CJK chapter-heading patterns the parser matches), not prose. Translating them breaks
@@ -120,10 +122,10 @@ python3 - <<'PY'
 import re, pathlib, sys
 CJK = re.compile(r"[\u4e00-\u9fff]")
 ALLOWED = "面向多语言 monorepo 的可扩展构建编排器。"
-EXTS = {".md", ".mjs", ".js", ".json", ".jsonc", ".toml", ".sh", ".txt", ".py", ".yaml", ".yml"}
 # .superpowers is the subagent-dev scratch (git-ignored, holds Chinese plan-excerpt
 # briefs like .omo); SKIP excludes both.
-SKIP = {".git", "node_modules", ".omo", ".superpowers", "target", ".pixi", "book-to-skill"}
+SKIP = {".git", "node_modules", ".omo", ".superpowers", "target", ".pixi", "book-to-skill",
+        ".codegraph", ".refinfo", ".npm-prefix", "__pycache__"}
 # trigger-phrase allowance: a line whose CJK is inside double quotes (phrase lists) counts
 # as functional data
 def triggers_only(line):
@@ -134,11 +136,14 @@ ALLOW_FILES = {"README_zh.md"}
 skip_files = {"package-lock.json"} | ALLOW_FILES
 bad = []
 for p in pathlib.Path(".").rglob("*"):
-    if not p.is_file() or p.suffix not in EXTS or p.name in skip_files:
+    if not p.is_file() or p.name in skip_files:
         continue
     if any(part in SKIP for part in p.parts):
         continue
-    for i, line in enumerate(p.read_text(errors="ignore").splitlines(), 1):
+    data = p.read_bytes()
+    if b"\x00" in data[:8192]:
+        continue
+    for i, line in enumerate(data.decode("utf-8", errors="ignore").splitlines(), 1):
         if CJK.search(line) and ALLOWED not in line:
             if p.parts and ".agents" in p.parts and "skills" in p.parts and triggers_only(line):
                 continue
@@ -228,4 +233,14 @@ and CI checks only the new range.
 
 ```bash
 printf 'feat(governance): add gate registry\n' | bash scripts/check-commit-shape.sh
+```
+
+## C10: "Hand-maintained tree docs and tracked paths do not drift"
+
+`AGENTS.md` STRUCTURE and `.agents/rules/README.md` stay in sync with the tracked tree, and
+tracked root/tests paths stay inside their allowlists with no whitespace in path names.
+
+```bash
+python3 scripts/agents/check-inventory.py --self-test && python3 scripts/agents/check-inventory.py
+python3 scripts/check-tree-hygiene.py --self-test && python3 scripts/check-tree-hygiene.py
 ```

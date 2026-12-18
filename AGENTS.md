@@ -1,8 +1,6 @@
 # PROJECT KNOWLEDGE BASE
 
-**Generated:** 2026-09-18
-**Commit:** `53daae9` — initial commit (2026-09-20)
-**Branch:** main
+**Updated:** 2026-12-18
 
 ## OVERVIEW
 
@@ -20,23 +18,38 @@ NOT a local dependency; it is the reference corpus and a package-management subj
 
 ```
 PolyOrch/
-├── README.md      # repository front door
-├── README_zh.md   # Chinese mirror of the front door — the only Chinese-prose artifact (C4 rule 3)
-├── SKILL.md       # skills registry (plugin layer + project layer)
-├── LICENSE        # Apache-2.0
+├── README.md / README_zh.md / LICENSE / .gitattributes / .gitignore
 ├── AGENTS.md      # agent knowledge base — loaded every turn
-├── docs/          # whitepaper.md (frozen v1.0 record) + architecture.md (design baseline) + tutorials.md (learning path)
-│   ├── derived/   # derived docs: adapters, cli, environment, naming, competitive-analysis, outline
+├── SKILL.md       # generated skills registry
+├── CONSTRAINTS.md # generated constraints hub (from check.sh --list)
+├── CMakeLists.txt # project version single source (0.9.2)
+├── bootstrap.sh / polyorch.sh   # bootstrap + execution front door
+├── package.json / package-lock.json
+├── .mcp.json      # generated project MCP config
+├── .github/       # workflows (ci.yml, nightly.yml)
+├── .opencode/     # opencode config, agent-model-tiers.md, lsp-launch.sh, init-lsp-wrap.mjs
+├── .omo/          # omo.jsonc (git-excluded plans/session state elsewhere under .omo/*)
+├── cmake/         # PolyOrch CMake helper surface (Rust/Node/Python/Pixi/Option/VSCodeDebug)
+├── docs/          # README, whitepaper.md, architecture.md, tutorials.md
+│   ├── derived/   # adapters, cli, environment, naming, competitive-analysis, outline
 │   ├── modules/   # internals reference
-│   └── reference/ # externally sourced profiles of 12 related projects
-├── .agents/
-│   ├── memorys/   # status / conventions / decisions / pitfalls (only status + conventions load every turn — see instructions[])
-│   ├── rules/     # common + 12 languages + web; ported, generic-only
-│   └── skills/    # 10 generic (book-to-skill is vendored Python); the 58 xmake-*/xrepo-*
-│                #   skills retired to docs/reference/xmake-skills/ on 2026-10-08 (D31)
-├── .opencode/     # opencode config + 3 wrappers (.mjs: 2 MCP launchers, 1 LSP wrapper)
-├── .omo/          # OMO agent config
-└── package.json   # single devDependency: @colbymchenry/codegraph
+│   ├── reference/ # externally sourced profiles (12) + xmake-skills/ vendored corpus
+│   ├── governance/# generated CONTEXT-BUDGET + reuse-first projection
+│   └── plans/     # tracked implementation plans
+├── examples/      # 19 example families (fused/remote; nested consumers)
+├── pkg-deps/      # package-source fixtures (conan tool, etc.)
+├── scripts/       # front-door/gate/helper scripts + scripts/agents/ governance + lib/ + hooks/
+├── tests/         # cases/, fixtures/, gates/, matrix.sh, run.sh, CMakeLists.txt
+└── .agents/
+    ├── AGENTS.md  # governance subtree hub
+    ├── memorys/   # status / conventions / decisions (+chunks) / pitfalls / backlog / history-archive
+    ├── rules/     # common + on-demand + 13 language/domain packs (see rules/README.md)
+    ├── skills/    # 38 project skills + TRIGGERS.md (generated registry below)
+    ├── agents/    # 6 roles + targets.json
+    ├── teams/     # 3 team files
+    ├── templates/ # generated hub templates
+    ├── mcp.json / mcp.local.json.example
+    └── pixi.toml / pixi.lock  # governance toolchain env
 ```
 
 ## WHERE TO LOOK
@@ -88,29 +101,16 @@ Deviations that actually bind here. Runnable checks live in `.agents/memorys/con
 
 ## COMMANDS
 
-The test system is the cmake case suites; gates are shell checks. Real commands:
-
 ```bash
-# brand / CLI naming must be correctly cased (D11 namespace exemption encoded: POLYORCH_* variables allowed)
-grep -rqE 'Polyorch|polyOrch|POLYORCH([^A-Z_]|$)' docs/ && echo FAIL || echo PASS
-
-# canonical taglines present byte-exact
-grep -qF 'A scalable build orchestrator for polyglot monorepos.' docs/whitepaper.md && echo PASS
-
-# relative doc links resolve
-python3 -c "import re,pathlib,sys;bad=[f'{m}:{l}' for m in pathlib.Path('docs').glob('*.md') for l in re.findall(r'\]\((\./[^)]+\.md)\)',m.read_text()) if not (m.parent/l).resolve().exists()];print(bad or 'none');sys.exit(1 if bad else 0)"
-
-# no domain leakage into the toolchain
-# (.omo excluded: git-excluded Chinese plan zone; a verdict doc there may name the
-# historical domain. Committed-surface scans below are the binding ones.)
-grep -rliE -e mediaservo -e mediasoup -e webrtc -e '\bsfu\b' -e msrtc .agents/rules .agents/skills .opencode .gitignore
-
-# English-only artifacts (the canonical Chinese brand string is the sole exception)
-python3 -c "import re,pathlib,sys;C=re.compile(r'[\u4e00-\u9fff]');A='面向多语言 monorepo 的可扩展构建编排器。';bad=[f'{p}:{i}' for p in list(pathlib.Path('docs').rglob('*'))+list(pathlib.Path('.agents').rglob('*'))+[pathlib.Path('AGENTS.md')] if p.is_file() and p.suffix in {'.md','.json','.jsonc'} for i,l in enumerate(p.read_text(errors='ignore').splitlines(),1) if C.search(l) and A not in l];print(bad or 'none');sys.exit(1 if bad else 0)"
-
-# opencode config parses
-python3 -m json.tool .opencode/opencode.json > /dev/null && echo "config valid"
+./polyorch.sh -h                 # front door: version/init/agents/mcp/check/ci/gate + forwarded tasks
+bash scripts/check.sh --strict   # governance gates (single census: bash scripts/check.sh --list)
+bash scripts/gate.sh             # C1-C6 conventions + product suites
+bash tests/run.sh                # offline CMake case suite
+python3 scripts/agents/agents-cli.py check   # generated-layer drift (repair: sync)
 ```
+
+Executable C0-C9 checks live verbatim in `.agents/memorys/conventions.md`; do not duplicate
+them here. `bash scripts/check.sh --list` is the single leg census.
 
 ## NOTES
 
@@ -137,7 +137,7 @@ python3 -m json.tool .opencode/opencode.json > /dev/null && echo "config valid"
   and since 2026-10-08 (D31) they are not loader-active either: reference corpus only.
 
 <!-- BEGIN:agents-skills -->
-## SKILL DIRECTORY (45 skills; triggers in .agents/skills/TRIGGERS.md)
+## SKILL DIRECTORY (38 skills; triggers in .agents/skills/TRIGGERS.md)
 
 | Skill | Purpose |
 |---|---|
@@ -157,19 +157,12 @@ python3 -m json.tool .opencode/opencode.json > /dev/null && echo "config valid"
 | `deprecation-and-migration` | Deprecate and migrate safely in this repo: mark the old surface, publish a migration pa... |
 | `doc-audit` | Audit this repository's documentation and agent system for self-consistency: decision l... |
 | `documentation-and-adrs` | Record architecture decisions and keep docs consistent in this repo: D-series entries i... |
-| `ecosystem-scan` | Audit the .agents/ system and scan the community ecosystem for adoptable skills/rules/MCP. |
 | `executing-plans` | Execute an implementation plan inline, task by task, in the current session: ledgered r... |
 | `expert-panel-review` | Run a bounded multi-role review of one plan, decision, or conclusion. |
 | `incremental-implementation` | Thin vertical slice methodology — implement→test→verify→commit per slice, each leaving... |
 | `lesson-review` | Batch session review: systematically extract lessons learned and write them to project... |
 | `mechanism-porting` | Execute a user-ruled adoption of an external mechanism: verify the source, extract the... |
 | `observability-and-instrumentation` | Add useful diagnostics to PolyOrch helpers and scripts: clear STATUS/error messages, st... |
-| `openspec-apply-change` | Implement tasks from an OpenSpec change. |
-| `openspec-archive-change` | Archive a completed change in the experimental workflow. |
-| `openspec-explore` | Enter explore mode — a thinking partner for exploring ideas, investigating problems, an... |
-| `openspec-propose` | Propose a new change with structured artifacts (proposal, design, tasks). |
-| `openspec-sync-specs` | Sync delta specs from a change to main specs. |
-| `openspec-verify` | Verify that a PolyOrch change proposal was implemented correctly. |
 | `parallel-subagent-delivery` | Dispatch a multi-task plan to subagents: one fresh implementer per task, a spec-and-qua... |
 | `plan-brief` | Compress one plan document into a browsable brief: status card, condensed ruling ledger... |
 | `repo-audit` | Whole-repo 10-domain engineering audit + eight-asset governance inventory (2D) + increm... |
@@ -191,7 +184,7 @@ python3 -m json.tool .opencode/opencode.json > /dev/null && echo "config valid"
 <!-- BEGIN:agents-memory -->
 ## MEMORY DIGEST (generated summary; full text on demand)
 
-- D54: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
-- Corpus: 58 D entries (D1-D54); 1 verbatim chunks (D1-D51) + active tail D52-D54; full history via `.agents/memorys/decisions/INDEX.md`.
+- D55: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 59 D entries (D1-D55); 1 verbatim chunks (D1-D51) + active tail D52-D55; full history via `.agents/memorys/decisions/INDEX.md`.
 - Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
 <!-- END:agents-memory -->

@@ -12,7 +12,6 @@ import os, pathlib, re, sys, tempfile
 
 CJK = re.compile(r"[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]")
 ALLOWED = "面向多语言 monorepo 的可扩展构建编排器。"  # c1:allow:trigger
-EXTS = {".md", ".mjs", ".js", ".json", ".jsonc", ".toml", ".sh", ".txt", ".py", ".yaml", ".yml"}
 SKIP = {".git", "node_modules", ".omo", ".superpowers", "target", ".pixi", "book-to-skill",
         ".codegraph", ".refinfo", ".npm-prefix", "__pycache__"}
 ALLOW_FILES = {"README_zh.md", "package-lock.json"}
@@ -29,11 +28,14 @@ def scan(root):
     if not rootp.exists():
         return bad
     for p in rootp.rglob("*"):
-        if not p.is_file() or p.suffix not in EXTS or p.name in ALLOW_FILES:
+        if not p.is_file() or p.name in ALLOW_FILES:
             continue
         if any(part in SKIP for part in p.parts):
             continue
-        for i, line in enumerate(p.read_text(errors="ignore").splitlines(), 1):
+        data = p.read_bytes()
+        if b"\x00" in data[:8192]:
+            continue  # binary
+        for i, line in enumerate(data.decode("utf-8", errors="ignore").splitlines(), 1):
             if not CJK.search(line) or ALLOWED in line:
                 continue
             if "c1:allow:trigger" in line or "c1:allow:vocab" in line:
@@ -54,6 +56,12 @@ if "--self-test" in sys.argv:
         if scan(t):
             print("gate-i18n self-test: marked line not exempt")
             sys.exit(1)
+        noext = t / "extensionless"
+        noext.write_text("=== \u6620\u5c04 ===\n", encoding="utf-8")
+        if not scan(t):
+            print("gate-i18n self-test: extensionless CJK not caught")
+            sys.exit(1)
+        noext.unlink()
         sk = t / ".agents/skills/demo"
         sk.mkdir(parents=True)
         (sk / "SKILL.md").write_text('---\nname: demo\ndescription: "\u89e6\u53d1\u8bcd"\n---\n', encoding="utf-8")

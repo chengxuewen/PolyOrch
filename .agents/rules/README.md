@@ -8,15 +8,20 @@ Rules are part of the `.agents/` directory, organized into a **common** layer pl
 │   ├── agents.md
 │   ├── code-review.md
 │   ├── coding-style.md
+│   ├── communication.md
 │   ├── constraints.md
 │   ├── development-workflow.md
+│   ├── docker.md
 │   ├── edit-safety.md
 │   ├── hooks.md
 │   ├── lesson-memory.md
 │   ├── patterns.md
 │   ├── performance.md
 │   ├── security.md
-│   └── testing.md
+│   ├── testing.md
+│   └── tool-routing.md
+├── on-demand/       # Loaded only when the task needs them
+│   └── edit-safety-details.md
 ├── cpp/             # C/C++ specific
 ├── csharp/          # C# specific
 ├── dart/            # Dart specific

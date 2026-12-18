@@ -20,9 +20,11 @@ LEGS=(
   scripts-lint
   generated-tracked
   manifest
+  tree-hygiene
   commit-shape
   gate-selftest
   rule-ref-lint
+  inventory
   ruling-evidence
   agents-links
   quotas
@@ -115,9 +117,11 @@ run_leg() {
     scripts-lint) leg_run_cmd "scripts lint" python3 scripts/scripts_lint.py ;;
     generated-tracked) leg_run_cmd "generated tracked" python3 scripts/agents/check-generated-tracked.py ;;
     manifest) leg_run_cmd "manifest discipline" python3 scripts/agents/check-manifest.py ;;
+    tree-hygiene) leg_run_cmd "tracked tree hygiene" bash -c 'python3 scripts/check-tree-hygiene.py --self-test && python3 scripts/check-tree-hygiene.py' ;;
     commit-shape) leg_commit_shape ;;
     gate-selftest) leg_run_cmd "gate protocol selftest" bash scripts/gate-selftest.sh ;;
     rule-ref-lint) leg_run_cmd "rule reference lint" bash -c 'python3 scripts/agents/rule-ref-lint.py --self-test && python3 scripts/agents/rule-ref-lint.py' ;;
+    inventory) leg_run_cmd "governance inventory drift" bash -c 'python3 scripts/agents/check-inventory.py --self-test && python3 scripts/agents/check-inventory.py' ;;
     ruling-evidence) leg_run_cmd "decision evidence floor" bash scripts/gate-ruling-evidence.sh ;;
     agents-links) leg_run_cmd "agent local paths and links" bash -c 'python3 scripts/check-agents-links.py --self-test && python3 scripts/check-agents-links.py' ;;
     quotas) leg_run_cmd "role/team/MCP quotas" bash -c 'python3 scripts/agents/check-quotas.py --self-test && python3 scripts/agents/check-quotas.py' ;;

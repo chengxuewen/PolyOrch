@@ -72,3 +72,4 @@
 | D52 | agent-governance port executed (P1 foundation + P2/P3 governance core, 2026-12-18, plan-driven) | [active](../decisions.md) |
 | D53 | user-directed front door polyorch.sh (2026-12-18) | [active](../decisions.md) |
 | D54 | governance audit repairs (2026-12-18) | [active](../decisions.md) |
+| D55 | repo-audit adjudications executed (2026-12-18, user-adjudicated one by one) | [active](../decisions.md) |

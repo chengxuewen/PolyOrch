@@ -48,8 +48,12 @@ The agent-governance port P1-P3 governance core landed on `feat/agent-governance
 | CMake unit suite (baseline) | `bash tests/run.sh` | pass=84 fail=15 skip=50 on 2026-12-18 host baseline (environment-conditioned; recorded before the governance port) |
 | Full gate | `bash scripts/gate.sh` | C1-C6 + suites (offline/e2e/matrix/ctest; run after changes) |
 | Governance plan | `docs/plans/agent-governance-port/PLAN.md` | tracked plan; adjudications R1-R3/R1-R8 recorded |
-| Governance gates | `bash scripts/check.sh --strict` | ok=23 skip=0 optional_skip=1 fail=0 across 24 legs (2026-12-18; `legacy-gate` optional skip: ninja/cxx/cargo absent); `test_agents.py` 15/15; C1-C6 pass; `check-entry.sh`, LSP tests, and MCP handshakes pass |
+| Governance gates | `bash scripts/check.sh --strict` | ok=25 skip=0 optional_skip=1 fail=0 across 26 legs (2026-12-18; `tree-hygiene` + `inventory` added; `legacy-gate` optional skip: ninja/cxx/cargo absent); `test_agents.py` 15/15; C1-C6 pass; `check-entry.sh`, LSP tests, and MCP handshakes pass |
 | Historical verification records | `history-archive.md` | verbatim pre-2026-12-18 status log |
+
+## Repo Audit
+
+- **2026-12-18 — Full scan (full=1, quick=0):** gates green (`check.sh --strict` ok=23 at scan, optional_skip=1 `legacy-gate`; `test_agents.py` 15/15; C5 manifest 0 drift; agent-lint 6 roles/3 teams 0 findings). Findings: HIGH 1 — AGENTS.md STRUCTURE/metadata/commands stale vs tracked tree; MEDIUM 4 — `ecosystem-scan` vs `repo-audit` duplicate trigger ownership plus contradictory retirement note; `openspec-explore/propose` use git-ignored `.sisyphus/plans/`; tracked root `keyword` carries unmarked CJK while C4 skips extensionless files; tracked `tests/build --package ex --example E301_switch_camera/` scratch artifacts; LOW 2 — `.agents/rules/README.md` omits communication/docker/tool-routing; PLAN §9.1 snapshot metrics stale. Resolution (D55, user-adjudicated): retired ecosystem-scan and 6 openspec-* skills (45->38); deleted `keyword` + tests stray; C4 scans all text files; added `tree-hygiene` + `inventory` legs; synced AGENTS/rules/PLAN; external P2 deferred to backlog. Dismissals: vendored `sk-xxxxxx` placeholder, `pixi.sh` shell-hook eval, relative MCP launcher path, `agent-model-tiers.md` reference, examples "21" CMakeLists count, opaque DEVSYS label.
 
 ## Open Items
 
@@ -61,7 +65,7 @@ The agent-governance port P1-P3 governance core landed on `feat/agent-governance
 - [ ] **O4**: bring vcpkg/conan package sources inside a Pixi-managed environment (pinning invariant gap).
 - [ ] **O5**: verify `xmake-vscode` project-local binary knob; pick D7's mechanism.
 - [ ] **Review whitepaper unsupported claims** (Guild / CLion DAP assertion).
-- [x] **Openspec coverage**: `explore`/`propose`/`verify` skills added by the agent-governance port (D52).
+- [x] **OpenSpec coverage**: six `openspec-*` skills removed under D55 (CLI absent; no OpenSpec adoption).
 
 ## History
 

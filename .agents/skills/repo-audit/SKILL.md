@@ -20,7 +20,7 @@ description: Whole-repo 10-domain engineering audit + eight-asset governance inv
 - `/repo-audit full` -- deep scan (auto-escalated on first run or after >5 Quick runs)
 - `/repo-audit report` -- view the last scan report
 - `/repo-audit <domain>` -- single-domain deep dive (skills|rules|mcp|scripts|docs|reference|cli|tests|structure|naming)
-- (alias `/ecosystem-scan ...` was retired; use `/repo-audit`) -- compatibilitr a grace period)
+- (alias `/ecosystem-scan ...` was retired; use `/repo-audit`)
 
 ## The 10 Audit Domains
 

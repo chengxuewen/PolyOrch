@@ -4263,7 +4263,7 @@ function(polyorch_rust_wasm_serve)
     # SOURCES (custom-target SOURCES are IDE display only -- nothing compiles;
     # the header_face viewer mechanism). Without it the serve node is headless
     # in the IDE tree and its inputs are only findable on disk (user catch,
-    # T-H11: "该 target 没有包含 source").
+    # T-H11: "that target did not include its sources").
     set_target_properties("${WS_NAME_PREFIX}-serve" PROPERTIES
         SOURCES "${WS_SOURCES};${WS_DATA}")
     if(WS_FOLDER)

@@ -31,19 +31,12 @@ Loaded by the plugins declared in `.opencode/opencode.json` → `plugin`:
 | `deprecation-and-migration` | Deprecate and migrate safely in this repo: mark the old surface, publish a migration path, keep an alias un... |
 | `doc-audit` | Audit this repository's documentation and agent system for self-consistency: decision liveness, cross-docum... |
 | `documentation-and-adrs` | Record architecture decisions and keep docs consistent in this repo: D-series entries in .agents/memorys/de... |
-| `ecosystem-scan` | Audit the .agents/ system and scan the community ecosystem for adoptable skills/rules/MCP. |
 | `executing-plans` | Execute an implementation plan inline, task by task, in the current session: ledgered rulings, TDD per step... |
 | `expert-panel-review` | Run a bounded multi-role review of one plan, decision, or conclusion. |
 | `incremental-implementation` | Thin vertical slice methodology — implement→test→verify→commit per slice, each leaving the workspace compil... |
 | `lesson-review` | Batch session review: systematically extract lessons learned and write them to project memory. |
 | `mechanism-porting` | Execute a user-ruled adoption of an external mechanism: verify the source, extract the mechanism (not the p... |
 | `observability-and-instrumentation` | Add useful diagnostics to PolyOrch helpers and scripts: clear STATUS/error messages, structured test logs,... |
-| `openspec-apply-change` | Implement tasks from an OpenSpec change. |
-| `openspec-archive-change` | Archive a completed change in the experimental workflow. |
-| `openspec-explore` | Enter explore mode — a thinking partner for exploring ideas, investigating problems, and clarifying require... |
-| `openspec-propose` | Propose a new change with structured artifacts (proposal, design, tasks). |
-| `openspec-sync-specs` | Sync delta specs from a change to main specs. |
-| `openspec-verify` | Verify that a PolyOrch change proposal was implemented correctly. |
 | `parallel-subagent-delivery` | Dispatch a multi-task plan to subagents: one fresh implementer per task, a spec-and-quality review after ea... |
 | `plan-brief` | Compress one plan document into a browsable brief: status card, condensed ruling ledger, ASCII task graph,... |
 | `repo-audit` | Whole-repo 10-domain engineering audit + eight-asset governance inventory (2D) + increment table (3D) + gat... |

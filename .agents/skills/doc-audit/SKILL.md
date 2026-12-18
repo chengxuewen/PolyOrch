@@ -267,12 +267,12 @@ Suggested next: [the area with the highest density of findings]
 
 ---
 
-## Division of labour with `ecosystem-scan`
+## Division of labour with `repo-audit`
 
-| Dimension | ecosystem-scan | doc-audit |
+| Dimension | repo-audit | doc-audit |
 |------|:---:|:---:|
 | Agent infrastructure (skills / rules / MCP) | specialist | dimension 3 |
 | External community comparison | core | no |
-| Internal document consistency | no | specialist |
-| Decision validation | no | specialist |
+| Internal document consistency | scan findings | specialist |
+| Decision validation | scan findings | specialist |
 | Security gate | full mode only | no |

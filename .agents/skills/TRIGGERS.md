@@ -23,7 +23,7 @@
 | Route ambiguous intent to skills | `which skill`, `how to approach`, `what fits` | `skill-router` | Layer map -> repo-triage |
 | Find the layer for a broad ask | `where is this`, `which layer`, `triage` | `repo-triage` | Which skill -> skill-router |
 | Feed the right context to agents | `context budget`, `what to mount`, `polyglot` | `context-engineering` | Layer map -> repo-triage |
-| Audit the whole repo | `repo audit`, `whole-repo audit`, `find drift` | `repo-audit` | Doc consistency -> doc-audit |
+| Audit the whole repo / tune agents | `repo audit`, `whole-repo audit`, `find drift`, `optimize agents`, `scan ecosystem`, `find new skills`, `audit .agents` | `repo-audit` | Doc consistency -> doc-audit |
 | Audit docs / architecture | `audit docs`, `document consistency` | `doc-audit` | Durable ADR -> documentation-and-adrs |
 | Run a bounded multi-role review | `expert panel`, `multi-role review`, `red-team this plan` | `expert-panel-review` | Item rulings -> adjudication-walkthrough |
 | Simplify hard-to-hold code | `simplify`, `reduce complexity`, `dead code` | `code-simplification` | Review result -> code-review-and-quality |
@@ -39,14 +39,7 @@
 | Idiomatic Rust patterns | `rust pattern`, `ownership`, `error handling rust` | `rust-patterns` | Gates -> rust-engineering; tests -> rust-testing |
 | Rust tests / coverage | `rust test`, `property test`, `coverage` | `rust-testing` | Diagnose -> debugging-and-error-recovery |
 | Convert document/book into a skill | `book`, `extract skill from doc`, `book to skill` | `book-to-skill` | Authoring -> skill-authoring |
-| Scan agent ecosystem / tune agents | `optimize agents`, `scan ecosystem`, `audit .agents` | `ecosystem-scan` | Repo audit -> repo-audit |
 | Clean AI-generated noise | `ai slop`, `generated filler`, `noisy diff` | `ai-slop-cleanup` | Review -> code-review-and-quality |
 | Keep gates honest / constraint-driven | `constraint`, `gate placement`, `anti-gaming` | `constraint-driven-development` | Gate implementation -> agent-infra role |
 | Browser / Playwright verification | `browser test`, `playwright`, `console errors` | `browser-testing` | Debug -> debugging-and-error-recovery |
 | CI pipeline changes / verification | `ci`, `pipeline`, `github actions`, `pre-merge` | `ci-cd-automation` | Release -> shipping-and-launch |
-| Explore an OpenSpec change idea | `openspec explore`, `explore change` | `openspec-explore` | Proposal -> openspec-propose |
-| Propose an OpenSpec change | `openspec propose`, `new change proposal` | `openspec-propose` | Implement -> openspec-apply-change |
-| Implement an OpenSpec change | `openspec apply`, `implement change` | `openspec-apply-change` | Verify -> openspec-verify |
-| Verify an OpenSpec change | `openspec verify`, `verify change` | `openspec-verify` | Archive -> openspec-archive-change |
-| Archive a completed change | `openspec archive`, `archive change` | `openspec-archive-change` | Sync specs -> openspec-sync-specs |
-| Sync delta specs to main specs | `openspec sync`, `sync specs` | `openspec-sync-specs` | No hand-off |
