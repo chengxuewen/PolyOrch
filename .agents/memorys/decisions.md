@@ -73,3 +73,33 @@ After the full repo-audit, five adjudications were ruled one by one and applied 
 Evidence: `bash scripts/check.sh --strict`, `python3 scripts/agents/test_agents.py`, and the
 negative self-tests in `scripts/gate-i18n.sh`, `scripts/check-tree-hygiene.py`, and
 `scripts/agents/check-inventory.py`.
+
+
+## D56: next-generation PolyOrch whitepaper adjudications (2026-12-18, user-adjudicated one by one)
+
+Ten adjudication points from the v0.2 discussion draft were walked one by one and ruled:
+
+1. **CLI naming (A):** keep `polyorch`; no `porch` primary name or alias.
+2. **Whitepaper placement (B):** full English formal edition tracked at
+   `docs/plans/next-gen-orchestrator/WHITEPAPER.md`; the Chinese chat draft is not tracked.
+3. **Product form (direct replacement):** the independent Rust core/CLI replaces the
+   CMake helper surface on a new branch; no compatibility layer and no sunk-cost carry-over.
+4. **TOML boundary (A):** `polyorch.toml` declares orchestration and connection facts only;
+   native manifests stay the sole configuration truth.
+5. **MVP scope (A):** one end-to-end vertical slice with Cargo/CMake/custom adapters,
+   Pixi provider, JSON graph/plan/doctor/list/describe, lockfile + `--frozen`, prebuilt
+   checksum-verified release, and minimal provenance; other features deferred.
+6. **External protocol (A):** JSON-RPC 2.0 over stdio (newline-delimited); DAP/LSP/BSP/
+   BEP/MCP are interaction references, not copied envelopes.
+7. **Release (A):** GitHub Releases prebuilt binaries + SHA-256 checksums + version-pin
+   file/wrapper for v0.1.0; signing and package channels follow later.
+8. **Platform/provider scope (A):** Linux x64 + Pixi only in v1.
+9. **Extension architecture (A):** orthogonal BuildAdapter/DependencyProvider/
+   ExecutionProvider axes; first-party Rust traits built in; third-party external JSON-RPC;
+   borrow xmake/xrepo layering ideas without embedding their core. CMake/C++ first-party;
+   vcpkg/Conan/Docker on the same architecture (v2 timing unless scope is reopened).
+10. **License (B):** MIT OR Apache-2.0 dual license for the new implementation.
+
+Evidence: `docs/plans/next-gen-orchestrator/WHITEPAPER.md` includes the full adjudication
+record and the corrected v0.3 English edition. Gate evidence is recorded in the closure
+summary; run `bash scripts/check.sh --strict`.

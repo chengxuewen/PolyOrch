@@ -73,3 +73,4 @@
 | D53 | user-directed front door polyorch.sh (2026-12-18) | [active](../decisions.md) |
 | D54 | governance audit repairs (2026-12-18) | [active](../decisions.md) |
 | D55 | repo-audit adjudications executed (2026-12-18, user-adjudicated one by one) | [active](../decisions.md) |
+| D56 | next-generation PolyOrch whitepaper adjudications (2026-12-18, user-adjudicated one by one) | [active](../decisions.md) |

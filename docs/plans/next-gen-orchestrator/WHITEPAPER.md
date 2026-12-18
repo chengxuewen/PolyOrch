@@ -1,0 +1,721 @@
+# PolyOrch Next-Generation Workspace Orchestrator
+
+> Whitepaper and adjudication record (English formal edition).
+>
+> **Status:** proposal and decision record, not an implemented system. Based on the
+> 2026-12-18 v0.2 discussion draft; the ten adjudication results at the end are binding
+> for this plan. It does not replace `docs/derived/*`, `docs/architecture.md`, or the
+> frozen `docs/whitepaper.md` v1.0 record.
+
+| Field | Value |
+|---|---|
+| Document version | v0.3 (English formal edition, post-adjudication) |
+| Date | 2026-12-18 |
+| Status | Planning record; user-adjudicated one by one; no next-generation code landed |
+| Subject | PolyOrch brand history, project evolution, decision history, session discussion, next-generation workspace orchestrator architecture |
+| Historical basis | `docs/whitepaper.md` (frozen v1.0), `docs/architecture.md` (v0.1, 2026-09-20, D16 lens), `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D55), README, git log, ModuKit references in the discussion draft |
+| Evidence note | Repository documents and commit history are first-hand. Community practice in this plan comes from live web search on 2026-12-18; full-page versus search-snippet caliber is recorded in the source notes of the adjudication walk. Architecture proposals have not been prototyped |
+
+## 1. Revision Note and Summary
+
+The 2026-12-18 session produced a v0.2 draft that combined three things: PolyOrch's
+evolution from September to December 2026, the history of its first two generations, and
+a next-generation proposal. This English edition preserves that structure, corrects the
+factual snapshot against the repository at write-back time, and records the ten
+adjudications made one by one by the user.
+
+PolyOrch has had three generations:
+
+1. **First generation (early September 2026):** vision and frozen v1.0 whitepaper.
+   Xmake was the core build engine; delivery was a Lua/Xmake addon; adapters covered
+   CMake, Meson, and Colcon; environment and packages came from Pixi, vcpkg, and Conan.
+2. **Second generation (late September to November 2026; current repository 0.9.2):**
+   CMake helper surface embedded in consumer repositories. It provides Pixi, Rust,
+   Node, Python, and native debug faces plus a third-party dependency face. It is used
+   by a validation monorepo and ModuKit through a gitlink pin, and produces no standalone
+   binary.
+3. **Third generation (this plan, decided as a direct replacement):** an independent
+   workspace control plane with a Rust core, TOML workspace manifest, native-tool
+   adapters, environment/dependency/execution providers, an independent CLI, JSON/UI/AI
+   interfaces, artifact provenance, prebuilt distribution, and dual-track development.
+   The old CMake helper surface is not carried forward as a compatibility layer.
+
+The core thesis is unchanged: **Poly** means multi-language, multi-platform,
+multi-architecture; **Orch** means orchestration. PolyOrch does not replace each
+language's native build system; it manages how they are connected, combined, run, and
+traced.
+
+## 2. Naming and Brand History
+
+### 2.1 First naming exploration (around 2026-09-18)
+
+Before settling on PolyOrch, the project systematically rejected alternatives:
+
+| Candidate | Meaning | Rejection reason |
+|---|---|---|
+| ODESYS | Open Dataflow Engineering System | Too broad; Development missing from the acronym |
+| DOCA | Dataflow-Oriented Control Architecture | Conflict with NVIDIA DOCA |
+| DODA | Dataflow-Oriented Distributed Architecture | Existing small open-source projects |
+| DODAS | Dataflow-Oriented Distributed Architecture System | Conflict with CERN DODAS |
+| DODDS | Dataflow-Oriented Distributed Development System | Conflict with a US DoD school-system acronym |
+| DDSA | Dataflow Distributed System Architecture | Conflict with a chemical substance name |
+| Polycon | Polyglot Construction | Same trademark as a building-materials company |
+| Polcon | Polyglot Construction | Conflicts in several domains |
+| PolyCons | Polyglot Construction | Conflict with an existing polycons framework |
+| Foundry, Loom, Anvil, Crucible, Kiln | Generic names | Already used by blockchain, AI, Shopify, build, codegen, and hardware tools |
+
+The strategy then moved from descriptive or generic English words to combined roots,
+analogous to `colcon` (collective + construction; read KOL-kon): `PolyOrch` = Polyglot +
+Orchestration; read POL-ee-ork, a general multi-language monorepo build orchestrator.
+
+### 2.2 Recorded brand rules
+
+| Scenario | Rule |
+|---|---|
+| Brand name, titles, logo | `PolyOrch` |
+| Repository name | `PolyOrch` |
+| CLI command | `polyorch` (Adjudication 1: keep; `porch` rejected) |
+| PyPI / npm / crates.io package | `polyorch` |
+| Domains | `polyorch.dev` / `polyorch.io` |
+| Code import name | `polyorch` |
+| Official acronym | **PBOS** |
+| English description | `A scalable build orchestrator for polyglot monorepos.` |
+| Chinese description | `面向多语言 monorepo 的可扩展构建编排器。` |
+
+The historical naming rule follows the brand-capitalization/command-lowercase convention
+of CMake/cmake and OpenCV/opencv.
+
+### 2.3 Session naming discussion and ruling
+
+The session rechecked the names: `polyorch` was reported unoccupied on npm, PyPI, and
+crates.io (2026-12-18 probe, not re-verified by this write-back), and GitHub had only a
+few same-name repositories including this project. A short command `porch` was
+discussed, but `porch` is a generic word and already occupied as an npm/crates.io package
+name. **Adjudication 1 chose A: keep `polyorch` as the single command.** No alias is
+added; a future alias requires a new ruling. No trademark, domain, Homebrew, or Debian
+clearance has been performed.
+
+## 3. First Generation: Frozen Whitepaper and Prototype
+
+### 3.1 Start of the project
+
+PolyOrch started on 2026-09-18. Early decisions included:
+
+- **D1:** port only generic rules, generic skills, and agent configuration from the
+  predecessor toolchain; remove domain-specific memory and skills rather than keep copies.
+- **D2:** all project artifacts are English; Chinese is limited to AI chat and
+  git-excluded plans under `.omo/` (now C4).
+- **D4:** configuration that affects build results must be pinned in the repository, not
+  left in global user state.
+- **D10:** the validation target is a sibling multi-language monorepo containing the
+  checkout; its identity lives only in the git-excluded plan zone (C6).
+
+### 3.2 Frozen v1.0 whitepaper
+
+`docs/whitepaper.md` records v1.0 from September 2026 as a frozen historical snapshot.
+Its five goals were:
+
+1. Unified build orchestration: one entry point for multi-language monorepos that hides
+   heterogeneous native build systems.
+2. Adapter architecture: extensible adapters for CMake, Xmake, Meson, Colcon, and future
+   tools.
+3. Unified environment and dependencies: integrate Pixi for reproducible environments and
+   connect vcpkg, Conan, Xrepo, and similar package sources.
+4. Native multi-language compilation: Xmake as the native build engine for mixed C++,
+   Rust, Python, TypeScript, WASM, and C# projects and cross-language calls.
+5. IDE-friendly debugging: generated debug configurations so VS Code and CLion approach
+   native C++ breakpoint workflows.
+
+Three non-goals were explicit: do not replace each language's native build system; do not
+replace package managers; do not force one build language. The four-layer model was
+PolyOrch Core + CLI (orchestration), adapters, the Xmake engine, and Pixi/vcpkg/Conan/Xrepo
+(environment and dependencies). The intended flow was:
+`polyorch build` -> scan project files into a unified dependency graph -> choose adapter ->
+run through Xmake or adapter -> isolate with Pixi -> unified `install/` or `build/` output.
+
+### 3.3 Competitive analysis and open historical claims
+
+The frozen whitepaper compared Bazel, Buck2, Pants, moon, Aster, Guild, and colcon,
+emphasizing native Xmake integration, adapters that avoid rewriting projects into one
+BUILD language, integrated Pixi/vcpkg/Conan, and cross-language debugging. Later
+architecture review recorded open issues: the Guild entry lacked evidence (PIT-2); the
+CLion/xmake-idea DAP debugging capability was unverified (O2); package-source pinning
+still depended on global tool configuration in violation of invariant 1 (O4). Once
+frozen, the whitepaper ceased to be the working authority; `docs/architecture.md`,
+`docs/derived/*`, and the decision ledger took over.
+
+## 4. Key Turning Point: D16 CMake-First and the D3 Amendment
+
+This was the most important course correction in PolyOrch's history.
+
+### 4.1 Original D3
+
+Around 2026-09-20, D3 chose Lua code plus an Xmake addon as the v0.1 deliverable, because
+the bridges were in `xmake.lua`, a single Lua source could keep the contract in one place,
+and Xmake supplied a Lua runtime and addon subsystem.
+
+### 4.2 D16: CMake-first; Xmake reduced to reference and package source
+
+On 2026-09-22, D16 changed the delivery form to a **CMake helper surface** consumed via
+`include()` or `add_subdirectory()`. Xmake no longer owned the engine role; it became the
+reference corpus and a package-management source (vcpkg/Conan via Xrepo). On 2026-09-23
+D3 was amended: the Lua/Xmake-addon delivery form was retired, not deferred, because the
+actually shipped code was the CMake helper surface after the full corrosion port and no
+Lua product code had shipped. Documentation had to converge on reality.
+
+The correction fixed six design invariants:
+
+1. **Pin everything that affects build results in the repository.** Three historical
+   violations existed: engine chosen by a global package manager, IDE resolving the engine
+   from PATH, and package-source roots in global configuration.
+2. **A bridge discovers, derives, and forwards; it never transcribes configuration.**
+   Native manifests are the sole source of configuration truth. D17 clarified that
+   staging output artifact bytes into a unified directory is allowed; only configuration
+   copying is forbidden.
+3. **Single build authority.** Under D16 each native build system is the sole authority
+   for its project; generated CMake/VS/Xcode projects are IDE insight projections, never
+   a second build path.
+4. **Zero intrusion.** Bridged native directories stay clean; PolyOrch writes nothing
+   inside them.
+5. **Optional missing pieces degrade with a prompt; suspicious toolchain origins fail
+   hard.**
+6. **PolyOrch does not reimplement engines.** It only owns how tools connect.
+
+These invariants came directly from failures and corrections, and all next-generation
+designs inherit them.
+
+### 4.3 Documentation governance
+
+PolyOrch adopted a four-part model early: frozen `whitepaper.md`, living
+`architecture.md`, `docs/derived/*` product surface, `docs/modules/*` implementation
+reference, plus `.agents/memorys/decisions.md` as the decision ledger. The lesson: a
+specification must not outrank reality permanently; when spec and delivery conflict,
+either fix implementation or explicitly amend the decision; never keep two truths.
+
+## 5. Second-Generation Implementation History (2026-09 to 2026-11)
+
+The repository reached 238 commits at the v0.2 draft snapshot and 245 commits at this
+write-back (HEAD `539fc91`, branch `feat/agent-governance-port`; version in
+`CMakeLists.txt` is 0.9.2; zero release tags). Main phases:
+
+- **2026-09-20 to 09-22:** repository and v1.0 whitepaper initialized; single-file Pixi
+  CMake helper surface and activation scripts; `cmake -P` case suite, `tests/run.sh`, and
+  CTest registration; Rust toolchain helpers, platform/C++ support modules; workspace
+  batch import via `cargo metadata` with exact-set regression; `install(TARGETS ... EXPORT)`,
+  `find_package` integration, prebuild hooks, multi-config and cross-compile routing;
+  corrosion-style Rust helper face with system/pixi dual toolchains, triple families, and
+  isolated cargo target directories.
+- **2026-09-22 to 10-10:** D23/D24 VS Code debug face settled with `launch.json` as the
+  debug surface and shadow buttons retired; language binding triangle for C/C++, Python,
+  Node; example naming and fused-tree namespace `polyorch-<dir>`; D29 Node/npm/pnpm
+  bridge; D32 Python face with setup/run and debugpy rows; Node/Python debug faces,
+  source-mount consistency, TypeScript source maps; D39 embedding sentinel protocol and
+  first-wins behavior enabling safe nested `add_subdirectory(PolyOrch)`; D40-D42 EXAMPLE
+  and NATIVE debug faces and LIB kind rlib artifacts; D31 retired 58 vendored
+  xmake/xrepo skills to the research corpus under `docs/reference/xmake-skills/`.
+- **2026-10-14 to 10-26:** `polyorch_option` system; CMP0174 policy guards (a real
+  consumer IDE-configuration incident); pnpm workspaces (D43); Rust clean per-package,
+  CTest registration, install-surface parity (D44-D46); Node scope strip and bootstrap
+  failure IDE hints (D47-D48); execution-truth PATH and LIBCLANG pinning (D49).
+- **2026-11-03 to 11-12:** D50 third-party dependency face (version 0.7.3 -> 0.8.0 with
+  patches): source acquisition, explicit build verb, manifest identity; package cache
+  pack/unpack with relocation gate; command patches, fetch-only recipes, `MAKE_PROGRAM`;
+  dependency providers none/system/pixi; vcpkg and Conan lanes; fetch resolution overrides,
+  controlled download, online URL. O4 closed on 2026-11-04 with dual-track tool supply:
+  Conan via a dedicated Pixi environment and vcpkg-tool built from source by the
+  third-party face, with per-library manifest/baseline and sidecar cache identity.
+  D51 changed bootstrap tool delivery to an injection contract instead of prepending PATH
+  (0.9.1 -> 0.9.2), because prepending Pixi bin leaked gcc to IDEs and made C++ flags
+  disappear. Last product commit at the draft snapshot was `d579880` (2026-11-12);
+  governance commits followed on 2026-12-18.
+
+Current repository implementation surface: CMake helper modules (Bootstrap, CMake,
+ExampleRun, FindRust, Node, Option, Pixi, PlatformSupport, Python, Rust, ThirdParty,
+VSCodeDebug, and related); tests (offline cases, fixture e2e, generator matrix);
+examples (Pixi, Rust, Node, Python and other multi-language families); docs (frozen
+whitepaper, architecture baseline, derived docs, module docs, external profiles, Xmake
+reference corpus).
+
+## 6. Consumer Adoption History
+
+### 6.1 Validation monorepo: reference adoption pattern
+
+The early real consumer is the sibling validation monorepo. Its pattern later became
+standard: PolyOrch as a git submodule pinned in the consumer; root `CMakeLists.txt` as an
+assembly layer calling an ensure helper for sentinel reuse/self-embed; first-wins reuse
+when a super-build already added PolyOrch; thin per-language wrapper functions mapping
+`USE_PIXI` to `polyorch_rust_setup(FROM pixi|system)`; CMake project version read from
+the workspace Cargo manifest with hard-error on mismatch. The consumer treats PolyOrch as
+build organization, not a runtime or plugin host.
+
+### 6.2 ModuKit: from scaffold inheritance to formal adoption
+
+ModuKit inherited agent configuration and rule scaffolding from PolyOrch on 2026-10-09.
+Four core decisions followed on 2026-10-15:
+
+| Decision | Content |
+|---|---|
+| D64 | PolyOrch as ModuKit's repository build orchestration layer, adopted immediately at policy level; not involved at runtime |
+| D65 | Environment split: mise manages host/agent tools, pixi manages build environments, `pixi.lock` is committed; later B4 moved to pixi single-track and retired mise/rust-toolchain |
+| D66 | Root uses the full validation-monorepo-shaped CMake assembly; crates stay pure Cargo; all lanes/examples/install in one graph; IDE files are projections |
+| D67 | Submodule gitlink is the only version authority: no `branch=`, no automatic remote tracking, each bump is a separate commit; follow PolyOrch naming grammar and single-version-source discipline; reject PolyOrch's dual C++/cbindgen FFI face and keep one C ABI projection |
+
+ModuKit then registered the PolyOrch submodule (pin `3cbc155`) and followed it through
+independent `chore(deps)/chore(submodule): bump PolyOrch ...` commits to the tip
+`d579880` (2026-11-12). ModuKit exposed the CMP0174 policy incident (PIT-7), which fixed
+six unguarded `cmake_policy` calls in PolyOrch; its gates expanded to Pixi, CMake presets,
+and a PolyOrch version floor (0.7.1); M8.5 W1 connected Pixi translation to
+`polyorch_rust_setup(FROM pixi)`.
+
+This history proves two things: the CMake helper surface has been used over months in a
+real multi-language repository; gitlink pin plus independent bump commits gives strong
+reproducibility but creates friction when depending on and iterating on PolyOrch at the
+same time (cross-repo changes require submodule bumps, branch coordination, and version
+floors). That friction is the real background for the distribution and dual-track
+discussion.
+
+## 7. Historical Lessons and Inherited Assets
+
+Inherited assets:
+
+- Six design invariants (pin in repo, discover/derive/forward without transcribing,
+  single build authority, zero intrusion, degrade optional/missing and fail hard on
+  suspicious toolchains, do not reimplement engines).
+- Native tool authority: CMake stays CMake, Cargo stays Cargo; PolyOrch connects.
+- Documentation governance: frozen spec + living architecture + decision ledger.
+- Tests as gates: CMake cases, fixture e2e, matrix checks.
+- First-wins embedding protocol: nested `add_subdirectory(PolyOrch)` is safe.
+- Real-consumer-driven fixes: policy guards, stdlib debugging, third-party dependency
+  face, bootstrap injection contract.
+
+Historical costs and lessons:
+
+- One major delivery pivot from Lua/Xmake addon to CMake helper surface; specs must face
+  reality before being written as fixed routes.
+- Frozen whitepapers drift from implementation; living authorities are needed.
+- Unverified historical claims: Guild evidence and CLion DAP capability remain open
+  (O2, O5; the whitepaper claim cleanup is tracked as an open item).
+- No release tags and no standalone binary: the second generation is embedded source, not
+  a directly distributable CLI product; this blocks external integration goals.
+- Submodule pinning gives reproducibility but high collaboration cost; local source
+  override plus dual-track CI is smoother for frequent iteration.
+- Single-maintainer risk (bus factor one) requires release governance and contributor
+  paths.
+- O4 violated invariant 1 for a long time until dual-track supply and a source-built
+  vcpkg tool closed it; pinning inputs requires continuous audit.
+
+## 8. Session Discussion Path (2026-12-15 to 2026-12-18)
+
+1. **PolyOrch CMake or Cargo/build.rs?** `build.rs` is a per-crate Rust build script, not
+   a cross-language build graph and cannot represent Java, C#, mobile, or frontend
+   projects. PolyOrch CMake fits C/C++ and packaging adaptation but must not expand into
+   the single build standard for every language. Long-term shape: native tools + thin
+   orchestration layer; revisit Bazel/Buck2/Pants only at real scale. Mainstream practice
+   is layered composition; keep the boundary replaceable; unified entry, not unified
+   engine.
+2. **AI-era upper control plane.** Need a unified build entry, CLI, tools, UI views (like
+   an IDE CMake view or AI assistant), and cross-language/platform/architecture/artifact
+   orchestration integrating Pixi, vcpkg, Conda, and Docker without replacing
+   CMake/Cargo/Ninja; comparable to Catkin/Colcon at a higher layer. Category: workspace
+   orchestrator / product-grade build control plane. Colcon/Catkin are spiritual relatives
+   (package discovery, build-type adapters, topological ordering, isolated builds,
+   underlay/overlay) but ROS-bound with weak environment/UI/AI surfaces. Compared colcon,
+   Nx/Moon/Turborepo, Bazel/Buck2/Pants, CMake superbuild/PolyOrch, pixi/conda/vcpkg/Conan,
+   task runners, and Dagger. Options: keep stacking CMake; migrate to Bazel/Buck2/Pants;
+   extend Nx/Moon; build a thin orchestration core. Chosen: thin core, with any
+   Nx/Moon-extension evaluation time-boxed. AI-era requirements: schema-first CLI, JSON
+   output, plan/explain/doctor, artifact provenance, environment locking; AI is a client,
+   not the build-system core.
+3. **Product naming.** PolyOrch recommended; CLI `porch` was proposed but rejected in
+   Adjudication 1; package/brand remain `polyorch`/PolyOrch; alternatives included
+   PolyEnsemble and PolyAxis; avoid narrow or conflicting names such as PolyBuild,
+   OmniBuild and UniBuild.
+4. **Implementation language, config DSL, plugins, Xmake/Xrepo.** Rust core; TOML static
+   primary config with deterministic matrix/template expansion and JSON schema export;
+   no general scripting in v1; if dynamic extension is later needed, prefer Starlark over
+   Lua/Python. Plugins: first-party compiled Rust traits; third-party external processes
+   with versioned JSON-RPC over stdio (Adjudication 6); no in-process dynamic-library ABI
+   plugin in v1; WASM as a later light-plugin option; plugins never call each other
+   directly and go through the core graph model. Xmake/Xrepo: borrow target DSL experience,
+   orthogonal rule/task/plugin model, toolchain abstraction, multi-source package access,
+   recipe/repo/cache ideas; do not rebuild a full build system, make Lua the primary
+   config/runtime, or replace vcpkg/Conan with Xrepo. Xmake is an optional adapter and
+   Xrepo an optional provider, consistent with D16.
+5. **Integrating into projects.** Default integration is a version-pinned standalone CLI
+   binary plus repository config and lockfile, not a Rust library dependency or git
+   submodule. Consumers commit `polyorch.toml`, `polyorch.lock`, optional
+   `.polyorch-version`, and a thin `tools/polyorch` wrapper. Channels: prebuilt binaries
+   with checksum/signature first, then Pixi/conda-forge/Homebrew/Scoop/apt/Docker and
+   cargo/npm/PyPI wrappers. Rust crate only as SDK/embedding surface; git submodule only
+   for contributors, deep internal integration, or offline vendoring. References:
+   Bazelisk + `.bazelversion`, Gradle/Maven Wrapper, vcpkg manifest/submodule, rustup,
+   cargo-dist, cargo-binstall, Pixi lockfiles. Long-term value: cut the bootstrap loop
+   "install Rust before using the orchestrator"; keep reproducible, auditable,
+   replaceable interfaces.
+6. **Co-development while depending on PolyOrch.** Two tracks: release mode uses a binary
+   pinned by `polyorch.lock`; `--frozen` rejects local overrides, auto-download, and lock
+   changes; release CI gates must pass. Dev mode uses local source override with priority:
+   CLI flag > environment variable > uncommitted local config > locked release binary.
+   Local override never modifies committed manifest/lock; dev artifacts record source
+   commit, dirty state, and schema version; release artifacts must not come from dirty
+   sources. Cross-repo CI: consumer release track pins release versions; upstream track
+   runs PolyOrch main/nightly independently for warning only, not polluting release gates.
+   PolyOrch upstream CI maintains representative consumer fixtures and protocol contract
+   tests. Rust SDK co-development uses `[patch.crates-io]` or path dependencies and removes
+   them before release. Plugin co-development changes external adapter/provider protocol
+   first, then backports to core. Two repositories remain default; merge into a monorepo
+   only for high-frequency coupling, same-team atomic commits, and unified CI needs.
+   Submodule is not the long-term collaboration interface.
+
+## 9. Next-Generation Architecture Definition
+
+### 9.1 Product position
+
+PolyOrch is a workspace build orchestration layer and control plane for
+multi-language, multi-platform, multi-architecture projects. It does not compile code,
+does not replace CMake/Cargo/Ninja/Gradle/dotnet/pnpm/uv, and does not replace
+Pixi/conda/vcpkg/Conan/Docker or package managers. It manages: workspace model and target
+graph; native build adapters and environment/dependency/execution providers; platform and
+architecture matrices; artifact inventory and origin; unified CLI/JSON/UI/AI interfaces;
+quality gates and build orchestration.
+
+**Product form ruling (Adjudication 3):** the independent CLI/Rust core is a direct
+replacement, not a compatibility layer over the old CMake helper surface. It lives on a
+new branch/line; compatibility shims and sunk-cost carry-over are explicitly rejected.
+
+### 9.2 Inherited and new principles
+
+Inherit the six second-generation invariants, and add:
+
+- Unified entry, not unified engine.
+- Unified contract, not unified toolchain.
+- Static, parseable configuration first.
+- Machine-readable first: JSON schema, structured events, stable diagnostic codes, exit
+  codes.
+- Adapter process isolation: first-party built in, third-party external.
+- Orthogonal environment providers: Pixi/conda manage tool runtimes; vcpkg/Conan manage
+  C/C++ dependencies; Docker manages isolation; do not force one package manager.
+- Release state and development state separated: release lockfile wins; local override
+  serves only local iteration.
+- Artifacts are traceable: origin, environment summary, toolchain versions, commands,
+  input/output digests, and PolyOrch origin.
+- Do not rebuild infrastructure: add cache, remote execution, sandboxes, and package
+  registries only when real scale demands them.
+- **Config boundary ruling (Adjudication 4):** `polyorch.toml` declares orchestration and
+  connection facts only; build semantics stay in native manifests, which remain the sole
+  configuration truth.
+
+### 9.3 Layered architecture
+
+```
++--------------------------------------------------------------+
+| Client layer                                                 |
+| Human CLI / TUI / VS Code project graph / Web panel / AI / MCP|
++--------------------------------------------------------------+
+| PolyOrch workspace orchestration core                        |
+| manifest parse / workspace model / target graph / planner /  |
+| scheduler / platform matrix / affected analysis / tasks and  |
+| gates / event stream / structured diagnostics / JSON schema / |
+| plan / dry-run / explain / doctor                            |
++-----------------------------+--------------------------------+
+| Native build adapters       | Environment and tool providers  |
+| cargo / cmake / ninja       | pixi / conda / vcpkg / conan    |
+| gradle / dotnet / pnpm      | docker / devcontainer / SDK     |
+| uv / xmake / custom         | cross-compile toolchains        |
++-----------------------------+--------------------------------+
+| Artifact and provenance layer                               |
+| artifact inventory / hashes / env summary / test and gate    |
+| results / provenance                                        |
++--------------------------------------------------------------+
+| Native language manifests and lockfiles remain sole truth   |
+| Cargo.toml / CMakePresets / pyproject / package.json / ...   |
++--------------------------------------------------------------+
+```
+
+### 9.4 Configuration surface: `polyorch.toml`
+
+Sketch structure:
+
+```toml
+[workspace]
+name = "acme"
+schema = 1
+polyorch = "0.1"
+
+[targets.core]
+adapter = "cmake"
+preset = "default"
+
+[targets.host]
+adapter = "cargo"
+manifest = "crates/host/Cargo.toml"
+depends = ["core"]
+
+[env.linux-x64]
+providers = ["pixi"]
+
+[env.android-arm64]
+providers = ["pixi", "vcpkg", "docker"]
+toolchain = "android-ndk"
+
+[matrix.desktop]
+platforms = ["linux-x64", "windows-x64", "macos-arm64"]
+```
+
+Rules: TOML statically declares targets and environments; built-in matrix/template
+expansion with restricted interpolation; export `polyorch.schema.json`; dynamic discovery
+is adapter-probe JSON, cached and auditable; later optional Starlark extension stays out
+of core evaluation; `polyorch.lock` records exact resolved tool versions, graph, env
+summary, and artifact identity. Under Adjudication 4, no compiler flags, dependency
+versions, or test parameters may move into this file.
+
+### 9.5 Adapters, providers, and extension architecture
+
+**Adjudication 9 ruling:** three orthogonal extension axes; first-party capabilities are
+built into the Rust core behind traits; third-party extensions use the external process
+protocol:
+
+- **BuildAdapter:** `probe / plan / build / test / pack / clean / graph / artifacts`.
+  CMake adapter covers C/C++ project discovery, tests, install surface, compile database,
+  and C/C++ language metadata. C/C++ is not a separate plugin.
+- **DependencyProvider:** vcpkg and Conan keep their native manifests/lockfiles
+  (`vcpkg.json` + baseline/overrides; `conan.lock` + profiles) as sole truth; PolyOrch
+  discovers, resolves, locks identity, and exposes package paths/tools without rewriting
+  dependency resolution.
+- **ExecutionProvider:** Docker wraps where commands run; it is orthogonal to where
+  toolchains come from (environment provider) and where libraries come from (dependency
+  provider).
+- **EnvProvider:** Pixi in v1; conda/system/later providers follow the same contract.
+- Third-party external processes use **JSON-RPC 2.0 over stdio** (`initialize` negotiates
+  protocol version and capabilities; `probe` returns tools/env/schema; `plan` returns
+  command plans and expected artifacts; `run` streams structured events; `graph` returns
+  visible targets/artifacts; plus doctor/clean/explain by capability). Adjudication 6
+  selected newline-delimited JSON-RPC 2.0 over stdio; DAP, LSP, BSP, BEP, and MCP are
+  reference interaction models only, not copied envelopes.
+
+Xmake/Xrepo boundary: borrow their separation of rules, tasks, packages, repositories,
+and multi-source integration; keep Lua out of the core config/runtime; keep Xrepo as an
+optional future DependencyProvider, not a replacement package registry and not the core.
+
+### 9.6 CLI, JSON, UI, and AI
+
+Command surface:
+
+```
+polyorch graph --json
+polyorch list --json
+polyorch describe <target> --json
+polyorch plan <task>
+polyorch build <target>
+polyorch test <target>
+polyorch pack
+polyorch run
+polyorch doctor
+polyorch env show <target>
+polyorch artifacts
+polyorch explain <target>
+polyorch schema --json
+```
+
+Requirements: stable JSON on stdout, diagnostics on stderr, logs to files; stable exit
+and diagnostic codes; schema/capability discovery; MCP server is a thin adapter of the
+same API, not separate logic; UI is not tied to a VS Code CMake view; core exposes graph
+and events, and VS Code/TUI/Web are thin clients; CMake File API,
+compile_commands.json, cargo metadata, and Gradle Tooling API are converted by adapters
+into the unified graph model; VS Code integration calls CLI/JSON rather than
+implementing DAP.
+
+## 10. Distribution, Integration, and Dual-Track Co-Development
+
+### 10.1 Release and dev state
+
+```
+PolyOrch source repo (crates/ adapters/ providers/ fixtures/ integration tests)
+        | local checkout                 | release build + signing
+        v                                v
+consumer repo                      prebuilt polyorch vX.Y.Z
+polyorch.toml / polyorch.lock      checksum (signing later)
+.polyorch-version / tools/polyorch
+.polyorch.local.toml (uncommitted)
+        |
+        v
+launcher/wrapper: CLI --source > POLYORCH_DEV_SOURCE (env) > local uncommitted override > locked release
+  dev mode: local build, provenance marks commit/dirty; frozen mode: rejects override/download/lock writes
+        |
+        v
+PolyOrch core execution -> cargo/cmake/ninja/... -> artifacts + provenance (release/dev marker)
+```
+
+(Environment variable names follow the chosen `polyorch` CLI spelling.)
+
+### 10.2 Cross-repo CI dual track
+
+PolyOrch PR/main runs unit tests, protocol contract tests, representative consumer
+fixtures, release build + signing. Release track of consumer CI locks a release version
+with `--frozen` and must pass; upstream track runs PolyOrch main/nightly independently as
+a warning and does not pollute release gates.
+
+### 10.3 Local co-development flow
+
+Modify PolyOrch source -> build local binary -> consumer runs local dev link -> creates
+uncommitted `.polyorch.local.toml` without touching manifest/lock -> `dev status` shows
+path/commit/dirty/schema -> daily commands use local binary and artifacts carry dev
+provenance -> when stable, `dev unlink` -> release PolyOrch -> update `polyorch.lock` ->
+release regression.
+
+## 11. Roadmap and Compatibility Migration
+
+The existing PolyOrch is not abandoned; it is superseded as the delivery form under
+Adjudication 3. The new implementation is built on a new branch with no compatibility
+layer.
+
+- **Phase 0: inventory and boundaries.** Confirm core invariants; record the CLI naming
+  ruling (`polyorch`); record license ruling (MIT OR Apache-2.0); define semver, tag,
+  changelog, checksums, and release workflow; correct factual snapshot (245 commits,
+  D1-D55, O4 closed) and historical claims (O2/O5).
+- **Phase 1: minimal control-plane MVP.** Rust CLI (`polyorch`); TOML workspace manifest
+  and JSON schema; workspace model, target graph, plan/doctor/list/describe JSON; built-in
+  Cargo, CMake, and custom-process adapters (CMake covers C/C++ discovery and compile
+  database); built-in Pixi environment provider; `polyorch.lock` and `--frozen`; prebuilt
+  Linux x64 binary release on GitHub Releases with SHA-256 checksums, version-pin file,
+  and wrapper; minimal provenance (source/dirty marker); representative consumer fixture.
+  Per Adjudications 5 and 8, first release targets Linux x64 only and Pixi only; other
+  languages, providers, platforms, plugin protocol, UI, cache, affected analysis, remote
+  execution, and SBOM wait.
+- **Phase 2: multi-language, multi-environment, plugin protocol.** External process
+  JSON-RPC 2.0 protocol with version negotiation/capability discovery/contract tests;
+  Docker execution provider; vcpkg and Conan dependency providers on the same built-in
+  extension architecture; Gradle/dotnet/pnpm/uv/xmake adapters; conda provider; artifact
+  inventory and provenance; VS Code/TUI prototype; cross-repo CI dual-track templates;
+  Linux/macOS/Windows CI matrix expansion (O6 hold: Windows out of v0.1).
+- **Phase 3: ecosystem and scale.** Optional Starlark extension; WASM light plugins;
+  cache, affected analysis, remote execution only on demand; offline mirrors, signing,
+  SBOM, provenance; plugin discovery only on demand; evaluate Bazel/Buck2 selectively at
+  scale, never wholesale replacement; keep consumer chains stable; migrate embedded CMake
+  consumers to "CLI + polyorch CMake adapter" only after the new core is proven. Note:
+  Adjudication 3 rejects a compatibility layer for the old CMake surface as a first-class
+  product; any adapter work is new-contract work, not legacy-compat glue.
+
+## 12. Key Risks and Open Items
+
+- **Product boundary risk:** drifting into reinventing build systems, package managers,
+  or remote cache platforms. Hold the orchestration-layer boundary.
+- **Dual-form risk:** old CMake helper surface vs new CLI. Adjudication 3 resolves it by
+  direct replacement on a new branch; old docs must not present both as first-class
+  forward paths.
+- **Local override leakage:** dirty source builds must be blocked from release by
+  `--frozen` and provenance gates from day one.
+- **Plugin governance:** protocol versioning, permissions, error codes, contract tests,
+  and security boundaries remain to be specified; JSON-RPC 2.0 stdio is only the transport
+  and message skeleton.
+- **Supply-chain and release governance:** first tag, release signing/checksum, SBOM,
+  multi-channel distribution, and contributor path are needed for bus-factor mitigation.
+- **Historical claims cleanup:** O2/O5 (Guild evidence, CLion DAP assertion) still open
+  in `.agents/memorys/status.md`.
+- **License governance:** Adjudication 10 chose MIT OR Apache-2.0; new branch should add
+  `LICENSE-APACHE` and `LICENSE-MIT` and `Cargo.toml` SPDX expression; do not relicense
+  third-party code without permission.
+- **Evidence caliber:** community comparisons in the walk are from 2026-12-18 live web
+  search (mostly search-returned page bodies; some full-page fetches); no cross-platform
+  prototype exists. TOML expressiveness, external protocol, prebuilt distribution, and
+  dual-track CI need MVP spikes.
+- **Platform matrix:** Linux x64 only in v1; Windows/macOS/cross-compile validation not
+  performed.
+- **Deferred original draft questions:** the session deferred adopting any external P2
+  pattern; next-generation MVP spike work is not started.
+- **Open timing question from Adjudication 9:** vcpkg/Conan/Docker are on the same
+  built-in extension architecture; their delivery is v2 unless explicitly pulled into v1
+  (which would reopen the Adjudications 5/8 scope).
+- **Repository drift noted:** `.agents/memorys/status.md` still lists O4 as open while
+  `history-archive.md:297-300` records O4 closed on 2026-11-04; cleanup tracked here.
+
+## 13. Adjudication Record (2026-12-18, user-adjudicated one by one)
+
+| # | Decision | Ruling | Key note |
+|---|---|---|---|
+| 1 | CLI name | A | Keep `polyorch`; no `porch` |
+| 2 | Whitepaper placement | B | Full English formal document under `docs/plans/next-gen-orchestrator/` |
+| 3 | Product form | Direct replacement | Independent CLI/Rust core replaces CMake helper surface; new branch; no compatibility layer or sunk-cost carry-over |
+| 4 | TOML boundary | A | Orchestration/connection facts only; native manifests remain sole config truth |
+| 5 | MVP scope | A | End-to-end vertical slice; Cargo/CMake/custom + Pixi; lock + frozen + prebuilt checksum release; minimal provenance; everything else deferred |
+| 6 | External protocol | A | JSON-RPC 2.0 over stdio (newline-delimited); DAP/LSP/BSP/BEP/MCP reference only |
+| 7 | Release/distribution | A | Prebuilt binaries on GitHub Releases + SHA-256 + version-pin/wrapper; first tag v0.1.0; signing/channels later |
+| 8 | Platform/provider scope | A | Linux x64 + Pixi only in v1 |
+| 9 | C/C++/CMake/vcpkg/Conan/Docker architecture | A | Three orthogonal extension axes; first-party Rust traits built in; third-party JSON-RPC; borrow xmake/xrepo layering, not xmake/xrepo core. CMake/C++ in v1; vcpkg/Conan/Docker same architecture, timing per scope |
+| 10 | License | B | MIT OR Apache-2.0 dual license for the new implementation |
+
+## 14. Appendix: Key Historical Decisions
+
+| Decision | Content |
+|---|---|
+| D1 | Port generic toolchain from predecessor; remove domain residue |
+| D2 | English artifacts; Chinese only in chat and plan zone (C4) |
+| D3 (amended) | Lua/Xmake-addon delivery retired; CMake helper surface becomes v0.1 delivery |
+| D4 | All build-affecting configuration pinned in repo |
+| D5 / D16 | Bridge discovers/derives/forwards; CMake-first; Xmake reference/package source |
+| D6 | Original addon declaration/lockfile retired with D16 |
+| D7 | VS Code first-class; three IDE-agnostic contract facts |
+| D10 | Sibling multi-language repo validation target; name only in git-excluded plan zone |
+| D11 | CMake-surface naming layering |
+| D12-D15 | Pixi helper; Rust face dual toolchain; full port; system-rust-first |
+| D17 | Artifact bytes may be staged; configuration may not be transcribed |
+| D18 | Rust face full-port completion record |
+| D19-D22 | Tool discovery PREFIX ownership; ctest injection; namespaces; cache variable syntax |
+| D23-D24 | VS Code debug face shape and launch.json |
+| D25-D26 | Language binding triangle must ship |
+| D27-D28 | Example naming and fused-tree namespace |
+| D29 | Node/npm bridge |
+| D31 | xmake/xrepo skills leave loader; move to reference zone |
+| D32-D38 | Python face, Node debug, source mount, TS source map |
+| D39 | Embedding sentinel first-wins; CXX/3.25 prerequisites |
+| D40-D42 | EXAMPLE, NATIVE debug, LIB kind |
+| D43-D46 | pnpm workspaces, clean range, CTest keywords, install parity |
+| D47-D49 | Node strip, bootstrap hint, execution-truth PATH/LIBCLANG |
+| D50 | Third-party dependency face: acquire, build verb, manifest identity, cache, providers, vcpkg/conan lanes |
+| D51 | Bootstrap tool injection contract; no PATH prepend; 0.9.2 |
+| D55 | Repo-audit adjudications (governance) |
+| ModuKit D64-D67 | PolyOrch as ModuKit orchestration layer; pixi/mise split; CMake root assembly; gitlink sole version authority; doctrine boundary |
+
+### 14.1 Fast reference of session recommendations
+
+| Topic | Current recommendation / ruling |
+|---|---|
+| Position | Multi-language, multi-platform workspace orchestrator/control plane; does not replace native build systems |
+| Implementation language | Rust |
+| Primary config | TOML + deterministic matrix/template + JSON schema; optional Starlark later |
+| Dynamic extension | External adapter/provider process protocol; WASM later; no Lua/Python as primary config |
+| Plugin architecture | Built-in Rust traits; external JSON-RPC 2.0 over stdio; no dynamic-library ABI plugin in v1 |
+| xmake/xrepo | Borrow DSL, rule/task/plugin, multi-package-manager integration; optional adapter/provider only |
+| Distribution | Prebuilt CLI binary + checksums/signature + GitHub Releases, then Pixi/conda/Homebrew/Scoop/Docker; cargo/npm/PyPI supplements |
+| Project integration | `polyorch.toml` + `polyorch.lock` + optional `.polyorch-version`/wrapper; no default Rust crate or submodule dependency |
+| Co-development | Release locked version + dev local override + dual-track CI; monorepo only for tight coupling |
+| Artifacts | Record origin, environment, toolchain, input/output digests, PolyOrch origin; dev artifacts blocked from release |
+
+### 14.2 Main source documents (live)
+
+- PolyOrch `docs/whitepaper.md` (frozen v1.0 record)
+- PolyOrch `docs/architecture.md` (v0.1 baseline with D16 lens)
+- PolyOrch `docs/derived/{adapters,cli,environment,naming,competitive-analysis,outline}.md`
+- PolyOrch `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D55)
+- PolyOrch `.agents/memorys/status.md`
+- PolyOrch git log (245 commits at write-back, HEAD `539fc91`, 0.9.2)
+- ModuKit `docs/reference/polyorch.md`, ModuKit decisions D64-D67 and history archive
+- 2026-12-15 to 2026-12-18 discussion records and live web references recorded in the
+  adjudication walk
+
+### 14.3 Closing note
+
+PolyOrch's history moves from a broad whitepaper to a usable CMake orchestration surface
+and then to a standalone control plane. Its long-term value is not locking in one build
+tool, but keeping principles proven by history: native tools stay authoritative, build
+inputs are pinned in the repo, bridges only connect, configuration and artifacts are
+auditable, and specs plus decisions keep evolving. The next generation extends the proven
+CMake surface and consumer experience into a multi-language, multi-platform, AI-era
+workspace control plane: Rust core, TOML config, process-isolated adapters, orthogonally
+composed environment/dependency/execution providers, prebuilt distribution, dual-track
+co-development, and structured JSON/UI/AI interfaces.
+
+No next-generation code has been written yet. The main risk is that the third-generation
+architecture remains unprototyped, especially TOML boundaries, external plugin protocol,
+dual-track co-development, and release supply-chain governance; these require maintainer
+rulings and small spikes after the MVP rulings recorded above.
