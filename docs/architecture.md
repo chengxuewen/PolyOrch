@@ -1,5 +1,11 @@
 # PolyOrch Architecture Design
 
+> **Next-generation replacement line:** the approved replacement architecture is tracked
+> separately under [`docs/plans/next-gen-orchestrator/ARCHITECTURE.md`](./plans/next-gen-orchestrator/ARCHITECTURE.md)
+> (with [DESIGN.md](./plans/next-gen-orchestrator/DESIGN.md), [PLAN.md](./plans/next-gen-orchestrator/PLAN.md),
+> [WHITEPAPER.md](./plans/next-gen-orchestrator/WHITEPAPER.md)). It is a proposal, not
+> implemented; this file remains the baseline for the current CMake helper surface.
+
 **v0.1 | 2026-09-20** | Input: whitepaper v1.0 + 12 verified project profiles (`docs/reference/`) + the `DEVSYS/xmake` prototype
 Status: **design baseline**. Diagrams show the target; current reality is tracked in `AGENTS.md` and `.agents/memorys/status.md`. Decision evolution is recorded in `.agents/memorys/decisions.md` (D1 onward).
 

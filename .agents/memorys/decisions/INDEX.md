@@ -76,3 +76,4 @@
 | D56 | next-generation PolyOrch whitepaper adjudications (2026-12-18, user-adjudicated one by one) | [active](../decisions.md) |
 | D57 | next-generation ecosystem integration architecture adopted (2026-12-18, user-adopted) | [active](../decisions.md) |
 | D58 | script runtime dependency and script language policy (2026-12-18, user-selected A) | [active](../decisions.md) |
+| D59 | next-generation plan, architecture, and design docs revised (2026-12-18) | [active](../decisions.md) |

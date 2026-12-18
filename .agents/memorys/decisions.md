@@ -172,3 +172,26 @@ Recorded in `docs/plans/next-gen-orchestrator/WHITEPAPER.md` sections 9.7, 9.8, 
 Evidence: live web checks on 2026-12-18 (uv Python-version docs, Bazel rules_python
 toolchain docs, Pixi manifest/environment docs, pre-commit supported languages docs,
 PEP 723/uv scripts docs) and the gate run after write-back.
+
+
+## D59: next-generation plan, architecture, and design docs revised (2026-12-18)
+
+Comprehensive documentation revision applied on top of D56-D58:
+
+- Added `docs/plans/next-gen-orchestrator/ARCHITECTURE.md`: target architecture,
+  four orthogonal extension faces, coupled-suite vs orthogonal-provider model,
+  config/task/script boundary, platform/lock/provenance/security, protocol overview.
+- Added `docs/plans/next-gen-orchestrator/DESIGN.md`: implementation layout, data model,
+  TOML schema v1 draft, lock/frozen algorithm, BuiltAdapter/provider traits, external
+  JSON-RPC 2.0/stdio contract, CLI/output/exit design, release/wrapper design, test plan.
+- Added `docs/plans/next-gen-orchestrator/PLAN.md`: Phase 0-3 deliverables, acceptance
+  criteria, risks, open items, v0.1.0 definition of done; direct replacement on new
+  branch, no compatibility layer.
+- Revised `WHITEPAPER.md` for consistency: removed stale Starlark/v2 and mixed-provider
+  examples, aligned phases with D58, added companion links and D56-D58 appendix rows.
+- Updated `docs/README.md` doc map and `docs/architecture.md` top pointer to the
+  next-generation replacement documents (current CMake-surface baseline unchanged).
+- Updated `.agents/memorys/status.md`: next-generation proposal recorded; stale O4 open
+  item closed with pointer to `history-archive.md:297-300`.
+- All next-generation documents remain proposal-only; no Rust code, branch, or release
+  artifact created. Evidence: `bash scripts/check.sh --strict` and generated-layer sync.

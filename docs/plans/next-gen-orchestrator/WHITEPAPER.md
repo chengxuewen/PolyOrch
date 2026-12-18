@@ -15,6 +15,7 @@
 | Subject | PolyOrch brand history, project evolution, decision history, session discussion, next-generation workspace orchestrator architecture |
 | Historical basis | `docs/whitepaper.md` (frozen v1.0), `docs/architecture.md` (v0.1, 2026-09-20, D16 lens), `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D55), README, git log, ModuKit references in the discussion draft |
 | Evidence note | Repository documents and commit history are first-hand. Community practice in this plan comes from live web search on 2026-12-18; full-page versus search-snippet caliber is recorded in the source notes of the adjudication walk. Architecture proposals have not been prototyped |
+| Companion documents | [ARCHITECTURE.md](./ARCHITECTURE.md) (target architecture), [DESIGN.md](./DESIGN.md) (contracts and schemas), [PLAN.md](./PLAN.md) (phased implementation plan and open items) |
 
 ## 1. Revision Note and Summary
 
@@ -332,11 +333,14 @@ Historical costs and lessons:
    OmniBuild and UniBuild.
 4. **Implementation language, config DSL, plugins, Xmake/Xrepo.** Rust core; TOML static
    primary config with deterministic matrix/template expansion and JSON schema export;
-   no general scripting in v1; if dynamic extension is later needed, prefer Starlark over
-   Lua/Python. Plugins: first-party compiled Rust traits; third-party external processes
-   with versioned JSON-RPC over stdio (Adjudication 6); no in-process dynamic-library ABI
-   plugin in v1; WASM as a later light-plugin option; plugins never call each other
-   directly and go through the core graph model. Xmake/Xrepo: borrow target DSL experience,
+   v1/v2 have no embedded orchestration/config scripting language; Python 3 is the default
+   repository glue-script language with interpreter supplied by the environment provider;
+   Lua is used only when a project's own ecosystem already uses Lua; Starlark is deferred
+   to backlog as a candidate and Pkl/CUE/Jsonnet/Nix are not adopted (D58). Plugins:
+   first-party compiled Rust traits; third-party external processes with versioned
+   JSON-RPC over stdio (Adjudication 6); no in-process dynamic-library ABI plugin in v1;
+   WASM as a later light-plugin option; plugins never call each other directly and go
+   through the core graph model. Xmake/Xrepo: borrow target DSL experience,
    orthogonal rule/task/plugin model, toolchain abstraction, multi-source package access,
    recipe/repo/cache ideas; do not rebuild a full build system, make Lua the primary
    config/runtime, or replace vcpkg/Conan with Xrepo. Xmake is an optional adapter and
@@ -444,30 +448,52 @@ polyorch = "0.1"
 
 [targets.core]
 adapter = "cmake"
-preset = "default"
+manifest = "native/CMakePresets.json"
+preset = "release"
 
 [targets.host]
 adapter = "cargo"
 manifest = "crates/host/Cargo.toml"
-depends = ["core"]
+needs = ["core"]
+
+[targets.web]
+adapter = "node"
+manifest = "web/package.json"
 
 [env.linux-x64]
 providers = ["pixi"]
 
-[env.android-arm64]
-providers = ["pixi", "vcpkg", "docker"]
-toolchain = "android-ndk"
+[deps.cpp]
+providers = ["vcpkg"]
 
-[matrix.desktop]
-platforms = ["linux-x64", "windows-x64", "macos-arm64"]
+[exec.linux-x64]
+provider = "host"
+
+[matrix.default]
+platforms = ["linux-x64"]
+
+[tasks.copy_web_assets]
+kind = "copy"
+from = ["web/dist/"]
+to = "out/www/"
+needs = ["web:build"]
+
+[tasks.gen_bindings]
+kind = "exec"
+script = "tools/gen_bindings.py"
+runtime = "python"
+inputs = ["idl/"]
+outputs = ["generated/"]
+needs = ["core:build"]
 ```
 
 Rules: TOML statically declares targets and environments; built-in matrix/template
 expansion with restricted interpolation; export `polyorch.schema.json`; dynamic discovery
-is adapter-probe JSON, cached and auditable; later optional Starlark extension stays out
-of core evaluation; `polyorch.lock` records exact resolved tool versions, graph, env
-summary, and artifact identity. Under Adjudication 4, no compiler flags, dependency
-versions, or test parameters may move into this file.
+is adapter-probe JSON, cached and auditable; v1/v2 have no embedded config scripting;
+`polyorch.lock` records orchestration resolution (adapter/provider versions, graph digest,
+native lock paths/digests, environment snapshot, artifact plan), not a second package
+lock. Under Adjudication 4, no compiler flags, dependency versions, or test parameters may
+move into this file. Exact schemas and task contracts are in [DESIGN.md](./DESIGN.md).
 
 ### 9.5 Adapters, providers, and extension architecture
 
@@ -655,32 +681,39 @@ The existing PolyOrch is not abandoned; it is superseded as the delivery form un
 Adjudication 3. The new implementation is built on a new branch with no compatibility
 layer.
 
-- **Phase 0: inventory and boundaries.** Confirm core invariants; record the CLI naming
-  ruling (`polyorch`); record license ruling (MIT OR Apache-2.0); define semver, tag,
-  changelog, checksums, and release workflow; correct factual snapshot (245 commits,
-  D1-D55, O4 closed) and historical claims (O2/O5).
-- **Phase 1: minimal control-plane MVP.** Rust CLI (`polyorch`); TOML workspace manifest
-  and JSON schema; workspace model, target graph, plan/doctor/list/describe JSON; built-in
-  Cargo, CMake, and custom-process adapters (CMake covers C/C++ discovery and compile
-  database); built-in Pixi environment provider; `polyorch.lock` and `--frozen`; prebuilt
-  Linux x64 binary release on GitHub Releases with SHA-256 checksums, version-pin file,
-  and wrapper; minimal provenance (source/dirty marker); representative consumer fixture.
-  Per Adjudications 5 and 8, first release targets Linux x64 only and Pixi only; other
-  languages, providers, platforms, plugin protocol, UI, cache, affected analysis, remote
-  execution, and SBOM wait.
-- **Phase 2: multi-language, multi-environment, plugin protocol.** External process
-  JSON-RPC 2.0 protocol with version negotiation/capability discovery/contract tests;
-  Docker execution provider; vcpkg and Conan dependency providers on the same built-in
-  extension architecture; Gradle/dotnet/pnpm/uv/xmake adapters; conda provider; artifact
-  inventory and provenance; VS Code/TUI prototype; cross-repo CI dual-track templates;
-  Linux/macOS/Windows CI matrix expansion (O6 hold: Windows out of v0.1).
-- **Phase 3: ecosystem and scale.** Optional Starlark extension; WASM light plugins;
-  cache, affected analysis, remote execution only on demand; offline mirrors, signing,
-  SBOM, provenance; plugin discovery only on demand; evaluate Bazel/Buck2 selectively at
-  scale, never wholesale replacement; keep consumer chains stable; migrate embedded CMake
-  consumers to "CLI + polyorch CMake adapter" only after the new core is proven. Note:
-  Adjudication 3 rejects a compatibility layer for the old CMake surface as a first-class
-  product; any adapter work is new-contract work, not legacy-compat glue.
+- **Phase 0: foundation and boundaries.** Confirm new branch/repository topology; add
+  MIT OR Apache-2.0 license files and workspace metadata; define semver, tag, changelog,
+  checksum, and release workflow; create Rust workspace skeleton and frozen draft JSON
+  schemas; correct historical claims (O2/O5) and stale status items (O4 closure).
+  Detailed tasks and acceptance are in [PLAN.md](./PLAN.md).
+- **Phase 1: minimal vertical slice (v0.1.0, Linux x64 + Pixi).** Rust CLI (`polyorch`);
+  TOML manifest/schema with connection facts only; target graph, plan/doctor/list/describe
+  JSON; built-in Cargo, CMake, and process adapters (CMake covers C/C++ discovery and
+  compile database); built-in Pixi environment provider; minimal task model (`native`
+  alias, `copy`, `exec` with command array or Python script, env-resolved runtime,
+  PEP 723/uv-locked script deps); `polyorch.lock` and `--frozen`; prebuilt Linux x64
+  binary on GitHub Releases with SHA-256 checksums, `.polyorch-version`, wrapper, and
+  first tag `v0.1.0`; minimal provenance (source/dirty marker, env snapshot, artifact
+  digests); representative fixture. Per Adjudications 5 and 8, first release targets
+  Linux x64 only and Pixi only; other languages, providers, platforms, plugin protocol,
+  UI, cache, affected analysis, remote execution, and SBOM wait.
+- **Phase 2: multi-language, multi-environment, external protocol, platforms.** External
+  process JSON-RPC 2.0 stdio protocol with version negotiation/capability discovery/
+  cancellation/event streams/contract fixtures; Docker/Podman execution provider; vcpkg
+  and Conan dependency providers on the same built-in extension architecture; conda
+  provider; artifact inventory/provenance expansion; VS Code/TUI thin clients and MCP API
+  adapter; cross-repo CI dual-track templates; signing/attestation and package channels;
+  Python/Node/dotnet/Gradle/Flutter/Colcon adapters prioritized by real fixtures; macOS/
+  Windows/Linux-arm64 CI matrix expansion only after verification (O6 hold: Windows out of
+  v0.1).
+- **Phase 3: ecosystem and scale (on real demand).** WASM light plugins; cache, affected
+  analysis, remote execution only on demand; offline mirrors, SBOM, release provenance;
+  plugin discovery only on demand; Starlark/Pkl/CUE evaluation only if backlog trigger
+  (no embedded scripting scheduled); evaluate Bazel/Buck2 selectively at scale, never
+  wholesale replacement; keep consumer chains stable; migrate remaining embedded-CMake
+  consumers to CLI-based workflow only after the new core is proven. Note: Adjudication 3
+  rejects a compatibility layer for the old CMake surface as a first-class product; any
+  adapter work is new-contract work, not legacy-compat glue.
 
 ## 12. Key Risks and Open Items
 
@@ -712,8 +745,10 @@ layer.
 - **Open timing question from Adjudication 9:** vcpkg/Conan/Docker are on the same
   built-in extension architecture; their delivery is v2 unless explicitly pulled into v1
   (which would reopen the Adjudications 5/8 scope).
-- **Repository drift noted:** `.agents/memorys/status.md` still lists O4 as open while
-  `history-archive.md:297-300` records O4 closed on 2026-11-04; cleanup tracked here.
+- **Starlark/scripting:** D58 defers Starlark to backlog as a candidate and keeps v1/v2
+  scripting-free; Python 3 is the default glue language and interpreters are env-provided,
+  never bundled. If repeated config-macro demand appears later, re-evaluate with a new
+  ruling (see [PLAN.md](./PLAN.md) open items).
 
 ## 13. Adjudication Record (2026-12-18, user-adjudicated one by one)
 
@@ -740,8 +775,8 @@ artifact-edge composition; orchestration-level lock semantics referencing native
 lockfile digests; platform/host capability rules; Colcon wrapped rather than reimplemented;
 Docker/Podman as execution provider plus separate container packaging target; TOML only
 declaring connection/orchestration facts with external script references for glue; v1
-with no embedded orchestration scripting, and v2 optional sandboxed Starlark only on a
-real repeated macro need. Details are in section 9.7.
+with no embedded orchestration scripting. Starlark was later moved to backlog and is not
+scheduled for v2 (D58). Details are in section 9.7.
 
 The user later selected **A** in the interpreter dependency option set and the plan was
 refined by D58: script interpreters are resolved by the Toolchain/EnvironmentProvider
@@ -780,6 +815,9 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 | D50 | Third-party dependency face: acquire, build verb, manifest identity, cache, providers, vcpkg/conan lanes |
 | D51 | Bootstrap tool injection contract; no PATH prepend; 0.9.2 |
 | D55 | Repo-audit adjudications (governance) |
+| D56 | Next-generation whitepaper adjudications: polyorch name, English docs, direct replacement, TOML boundary, MVP slice, JSON-RPC stdio, prebuilt release, Linux/Pixi, four extension faces, MIT OR Apache-2.0 |
+| D57 | Ecosystem integration model: four extension faces, coupled suites vs orthogonal providers, artifact edges, lock semantics, task extension model; xmake/xrepo lens only |
+| D58 | Script runtime policy: env-provider interpreters, no bundled runtime, Python default glue, Lua ecosystem-only, Starlark deferred to backlog |
 | ModuKit D64-D67 | PolyOrch as ModuKit orchestration layer; pixi/mise split; CMake root assembly; gitlink sole version authority; doctrine boundary |
 
 ### 14.1 Fast reference of session recommendations
@@ -788,8 +826,9 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 |---|---|
 | Position | Multi-language, multi-platform workspace orchestrator/control plane; does not replace native build systems |
 | Implementation language | Rust |
-| Primary config | TOML + deterministic matrix/template + JSON schema; optional Starlark later |
-| Dynamic extension | External adapter/provider process protocol; WASM later; no Lua/Python as primary config |
+| Primary config | TOML + deterministic matrix/template + JSON schema; v1/v2 no embedded config scripting; Starlark backlog candidate only (D58) |
+| Scripts | Python 3 default repo glue scripts, env-resolved interpreter (PEP 723/uv lock for deps); Lua only when project ecosystem already uses it; no bundled runtime |
+| Dynamic extension | Built-in Rust traits for four faces; external adapter/provider JSON-RPC process; WASM later; no Lua/Python as primary config |
 | Plugin architecture | Built-in Rust traits; external JSON-RPC 2.0 over stdio; no dynamic-library ABI plugin in v1 |
 | xmake/xrepo | Borrow DSL, rule/task/plugin, multi-package-manager integration; optional adapter/provider only |
 | Distribution | Prebuilt CLI binary + checksums/signature + GitHub Releases, then Pixi/conda/Homebrew/Scoop/Docker; cargo/npm/PyPI supplements |
@@ -802,9 +841,10 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 - PolyOrch `docs/whitepaper.md` (frozen v1.0 record)
 - PolyOrch `docs/architecture.md` (v0.1 baseline with D16 lens)
 - PolyOrch `docs/derived/{adapters,cli,environment,naming,competitive-analysis,outline}.md`
-- PolyOrch `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D55)
+- PolyOrch `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D58)
 - PolyOrch `.agents/memorys/status.md`
-- PolyOrch git log (245 commits at write-back, HEAD `539fc91`, 0.9.2)
+- PolyOrch git log (245 commits at the v0.3 whitepaper write-back, HEAD `539fc91`, 0.9.2; later doc commits follow)
+- [ARCHITECTURE.md](./ARCHITECTURE.md), [DESIGN.md](./DESIGN.md), [PLAN.md](./PLAN.md) (companion next-generation docs)
 - ModuKit `docs/reference/polyorch.md`, ModuKit decisions D64-D67 and history archive
 - 2026-12-15 to 2026-12-18 discussion records and live web references recorded in the
   adjudication walk
