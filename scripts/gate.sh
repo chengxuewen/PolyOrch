@@ -11,6 +11,8 @@
 # into .agents/skills).
 set -uo pipefail
 cd "$(dirname "$0")/.."
+CONV_ONLY=0
+if [ "${1:-}" = "--conventions-only" ]; then CONV_ONLY=1; fi
 rc=0
 runb64() {  # runb64 <label> <base64-of-script>
     local label="$1" b64="$2" script
@@ -161,15 +163,17 @@ runb64 "C6" \
 
 
 # ---- suites (three-tier discipline + standalone ctest dual path) ----
-run "suite: offline run.sh"     bash tests/run.sh
-if [ "${GATE_E2E:-1}" = "1" ]; then
-    run "suite: e2e run.sh"     env POLYORCH_TEST_E2E=1 bash tests/run.sh
-fi
-run "suite: matrix.sh"          bash tests/matrix.sh
-if [ "${GATE_CTEST:-1}" = "1" ]; then
-    run "suite: ctest standalone"   bash scripts/ctest.sh
+if [ "$CONV_ONLY" = "0" ]; then
+    run "suite: offline run.sh"     bash tests/run.sh
     if [ "${GATE_E2E:-1}" = "1" ]; then
-        run "suite: ctest e2e"      env POLYORCH_TEST_E2E=ON bash scripts/ctest.sh
+        run "suite: e2e run.sh"     env POLYORCH_TEST_E2E=1 bash tests/run.sh
+    fi
+    run "suite: matrix.sh"          bash tests/matrix.sh
+    if [ "${GATE_CTEST:-1}" = "1" ]; then
+        run "suite: ctest standalone"   bash scripts/ctest.sh
+        if [ "${GATE_E2E:-1}" = "1" ]; then
+            run "suite: ctest e2e"      env POLYORCH_TEST_E2E=ON bash scripts/ctest.sh
+        fi
     fi
 fi
 

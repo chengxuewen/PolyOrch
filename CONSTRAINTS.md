@@ -22,7 +22,8 @@ under `cmake/`, `tests/`, `examples/`; governance lives under `.agents/` and `sc
 <!-- BEGIN:check-legs -->
 gate-i18n, i18n-selftest, skill-lint, gate-agents, gate-mcp, numbering, context-budget,
 memory-digest, doc-links, check-promises, scripts-lint, generated-tracked, manifest,
-commit-shape, gate-selftest
+commit-shape, gate-selftest, rule-ref-lint, quotas, doc-recon, legacy-conventions,
+legacy-gate
 <!-- END:check-legs -->
 
 > Every leg reports tri-state `ok`/`skip`/`fail`; `bash scripts/check.sh --strict` makes a skip on

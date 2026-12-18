@@ -87,3 +87,12 @@ For a quick heuristic, look at correctness, engineering impact, security,
 consistency, and redundancy. For a durable review of one plan, decision, or
 conclusion, use the `expert-panel-review` skill instead of improvising a second
 panel engine here. See `.agents/skills/TRIGGERS.md` for the review boundary.
+
+## Role Roster and Quotas
+
+| Asset | Cap |
+|---|---|
+| role files | 6 |
+| MCP servers | 3 |
+| members per team | 4 |
+| skills | report-only |

@@ -130,22 +130,37 @@ def _triggers_owners(text):
     return owners
 
 
+MAX_DESC = 1024
+MAX_LINES = 800
+_AT_REF_RE = re.compile(r"@((?:\./)?[A-Za-z0-9_][A-Za-z0-9_./-]*\.(?:md|py|sh|json|toml|yaml|yml|cjs|mjs|js|ts|txt))")
+
+
 def _check(cfg):
     root = _skills_root(cfg)
     names = _skill_names(root)
     findings = 0
     for name in names:
-        fm = _frontmatter(os.path.join(root, name, "SKILL.md"))
-        for err in _strict_errors(ac.read_text(os.path.join(root, name, "SKILL.md"))):
+        skill_path = os.path.join(root, name, "SKILL.md")
+        text = ac.read_text(skill_path)
+        fm = _frontmatter(skill_path)
+        for err in _strict_errors(text):
             # A strict YAML reader (the host) drops the whole skill on these; PIT-11.
             print("%s: %s/SKILL.md %s" % (PREFIX, name, err)); findings += 1
         if not fm.get("name"):
             print("%s: %s/SKILL.md missing `name:`" % (PREFIX, name)); findings += 1
         elif fm["name"] != name:
             print("%s: %s/SKILL.md name mismatch (%s)" % (PREFIX, name, fm["name"])); findings += 1
-        if not fm.get("description"):
+        desc = fm.get("description", "")
+        if not desc:
             print("%s: %s/SKILL.md missing `description:`" % (PREFIX, name)); findings += 1
-        for ref in _slash_skill_refs(ac.read_text(os.path.join(root, name, "SKILL.md"))):
+        elif len(desc) > MAX_DESC:
+            print("%s: %s/SKILL.md description %d > %d chars" % (PREFIX, name, len(desc), MAX_DESC)); findings += 1
+        if len(text.splitlines()) > MAX_LINES:
+            print("%s: %s/SKILL.md is %d lines > %d" % (PREFIX, name, len(text.splitlines()), MAX_LINES)); findings += 1
+        for rel in _AT_REF_RE.findall(text):
+            if not os.path.exists(os.path.join(root, name, rel)):
+                print("%s: %s/SKILL.md dangling @reference `@%s`" % (PREFIX, name, rel)); findings += 1
+        for ref in _slash_skill_refs(text):
             if ref not in names and ref not in _SLASH_ALLOW:
                 print("%s: %s/SKILL.md references absent skill command `/%s`"
                       % (PREFIX, name, ref)); findings += 1

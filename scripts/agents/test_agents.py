@@ -268,6 +268,20 @@ class GeneratorTest(unittest.TestCase):
         self.assertNotIn("local-secret", self._read(".mcp.json"))
         self.assertNotIn("local-secret", self._read(".opencode/opencode.json"))
 
+    def test_deeper_skill_checks_are_red(self):
+        skill = os.path.join(self.tmp, ".agents", "skills", "skill-router", "SKILL.md")
+        with open(skill, encoding="utf-8") as fh:
+            original = fh.read()
+        broken = original + "\nSee @missing-asset.md for details.\n"
+        with open(skill, "w", encoding="utf-8") as fh:
+            fh.write(broken)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "dangling @ref must be red:\n" + out.stdout)
+        self.assertIn("dangling @reference", out.stdout)
+        with open(skill, "w", encoding="utf-8") as fh:
+            fh.write(original)
+        self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
+
     def test_manifest_and_gitignore_truthful(self):
         cfg = json.loads(self._read(".agents/agents/targets.json"))
         self.assertNotIn("hand_maintained_hubs", cfg)

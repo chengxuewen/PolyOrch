@@ -1,0 +1,9 @@
+# External historical provenance citations in .agents/rules.
+# These PIT numbers come from the pre-D1 external delivery memory documented in
+# edit-safety-details.md (see its provenance header); they are NOT local pitfalls ids.
+PIT-81
+PIT-84
+PIT-85
+PIT-88
+PIT-98
+PIT-120

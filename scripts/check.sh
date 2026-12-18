@@ -22,8 +22,15 @@ LEGS=(
   manifest
   commit-shape
   gate-selftest
+  rule-ref-lint
+  quotas
+  doc-recon
+  legacy-conventions
+  legacy-gate
 )
-OPTIONAL_LEGS=()
+OPTIONAL_LEGS=(
+  "legacy-gate|product suite prerequisites missing on this host|maintainer|install ninja, a C++ compiler, and cargo then rerun: bash scripts/gate.sh"
+)
 
 usage() {
   cat <<'EOF'
@@ -65,6 +72,17 @@ leg_commit_shape() {
   fi
 }
 
+leg_legacy_gate() {
+  local missing=""
+  command -v ninja >/dev/null 2>&1 || missing="$missing ninja"
+  { command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1; } || missing="$missing cxx"
+  { command -v cargo >/dev/null 2>&1 || [ -x "$HOME/.cargo/bin/cargo" ]; } || missing="$missing cargo"
+  if [ -n "$missing" ]; then
+    gate_skip "product suite prerequisites missing:$missing" "install the prerequisites and rerun: bash scripts/gate.sh"
+  fi
+  leg_run_cmd "legacy gate.sh full (conventions + suites)" bash scripts/gate.sh
+}
+
 run_leg() {
   local leg="$1"
   case "$leg" in
@@ -83,6 +101,11 @@ run_leg() {
     manifest) leg_run_cmd "manifest discipline" python3 scripts/agents/check-manifest.py ;;
     commit-shape) leg_commit_shape ;;
     gate-selftest) leg_run_cmd "gate protocol selftest" bash scripts/gate-selftest.sh ;;
+    rule-ref-lint) leg_run_cmd "rule reference lint" bash -c 'python3 scripts/agents/rule-ref-lint.py --self-test && python3 scripts/agents/rule-ref-lint.py' ;;
+    quotas) leg_run_cmd "role/team/MCP quotas" bash -c 'python3 scripts/agents/check-quotas.py --self-test && python3 scripts/agents/check-quotas.py' ;;
+    doc-recon) leg_run_cmd "doc stale-copy recon" bash scripts/gate-doc-recon.sh ;;
+    legacy-conventions) leg_run_cmd "legacy gate.sh C1-C6 conventions" bash scripts/gate.sh --conventions-only ;;
+    legacy-gate) leg_legacy_gate ;;
     *) gate_fail "unknown leg '$leg'" ;;
   esac
 }

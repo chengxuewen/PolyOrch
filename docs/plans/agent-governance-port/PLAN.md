@@ -557,8 +557,7 @@ Landed on `feat/agent-governance-port`:
   `superpowers` removed; policies/permissions/watcher/skills/references/commands/model aligned; LSP
   extended with clangd and CMake language server; internal gateway literal removed.
 
-Verified: `bash scripts/check.sh --strict` green 15/15; `python3 scripts/agents/test_agents.py` green
-14/14; `scripts/gate.sh` C1-C6 green; product suite baseline unchanged (`pass=84 fail=15 skip=50`,
+Verified: `bash scripts/check.sh --strict` green 19/19 required (`legacy-gate` optional skip: ninja/cxx/cargo absent); `python3 scripts/agents/test_agents.py` green 15/15; `rule-ref-lint`, `quotas`, `doc-recon` and `legacy-conventions` legs included; `scripts/gate.sh` C1-C6 green; product suite baseline unchanged (`pass=84 fail=15 skip=50`,
 environment-class baseline failures pre-existing). Pending host provisioning: `mcp setup` (node/npm
 absent on this host), `.agents/pixi.lock` resolution, and optional/deferred items listed in §9.
 

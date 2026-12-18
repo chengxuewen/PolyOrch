@@ -48,7 +48,7 @@ The agent-governance port P1-P3 governance core landed on `feat/agent-governance
 | CMake unit suite (baseline) | `bash tests/run.sh` | pass=84 fail=15 skip=50 on 2026-12-18 host baseline (environment-conditioned; recorded before the governance port) |
 | Full gate | `bash scripts/gate.sh` | C1-C6 + offline suite (run after changes) |
 | Governance plan | `docs/plans/agent-governance-port/PLAN.md` | tracked plan; adjudications R1-R3/R1-R8 recorded |
-| Governance gates | `bash scripts/check.sh --strict` | ok=15 skip=0 fail=0 (2026-12-18); `test_agents.py` 14/14; C1-C6 pass |
+| Governance gates | `bash scripts/check.sh --strict` | ok=19 skip=0 optional_skip=1 fail=0 (2026-12-18); `test_agents.py` 15/15; C1-C6 pass |
 | Historical verification records | `history-archive.md` | verbatim pre-2026-12-18 status log |
 
 ## Open Items
