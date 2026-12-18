@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """mcp_cli.py -- MCP registry lifecycle (status | pins | setup | sync | index).
 
-status   read-only: per pinned server, resolvability + canonical host entry. Always exit 0.
+status   read-only: per pinned server, resolvability, installed version, browser and
+         canonical host entry. Always exit 0.
 pins     print the pinned registry (scripts/agents/mcp-servers.json) verbatim.
 setup    npm servers -> project-local prefix (.npm-prefix, gitignored, no -g);
          pixi servers -> provision their own pixi environment. Idempotent: a server
-         already at its pin with a live bin/env is skipped. `--force` reinstalls.
+         already at its pin with a live bin/env/browser is reported as present and
+         skipped. `--force` reinstalls. Prints per-server actions and resolved state.
          A missing toolchain is a visible SKIP (exit 3), never a silent no-op.
 sync     alias of setup until an incremental cache exists.
 index    build the codegraph index; SKIP/3 when the bin is absent.
 
-npm and node live inside the pixi env (.pixi/envs/*/bin) and are NOT on the GUI-host
-PATH, so every npm/bin invocation prepends their dirs to PATH (R2/S2 toolchain rule).
+npm and node live inside the pixi env (.agents/.pixi/envs/*/bin) and are NOT on the
+GUI-host PATH, so every npm/bin invocation prepends their dirs to PATH (R2/S2 rule).
 """
 
 import glob
@@ -34,7 +36,10 @@ PREFIX = "[mcp]"
 
 # ---- resolution helpers ---------------------------------------------------
 def _npm():
-    for cand in sorted(glob.glob(os.path.join(ROOT, ".agents", ".pixi", "envs", "*", "bin", "npm")) + glob.glob(os.path.join(ROOT, ".pixi", "envs", "*", "bin", "npm")), reverse=True):
+    candidates = []
+    for base in (".agents/.pixi", ".pixi"):
+        candidates.extend(glob.glob(os.path.join(ROOT, base, "envs", "*", "bin", "npm")))
+    for cand in sorted(candidates, reverse=True):
         if os.access(cand, os.X_OK):
             return cand
     return shutil.which("npm") or ""
@@ -68,6 +73,17 @@ def _bin_path(binname):
     return p if os.access(p, os.X_OK) else ""
 
 
+def _rel(path):
+    if not path:
+        return "absent"
+    try:
+        if os.path.abspath(path).startswith(ROOT + os.sep):
+            return os.path.relpath(path, ROOT)
+    except Exception:
+        pass
+    return path
+
+
 # ---- install state --------------------------------------------------------
 def _load_state():
     try:
@@ -88,12 +104,29 @@ def _npm_installed(spec, state):
     return got == spec.get("version") and bool(_bin_path(spec.get("bin", "")))
 
 
-def _pixi_installed(spec):
+def _npm_pkg_version(pkg):
+    if not pkg:
+        return ""
+    p = os.path.join(NPX_PREFIX, "node_modules", *pkg.split("/"), "package.json")
+    try:
+        return json.load(open(p, encoding="utf-8")).get("version", "")
+    except (OSError, ValueError):
+        return ""
+
+
+def _pixi_env_dir(spec):
     env = spec.get("pixi_env", "")
     if not env:
-        return False
-    return any(os.path.isdir(os.path.join(ROOT, base, "envs", env))
-               for base in (".agents/.pixi", ".pixi"))
+        return ""
+    for base in (".agents/.pixi", ".pixi"):
+        d = os.path.join(ROOT, base, "envs", env)
+        if os.path.isdir(d):
+            return d
+    return ""
+
+
+def _pixi_installed(spec):
+    return bool(_pixi_env_dir(spec))
 
 
 def _browsers_dir():
@@ -109,12 +142,44 @@ def _browsers_dir():
     return os.path.join(home, ".cache", "ms-playwright")
 
 
-def _browser_present(browser):
-    prefix = {"chromium": "chromium-", "chromium-headless-shell": "chromium_headless_shell-"}.get(browser, browser + "-")
+def _browser_entries(browser):
+    prefix = {"chromium": "chromium-",
+              "chromium-headless-shell": "chromium_headless_shell-"}.get(browser, browser + "-")
     try:
-        return any(entry.startswith(prefix) for entry in os.listdir(_browsers_dir()))
+        return sorted(e for e in os.listdir(_browsers_dir()) if e.startswith(prefix))
     except OSError:
-        return False
+        return []
+
+
+def _browser_present(browser):
+    return bool(_browser_entries(browser))
+
+
+def _browser_version(browser, entry):
+    root = os.path.join(_browsers_dir(), entry)
+    for rel in ("chrome-linux64/chrome", "chrome-linux/chrome", "chrome-mac/Chromium.app/Contents/MacOS/Chromium"):
+        exe = os.path.join(root, rel)
+        if not os.access(exe, os.X_OK):
+            continue
+        try:
+            out = subprocess.run([exe, "--version"], capture_output=True, text=True,
+                                 timeout=5).stdout.strip()
+            if out:
+                return out
+        except Exception:
+            pass
+    return ""
+
+
+def _browser_detail(browser):
+    entries = _browser_entries(browser)
+    if not entries:
+        return "absent (run: mcp setup)"
+    entry = entries[-1]
+    ver = _browser_version(browser, entry)
+    return "%s present at %s%s" % (
+        entry, os.path.join(_browsers_dir(), entry),
+        (" (" + ver + ")") if ver else "")
 
 
 def _run_browser_install(cmd, npm, extra_env=None):
@@ -158,16 +223,19 @@ def _resolve(spec):
     if kind == "npm":
         binname = spec.get("bin", "")
         found = _bin_path(binname) or shutil.which(binname)
-        text = "npm %s@%s -> %s" % (spec.get("pkg", "?"), spec.get("version", "?"),
-                                    found or "not resolved (run: mcp setup)")
+        installed = _npm_pkg_version(spec.get("pkg", "")) or "not installed"
+        text = "pin npm %s@%s -> installed %s; bin %s" % (
+            spec.get("pkg", "?"), spec.get("version", "?"), installed,
+            _rel(found) if found else "not resolved (run: mcp setup)")
         if spec.get("browser"):
-            text += "; browser %s %s" % (spec["browser"],
-                                         "present" if _browser_present(spec["browser"]) else "absent (run: mcp setup)")
+            text += "; browser " + _browser_detail(spec["browser"])
         return text
     if kind == "pixi":
         env = spec.get("pixi_env", "-")
-        state = "installed" if _pixi_installed(spec) else "env absent (run: mcp setup)"
-        return "pixi env %s task %s -> %s" % (env, spec.get("task", "-"), state)
+        env_dir = _pixi_env_dir(spec)
+        state = ("installed at %s" % _rel(env_dir)) if env_dir else "env absent (run: mcp setup)"
+        return "pin pixi env %s task %s -> %s (version %s)" % (
+            env, spec.get("task", "-"), state, spec.get("version", "?"))
     return kind
 
 
@@ -177,7 +245,8 @@ def cmd_status():
     except OSError:
         print("%s: registry missing (%s)" % (PREFIX, os.path.relpath(REGISTRY, ROOT)))
         return 0
-    print("%s npm: %s" % (PREFIX, _npm() or "absent (provision the pixi env, or install node)"))
+    print("%s registry: %s (%d server(s))" % (PREFIX, _rel(REGISTRY), len(registry)))
+    print("%s toolchain: npm=%s; pixi=%s" % (PREFIX, _rel(_npm()), _rel(_pixi())))
     for name, spec in registry.items():
         print("%s %-16s %s" % (PREFIX, name, _resolve(spec)))
     if os.path.exists(AGENTS_MCP):
@@ -200,63 +269,141 @@ def cmd_setup(argv):
     forced = "--force" in argv
     registry = json.load(open(REGISTRY, encoding="utf-8"))
     state = _load_state()
-    rc = 0
-
     npm = _npm()
-    npm_specs = [(n, s) for n, s in registry.items() if s.get("kind") == "npm"]
-    if npm_specs and not npm:
-        print("%s: SKIP npm setup -- npm absent (provision the pixi env, or install node)"
-              % PREFIX, file=sys.stderr)
-        rc = SKIP_RC
-    elif npm:
-        os.makedirs(NPX_PREFIX, exist_ok=True)
-        for name, spec in npm_specs:
+    pixi = _pixi()
+    rc = 0
+    ready = 0
+    changed = 0
+    present = 0
+    failed = 0
+    unavailable = 0
+
+    print("%s setup: registry=%s mode=%s" % (
+        PREFIX, _rel(REGISTRY), "force-reinstall" if forced else "idempotent"), flush=True)
+    print("%s toolchain: npm=%s; pixi=%s" % (PREFIX, _rel(npm), _rel(pixi)), flush=True)
+
+    for name, spec in registry.items():
+        kind = spec.get("kind", "?")
+        if kind == "npm":
+            if not npm:
+                print("%s %-16s SKIP npm absent (provision the pixi env, or install node)"
+                      % (PREFIX, name), file=sys.stderr)
+                unavailable += 1
+                rc = max(rc, SKIP_RC)
+                continue
+            os.makedirs(NPX_PREFIX, exist_ok=True)
             pkg, ver, binname = spec.get("pkg", ""), spec.get("version", ""), spec.get("bin", "")
             installed = _npm_installed(spec, state)
             browser = spec.get("browser")
             browser_ok = (not browser) or _browser_present(browser)
+            did_change = False
+
             if not forced and installed and browser_ok:
-                print("%s: %s@%s already installed (%s)" % (PREFIX, pkg, ver, name)); continue
+                print("%s %-16s already at pin %s@%s (%s)%s"
+                      % (PREFIX, name, pkg, ver, _rel(_bin_path(binname)),
+                         "; browser " + _browser_detail(browser) if browser else ""))
+                present += 1
+                ready += 1
+                continue
+
             if forced or not installed:
-                print("%s: installing %s@%s (%s)" % (PREFIX, pkg, ver, name))
+                verb = "reinstalling" if forced and installed else "installing"
+                print("%s %-16s %s %s@%s ..." % (PREFIX, name, verb, pkg, ver), flush=True)
                 r = _npm_run(npm, ["install", "--prefix", NPX_PREFIX, "%s@%s" % (pkg, ver)], cwd=HERE)
                 if r.returncode != 0:
-                    rc = max(rc, r.returncode); continue
+                    print("%s %-16s FAILED installing %s@%s (rc=%d)"
+                          % (PREFIX, name, pkg, ver, r.returncode), file=sys.stderr)
+                    failed += 1
+                    rc = max(rc, r.returncode)
+                    continue
                 state.setdefault(pkg, {})["version"] = ver
                 state[pkg]["bin"] = _bin_path(binname)
                 _save_state(state)
+                did_change = True
+
             if browser and not browser_ok:
-                print("%s: installing Playwright browser %s (%s)" % (PREFIX, browser, name))
+                print("%s %-16s installing Playwright browser %s ..." % (PREFIX, name, browser), flush=True)
                 brc = _install_playwright_browser(npm, binname)
                 if brc != 0:
-                    rc = max(rc, brc); continue
+                    print("%s %-16s FAILED installing Playwright browser %s (rc=%d)"
+                          % (PREFIX, name, browser, brc), file=sys.stderr)
+                    failed += 1
+                    rc = max(rc, brc)
+                    continue
                 state.setdefault(pkg, {})["browser"] = browser
                 state[pkg]["browser_install"] = _browsers_dir()
                 _save_state(state)
+                did_change = True
                 if not _browser_present(browser):
-                    print("%s: Playwright browser %s still absent after install" % (PREFIX, browser), file=sys.stderr)
+                    print("%s %-16s FAILED: Playwright browser %s still absent after install"
+                          % (PREFIX, name, browser), file=sys.stderr)
+                    failed += 1
                     rc = max(rc, SKIP_RC)
+                    continue
 
-    pixi = _pixi()
-    pixi_specs = [(n, s) for n, s in registry.items() if s.get("kind") == "pixi"]
-    if pixi_specs and not pixi:
-        print("%s: SKIP pixi setup -- pixi absent (install pixi, then: mcp setup)" % PREFIX, file=sys.stderr)
-        rc = max(rc, SKIP_RC)
-    elif pixi:
-        for name, spec in pixi_specs:
+            resolved_ver = _npm_pkg_version(pkg) or state.get(pkg, {}).get("version", ver)
+            print("%s %-16s resolved %s@%s (bin: %s)%s"
+                  % (PREFIX, name, pkg, resolved_ver, _rel(_bin_path(binname)),
+                     "; browser " + _browser_detail(browser) if browser else ""))
+            ready += 1
+            if did_change:
+                changed += 1
+            else:
+                present += 1
+
+        elif kind == "pixi":
+            if not pixi:
+                print("%s %-16s SKIP pixi absent (install pixi, then: mcp setup)"
+                      % (PREFIX, name), file=sys.stderr)
+                unavailable += 1
+                rc = max(rc, SKIP_RC)
+                continue
             env = spec.get("pixi_env", "")
             if not env:
+                print("%s %-16s SKIP no pixi_env in registry" % (PREFIX, name), file=sys.stderr)
+                unavailable += 1
                 continue
-            if not forced and _pixi_installed(spec):
-                print("%s: pixi env %s already installed (%s)" % (PREFIX, env, name)); continue
-            print("%s: provisioning pixi env %s (%s)" % (PREFIX, env, name))
-            r = subprocess.run([pixi, "install", "-e", env, "--manifest-path",
-                                PIXI_MANIFEST], cwd=ROOT)
-            rc = max(rc, r.returncode)
+            env_dir = _pixi_env_dir(spec)
+            if not forced and env_dir:
+                print("%s %-16s already at pin pixi env %s (%s; task %s)"
+                      % (PREFIX, name, env, _rel(env_dir), spec.get("task", "-")))
+                present += 1
+                ready += 1
+                continue
+            verb = "reinstalling" if forced and env_dir else "installing"
+            print("%s %-16s %s pixi env '%s' ..." % (PREFIX, name, verb, env), flush=True)
+            r = subprocess.run([pixi, "install", "-e", env, "--manifest-path", PIXI_MANIFEST],
+                               cwd=ROOT)
+            if r.returncode != 0:
+                print("%s %-16s FAILED installing pixi env %s (rc=%d)"
+                      % (PREFIX, name, env, r.returncode), file=sys.stderr)
+                failed += 1
+                rc = max(rc, r.returncode)
+                continue
+            env_dir = _pixi_env_dir(spec)
+            if not env_dir:
+                print("%s %-16s FAILED: pixi env %s absent after install"
+                      % (PREFIX, name, env), file=sys.stderr)
+                failed += 1
+                rc = max(rc, SKIP_RC)
+                continue
+            print("%s %-16s resolved pixi env %s (%s; task %s)"
+                  % (PREFIX, name, env, _rel(env_dir), spec.get("task", "-")))
+            ready += 1
+            changed += 1
+        else:
+            print("%s %-16s SKIP unsupported kind %r" % (PREFIX, name, kind), file=sys.stderr)
+            unavailable += 1
+            rc = max(rc, SKIP_RC)
 
+    total = len(registry)
+    action = "complete" if rc == 0 and failed == 0 and unavailable == 0 else "incomplete"
+    print("%s setup %s: %d/%d server(s) ready (%d installed/updated, %d already present, "
+          "%d failed, %d unavailable)"
+          % (PREFIX, action, ready, total, changed, present, failed, unavailable))
     if rc == 0:
-        print("%s: add %s to PATH to run the installed servers"
-              % (PREFIX, os.path.join(NPX_PREFIX, "node_modules", ".bin")))
+        print("%s PATH hint: %s" % (PREFIX, _rel(os.path.join(NPX_PREFIX, "node_modules", ".bin"))))
+        print("%s verify: ./polyorch.sh mcp status && ./polyorch.sh check mcp-probe" % PREFIX)
     return rc
 
 
@@ -276,6 +423,9 @@ def cmd_index():
 
 
 def main(argv):
+    if len(argv) > 1 and argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
     cmd = argv[1] if len(argv) > 1 else "status"
     rest = argv[2:]
     if cmd == "status":
