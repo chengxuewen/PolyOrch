@@ -1,38 +1,29 @@
 # Common Patterns
 
-## Skeleton Projects
+## Skeleton projects
 
-When implementing new functionality:
-1. Search for battle-tested skeleton projects
-2. Use parallel agents to evaluate options:
-   - Security assessment
-   - Extensibility analysis
-   - Relevance scoring
-   - Implementation planning
-3. Clone best match as foundation
-4. Iterate within proven structure
+When implementing new functionality, search for battle-tested skeletons first, then evaluate
+candidates in parallel across four axes: security assessment, extensibility analysis, relevance
+scoring, implementation planning. Adopt the best match, iterate within its structure.
 
-## Design Patterns
+## Design patterns
 
-### Repository Pattern
+- **Repository pattern** -- encapsulate data access behind a consistent interface with the standard
+  operations (findAll, findById, create, update, delete); concrete implementations handle the storage
+  (database, API, file), business logic depends on the abstract interface, and mock-based testing
+  becomes trivial.
+- **API response envelope** -- consistent shape: a success/status indicator, a data payload
+  (nullable on error), an error message (nullable on success), and pagination metadata
+  (total, page, limit).
 
-Encapsulate data access behind a consistent interface:
-- Define standard operations: findAll, findById, create, update, delete
-- Concrete implementations handle storage details (database, API, file, etc.)
-- Business logic depends on the abstract interface, not the storage mechanism
-- Enables easy swapping of data sources and simplifies testing with mocks
+## Rust idioms (see rust/patterns.md for depth)
 
-### API Response Format
+- Errors: `thiserror` for libraries, `anyhow` for applications.
+- Borrow over clone; `&str` over `String`, `&[T]` over `Vec<T>` at call boundaries.
 
-Use a consistent envelope for all API responses:
-- Include a success/status indicator
-- Include the data payload (nullable on error)
-- Include an error message field (nullable on success)
-- Include metadata for paginated responses (total, page, limit)
-
-## Runnable Check
+## Executable checks
 
 ```bash
-# Verify: no oversized files
-find crates/ -name "*.rs" -exec wc -l {} + | awk "$1>800{print}"
+# Verify: no oversized source files
+find crates/ -name "*.rs" -exec wc -l {} + 2>/dev/null | awk '$1>800{print}'
 ```

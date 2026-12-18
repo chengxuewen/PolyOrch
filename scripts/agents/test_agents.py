@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Behavior tests for the agent generator layer (scripts/agents).
+
+Covers the silent-regression surfaces a repo-audit flagged (F3) and D236/E0-4:
+  1. drift cycle: hand-edit a generated file/region -> check red -> sync repairs -> green
+  2. idempotence: a second sync writes nothing (all generated outputs byte-identical)
+  3. guard: refusing to write is impossible to force from normal use, proven via
+     guard_canonical() returning True inside .agents/ and False outside
+  4. MCP full-object rewrite: an injected ghost server -> check red -> sync removes -> green
+  5. strict frontmatter (PIT-11) and absent /skill references are red
+  6. full generation: fresh clone check without sync; drift in every generated surface or
+     in .agents sources is red before sync; missing outputs/generators fail; local
+     overlays are ignored; staged/pre-commit check is read-only and validates the index
+
+Isolation: the generator derives ROOT from __file__, so each test builds a temp root
+with copies of scripts/agents + scripts/check.sh + .agents + .opencode + generated root
+files and runs the real CLIs there. No production code is modified. Runs under stdlib
+unittest, zero deps.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SRC_AGENTS = os.path.join(REPO, "scripts", "agents")
+
+GENERATED = ["AGENTS.md", "CONSTRAINTS.md", "SKILL.md", ".mcp.json",
+             ".opencode/opencode.json"]
+
+
+def _copy_tree(src, dst):
+    if os.path.isdir(dst):
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("__pycache__", ".npm-prefix"))
+
+
+class GeneratorTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="opendiads-gen-")
+        os.makedirs(os.path.join(self.tmp, "scripts"))
+        _copy_tree(SRC_AGENTS, os.path.join(self.tmp, "scripts", "agents"))
+        for rel in ("scripts/check.sh",
+                    "scripts/context-budget-check.py", "scripts/decisions_archive.py"):
+            src = os.path.join(REPO, rel)
+            dst = os.path.join(self.tmp, rel)
+            shutil.copy2(src, dst)
+        _copy_tree(os.path.join(REPO, "scripts", "lib"),
+                   os.path.join(self.tmp, "scripts", "lib"))
+        _copy_tree(os.path.join(REPO, "scripts", "hooks"),
+                   os.path.join(self.tmp, "scripts", "hooks"))
+        _copy_tree(os.path.join(REPO, ".agents"), os.path.join(self.tmp, ".agents"))
+        _copy_tree(os.path.join(REPO, ".opencode"), os.path.join(self.tmp, ".opencode"))
+        for rel in GENERATED + [".gitignore"]:
+            shutil.copy2(os.path.join(REPO, rel), os.path.join(self.tmp, rel))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _cli(self, *args, **kw):
+        return subprocess.run(
+            [sys.executable, os.path.join(self.tmp, "scripts", "agents", "agents-cli.py"), *args],
+            cwd=self.tmp, capture_output=True, text=True, **kw)
+
+    def _git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=t@example.com",
+                               *args], cwd=self.tmp, capture_output=True, text=True)
+
+    def _opencode(self):
+        return os.path.join(self.tmp, ".opencode", "opencode.json")
+
+    def _path(self, rel):
+        return os.path.join(self.tmp, rel)
+
+    def _read(self, rel):
+        with open(self._path(rel), encoding="utf-8") as fh:
+            return fh.read()
+
+    def _write(self, rel, text):
+        with open(self._path(rel), "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def _snapshot(self):
+        return {rel: self._read(rel) for rel in GENERATED}
+
+    # 1. fresh clone + drift cycle ----------------------------------------
+    def test_fresh_clone_check_without_sync(self):
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 0, "fresh clone must check green:\n" + out.stdout)
+        self.assertIn("AGENTS regions, CONSTRAINTS.md, SKILL.md ok", out.stdout)
+
+    def test_drift_then_sync_repairs(self):
+        # baseline: green on the copied tree (no sync ran)
+        self.assertEqual(self._cli("check").returncode, 0, "baseline must be clean")
+        # hand-edit a generated field -> drift
+        with open(self._opencode()) as fh:
+            doc = json.load(fh)
+        doc["mcp"]["ghost-drift"] = {"type": "local", "enabled": True, "command": ["true"]}
+        with open(self._opencode(), "w") as fh:
+            json.dump(doc, fh, indent=2)
+        self.assertEqual(self._cli("check").returncode, 1, "drift must be red")
+        # sync repairs
+        self.assertEqual(self._cli("sync").returncode, 0)
+        self.assertEqual(self._cli("check").returncode, 0, "sync must repair to green")
+        with open(self._opencode()) as fh:
+            self.assertNotIn("ghost-drift", json.load(fh)["mcp"])
+
+    def test_planted_drift_in_each_generated_surface_is_red(self):
+        digest = self._read("AGENTS.md")
+        m = re.search(r"- (D[0-9]+): latest decision", digest)
+        self.assertIsNotNone(m, "digest latest-D anchor missing")
+        cur = m.group(1)
+        prev = "D%d" % (int(cur[1:]) - 1)
+        cases = [
+            ("AGENTS.md", "| `skill-router` |", "| `skill-router` | drifted |", "AGENTS.md skills directory"),
+            ("AGENTS.md", "- %s: latest decision" % cur, "- %s: latest decision" % prev, "AGENTS.md memory digest"),
+            ("CONSTRAINTS.md", "gate-i18n,", "gate-i18n-drift,", "CONSTRAINTS.md drift"),
+            ("SKILL.md", "| `skill-router` |", "| `skill-router` | drifted |", "SKILL.md drift"),
+            (".mcp.json", '"local-codegraph": {', '"local-ghost": {', ".mcp.json drift"),
+            (".opencode/opencode.json", '"local-codegraph": {', '"ghost-server": {"type": "local", "enabled": true, "command": ["true"]}, "local-codegraph": {', "opencode mcp{} drift"),
+        ]
+        for rel, find, replace, expect in cases:
+            with self.subTest(rel=rel, expect=expect):
+                original = self._read(rel)
+                self.assertEqual(original.count(find), 1, "fixture anchor must be unique")
+                self._write(rel, original.replace(find, replace, 1))
+                out = self._cli("check")
+                self.assertEqual(out.returncode, 1, "planted drift must be red:\n" + out.stdout)
+                self.assertIn(expect, out.stdout)
+                self.assertEqual(self._cli("sync").returncode, 0)
+                self.assertEqual(self._cli("check").returncode, 0, "sync must repair")
+                self._write(rel, original)
+
+    def test_source_drift_fails_before_sync(self):
+        skill = ".agents/skills/skill-router/SKILL.md"
+        original = self._read(skill)
+        broken = original.replace('description: "', 'description: "Drift test. ', 1)
+        self.assertNotEqual(broken, original)
+        self._write(skill, broken)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "source drift must be red before sync:\n" + out.stdout)
+        self.assertIn("AGENTS.md skills directory stale", out.stdout)
+        self.assertIn("SKILL.md drift", out.stdout)
+        self.assertEqual(self._cli("sync").returncode, 0)
+        self.assertEqual(self._cli("check").returncode, 0)
+        self._write(skill, original)
+
+    # 2. idempotence -------------------------------------------------------
+    def test_sync_is_idempotent(self):
+        before = self._snapshot()
+        self.assertEqual(self._cli("sync").returncode, 0)
+        after = self._snapshot()
+        self.assertEqual(before, after, "sync on a fresh clone must not change outputs")
+        self.assertEqual(self._cli("sync").returncode, 0)
+        self.assertEqual(after, self._snapshot(), "second sync must not change any file")
+        self.assertEqual(self._cli("check").returncode, 0)
+
+    # 3. guard -------------------------------------------------------------
+    def test_guard_flags_canonical_tree(self):
+        sys.path.insert(0, os.path.join(self.tmp, "scripts", "agents"))
+        try:
+            import agent_common as ac
+        finally:
+            sys.path.pop(0)
+        self.assertTrue(ac.guard_canonical(os.path.join(self.tmp, ".agents", "mcp.json")),
+                        "a write inside .agents/ must be guarded")
+        self.assertTrue(ac.guard_canonical(os.path.join(self.tmp, ".agents")),
+                        "the canonical root itself is guarded")
+        self.assertFalse(ac.guard_canonical(os.path.join(self.tmp, ".opencode", "opencode.json")),
+                         "a host layer is not canonical")
+
+    # 4. MCP full-object rewrite ------------------------------------------
+    def test_ghost_server_removed_by_rewrite(self):
+        self.assertEqual(self._cli("check").returncode, 0)
+        with open(self._opencode()) as fh:
+            doc = json.load(fh)
+        doc["mcp"]["ghost-server"] = {"type": "local", "enabled": True, "command": ["true"]}
+        with open(self._opencode(), "w") as fh:
+            json.dump(doc, fh, indent=2)
+        self.assertEqual(self._cli("check").returncode, 1, "ghost server must be red")
+        self._cli("sync")
+        with open(self._opencode()) as fh:
+            mcp = json.load(fh)["mcp"]
+        self.assertNotIn("ghost-server", mcp, "full rewrite must drop the ghost")
+        self.assertEqual(self._cli("check").returncode, 0)
+        # websearch allowlist survives, disabled
+        self.assertEqual(mcp.get("websearch", {}).get("enabled"), False)
+
+    # 5. strict frontmatter (PIT-11) --------------------------------------
+    # A strict YAML reader (the host) drops a skill whose double-quoted value carries an
+    # invalid escape; the lenient regex used to pass it, so the gate was green while the
+    # host silently skipped the skill.
+    def test_invalid_escape_in_frontmatter_is_red(self):
+        skill = os.path.join(self.tmp, ".agents", "skills", "skill-router", "SKILL.md")
+        with open(skill, encoding="utf-8") as fh:
+            original = fh.read()
+        # A backslash before an ordinary letter is an invalid YAML double-quoted escape --
+        # the shape that shipped in PIT-11 (a Windows-style separator inside a trigger phrase).
+        # Escapes like \b or \n are valid, so the letter must be one YAML does not define.
+        broken = original.replace('description: "', 'description: "a \\q path ', 1)
+        self.assertNotEqual(broken, original, "fixture must have changed the file")
+        with open(skill, "w", encoding="utf-8") as fh:
+            fh.write(broken)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "invalid escape must be red:\n" + out.stdout)
+        self.assertIn("invalid escape", out.stdout)
+        with open(skill, "w", encoding="utf-8") as fh:
+            fh.write(original)
+        self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
+
+    # 6. absent /skill command reference --------------------------------
+    def test_absent_skill_command_is_red(self):
+        skill = os.path.join(self.tmp, ".agents", "skills", "skill-router", "SKILL.md")
+        with open(skill, encoding="utf-8") as fh:
+            original = fh.read()
+        broken = original.replace("| **Implementation** |", "| **Ghost** | \"x\" | `/ghost-skill` |\n| **Implementation** |", 1)
+        self.assertNotEqual(broken, original, "fixture must have changed the file")
+        with open(skill, "w", encoding="utf-8") as fh:
+            fh.write(broken)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "absent skill command must be red:\n" + out.stdout)
+        self.assertIn("references absent skill command `/ghost-skill`", out.stdout)
+        with open(skill, "w", encoding="utf-8") as fh:
+            fh.write(original)
+        self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
+
+    # 7. missing outputs and missing generators ---------------------------
+    def test_missing_generated_output_is_red(self):
+        for rel in GENERATED:
+            with self.subTest(rel=rel):
+                original = self._read(rel)
+                os.remove(self._path(rel))
+                out = self._cli("check")
+                self.assertEqual(out.returncode, 1, "missing %s must be red" % rel)
+                self._write(rel, original)
+                self.assertEqual(self._cli("check").returncode, 0)
+
+    def test_missing_delegate_generator_is_red(self):
+        for name in ("mcp-links.py", "skills-links.py", "hubs-links.py"):
+            with self.subTest(name=name):
+                path = os.path.join(self.tmp, "scripts", "agents", name)
+                os.rename(path, path + ".off")
+                try:
+                    out = self._cli("check")
+                    self.assertEqual(out.returncode, 1, "missing %s must fail" % name)
+                    self.assertIn("missing required delegate script", out.stdout)
+                finally:
+                    os.rename(path + ".off", path)
+                self.assertEqual(self._cli("check").returncode, 0)
+
+    # 8. local overlay is ignored ----------------------------------------
+    def test_local_overlay_is_ignored(self):
+        before = self._snapshot()
+        self._write(".agents/mcp.local.json", json.dumps({
+            "mcpServers": {
+                "local-secret": {"command": "secret-tool", "args": ["--token", "s3cr3t"]}
+            }
+        }, indent=2))
+        self.assertEqual(self._cli("check").returncode, 0, "overlay must not affect check")
+        self.assertEqual(self._cli("sync").returncode, 0)
+        self.assertEqual(before, self._snapshot(), "overlay must not affect generated base")
+        self.assertNotIn("local-secret", self._read(".mcp.json"))
+        self.assertNotIn("local-secret", self._read(".opencode/opencode.json"))
+
+    def test_manifest_and_gitignore_truthful(self):
+        cfg = json.loads(self._read(".agents/agents/targets.json"))
+        self.assertNotIn("hand_maintained_hubs", cfg)
+        self.assertIn(".mcp.json", cfg["generated_files"])
+        self.assertIn("AGENTS.md", cfg["generated_regions"])
+        self.assertIn(".opencode/opencode.json", cfg["generated_regions"])
+        gi = self._read(".gitignore")
+        self.assertNotIn("\n/.mcp.json\n", "\n" + gi)
+        self.assertIn(".agents/mcp.local.json", gi)
+
+    # 9. pre-commit checks index without rewriting worktree --------------
+    def test_precommit_is_read_only_and_checks_index(self):
+        self.assertEqual(self._git("init", "-q").returncode, 0)
+        self.assertEqual(self._git("add", "-A").returncode, 0)
+        staged = self._cli("check", "--staged")
+        self.assertEqual(staged.returncode, 0, "clean index must pass:\n" + staged.stdout)
+        hook = subprocess.run(["sh", os.path.join(self.tmp, "scripts", "hooks", "pre-commit")],
+                              cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual(hook.returncode, 0, "clean tree pre-commit must pass:\n" + hook.stdout)
+        # stage a hand-edit in a generated file: hook must fail and must not rewrite worktree
+        original = self._read("CONSTRAINTS.md")
+        broken = original.replace("gate-i18n,", "gate-i18n-edit,", 1)
+        self.assertNotEqual(broken, original)
+        self._write("CONSTRAINTS.md", broken)
+        self.assertEqual(self._git("add", "CONSTRAINTS.md").returncode, 0)
+        staged = self._cli("check", "--staged")
+        self.assertEqual(staged.returncode, 1, "staged drift must be red:\n" + staged.stdout)
+        hook = subprocess.run(["sh", os.path.join(self.tmp, "scripts", "hooks", "pre-commit")],
+                              cwd=self.tmp, capture_output=True, text=True)
+        self.assertNotEqual(hook.returncode, 0, "staged drift must fail pre-commit")
+        self.assertEqual(self._read("CONSTRAINTS.md"), broken,
+                         "pre-commit must not rewrite the worktree")
+        status = self._git("status", "--short", "--", "CONSTRAINTS.md").stdout
+        self.assertTrue(status.strip(), "drifted CONSTRAINTS.md must remain changed in index")
+        self.assertIn("CONSTRAINTS.md", status)
+        # staging the synced output restores green
+        self._write("CONSTRAINTS.md", original)
+        self.assertEqual(self._git("add", "CONSTRAINTS.md").returncode, 0)
+        self.assertEqual(self._cli("check", "--staged").returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

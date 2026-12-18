@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# check.sh -- local tri-state gate registry; `--list` is the single leg census.
+# Every leg reports ok/skip/fail via scripts/lib/gate-protocol.sh; strict turns required skip red.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+source scripts/lib/gate-protocol.sh
+source scripts/lib/gate-runner.sh
+
+LEGS=(
+  gate-i18n
+  i18n-selftest
+  skill-lint
+  gate-agents
+  gate-mcp
+  numbering
+  context-budget
+  memory-digest
+  doc-links
+  check-promises
+  scripts-lint
+  generated-tracked
+  manifest
+  commit-shape
+  gate-selftest
+)
+OPTIONAL_LEGS=()
+
+usage() {
+  cat <<'EOF'
+usage: bash scripts/check.sh [--strict] [--list] [leg...]
+  --strict   require the full registry; a skip on a required leg is fail
+  --list     print the single leg census
+  leg...     partial local run of named legs
+env:
+  POLYORCH_GATE_REPORT_DIR=<dir>   write results.tsv, summary.txt, per-leg logs
+  POLYORCH_COMMIT_RANGE=<A..B>     commit-shape range checked instead of HEAD
+  POLYORCH_GATE_VERBOSE=1          show logs for passing legs
+EOF
+}
+
+leg_run_cmd() {
+  local desc="$1"; shift
+  local out rc
+  out="$("$@" 2>&1)"; rc=$?
+  [ -n "$out" ] && printf '%s\n' "$out"
+  if [ "$rc" -eq 0 ]; then gate_ok "$desc"; else gate_fail "$desc failed (exit $rc)"; fi
+}
+
+leg_commit_shape() {
+  local range="${POLYORCH_COMMIT_RANGE:-}" commits=() c
+  if [ -n "$range" ]; then
+    mapfile -t commits < <(git rev-list "$range" 2>/dev/null)
+    if [ "${#commits[@]}" -le 0 ]; then gate_fail "commit range '$range' resolved to no commits"; fi
+    for c in "${commits[@]}"; do
+      if ! git log -1 --format=%B "$c" | bash scripts/check-commit-shape.sh >/dev/null 2>&1; then
+        gate_fail "commit $c violates commit shape (C9)"
+      fi
+    done
+    gate_ok "${#commits[@]} commits checked"
+  else
+    if ! git log -1 --format=%B | bash scripts/check-commit-shape.sh >/dev/null 2>&1; then
+      gate_fail "HEAD commit violates commit shape (C9)"
+    fi
+    gate_ok "HEAD checked"
+  fi
+}
+
+run_leg() {
+  local leg="$1"
+  case "$leg" in
+    gate-i18n) leg_run_cmd "C4 i18n check" bash scripts/gate-i18n.sh ;;
+    i18n-selftest) leg_run_cmd "i18n self-test" bash scripts/gate-i18n.sh --self-test ;;
+    skill-lint) leg_run_cmd "skills activation check" python3 scripts/agents/skills-links.py check ;;
+    gate-agents) leg_run_cmd "agent layer checks" bash -c 'python3 scripts/agents/agents-cli.py check && python3 scripts/agents/agent-lint.py && python3 scripts/agents/test_agents.py' ;;
+    gate-mcp) leg_run_cmd "MCP server/rule lock" python3 scripts/agents/gate-mcp.py ;;
+    numbering) leg_run_cmd "memory numbering" bash scripts/check-numbering.sh ;;
+    context-budget) leg_run_cmd "context budget" bash scripts/gate-context-budget.sh ;;
+    memory-digest) leg_run_cmd "memory digest" bash scripts/gate-memory-digest.sh ;;
+    doc-links) leg_run_cmd "docs links" bash -c 'python3 scripts/check-docs-links.py --self-test && python3 scripts/check-docs-links.py' ;;
+    check-promises) leg_run_cmd "doc promises" bash -c 'python3 scripts/check-promises.py --self-test && python3 scripts/check-promises.py' ;;
+    scripts-lint) leg_run_cmd "scripts lint" python3 scripts/scripts_lint.py ;;
+    generated-tracked) leg_run_cmd "generated tracked" python3 scripts/agents/check-generated-tracked.py ;;
+    manifest) leg_run_cmd "manifest discipline" python3 scripts/agents/check-manifest.py ;;
+    commit-shape) leg_commit_shape ;;
+    gate-selftest) leg_run_cmd "gate protocol selftest" bash scripts/gate-selftest.sh ;;
+    *) gate_fail "unknown leg '$leg'" ;;
+  esac
+}
+
+run_current_leg() { run_leg "$GATE_LEG"; }
+
+strict=0; list_mode=0; legs=()
+for arg in "$@"; do
+  case "$arg" in
+    --list) list_mode=1 ;;
+    --strict) strict=1 ;;
+    -h|--help) usage; exit 0 ;;
+    --*) echo "check.sh: unknown option '$arg'" >&2; exit 2 ;;
+    *) legs+=("$arg") ;;
+  esac
+done
+case "${CI:-0}" in 1|true|TRUE|yes) strict=1 ;; esac
+if [ "$list_mode" = "1" ]; then printf '%s\n' "${LEGS[@]}"; exit 0; fi
+if [ "$strict" = "1" ] && [ "${#legs[@]}" -gt 0 ]; then
+  echo "check.sh: --strict requires the full registry (no subset)" >&2; exit 2
+fi
+if [ "${#legs[@]}" -eq 0 ]; then legs=("${LEGS[@]}"); fi
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/polyorch-check.XXXXXX")" || exit 2
+trap 'rm -rf "$WORKDIR"' EXIT
+REPORT_DIR="${POLYORCH_GATE_REPORT_DIR:-}"
+if [ -n "$REPORT_DIR" ]; then
+  mkdir -p "$REPORT_DIR" || exit 2
+  RESULTS_FILE="$REPORT_DIR/results.tsv"
+else
+  RESULTS_FILE="$WORKDIR/results.tsv"
+fi
+gate_runner_init "$strict" "$RESULTS_FILE" "$WORKDIR" "$REPORT_DIR"
+for leg in "${legs[@]}"; do
+  meta=""; req=required
+  for e in "${OPTIONAL_LEGS[@]}"; do
+    if [ "${e%%|*}" = "$leg" ]; then req=optional; meta="${e#*|}"; fi
+  done
+  gate_runner_run_leg "$leg" "$req" "$meta" run_current_leg
+done
+if [ -n "$REPORT_DIR" ]; then
+  gate_runner_summary | tee "$REPORT_DIR/summary.txt"; rc=${PIPESTATUS[0]}
+else
+  gate_runner_summary; rc=$?
+fi
+exit "$rc"

@@ -48,7 +48,7 @@
 | "be careful later" | Write concrete check commands into the rule file |
 | Record without prevention | Every pitfall must map to one runnable rule |
 | Rule says "be careful when editing" | Write `grep -c '{' file && grep -c '}' file` |
-| Wait for user reminder before recording | Record as soon as found (C9), don't wait for user to point it out |
+| Wait for user reminder before recording | Record as soon as found (standing trigger table), don't wait |
 
 ## Capture Checklist (ask yourself on every trigger)
 
@@ -70,9 +70,22 @@
 - **Root cause**: [root cause analysis]
 - **Solution**: [correct approach]
 - **Verification**: [check command]
+- **Forbidden**: [the recurrence this entry exists to block]
 ```
 
 ## Prevention Escalation (high-cost/frequent lessons)
 
 - Repeats ≥2 times or takes >3 rounds to locate → add CI gate or pre-commit hook
 - Low frequency/low cost → only record to pitfalls.md
+
+## Conflict & supersedes (append-only iron rule)
+
+When a new lesson contradicts an existing entry, do NOT edit or delete the old one. Append the new
+lesson WITH a supersedes note naming the superseded entry (file + id) and one line on why it no
+longer holds. The old entry stays verbatim for history.
+
+## Archive exception (the one sanctioned way to shrink a memory file)
+
+Append-only forbids EDITS and DELETIONS, not moving a whole block of stale entries into a sibling
+`<file>-archived.md`. Four conditions: copy first then remove; leave a pointer (line 4 of the live
+file names the archive); never rewrite the moved text; never archive current-state material.

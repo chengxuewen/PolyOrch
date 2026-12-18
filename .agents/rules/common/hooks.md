@@ -1,37 +1,32 @@
-# Hooks System
+# Hooks
 
-## Hook Types
+## Hook types (host lifecycle)
 
-- **PreToolUse**: Before tool execution (validation, parameter modification)
-- **PostToolUse**: After tool execution (auto-format, checks)
-- **Stop**: When session ends (final verification)
+- **PreToolUse** -- before tool execution (validation, parameter modification)
+- **PostToolUse** -- after tool execution (auto-format, checks)
+- **Stop** -- when session ends (final verification)
 
-## Auto-Accept Permissions
+## Auto-accept permissions
 
-Use with caution:
-- Enable for trusted, well-defined plans
-- Disable for exploratory work
-- Never use dangerously-skip-permissions flag
-- Configure `allowedTools` in `~/.claude.json` instead
+Use with caution: enable for trusted, well-defined plans; disable for exploratory work. Never use a
+dangerously-skip-permissions flag. Configure tool-permission rules in the host's own config
+(`.opencode/opencode.json`).
 
-## TodoWrite Best Practices
+## TodoWrite best practices
 
-Use TodoWrite tool to:
-- Track progress on multi-step tasks
-- Verify understanding of instructions
-- Enable real-time steering
-- Show granular implementation steps
+Use a todo list to track multi-step tasks, verify understanding, enable real-time steering, and show
+granular steps. A good list reveals out-of-order steps, missing items, extra unnecessary items, wrong
+granularity, or a misread requirement.
 
-Todo list reveals:
-- Out of order steps
-- Missing items
-- Extra unnecessary items
-- Wrong granularity
-- Misinterpreted requirements
+## Git hooks (this repo)
 
-## Runnable Check
+- `scripts/hooks/pre-commit` -- runs `agents-cli.py check --staged` against the staged index
+  (read-only: never rewrites the worktree); never `--no-verify` a config change.
+- `scripts/hooks/commit-msg` -- enforces the commit shape (C3).
+- Install with `scripts/install-hooks.sh` (copies into `.git/hooks`; never `hooksPath`).
+
+## Executable checks
 
 ```bash
-# Verify: hooks config is valid
-cat .opencode/opencode.json | python3 -m json.tool > /dev/null && echo "config valid"
+python3 -m json.tool .opencode/opencode.json > /dev/null && echo "config valid"
 ```

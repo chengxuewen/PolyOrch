@@ -132,3 +132,8 @@ CMakeFiles/
 
 # SDD scratch workspaces (git-ignored)
 .superpowers/
+.agents/mcp.local.json
+.agents/tmp/
+scripts/agents/.npm-prefix/
+/.opencode/agents/
+.agents/.pixi/

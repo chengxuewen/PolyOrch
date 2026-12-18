@@ -1,0 +1,5 @@
+#!/bin/sh
+# commit-msg -- enforce the commit shape (C3) on the message file passed as $1.
+set -e
+[ -n "${1:-}" ] || exit 0
+bash scripts/check-commit-shape.sh < "$1"

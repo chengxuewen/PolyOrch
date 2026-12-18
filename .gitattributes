@@ -1,0 +1,16 @@
+# .gitattributes -- line-ending and diff policy.
+* text=auto
+*.sh    text eol=lf
+*.py    text eol=lf
+*.md    text eol=lf
+*.json  text eol=lf
+*.yml   text eol=lf
+*.rs    text eol=lf
+*.c     text eol=lf
+*.h     text eol=lf
+*.png   binary
+*.jpg   binary
+*.tar.gz -text -diff
+*.zip   -text -diff
+Cargo.lock -diff
+pixi.lock  -diff

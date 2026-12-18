@@ -1,66 +1,37 @@
 # Testing Requirements
 
-## Minimum Test Coverage: 80%
+## Test surfaces
 
-Test Types (ALL required):
-1. **Unit Tests** - Individual functions, utilities, components
-2. **Integration Tests** - API endpoints, database operations
-3. **E2E Tests** - Critical user flows (framework chosen per language)
+PolyOrch tests are `cmake -P` case scripts under `tests/cases/`, driven by `tests/run.sh` and
+registered through `scripts/ctest.sh`. Examples may have their own test suites.
 
-## Test-Driven Development
+| Level | Command | Notes |
+|---|---|---|
+| Offline suite | `bash tests/run.sh` | Case capability gates use `# requires: <cap>`; contract skips are explicit |
+| CTest | `bash scripts/ctest.sh` | Offline registration by default; `POLYORCH_TEST_E2E=ON` adds e2e cases |
+| Full gate | `bash scripts/gate.sh` | C1-C6 conventions plus the offline suite |
+| Governance gates | `bash scripts/check.sh --strict` | Tri-state registry; required skips are failures |
 
-MANDATORY workflow:
-1. Write test first (RED)
-2. Run test - it should FAIL
-3. Write minimal implementation (GREEN)
-4. Run test - it should PASS
-5. Refactor (IMPROVE)
-6. Verify coverage (80%+)
+## TDD workflow
 
-## Troubleshooting Test Failures
+1. Write the failing case/assert first (RED).
+2. Run the narrowest case and confirm it fails for the intended reason.
+3. Implement the minimal change (GREEN).
+4. Run the affected case and then the full suite.
+5. Refactor, then verify the gate chain stays green.
 
-1. Use **tdd-guide** agent
-2. Check test isolation
-3. Verify mocks are correct
-4. Fix implementation, not tests (unless tests are wrong)
+## Metric integrity and zero-count assertions
 
-## Agent Support
+Any metric an agent reports (pass totals, warning counts, timing) is re-computed from the
+orchestrator's own output before it moves a gate. Make the definition of the metric part of the
+claim.
 
-- **tdd-guide** - Use PROACTIVELY for new features, enforces write-tests-first
+Before reporting any "0 warnings / 0 errors / 0 matches" result, prove the target path was actually
+exercised with a positive control (`grep -c '<marker>' > 0` or a seeded defect that must be caught)
+in the same transcript. A bare zero count is not verification.
 
-## Test Structure (AAA Pattern)
+## Troubleshooting
 
-Prefer Arrange-Act-Assert structure for tests:
-
-```typescript
-test('calculates similarity correctly', () => {
-  // Arrange
-  const vector1 = [1, 0, 0]
-  const vector2 = [0, 1, 0]
-
-  // Act
-  const similarity = calculateCosineSimilarity(vector1, vector2)
-
-  // Assert
-  expect(similarity).toBe(0)
-})
-```
-
-### Test Naming
-
-Use descriptive names that explain the behavior under test:
-
-```typescript
-test('returns empty array when no markets match query', () => {})
-test('throws error when API key is missing', () => {})
-test('falls back to substring search when Redis is unavailable', () => {})
-```
-
-## Runnable Check
-
-```bash
-# Verify: tests pass
-cargo test --workspace
-# Verify: coverage
-cargo tarpaulin --workspace 2>/dev/null || echo "tarpaulin not installed"
-```
+1. Use the `test-driven-development` / `debugging-and-error-recovery` skills.
+2. Check test isolation and fixture setup before changing the implementation.
+3. Fix the cause, not the test, unless the test's expectation is wrong.

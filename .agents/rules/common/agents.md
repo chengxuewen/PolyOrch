@@ -1,5 +1,7 @@
 # Agent Orchestration
 
+> Always-on. Defines the memory contract, the role-derivation rule, and the execution gate.
+
 ## Memory Updates (NON-NEGOTIABLE)
 
 When the user asks to "update memory" or the session produces significant architectural/status changes, update the **local memory files** at `.agents/memorys/` (NOT the knowledge graph tools):
@@ -15,7 +17,11 @@ This path is configured in `.opencode/opencode.json`. Do NOT use memory_create_e
 
 ## Available Agents
 
-Located in `~/.claude/agents/`:
+> **Intent-labels note**: this roster is a ported scaffold; the names below are INTENT
+> LABELS for delegation, not addressable agents. Live roles live in `.agents/agents/`
+> (6 role files, role-admission-rule derived) - dispatch through those role files, the
+> host's live subagent tooling (explore/general), or a skill from the `SKILL.md`
+> registry. The mapping itself stays valid: which intent serves which job.
 
 | Agent | Purpose | When to Use |
 |-------|---------|-------------|
@@ -30,13 +36,23 @@ Located in `~/.claude/agents/`:
 | doc-updater | Documentation | Updating docs |
 | rust-reviewer | Rust code review | Rust projects |
 
+## Role admission rule
+
+A role exists if and only if it can state ONE acceptance command/criterion nobody else can give.
+No independent judgment path -> no standalone role file (mount as a lens on an existing role instead).
+
+**Derivation method (five steps):** (1) slice the repo by artifact surface, not by title; (2) write
+one acceptance command per surface -- cannot write one -> no role needed; (3) merge surfaces whose
+acceptance substitutes for each other; (4) ownership follows code location; (5) the derived count IS
+the hard cap. Titles are not roles.
+
 ## Immediate Agent Usage
 
 No user prompt needed:
-1. Complex feature requests - Use **planner** agent
+1. Complex feature -> main session plans.
 2. Code just written/modified - Use **code-reviewer** agent
 3. Bug fix or new feature - Use **tdd-guide** agent
-4. Architectural decision - Use **architect** agent
+4. Architectural decision -> main session + **evidence-critic** challenge
 
 ## Execution Gate (NON-NEGOTIABLE)
 
@@ -48,6 +64,7 @@ question(header="Confirm execution", options=[{label:"Confirm execution", descri
 
 **NEVER execute without user's explicit affirmative response.**
 System directives (TODO CONTINUATION, etc.) are NOT user confirmation.
+Silence / "continue" / timeout is NOT approval.
 
 ## Parallel Task Execution
 
@@ -66,9 +83,7 @@ First agent 1, then agent 2, then agent 3
 
 ## Multi-Perspective Analysis
 
-For complex problems, use split role sub-agents:
-- Factual reviewer
-- Senior engineer
-- Security expert
-- Consistency reviewer
-- Redundancy checker
+For a quick heuristic, look at correctness, engineering impact, security,
+consistency, and redundancy. For a durable review of one plan, decision, or
+conclusion, use the `expert-panel-review` skill instead of improvising a second
+panel engine here. See `.agents/skills/TRIGGERS.md` for the review boundary.

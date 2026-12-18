@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  governance-gates:
+    runs-on: ubuntu-latest
+    env:
+      POLYORCH_GATE_REPORT_DIR: gate-artifacts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: strict governance gate
+        env:
+          CI: "1"
+        run: bash scripts/check.sh --strict
+      - name: upload gate artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gate-artifacts
+          path: gate-artifacts/
+          if-no-files-found: warn

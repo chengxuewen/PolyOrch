@@ -10,7 +10,7 @@ PolyOrch integrates LLMs through two independent paths:
 | Provider | Integration | Characteristics |
 |--------|----------|------|
 | **DeepSeek official** | Direct API (`api.deepseek.com`) | Low latency, high stability, officially controlled model versions |
-| **New API gateway** | Alias proxy (`192.168.100.47:3000`) | Multi-provider aggregation, automatic fallback, dynamic model switching |
+| **New API gateway** | Alias proxy (`the configured gateway endpoint`) | Multi-provider aggregation, automatic fallback, dynamic model switching |
 
 The New API gateway internally aggregates providers such as DeepSeek / Qwen / Kimi / Doubao / GLM / MiniMax,
 enabling per-provider multi-model fallback. Changing the alias mapping on the gateway side switches models globally with zero project config changes.

@@ -77,3 +77,21 @@ When creating PRs:
 3. Draft comprehensive PR summary
 4. Include test plan with TODOs
 5. Push with `-u` flag if new branch
+
+## Execution discipline for improvement batches
+
+Ported from a mature donor project's review discipline; these rules govern HOW a plan is executed:
+
+1. **Weakest-executor plan standard:** prefer an existing gate, then a script, then a rule, then a
+   new process -- never reach for a heavier institution first.
+2. **Reconcile-before-start:** before touching anything, check the live repo state, which gates
+   cover the touched surface, the previous audit findings, and whether the plan is already stale.
+3. **Bounded send-back:** a reviewer may approve, send back at most twice with concrete findings,
+   or block and demand a plan revision; round 3 is a plan defect, not a review round.
+
+## Ignore-rule locality
+
+Runtime artifacts are ignored where they are produced: a subdirectory that generates lockfiles,
+caches, or harness output carries its own local `.gitignore`; the root `.gitignore` keeps only
+anchored entries and territory declarations. An unanchored pattern in the root can swallow
+same-named tracked files anywhere in the tree.

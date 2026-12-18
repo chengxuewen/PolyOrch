@@ -22,13 +22,13 @@ Read the user message and classify as:
 | Category | Keywords | Default Recommendation |
 |------|--------|---------|
 | **Implementation** | "add" / "implement" / "create" / "modify" | `/think-before-act` + `/test-driven-development` |
-| **Fix** | "fix" / "bug" / "error" / "not working" | `/systematic-debugging` |
-| **Refactor** | "refactor" / "optimize" / "simplify" / "clean up" | `/think-before-act` + `/remove-ai-slops` |
+| **Fix** | "fix" / "bug" / "error" / "not working" | `/debugging-and-error-recovery` |
+| **Refactor** | "refactor" / "optimize" / "simplify" / "clean up" | `/think-before-act` + `/ai-slop-cleanup` |
 | **Design** | "design" / "architecture" / "approach" / "how to" | `/brainstorming` + `/openspec-propose` |
-| **Test** | "test" / "E2E" / "coverage" | `/test-driven-development` + `/playwright` |
+| **Test** | "test" / "E2E" / "coverage" | `/test-driven-development` + `/browser-testing` |
 | **Adjudication** | "裁决逐项过" / "一个个来" / "decide between options" / "walk the options" | `/adjudication-walkthrough` |
 | **Docs** | "docs" / "README" / "documentation" | `/doc-audit` |
-| **Security** | "security" / "permissions" / "auth" | `/security-review` |
+| **Security** | "security" / "permissions" / "auth" | `/security-hardening` |
 | **Exploration** | "research" / "compare" / "what options" | `/ecosystem-scan` + librarian agent |
 | **Ambiguous** | No clear keywords | Propose 2-3 possible directions, let user choose |
 
@@ -45,7 +45,7 @@ Before recommending, check current state:
 
 **Single skill scenario** (clear intent):
 ```
-Recommendation: /systematic-debugging
+Recommendation: /debugging-and-error-recovery
 Rationale: 2 consecutive fix commits suggest systematic root cause diagnosis is needed first
 ```
 
@@ -61,7 +61,7 @@ Rationale: non-trivial multi-module change, test coverage needed
 ```
 Intent unclear, possible directions:
 1. If implementing new feature → /think-before-act + /test-driven-development
-2. If fixing a bug → /systematic-debugging
+2. If fixing a bug → /debugging-and-error-recovery
 3. If refactoring → /think-before-act
 What specifically would you like to do?
 ```

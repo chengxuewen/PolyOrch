@@ -198,3 +198,34 @@ if grep -rilE '[Vv]isia[E]ngine' docs/ .agents/ AGENTS.md README.md README_zh.md
   echo "FAIL: cross-project name leaked into a formal document"; exit 1
 else echo "PASS"; fi
 ```
+## C7: "Never hand-edit a generated layer; edit the source, then re-sync"
+
+`.agents/` is the single source for generated host layers: `AGENTS.md` marked regions
+(`agents-skills`, `agents-memory`), `CONSTRAINTS.md`, `SKILL.md`, `.mcp.json`, and
+`.opencode/opencode.json` `mcp{}`. Edit `.agents/`, then sync; check works on fresh trees without sync.
+
+```bash
+python3 scripts/agents/agents-cli.py check
+# repair: python3 scripts/agents/agents-cli.py sync && python3 scripts/agents/agents-cli.py check
+```
+
+## C8: "Resident context and memory stay inside hard budgets"
+
+Always-on instructions <= 64 KiB; `status.md` < 8,000 B; `AGENTS.md` <= 16 KiB; decision chunks
+verbatim with generated index; docs caps and generated `docs/CONTEXT-BUDGET.md` stay fresh.
+
+```bash
+python3 scripts/context-budget-check.py
+bash scripts/gate-context-budget.sh
+# repair inventory/chunks: python3 scripts/context-budget-check.py --write
+```
+
+## C9: "Commit shape for new commits"
+
+New commits use `type(scope): lowercase imperative`, <=72 chars, no trailing period; body lines
+are bullets/continuations <=72 chars. Existing history is not rewritten; hooks check new messages
+and CI checks only the new range.
+
+```bash
+printf 'feat(governance): add gate registry\n' | bash scripts/check-commit-shape.sh
+```

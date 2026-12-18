@@ -135,3 +135,63 @@ python3 -m json.tool .opencode/opencode.json > /dev/null && echo "config valid"
   Separately, 58 `xmake-*` / `xrepo-*` skills are a vendored third-party set pinned to an upstream
   commit — see `docs/reference/xmake-skills/XMAKE-ATTRIBUTION.md`. They are not part of the port,
   and since 2026-10-08 (D31) they are not loader-active either: reference corpus only.
+
+<!-- BEGIN:agents-skills -->
+## SKILL DIRECTORY (45 skills; triggers in .agents/skills/TRIGGERS.md)
+
+| Skill | Purpose |
+|---|---|
+| `adjudication-walkthrough` | One-at-a-time adjudication protocol. |
+| `ai-slop-cleanup` | Remove AI-generated noise from this repo's code and docs: comments that restate the cod... |
+| `api-interface-design` | Contract-first interface design for polyglot projects: Rust trait boundaries, the C ABI... |
+| `book-to-skill` | Converts books and documents (PDF, EPUB, DOCX, HTML, Markdown, plain text, RTF, MOBI/AZ... |
+| `brainstorming` | Socratic pre-build exploration: find out what the partner actually wants, and why, befo... |
+| `browser-testing` | Browser-side verification workflow using Playwright MCP: boot the page, check console e... |
+| `ci-cd-automation` | Generic CI/CD pipeline management: Docker compose services, GitHub Actions gates (fmt/c... |
+| `code-review-and-quality` | Code review and quality for this engine: five-axis review, severity labels (Nit/Optiona... |
+| `code-simplification` | Reduce complexity in CMake, shell, Python and Rust/TS helper code. |
+| `constraint-driven-development` | Constraint-driven development for this engine: one quality-gate source of truth (CONSTR... |
+| `context-engineering` | Route language-specific rules to the right code in a multi-language workspace. |
+| `debugging-and-error-recovery` | Systematic debugging and error recovery for this engine: reproduce, localize, narrow (b... |
+| `decision-lenses` | Three lenses are ALWAYS ON whenever options are presented for a choice: community/mains... |
+| `deprecation-and-migration` | Deprecate and migrate safely in this repo: mark the old surface, publish a migration pa... |
+| `doc-audit` | Audit this repository's documentation and agent system for self-consistency: decision l... |
+| `documentation-and-adrs` | Record architecture decisions and keep docs consistent in this repo: D-series entries i... |
+| `ecosystem-scan` | Audit the .agents/ system and scan the community ecosystem for adoptable skills/rules/MCP. |
+| `executing-plans` | Execute an implementation plan inline, task by task, in the current session: ledgered r... |
+| `expert-panel-review` | Run a bounded multi-role review of one plan, decision, or conclusion. |
+| `incremental-implementation` | Thin vertical slice methodology — implement→test→verify→commit per slice, each leaving... |
+| `lesson-review` | Batch session review: systematically extract lessons learned and write them to project... |
+| `mechanism-porting` | Execute a user-ruled adoption of an external mechanism: verify the source, extract the... |
+| `observability-and-instrumentation` | Add useful diagnostics to PolyOrch helpers and scripts: clear STATUS/error messages, st... |
+| `openspec-apply-change` | Implement tasks from an OpenSpec change. |
+| `openspec-archive-change` | Archive a completed change in the experimental workflow. |
+| `openspec-explore` | Enter explore mode — a thinking partner for exploring ideas, investigating problems, an... |
+| `openspec-propose` | Propose a new change with structured artifacts (proposal, design, tasks). |
+| `openspec-sync-specs` | Sync delta specs from a change to main specs. |
+| `openspec-verify` | Verify that a PolyOrch change proposal was implemented correctly. |
+| `parallel-subagent-delivery` | Dispatch a multi-task plan to subagents: one fresh implementer per task, a spec-and-qua... |
+| `plan-brief` | Compress one plan document into a browsable brief: status card, condensed ruling ledger... |
+| `repo-audit` | Whole-repo 10-domain engineering audit + six-asset governance inventory (2D) + incremen... |
+| `repo-triage` | Layer triage for an ambiguous task in PolyOrch: map the ask to cmake helpers, tests, ex... |
+| `reuse-first` | Borrow before build: prove the existing supplier face (a script verb, crate, helper, co... |
+| `rust-engineering` | Rust engineering workflow for PolyOrch Rust helpers and examples: fmt/clippy/test gates... |
+| `rust-patterns` | Idiomatic Rust patterns, ownership, error handling, traits, concurrency, and best pract... |
+| `rust-testing` | Rust testing patterns including unit tests, integration tests, async testing, property-... |
+| `security-hardening` | Security audit and hardening: OWASP Top 10 checks, hardcoded secrets/ports/URLs scan (m... |
+| `shipping-and-launch` | Release and launch checklist for this engine: full ci green (gate count lives in script... |
+| `skill-authoring` | Add, revise, or retire a project skill in .agents/skills: frontmatter, registry row, ho... |
+| `skill-router` | Analyze user intent and output a recommended skill list. |
+| `source-driven-development` | Ground every external dependency decision in official docs. |
+| `test-driven-development` | Red-green-refactor for this engine: write the failing test first, make it pass minimall... |
+| `think-before-act` | Meta-constraint: investigate before acting, present options for user approval, do not a... |
+| `writing-plans` | Write implementation plans a fresh engineer could execute without seeing the codebase o... |
+<!-- END:agents-skills -->
+
+<!-- BEGIN:agents-memory -->
+## MEMORY DIGEST (generated summary; full text on demand)
+
+- D52: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 56 D entries (D1-D52); 1 verbatim chunks (D1-D51) + active tail D52-D52; full history via `.agents/memorys/decisions/INDEX.md`.
+- Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
+<!-- END:agents-memory -->
