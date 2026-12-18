@@ -171,5 +171,5 @@ See skill: `rust-patterns` for comprehensive patterns including ownership, trait
 
 ```bash
 # Verify: no oversized functions
-grep -rn "fn " --include="*.rs" crates/ | grep -v test | wc -l
+grep -rn "fn " --include="*.rs" examples tests | grep -v test | wc -l
 ```

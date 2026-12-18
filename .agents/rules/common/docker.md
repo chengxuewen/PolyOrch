@@ -14,8 +14,8 @@
 
 - Keep both native and pixi/npm fallback paths documented; never make one toolchain manager the
   only way to build.
-- Persist package-manager caches across container rebuilds (Rust cargo registry/git, npm cache,
-  pixi cache) or use a bake-stage image.
+- Persist package-manager caches across container rebuilds (pixi, npm, cargo registries) or use a
+  bake-stage image.
 
 ## Proxy and local-network pitfalls
 

@@ -44,6 +44,9 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$MANIFEST" ]; then
   MANIFEST="$(dirname "$SCRIPT_DIR")/pixi.toml"
+  if [ ! -f "$MANIFEST" ] && [ -f "$(dirname "$SCRIPT_DIR")/.agents/pixi.toml" ]; then
+    MANIFEST="$(dirname "$SCRIPT_DIR")/.agents/pixi.toml"
+  fi
 fi
 if [ ! -f "$MANIFEST" ]; then
   echo "ERROR: manifest not found: $MANIFEST" >&2

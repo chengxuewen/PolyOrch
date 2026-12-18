@@ -41,7 +41,7 @@ docs/          规格说明 —— 从 docs/README.md 开始
   modules/           内部实现参考
   reference/         外部来源的 12 个相关项目画像
 cmake/         交付物本体 —— 9 个 CMake helper 模块（pixi / rust / node / python 面 + 共享 .vscode 调试 + 选项/平台支持）
-tests/         94 个 `cmake -P` 用例：run.sh 驱动、CTest 注册、生成器矩阵
+tests/         `tests/cases/` 下的 `cmake -P` 用例：run.sh 驱动、CTest 注册、生成器矩阵
 examples/      pixi / rust / node / python 示例 —— 融合进宿主图或独立构建
 .agents/
   rules/         恒常约束

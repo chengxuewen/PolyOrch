@@ -28,17 +28,17 @@ Before marking code complete:
 
 - [ ] Code is readable and well-named
 - [ ] Functions &lt;50 lines: verify with `wc -L` on changed files
-- [ ] Files &lt;800 lines: verify with `wc -l` on changed files
+- [ ] Files &lt;800 lines: verify with `wc -l` on changed files (documented deliberate exceptions like `cmake/PolyOrchPixiHelpers.cmake` excepted)
 - [ ] No deep nesting (&gt;4 levels): check indent depth in diff
-- [ ] Errors handled explicitly: `grep -c 'unwrap()'` must be 0 in changed .rs
-- [ ] No hardcoded secrets: run `scripts/scan-hardcode.sh` or `/security-hardening`
-- [ ] No dbg!/console.log: `grep -r 'dbg!(' crates/` must return 0
-- [ ] Tests exist: `cargo test --workspace`
-- [ ] Coverage &gt;=80%: `cargo tarpaulin --workspace`
+- [ ] Errors handled explicitly: CMake `FATAL_ERROR`/status contract and shell exit codes honored; no silent failures
+- [ ] No hardcoded secrets: use the check in `.agents/rules/common/security.md` or `security-hardening`
+- [ ] No debug leftovers: review the diff for stray `message(STATUS ...)` / `console.log` / `dbg!`
+- [ ] Regression coverage exists: affected `tests/cases/t-*.cmake` case runs and `bash tests/run.sh` is green
+- [ ] Gate chain confirmed: `bash scripts/check.sh --strict` (and `bash scripts/gate.sh` for product changes)
 
 ## Security Review Triggers
 
-**STOP and use security-reviewer agent when:**
+**STOP and use the `security-hardening` skill + `code-reviewer`/`evidence-critic` roles when:**
 
 - Authentication or authorization code
 - User input handling
@@ -61,14 +61,12 @@ Before marking code complete:
 
 Use these agents for code review:
 
-| Agent | Purpose |
+| Role / skill | Purpose |
 |-------|---------|
-| **code-reviewer** | General code quality, patterns, best practices |
-| **security-reviewer** | Security vulnerabilities, OWASP Top 10 |
-| **typescript-reviewer** | TypeScript/JavaScript specific issues |
-| **python-reviewer** | Python specific issues |
-| **go-reviewer** | Go specific issues |
-| **rust-reviewer** | Rust specific issues |
+| **code-reviewer** (`.agents/agents/code-reviewer.md`) | General code quality, patterns, best practices (five-axis verdict) |
+| **evidence-critic** (`.agents/agents/evidence-critic.md`) | Evidence and claim challenge |
+| **security-hardening** skill | Security vulnerabilities, OWASP Top 10, secret scanning |
+| **cmake-surface** / **build-ci** roles | Surface-specific review mounts when applicable |
 
 ## Review Workflow
 
@@ -76,9 +74,9 @@ Use these agents for code review:
 1. Run git diff to understand changes
 2. Check security checklist first
 3. Review code quality checklist
-4. Run relevant tests
-5. Verify coverage >= 80%
-6. Use appropriate agent for detailed review
+4. Run relevant tests (`bash tests/run.sh`, affected `tests/cases/t-*.cmake`)
+5. Confirm the governance gate (`bash scripts/check.sh --strict`)
+6. Use the appropriate role/skill for detailed review
 ```
 
 ## Common Issues to Catch
@@ -120,5 +118,5 @@ This rule works with:
 
 - [testing.md](testing.md) - Test coverage requirements
 - [security.md](security.md) - Security checklist
-- [git-workflow.md](git-workflow.md) - Commit standards
+- [development-workflow.md](development-workflow.md) - Workflow and commit shape (C9)
 - [agents.md](agents.md) - Agent delegation

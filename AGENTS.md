@@ -172,7 +172,7 @@ python3 -m json.tool .opencode/opencode.json > /dev/null && echo "config valid"
 | `openspec-verify` | Verify that a PolyOrch change proposal was implemented correctly. |
 | `parallel-subagent-delivery` | Dispatch a multi-task plan to subagents: one fresh implementer per task, a spec-and-qua... |
 | `plan-brief` | Compress one plan document into a browsable brief: status card, condensed ruling ledger... |
-| `repo-audit` | Whole-repo 10-domain engineering audit + six-asset governance inventory (2D) + incremen... |
+| `repo-audit` | Whole-repo 10-domain engineering audit + eight-asset governance inventory (2D) + increm... |
 | `repo-triage` | Layer triage for an ambiguous task in PolyOrch: map the ask to cmake helpers, tests, ex... |
 | `reuse-first` | Borrow before build: prove the existing supplier face (a script verb, crate, helper, co... |
 | `rust-engineering` | Rust engineering workflow for PolyOrch Rust helpers and examples: fmt/clippy/test gates... |
@@ -191,7 +191,7 @@ python3 -m json.tool .opencode/opencode.json > /dev/null && echo "config valid"
 <!-- BEGIN:agents-memory -->
 ## MEMORY DIGEST (generated summary; full text on demand)
 
-- D53: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
-- Corpus: 57 D entries (D1-D53); 1 verbatim chunks (D1-D51) + active tail D52-D53; full history via `.agents/memorys/decisions/INDEX.md`.
+- D54: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 58 D entries (D1-D54); 1 verbatim chunks (D1-D51) + active tail D52-D54; full history via `.agents/memorys/decisions/INDEX.md`.
 - Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
 <!-- END:agents-memory -->

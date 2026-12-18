@@ -8,7 +8,7 @@ When the user asks to "update memory" or the session produces significant archit
 
 | File | Update When |
 |------|------------|
-| `.agents/memorys/status.md` | Phase completion, test results change, crate list changes |
+| `.agents/memorys/status.md` | Phase completion, test results change, module/test-surface changes |
 | `.agents/memorys/conventions.md` | New naming patterns, architectural principles |
 | `.agents/memorys/decisions.md` | Key architectural decisions, trade-offs |
 | `.agents/memorys/pitfalls.md` | Bugs encountered, gotchas, orphan rule issues |
@@ -23,18 +23,14 @@ This path is configured in `.opencode/opencode.json`. Do NOT use memory_create_e
 > host's live subagent tooling (explore/general), or a skill from the `SKILL.md`
 > registry. The mapping itself stays valid: which intent serves which job.
 
-| Agent | Purpose | When to Use |
+| Role (`.agents/agents/`) | Purpose | When to Use |
 |-------|---------|-------------|
-| planner | Implementation planning | Complex features, refactoring |
-| architect | System design | Architectural decisions |
-| tdd-guide | Test-driven development | New features, bug fixes |
-| code-reviewer | Code review | After writing code |
-| security-reviewer | Security analysis | Before commits |
-| build-error-resolver | Fix build errors | When build fails |
-| e2e-runner | E2E testing | Critical user flows |
-| refactor-cleaner | Dead code cleanup | Code maintenance |
-| doc-updater | Documentation | Updating docs |
-| rust-reviewer | Rust code review | Rust projects |
+| `agent-infra` | Generator, gates, MCP launchers, skills/rules | Governance changes |
+| `build-ci` | Build/CI/tests/non-agent scripts | Configure, test-harness, hooks, CI |
+| `cmake-surface` | `cmake/*.cmake` public `polyorch_*` APIs | Helper API changes and their cases |
+| `code-reviewer` | Read-only five-axis review | After writing code, before commit |
+| `evidence-critic` | Read-only evidence challenge | Any claim/audit conclusion |
+| `release-captain` | Version/sentinel/attribution consistency | Release/version bumps |
 
 ## Role admission rule
 
@@ -51,7 +47,7 @@ the hard cap. Titles are not roles.
 No user prompt needed:
 1. Complex feature -> main session plans.
 2. Code just written/modified - Use **code-reviewer** agent
-3. Bug fix or new feature - Use **tdd-guide** agent
+3. Bug fix or new feature - Use the `test-driven-development` skill
 4. Architectural decision -> main session + **evidence-critic** challenge
 
 ## Execution Gate (NON-NEGOTIABLE)

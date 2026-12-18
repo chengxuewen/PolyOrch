@@ -154,7 +154,7 @@ See skill: `rust-patterns` for comprehensive Rust idioms and patterns.
 
 ```bash
 # Verify: no unwrap() misuse
-grep -rn "unwrap()" --include="*.rs" crates/ | grep -v "test" | grep -v "// OK" | head -5
+grep -rn "unwrap()" --include="*.rs" examples tests | grep -v "test" | grep -v "// OK" | head -5
 # Verify: clippy passes
 cargo clippy --workspace -- -D warnings
 ```

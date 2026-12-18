@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-commit-shape.sh -- C3 linter for a candidate commit message on stdin.
+# check-commit-shape.sh -- C9 linter for a candidate commit message on stdin.
 # Subject: type(scope): imperative, <= 50 advised / 72 hard, no trailing period.
 # Body (if longer than one short line): bullets, each line <= 72 chars.
 set -uo pipefail

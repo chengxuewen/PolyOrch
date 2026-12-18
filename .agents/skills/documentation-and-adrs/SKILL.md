@@ -9,9 +9,14 @@ notes: "docs and ADR discipline"
 
 ## Overview
 
-- This repo records decisions as **D-series entries in `.agents/memorys/decisions.md`** (English, C1) — there is **no separate `docs/adr/` tree** and there should not be one (one source of truth).
-- Architecture narrative lives in `docs/architecture.md`; gate census in `CONSTRAINTS.md`. `AGENTS.md` is the generated hub (memory digest + skill directory).
-- Edits to memory go through `agent-sync` (the hub regenerates); `gate-agents` asserts consistency.
+- This repo records decisions as **D-series entries in `.agents/memorys/decisions.md`** (English,
+  C4) -- there is **no separate `docs/adr/` tree** and there should not be one (one source of
+  truth).
+- Architecture narrative lives in `docs/architecture.md`; gate census in `CONSTRAINTS.md`.
+  `AGENTS.md` is the generated hub (memory digest + skill directory).
+- Edits to generated memory layers go through `python3 scripts/agents/agents-cli.py sync`
+  (the hub regenerates); `python3 scripts/agents/agents-cli.py check` (and the `gate-agents` leg
+  of `scripts/check.sh`) asserts consistency.
 
 ## When to Use
 
@@ -21,7 +26,8 @@ notes: "docs and ADR discipline"
 
 ## Process (steps + checkpoints + exit)
 
-1. **Decide if it is a real decision** (affects future behavior / is hard to reverse). If yes, continue; if it is a trivial choice, don't record it.
+1. **Decide if it is a real decision** (affects future behavior / is hard to reverse). If yes,
+   continue; if it is a trivial choice, don't record it.
 2. **Write the D-entry** in `.agents/memorys/decisions.md`:
    ```
    ## D<N>: <title> (YYYY-MM-DD)
@@ -31,20 +37,26 @@ notes: "docs and ADR discipline"
    Consequences / Status: what it implies, and any deferred items.
    ```
    (Numbering is contiguous; the next N is the last + 1.)
-3. **Update the architecture doc** (`docs/architecture.md`) if the decision changes the described system.
-4. **Checkpoint**: the decision is findable by grepping `decisions.md`; `docs/architecture.md` no longer contradicts it.
-5. **Regenerate + gate**: `pixi run agent-sync` then `pixi run gate-agents`.
-6. **Exit**: the D-entry exists, the doc is consistent, and the gate is green — with evidence.
+   If the history is large, the archive helper manages verbatim chunks:
+   `python3 scripts/decisions_archive.py --write-index`.
+3. **Update the architecture doc** (`docs/architecture.md`) if the decision changes the described
+   system.
+4. **Checkpoint**: the decision is findable by grepping `decisions.md`; `docs/architecture.md`
+   no longer contradicts it.
+5. **Regenerate + gate**: `python3 scripts/agents/agents-cli.py sync`, then
+   `bash scripts/check.sh gate-agents context-budget memory-digest` (or the full
+   `bash scripts/check.sh --strict`).
+6. **Exit**: the D-entry exists, the doc is consistent, and the gate is green -- with evidence.
 
 ## Reference anchor drift (append-only)
 
-`path:NN` anchors inside a D entry's **Reference** field are snapshots taken at
-adjudication time. `.refinfo/` reference clones are live clones (PIT-35) - when a re-check
-shows the cited text moved, append a dated note to the SAME Reference line
-(`anchor re-check YYYY-MM-DD: ... at reference HEAD <sha>`; the reference's dated-anchor precedent, and
-the SHA comes from `pixi run refinfo-sync`). NEVER rewrite the original anchor:
-the field is append-only, and a rewrite launders a stale citation into fresh
-truth while silently breaking every reader who verified against the record.
+`path:NN` anchors inside a D entry's **Reference** field are snapshots taken at adjudication time.
+Local reference snapshots under `.refinfo/` are git-ignored, read-only corpus (never edited or
+`git add`-ed); tracked profiles live under `docs/reference/`. When a re-check shows the cited text
+moved, append a dated note to the SAME Reference line
+(`anchor re-check YYYY-MM-DD: ... at reference pin <sha>`). NEVER rewrite the original anchor:
+the field is append-only, and a rewrite launders a stale citation into fresh truth while silently
+breaking every reader who verified against the record.
 
 ## Rationalizations (anti-excuse)
 
@@ -66,10 +78,10 @@ truth while silently breaking every reader who verified against the record.
 
 - `grep "^## D<N>" .agents/memorys/decisions.md` returns the new entry.
 - The `docs/architecture.md` diff reflects the change.
-- `pixi run gate-agents` green (hub regenerated).
+- `bash scripts/check.sh gate-agents` green (hub regenerated).
 
 ## References
 
-- `.agents/memorys/decisions.md` — the decision log.
+- `.agents/memorys/decisions.md` -- the decision log.
 - `docs/architecture.md`, `CONSTRAINTS.md`, `scripts/check.sh --list`.
-- `doc-audit` — consistency audit across docs.
+- `doc-audit` -- consistency audit across docs.

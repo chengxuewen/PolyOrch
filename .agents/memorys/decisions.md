@@ -32,3 +32,19 @@ and forwarded task execution via `POLYORCH_TOOLCHAIN=auto|pixi|native` into `.ag
 directory (`.agents/`) as cwd; this also repaired the serena task. Evidence:
 `bash scripts/check.sh --strict` green 20/20 required; `python3 scripts/agents/test_agents.py`
 green 15/15.
+
+
+## D54: governance audit repairs (2026-12-18)
+
+A full post-port audit found donor-specific drift and gate gaps; repaired them in one pass:
+adapted the remaining skill bodies and common rules to PolyOrch's real CMake/CMake-case/governance
+commands and paths; fixed LSP launch (`.opencode/lsp-launch.sh` resolves node from the governance
+pixi env; `init-lsp-wrap.mjs` installs npm/pip LSPs project-locally; `clang-tools`,
+`rust-analyzer`, `pip`, `cmake-language-server` live in `.agents/pixi.toml`); added
+`bootstrap.sh` and wired `polyorch.sh init`; CI now resolves `POLYORCH_COMMIT_RANGE` and runs
+the gate under the pinned env; added `gate-ruling-evidence.sh` (D52+ evidence floor),
+`check-agents-links.py`, generic `mcp_probe.py` handshakes with the optional `mcp-probe` leg;
+strengthened `gate-mcp.py` (dynamic servers), `check-manifest.py`, and
+`check-generated-tracked.py`; ignored `.serena/` and `.agents/.lsp-prefix/`; repaired stale
+documentation paths and counts. Evidence: `bash scripts/check.sh --strict`, `scripts/check-entry.sh`,
+and `python3 scripts/agents/test_agents.py` green (current counts live in status.md).

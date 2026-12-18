@@ -9,25 +9,38 @@ notes: "deprecate and migrate without breakage"
 
 ## Overview
 
-- Deprecation is a **two-phase** move: mark + migrate first, remove later. Removing without a migration path breaks consumers silently.
-- Precedent in this repo: `review-hardcode` is kept as an **explicit deprecated alias** (`status: deprecated`, description points to `security-hardening`) rather than deleted.
-- For Rust APIs use `#[deprecated(note = "...")]`; for skills use `status: deprecated`; for protocol/ABI changes follow `api-interface-design`.
+- Deprecation is a **two-phase** move: mark + migrate first, remove later. Removing without a
+  migration path breaks consumers silently.
+- PolyOrch keeps one source of truth per surface: CMake helper APIs (`cmake/PolyOrch*.cmake`),
+  skills under `.agents/skills/`, and decisions in `.agents/memorys/decisions.md`. The
+  `security-hardening` skill is the current security surface; `review-hardcode` is not a live
+  skill directory.
+- For CMake options/knobs keep the existing alias until the migration window closes; for skills
+  mark `status: deprecated`; for protocol/ABI-like helper contracts follow `api-interface-design`.
 
 ## When to Use
 
-- Removing/renaming an exported symbol, CLI flag, config key, or skill.
-- Replacing a dependency's surface (e.g. an MCP server, a crate).
+- Removing/renaming an exported CMake helper, option/knob, CLI wrapper, or skill.
+- Replacing a dependency's surface (e.g. an MCP server or a helper script).
 - A breaking change that needs a migration window.
 
 ## Process (steps + checkpoints + exit)
 
-1. **List consumers**: grep the repo (and known external users) for the symbol/flag/skill name. Checkpoint: you know who breaks.
-2. **Mark the old surface**: `#[deprecated(note = "use <new> instead")]`, or `status: deprecated` + a description pointing at the replacement.
-3. **Publish the migration path**: update the docs/README and, for ABI, the header mirror (`api-interface-design`).
+1. **List consumers**: grep the repo (and known embedding hosts) for the symbol/flag/skill name.
+   For CMake knobs, check `cmake/`, `tests/cases/`, `examples/`, and `docs/modules/05-surface-inventory.md`.
+   Checkpoint: you know who breaks.
+2. **Mark the old surface**: keep a documented alias/option with a deprecation note pointing at
+   the replacement; for skills use `status: deprecated` and name the replacement.
+3. **Publish the migration path**: update the docs (`docs/architecture.md`, module docs,
+   `AGENTS.md` if generated) and, for ABI/contract changes, the header/contract mirror
+   (`api-interface-design`).
 4. **Keep the alias** until consumers migrate; a removed alias is a silent break.
-5. **Remove** only after the migration window, with the removal recorded in `decisions.md` (D-series).
-6. **Verify**: old references gone (grep), new path tested, gates green.
-7. **Exit**: marked → migrated → removed, each step evidenced; removal has a D-entry.
+5. **Remove** only after the migration window, with the removal recorded in `decisions.md`
+   (D-series).
+6. **Verify**: old references gone (grep), new path covered by a case/test, gates green:
+   `bash scripts/check.sh --strict` and the affected `cmake -P tests/cases/<case>.cmake` or
+   `bash tests/run.sh`.
+7. **Exit**: marked -> migrated -> removed, each step evidenced; removal has a D-entry.
 
 ## Rationalizations (anti-excuse)
 
@@ -48,11 +61,12 @@ notes: "deprecate and migrate without breakage"
 ## Verification (evidence)
 
 - `grep -rn '<name>'` shows only the migration note / no references.
-- The replacement path has a passing test or a documented runbook.
-- `gate-agents` / `gate-abi` green.
+- The replacement path has a passing case/test or a documented runbook.
+- `bash scripts/check.sh --strict` green (plus the affected CMake case or `bash tests/run.sh`).
 
 ## References
 
-- `api-interface-design` — contract/ABI mirror discipline.
-- `documentation-and-adrs` — record the removal decision.
-- `.agents/skills/review-hardcode/SKILL.md` — the deprecated-alias precedent.
+- `api-interface-design` -- contract/ABI mirror discipline.
+- `documentation-and-adrs` -- record the removal decision.
+- `.agents/skills/security-hardening/SKILL.md` -- the current security skill surface.
+- `.agents/skills/skill-authoring/SKILL.md` -- skill lifecycle and registry rules.

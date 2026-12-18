@@ -212,7 +212,7 @@ python3 scripts/agents/agents-cli.py check
 ## C8: "Resident context and memory stay inside hard budgets"
 
 Always-on instructions <= 64 KiB; `status.md` < 8,000 B; `AGENTS.md` <= 16 KiB; decision chunks
-verbatim with generated index; docs caps and generated `docs/CONTEXT-BUDGET.md` stay fresh.
+verbatim with generated index; docs caps and generated `docs/governance/CONTEXT-BUDGET.md` stay fresh.
 
 ```bash
 python3 scripts/context-budget-check.py

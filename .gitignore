@@ -137,3 +137,5 @@ CMakeFiles/
 scripts/agents/.npm-prefix/
 /.opencode/agents/
 .agents/.pixi/
+.serena/
+.agents/.lsp-prefix/

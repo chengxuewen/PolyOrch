@@ -23,14 +23,18 @@ LEGS=(
   commit-shape
   gate-selftest
   rule-ref-lint
+  ruling-evidence
+  agents-links
   quotas
   doc-recon
   entry
   legacy-conventions
   legacy-gate
+  mcp-probe
 )
 OPTIONAL_LEGS=(
   "legacy-gate|product suite prerequisites missing on this host|maintainer|install ninja, a C++ compiler, and cargo then rerun: bash scripts/gate.sh"
+  "mcp-probe|MCP servers not provisioned on this host|maintainer|run: ./polyorch.sh mcp setup"
 )
 
 usage() {
@@ -73,6 +77,17 @@ leg_commit_shape() {
   fi
 }
 
+leg_mcp_probe() {
+  local missing=""
+  [ -x scripts/agents/.npm-prefix/node_modules/.bin/codegraph ] || missing="$missing codegraph"
+  [ -x scripts/agents/.npm-prefix/node_modules/.bin/playwright-mcp ] || missing="$missing playwright-mcp"
+  [ -d .agents/.pixi/envs/serena ] || missing="$missing serena-env"
+  if [ -n "$missing" ]; then
+    gate_skip "MCP servers not provisioned on this host:$missing" "run: ./polyorch.sh mcp setup"
+  fi
+  leg_run_cmd "MCP server handshakes + browser probe" bash -c 'python3 scripts/agents/mcp_probe.py local-codegraph && python3 scripts/agents/mcp_probe.py local-serena && python3 scripts/agents/mcp_probe.py local-playwright'
+}
+
 leg_legacy_gate() {
   local missing=""
   command -v ninja >/dev/null 2>&1 || missing="$missing ninja"
@@ -103,9 +118,12 @@ run_leg() {
     commit-shape) leg_commit_shape ;;
     gate-selftest) leg_run_cmd "gate protocol selftest" bash scripts/gate-selftest.sh ;;
     rule-ref-lint) leg_run_cmd "rule reference lint" bash -c 'python3 scripts/agents/rule-ref-lint.py --self-test && python3 scripts/agents/rule-ref-lint.py' ;;
+    ruling-evidence) leg_run_cmd "decision evidence floor" bash scripts/gate-ruling-evidence.sh ;;
+    agents-links) leg_run_cmd "agent local paths and links" bash -c 'python3 scripts/check-agents-links.py --self-test && python3 scripts/check-agents-links.py' ;;
     quotas) leg_run_cmd "role/team/MCP quotas" bash -c 'python3 scripts/agents/check-quotas.py --self-test && python3 scripts/agents/check-quotas.py' ;;
     doc-recon) leg_run_cmd "doc stale-copy recon" bash scripts/gate-doc-recon.sh ;;
     entry) leg_run_cmd "entry front door contract" bash scripts/check-entry.sh ;;
+    mcp-probe) leg_mcp_probe ;;
     legacy-conventions) leg_run_cmd "legacy gate.sh C1-C6 conventions" bash scripts/gate.sh --conventions-only ;;
     legacy-gate) leg_legacy_gate ;;
     *) gate_fail "unknown leg '$leg'" ;;

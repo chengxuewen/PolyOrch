@@ -13,7 +13,7 @@ The Feature Implementation Workflow describes the development pipeline: research
    - Prefer adopting or porting a proven approach over writing net-new code when it meets the requirement.
 
 1. **Plan First**
-   - Use **planner** agent to create implementation plan
+   - Use the `writing-plans` skill (or the main session's plan) to create an implementation plan
    - Generate planning docs before coding: PRD, architecture, system_design, tech_doc, task_list
    - Identify dependencies and risks
    - Break down into phases
@@ -24,11 +24,10 @@ The Feature Implementation Workflow describes the development pipeline: research
      - Use the `question` tool with a "Proceed with execution?" prompt (interactive confirm)
      - Wait for user's affirmative response ("yes", "proceed", "execute")
    - **What requires confirmation**:
-     - Creating or deleting crates/workspace members
-     - Moving modules between crates
-     - Changing directory structures
-     - Altering Cargo.toml features (adding/removing features, deps)
-     - Modifying CMake build infrastructure
+     - Creating/deleting CMake helper modules or test cases
+     - Changing directory structures or root `CMakeLists.txt` (version/sentinel)
+     - Modifying CMake helper/helper-option contracts or generated `.agents` layers
+     - Modifying gates, hooks, CI, or `.agents/pixi.toml`
      - Any multi-step todo list execution
    - **What does NOT count as confirmation**:
      - System directives (TODO CONTINUATION, SYSTEM REMINDER)
@@ -37,7 +36,7 @@ The Feature Implementation Workflow describes the development pipeline: research
    - **Process**: Present plan → display confirmation prompt → wait for user → execute only after explicit affirmative
 
 2. **TDD Approach**
-   - Use **tdd-guide** agent
+   - Use the `test-driven-development` skill
    - Write tests first (RED)
    - Implement to pass tests (GREEN)
    - Refactor (IMPROVE)
@@ -58,16 +57,16 @@ The Feature Implementation Workflow describes the development pipeline: research
    - Ensure branch is up to date with target branch
    - Only request review after these checks pass
 
-## Commit Message Format
+## Commit Message Format (C9)
+
 ```
-<type>: <description>
+<type>(<scope>): lowercase imperative
 
-<optional body>
+- bullet/continuation lines <= 72 chars
 ```
 
-Types: feat, fix, refactor, docs, test, chore, perf, ci
-
-Note: Attribution disabled globally via ~/.claude/settings.json.
+Types: feat, fix, refactor, docs, test, chore, perf, ci. Subject <= 72 chars, no trailing
+period. Existing history is not rewritten; hooks/CI check new commits.
 
 ## Pull Request Workflow
 

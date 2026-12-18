@@ -22,7 +22,7 @@ granularity, or a misread requirement.
 
 - `scripts/hooks/pre-commit` -- runs `agents-cli.py check --staged` against the staged index
   (read-only: never rewrites the worktree); never `--no-verify` a config change.
-- `scripts/hooks/commit-msg` -- enforces the commit shape (C3).
+- `scripts/hooks/commit-msg` -- enforces the commit shape (C9).
 - Install with `scripts/install-hooks.sh` (copies into `.git/hooks`; never `hooksPath`).
 
 ## Executable checks

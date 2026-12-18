@@ -39,7 +39,7 @@ Especially triggered when failure modes are abnormal: silent failure, runtime er
 ### 5-Tier Knowledge Sources (by priority)
 
 1. **Project history**: .agents/memorys/decisions.md / pitfalls.md / git log
-2. **Language/toolchain native docs**: cargo doc / rustdoc / --help / man
+2. **Language/toolchain native docs**: `cmake --help`, tool `--help` / man, project tutorials
 3. **Framework/tool official docs**: find recommended practices, not random search
 4. **Community experience**: GitHub issues / StackOverflow / forums (search exact error messages)
 5. **Similar projects**: how do open-source implementations with the same tech stack do it
@@ -117,10 +117,10 @@ CRITICAL items found in review must be fixed. LOW items can be recorded as tech 
 
 | Level | Catches | Rust Tool |
 |------|----------|-----------|
-| Unit | Logic errors | `cargo test` |
-| Integration | Interface mismatches | `cargo test --test '*'` |
-| E2E | Broken user paths | Playwright / Python WS scripts |
-| Acceptance | Unmet requirements | Manual verification / pixi run `<test-suite>` |
+| Unit | Logic errors | `cmake -P tests/cases/<case>.cmake` |
+| Integration | Interface mismatches | `bash tests/run.sh` |
+| E2E | Broken user paths | `POLYORCH_TEST_E2E=1 bash tests/run.sh` |
+| Acceptance | Unmet requirements | `bash scripts/gate.sh` / `bash scripts/check.sh --strict` |
 
 ---
 
@@ -133,7 +133,7 @@ CRITICAL items found in review must be fixed. LOW items can be recorded as tech 
 | Edit generated files / build artifacts | Confirmed edits won't be overwritten on next build |
 | Delete something you don't understand | Confirmed it's not depended on by other modules |
 | Edit files directly | User has approved the option |
-| Change dependencies / pixi.toml in production | Passed local verification first |
+| Change dependencies / `.agents/pixi.toml` or `CMakeLists.txt` | Passed local verification first |
 
 ---
 
@@ -141,10 +141,10 @@ CRITICAL items found in review must be fixed. LOW items can be recorded as tech 
 
 | Skill | Relationship |
 |------|------|
-| `lesson-memory` (C9) | think-before-act looks up past lessons; lesson-memory records new lessons |
+| `.agents/rules/common/lesson-memory.md` | think-before-act looks up past lessons; the rule governs recording new lessons |
 | `lesson-review` | think-before-act is prevention; lesson-review is retrospective |
-| `systematic-debugging` | think-before-act manages "investigate before fixing"; debugging manages "how to fix" |
-| `verification-before-completion` | think-before-act manages "before acting"; verification manages "after completion" |
+| `debugging-and-error-recovery` | think-before-act manages "investigate before fixing"; debugging manages "how to fix" |
+| `code-review-and-quality` | think-before-act manages "before acting"; review and verification manage "after completion" |
 
 ## Multi-Ecosystem Examples
 

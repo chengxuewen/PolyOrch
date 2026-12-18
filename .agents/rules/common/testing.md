@@ -9,7 +9,7 @@ registered through `scripts/ctest.sh`. Examples may have their own test suites.
 |---|---|---|
 | Offline suite | `bash tests/run.sh` | Case capability gates use `# requires: <cap>`; contract skips are explicit |
 | CTest | `bash scripts/ctest.sh` | Offline registration by default; `POLYORCH_TEST_E2E=ON` adds e2e cases |
-| Full gate | `bash scripts/gate.sh` | C1-C6 conventions plus the offline suite |
+| Full gate | `bash scripts/gate.sh` | C1-C6 conventions + offline/e2e/matrix/ctest suites (see `scripts/gate.sh`) |
 | Governance gates | `bash scripts/check.sh --strict` | Tri-state registry; required skips are failures |
 
 ## TDD workflow

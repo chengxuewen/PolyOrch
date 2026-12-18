@@ -1,0 +1,34 @@
+name: Nightly full gate
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full-gate:
+    runs-on: ubuntu-latest
+    env:
+      CI: "1"
+      POLYORCH_GATE_REPORT_DIR: gate-artifacts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: provision pinned pixi (governance env)
+        run: bash scripts/pixi-init.sh --manifest-path .agents/pixi.toml
+      - name: full product + governance gate (pinned env)
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.pixi/bin:$PATH"
+          pixi run --manifest-path .agents/pixi.toml -- bash scripts/gate.sh
+      - name: upload gate artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly-gate-artifacts
+          path: gate-artifacts/
+          if-no-files-found: warn

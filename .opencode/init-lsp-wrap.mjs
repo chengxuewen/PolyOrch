@@ -1,15 +1,21 @@
 #!/usr/bin/env node
-// init-lsp-wrap.mjs — LSP command wrapper
-// Usage: node init-lsp-wrap.mjs <command> [args...]
-// Checks if LSP server is installed, auto-installs if missing, then spawns the server process
+// init-lsp-wrap.mjs -- resolve an LSP server, auto-provision project-locally if missing, then spawn it.
+//
+// Project-local prefixes (gitignored): .agents/.lsp-prefix/node_modules (npm) and
+// .agents/.lsp-prefix/py (pip). Never install globally. The launcher (lsp-launch.sh) resolves
+// node from the governance pixi env and puts the env bins on PATH first.
 
-import { execSync, spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { accessSync, constants, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const isWin = process.platform === 'win32'
-const isMac = process.platform === 'darwin'
-const isLinux = process.platform === 'linux'
+const HERE = dirname(fileURLToPath(import.meta.url))
+const ROOT = resolve(HERE, '..')
+const PREFIX = resolve(ROOT, '.agents', '.lsp-prefix')
+const NPM_BIN = resolve(PREFIX, 'node_modules', '.bin')
+const PY_BIN = resolve(PREFIX, 'py', 'bin')
 
-// Command → npm package mapping (for npm-installable LSPs)
 const NPM_MAP = {
   'typescript-language-server': 'typescript-language-server',
   'pyright-langserver': 'pyright',
@@ -18,60 +24,113 @@ const NPM_MAP = {
   'remark-language-server': 'remark-language-server',
 }
 
+function isExecutable(p) {
+  try { accessSync(p, constants.X_OK); return true } catch { return false }
+}
+
+function pixiEnvBins() {
+  const out = []
+  for (const base of ['.agents/.pixi/envs', '.pixi/envs']) {
+    const dir = resolve(ROOT, base)
+    if (!existsSync(dir)) continue
+    try {
+      for (const name of readdirSync(dir)) out.push(join(dir, name, 'bin'))
+    } catch { /* ignore unreadable */ }
+  }
+  return out
+}
+
+function searchDirs() {
+  return [
+    ...NPM_BIN.split(delimiter),
+    PY_BIN,
+    ...pixiEnvBins(),
+    ...(process.env.PATH || '').split(delimiter),
+  ].filter(Boolean)
+}
+
+function findBin(cmd) {
+  for (const dir of searchDirs()) {
+    const p = join(dir, cmd)
+    if (isExecutable(p)) return p
+  }
+  return null
+}
+
 function has(cmd) {
+  return Boolean(findBin(cmd))
+}
+
+function installNpm(pkg) {
+  const npm = findBin('npm')
+  if (!npm) {
+    console.error(`[init-lsp-wrap] Cannot install ${pkg}: npm not found (run ./polyorch.sh init)`)
+    return false
+  }
+  console.error(`[init-lsp-wrap] Installing ${pkg} into ${NPM_BIN} ...`)
   try {
-    execSync(`${isWin ? 'where' : 'command -v'} ${cmd}`, { stdio: 'ignore' })
+    mkdirSync(PREFIX, { recursive: true })
+    execFileSync(npm, ['install', '--prefix', PREFIX, pkg], { stdio: 'inherit' })
+    return has(pkg)
+  } catch {
+    return false
+  }
+}
+
+function installPip(pkg) {
+  const py = findBin('python3') || findBin('python')
+  if (!py) {
+    console.error(`[init-lsp-wrap] Cannot install ${pkg}: python3 not found (run ./polyorch.sh init)`)
+    return false
+  }
+  console.error(`[init-lsp-wrap] Installing ${pkg} into ${PY_BIN} ...`)
+  try {
+    mkdirSync(resolve(PREFIX, 'py'), { recursive: true })
+    execFileSync(py, ['-m', 'pip', 'install', '--prefix', resolve(PREFIX, 'py'), pkg], { stdio: 'inherit' })
     return true
-  } catch { return false }
+  } catch {
+    return false
+  }
 }
 
 function ensureInstalled(cmd) {
   if (has(cmd)) return true
 
-  // npm-based LSPs
   if (cmd in NPM_MAP) {
-    const pkg = NPM_MAP[cmd]
-    if (!has('npm')) {
-      console.error(`[init-lsp-wrap] Cannot install ${pkg}: npm not found`)
+    if (!installNpm(NPM_MAP[cmd])) {
+      console.error(`[init-lsp-wrap] Failed to install ${NPM_MAP[cmd]}`)
       return false
     }
-    console.error(`[init-lsp-wrap] Installing ${pkg} ...`)
-    try {
-      execSync(`npm install -g ${pkg}`, { stdio: 'inherit' })
-      if (has(cmd)) return true
-    } catch {}
-    console.error(`[init-lsp-wrap] Failed to install ${pkg}`)
-    return false
+    return has(cmd)
   }
 
+  if (cmd === 'cmake-language-server') {
+    if (!installPip('cmake-language-server')) {
+      console.error('[init-lsp-wrap] Failed to install cmake-language-server')
+      return false
+    }
+    return has(cmd)
+  }
 
-  // rust-analyzer — rustup
   if (cmd === 'rust-analyzer') {
     if (has('rustup')) {
-      try { execSync('rustup component add rust-analyzer', { stdio: 'inherit' }); if (has('rust-analyzer')) return true } catch {}
+      try { execFileSync('rustup', ['component', 'add', 'rust-analyzer'], { stdio: 'inherit' }) } catch { /* fallthrough */ }
+      if (has('rust-analyzer')) return true
     }
-    console.error('[init-lsp-wrap] rust-analyzer not found. Install via: https://rustup.rs')
+    console.error('[init-lsp-wrap] rust-analyzer not found. Install Rust (https://rustup.rs) or provide it in PATH.')
     return false
   }
 
-  // gopls — go install
-  if (cmd === 'gopls') {
-    if (has('go')) {
-      try { execSync('go install golang.org/x/tools/gopls@latest', { stdio: 'inherit' }); if (has('gopls')) return true } catch {}
-    }
-    console.error('[init-lsp-wrap] gopls not found. Install Go first: https://go.dev/dl/')
-    return false
-  }
-
-  // clangd — mise or brew
   if (cmd === 'clangd') {
     if (has('mise')) {
-      try { execSync('mise install clangd', { stdio: 'inherit' }); if (has('clangd')) return true } catch {}
+      try { execFileSync('mise', ['install', 'clangd'], { stdio: 'inherit' }) } catch { /* fallthrough */ }
+      if (has('clangd')) return true
     }
-    if (isMac && has('brew')) {
-      try { execSync('brew install llvm', { stdio: 'inherit' }); } catch {}
+    if ((process.platform === 'darwin') && has('brew')) {
+      try { execFileSync('brew', ['install', 'llvm'], { stdio: 'inherit' }) } catch { /* fallthrough */ }
+      if (has('clangd')) return true
     }
-    console.error('[init-lsp-wrap] clangd not found. Install via mise or brew.')
+    console.error('[init-lsp-wrap] clangd not found. Install clang-tools in the governance pixi env or system (e.g. mise install clangd).')
     return false
   }
 
@@ -79,7 +138,6 @@ function ensureInstalled(cmd) {
   return false
 }
 
-// --- Main ---
 const args = process.argv.slice(2)
 if (args.length === 0) {
   console.error('Usage: node init-lsp-wrap.mjs <command> [args...]')
@@ -88,19 +146,15 @@ if (args.length === 0) {
 
 const cmd = args[0]
 const cmdArgs = args.slice(1)
-
 if (!ensureInstalled(cmd)) {
   console.error(`[init-lsp-wrap] ${cmd} is not available. LSP will not start.`)
   process.exit(1)
 }
 
-// Spawn the LSP server, inheriting stdio for LSP protocol communication
-const child = spawn(cmd, cmdArgs, { stdio: 'inherit' })
-
-child.on('exit', (code) => {
-  process.exit(code ?? 1)
-})
-
+const exe = findBin(cmd) || cmd
+const env = { ...process.env, PATH: searchDirs().join(delimiter) }
+const child = spawn(exe, cmdArgs, { stdio: 'inherit', env })
+child.on('exit', (code) => process.exit(code ?? 1))
 child.on('error', (err) => {
   console.error(`[init-lsp-wrap] Failed to spawn ${cmd}:`, err.message)
   process.exit(1)

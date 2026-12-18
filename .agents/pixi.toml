@@ -7,6 +7,13 @@ version = "0.1.0"
 [feature.base.dependencies]
 python = "3.12.*"
 nodejs = ">=22,<25"
+pip = ">=24"
+clang-tools = ">=18,<24"
+rust-analyzer = ">=2025"
+
+[feature.base.pypi-dependencies]
+cmake-language-server = "*"
+pygls = ">=1.1.1,<2"
 
 [tasks]
 agents = "python3 ../scripts/agents/agents-cli.py"

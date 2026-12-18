@@ -1,62 +1,30 @@
-# Performance Optimization
+# Performance & Context Discipline
 
-## Model Selection Strategy
+## Context window management
 
-**Haiku 4.5** (90% of Sonnet capability, 3x cost savings):
-- Lightweight agents with frequent invocation
-- Pair programming and code generation
-- Worker agents in multi-agent systems
+- Avoid spending the last 20% of context on large cross-cutting refactors or long debugging
+  sessions; split work into reviewable slices.
+- Keep resident instructions under the context budget enforced by
+  `python3 scripts/context-budget-check.py`.
+- Model/tier routing notes live in `.opencode/agent-model-tiers.md`; do not duplicate provider
+  aliases in rules or skills.
 
-**Sonnet 4.6** (Best coding model):
-- Main development work
-- Orchestrating multi-agent workflows
-- Complex coding tasks
+## CMake / build performance
 
-**Opus 4.5** (Deepest reasoning):
-- Complex architectural decisions
-- Maximum reasoning requirements
-- Research and analysis tasks
+- Always configure and build out of tree; never write `CMakeCache.txt` or `CMakeFiles/` into the
+  source tree.
+- Prefer targeted case runs (`cmake -P tests/cases/<case>.cmake`) during iteration; run the full
+  suites only at the verification boundary.
+- Keep test fixtures hermetic and prefer capability gates (`# requires:`) over ad-hoc skips.
+- Measure before optimizing: pair any performance change with a reproducible command/output.
 
-## Context Window Management
-
-Avoid last 20% of context window for:
-- Large-scale refactoring
-- Feature implementation spanning multiple files
-- Debugging complex interactions
-
-Lower context sensitivity tasks:
-- Single-file edits
-- Independent utility creation
-- Documentation updates
-- Simple bug fixes
-
-## Extended Thinking + Plan Mode
-
-Extended thinking is enabled by default, reserving up to 31,999 tokens for internal reasoning.
-
-Control extended thinking via:
-- **Toggle**: Option+T (macOS) / Alt+T (Windows/Linux)
-- **Config**: Set `alwaysThinkingEnabled` in `~/.claude/settings.json`
-- **Budget cap**: `export MAX_THINKING_TOKENS=10000`
-- **Verbose mode**: Ctrl+O to see thinking output
-
-For complex tasks requiring deep reasoning:
-1. Ensure extended thinking is enabled (on by default)
-2. Enable **Plan Mode** for structured approach
-3. Use multiple critique rounds for thorough analysis
-4. Use split role sub-agents for diverse perspectives
-
-## Build Troubleshooting
-
-If build fails:
-1. Use **build-error-resolver** agent
-2. Analyze error messages
-3. Fix incrementally
-4. Verify after each fix
-
-## Runnable Check
+## Runnable check
 
 ```bash
-# Verify: no unwrap() misuse
-grep -rn "unwrap()" --include="*.rs" crates/ | grep -v "test" | grep -v "// OK" || true
+# Verify: no in-source configure/build artifacts
+if find . -maxdepth 4 \( -name CMakeCache.txt -o -name CMakeFiles \) -not -path './.agents/*' -not -path './tests/fixtures/*' | grep -q .; then
+  echo "FAIL: in-source CMake artifacts found"; exit 1
+else
+  echo "PASS: no in-source CMake artifacts"
+fi
 ```

@@ -24,6 +24,6 @@ scoring, implementation planning. Adopt the best match, iterate within its struc
 ## Executable checks
 
 ```bash
-# Verify: no oversized source files
-find crates/ -name "*.rs" -exec wc -l {} + 2>/dev/null | awk '$1>800{print}'
+# Verify: no oversized governance/helper script (CMake modules may carry documented exceptions)
+find scripts/agents -type f \( -name '*.py' -o -name '*.sh' \) -exec wc -l {} + 2>/dev/null | awk '$1>800{print}'
 ```

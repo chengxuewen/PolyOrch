@@ -71,3 +71,4 @@
 | D51 | bootstrap tool delivery switches to the injection contract -- no PATH prepend (2026-11-05, user-adjudicated A'' one by one) | [D0001-D0051.md](D0001-D0051.md) |
 | D52 | agent-governance port executed (P1 foundation + P2/P3 governance core, 2026-12-18, plan-driven) | [active](../decisions.md) |
 | D53 | user-directed front door polyorch.sh (2026-12-18) | [active](../decisions.md) |
+| D54 | governance audit repairs (2026-12-18) | [active](../decisions.md) |

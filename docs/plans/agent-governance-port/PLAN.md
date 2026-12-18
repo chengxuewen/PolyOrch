@@ -550,18 +550,18 @@ Landed on `feat/agent-governance-port`:
 - `.agents/` single source, templates, targets, MCP registry, 6 roles + 3 teams, 45 skills + TRIGGERS.
 - Memory split: status digest 5,042 B, history archive, backlog, decisions D1-D51 chunk + INDEX, active D52.
 - `scripts/agents/` modular generator + MCP lifecycle (including Chromium install/status), `scripts/check.sh`
-  tri-state registry (15 legs) + `scripts/lib/` protocol, generic lints/selftests, hooks, CI workflow.
+  tri-state registry (current count via `bash scripts/check.sh --list`) + `scripts/lib/` protocol, generic lints/selftests, hooks, CI workflow.
 - Rules: common communication/tool-routing/docker/constraints/agents/lesson-memory/testing/edit-safety
   split; C7-C9 added; `docs/governance/CONTEXT-BUDGET.md` generated.
 - OpenCode aligned with OpenDIADS values while using the working `plugin` key; `oh-my-openagent` and
   `superpowers` removed; policies/permissions/watcher/skills/references/commands/model aligned; LSP
   extended with clangd and CMake language server; internal gateway literal removed.
 
+- Follow-up repair (after comprehensive audit): adapted donor-specific skills/common rules, fixed LSP wrapper/config, added bootstrap + CI commit-range/pinned-env, added `gate-ruling-evidence`, `agents-links`, `mcp-probe`, strengthened manifest/generated-tracked/MCP gates, and synced memory/docs paths.
+
 - User-directed front door: `polyorch.sh` (static-first `-h`/`version`/`init`/`agents`/`mcp`/`check`/`ci`/`gate`, forwarded tasks via `POLYORCH_TOOLCHAIN=auto|pixi|native` into `.agents/pixi.toml`); `scripts/check-entry.sh` contract gate wired as the `entry` required leg; fixed `.agents/pixi.toml` task paths to `../scripts/...` because pixi runs tasks with the manifest directory (`.agents/`) as cwd (this also repaired the serena task).
 
-Verified: `bash scripts/check.sh --strict` green 20/20 required (`legacy-gate` optional skip: ninja/cxx/cargo absent); `python3 scripts/agents/test_agents.py` green 15/15; `rule-ref-lint`, `quotas`, `doc-recon`, `entry` and `legacy-conventions` legs included; `scripts/gate.sh` C1-C6 green; product suite baseline unchanged (`pass=84 fail=15 skip=50`,
-environment-class baseline failures pre-existing). Pending host provisioning: `mcp setup` (node/npm
-absent on this host), `.agents/pixi.lock` resolution, and optional/deferred items listed in §9.
+Verified: `bash scripts/check.sh --strict` green `ok=23 skip=0 optional_skip=1 fail=0` across 24 legs with `ruling-evidence`, `agents-links`, `mcp-probe` and `entry` legs (`legacy-gate` optional skip: ninja/cxx/cargo absent); `python3 scripts/agents/test_agents.py` green 15/15; `scripts/gate.sh` C1-C6 green; product suite baseline unchanged (`pass=84 fail=15 skip=50`, environment-class baseline failures pre-existing). Host provisioning completed: `mcp setup` / `.agents/pixi.lock` resolution done and all three MCP handshakes pass; optional/deferred items remain as listed in §9.
 
 ---
 

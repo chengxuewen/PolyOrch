@@ -42,13 +42,14 @@ All crates MUST follow this organization:
 | Test Type | Location | Example |
 |-----------|----------|---------|
 | Unit tests | `src/**/*.rs` — `#[cfg(test)] mod tests` | `src/base/buffer.rs` |
-| Integration / E2E | `tests/` — flat directory, feature-prefixed filenames | `tests/smoke_generator.rs` |
-| Runnable examples | `examples/` — flat directory, headless + GUI variants | `examples/square-gen.rs` |
+| Integration / E2E | `tests/` — flat directory, feature-prefixed filenames | `examples/rust-basic/src/main.rs` (Rust example) |
+| Runnable examples | `examples/<name>/` — one CMake example root per feature | `examples/rust-basic/` |
 
 - **Unit tests** test internal implementation details with access to private API.
 - **Integration/E2E tests** in `tests/` test only the public API. They compile as separate binaries and catch API surface issues.
 - **Examples** demonstrate usage patterns. GUI examples may use external deps (egui, image) gated behind `[[example]]`-specific dependencies.
-- Keep `tests/` files focused — one feature area per file. Use `tests/common/` for shared test utilities.
+- Keep `tests/` files focused — one feature area per file. PolyOrch's Rust integration cases live in
+  `tests/cases/t-rust-*.cmake`; Rust fixture crates live under `tests/fixtures/` and `examples/rust-*`.
 - **No examples/ in library-only crates**. Application crates and feature crates should have examples.
 
 ## Unit Test Pattern

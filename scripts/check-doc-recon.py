@@ -7,6 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 RULES = [
     (r"Cargo\.lock Must Be Committed", "docs", "removed Cargo constraint reappeared"),
+    (r"docs/CONTEXT-BUDGET\.md", "docs", "wrong context inventory path (lives under docs/governance/)"),
     (r"five load rules|load rules 1-5", "docs/modules", "stale normative copy from a donor contract"),
     (r"pass=(44|65|68|77)\b", "docs", "historical suite total copied into current docs"),
     (r"Polyorch|polyOrch|POLYORCH([^A-Z_]|$)", "docs", "wrong brand casing"),

@@ -100,7 +100,7 @@ owns the code, in that task's own step style.]
 **Files:**
 - Create: `exact/path/to/file.rs`
 - Modify: `exact/path/to/existing.rs:123-145`
-- Test: `tests/exact/path/to/test.rs`
+- Test: `tests/cases/t-<name>.cmake` (or the narrowest existing case)
 
 **Interfaces:**
 - Consumes: [what this task uses from earlier tasks — exact signatures]
@@ -110,35 +110,33 @@ owns the code, in that task's own step style.]
 
 - [ ] **Step 1: Write the failing test**
 
-```rust
-#[test]
-fn specific_behavior() {
-    let result = function(input);
-    assert_eq!(result, expected);
-}
+```cmake
+# tests/cases/t-<name>.cmake -- expected: FAIL/OK marker per the case contract
+include("${CMAKE_CURRENT_LIST_DIR}/../helpers/...") # or follow the nearest existing case
+# ... assert the behavior ...
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [ ] **Step 2: Run the case and verify it fails**
 
-Run: `pixi run cargo test -p <crate> specific_behavior`
-Expected: FAIL with "function not found"
+Run: `cmake -P tests/cases/t-<name>.cmake`
+Expected: FAIL with the intended missing-behavior message
 
-- [ ] **Step 3: Implement `function(input: InputType) -> ResultType` in `exact/path/to/file.rs`**
+- [ ] **Step 3: Implement the behavior in the owning file (e.g. `cmake/PolyOrch<Name>Helpers.cmake` or `scripts/...`)**
 
 One line on the approach when the signature and the test leave a choice
 (which library call, which data structure); a code block only for an
 algorithm they do not determine.
 
-- [ ] **Step 4: Run test to verify it passes**
+- [ ] **Step 4: Run the case and the suite to verify it passes**
 
-Run: `pixi run cargo test -p <crate> specific_behavior`
+Run: `cmake -P tests/cases/t-<name>.cmake` then `bash tests/run.sh`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Commit (C9 shape)**
 
 ```bash
-git add tests/path/test.rs src/path/file.rs
-git commit -m "feat: add specific feature"
+git add tests/cases/t-<name>.cmake cmake/PolyOrch<Name>Helpers.cmake
+git commit -m "feat(cmake): add specific feature"
 ```
 ````
 

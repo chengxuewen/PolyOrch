@@ -43,7 +43,7 @@ def _copy_tree(src, dst):
 
 class GeneratorTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="opendiads-gen-")
+        self.tmp = tempfile.mkdtemp(prefix="polyorch-gen-")
         os.makedirs(os.path.join(self.tmp, "scripts"))
         _copy_tree(SRC_AGENTS, os.path.join(self.tmp, "scripts", "agents"))
         for rel in ("scripts/check.sh",

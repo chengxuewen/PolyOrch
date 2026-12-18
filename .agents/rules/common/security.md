@@ -23,7 +23,7 @@ Before ANY commit:
 
 If security issue found:
 1. STOP immediately
-2. Use **security-reviewer** agent
+2. Use the **security-hardening** skill + **code-reviewer** / **evidence-critic** roles
 3. Fix CRITICAL issues before continuing
 4. Rotate any exposed secrets
 5. Review entire codebase for similar issues
@@ -31,8 +31,17 @@ If security issue found:
 ## Runnable Check
 
 ```bash
-# Verify: no plaintext secrets
-grep -rn "sk-\|api_key\|password=" --include="*.rs" crates/ || true
-# Verify: no unsafe dependencies
-cargo audit 2>/dev/null || echo "cargo audit not installed"
+# Verify: no plaintext secret literals in tracked code/config surfaces
+# (fixtures/docs/rules examples are excluded; they intentionally show patterns)
+if git grep -nE '(^|[^A-Za-z])(sk-[A-Za-z0-9]{20,}|api[_-]?key[[:space:]]*=|password[[:space:]]*=)' -- scripts cmake tests examples .github .opencode ':!tests/fixtures/**' ':!*.lock'; then
+  echo "FAIL: suspected secret literal"; exit 1
+else
+  echo "PASS: no suspected secret literals"
+fi
+# Verify: no vendor/toolchain directory accidentally staged
+if git ls-files --error-unmatch .agents/.pixi scripts/agents/.npm-prefix 2>/dev/null; then
+  echo "FAIL: ignored toolchain artifacts are tracked"; exit 1
+else
+  echo "PASS: toolchain artifacts remain ignored"
+fi
 ```

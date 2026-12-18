@@ -26,7 +26,7 @@ usage: ./polyorch.sh <command> [args...]
 static (no pixi needed):
   -h, --help          this help
   version             print the project version (from CMakeLists.txt; "dev" if absent)
-  init                install git hooks + sync generated agent layers
+  init                bootstrap pixi env (if available), hooks, and generated agent layers
   agents <sub>        agent layer generator: sync | check [--staged] | status (default status)
   mcp <sub>           MCP registry: status | pins | setup [--force] | sync | index (default status)
   check [legs...]     local gate (single census: scripts/check.sh)
@@ -61,15 +61,7 @@ case "${1:-}" in
     ;;
   init)
     shift
-    for a in "$@"; do
-      case "$a" in
-        -h|--help) echo "usage: ./polyorch.sh init"; exit 0 ;;
-        *) echo "init: unknown argument: $a" >&2; exit 2 ;;
-      esac
-    done
-    bash scripts/install-hooks.sh
-    python3 scripts/agents/agents-cli.py sync
-    exit 0
+    exec bash bootstrap.sh "$@"
     ;;
   agents)
     shift

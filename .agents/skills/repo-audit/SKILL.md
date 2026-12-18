@@ -1,13 +1,13 @@
 ---
 name: repo-audit
-description: Whole-repo 10-domain engineering audit + six-asset governance inventory (2D) + increment table (3D) + gatekeeper pass + ecosystem scan.
+description: Whole-repo 10-domain engineering audit + eight-asset governance inventory (2D) + increment table (3D) + gatekeeper pass + ecosystem scan.
 ---
 
 # repo-audit — Whole-Repo Engineering Audit + Ecosystem Scan
 
-> Two-tier scan (Quick daily / Full deep) across **10 engineering domains**, a six-asset
+> Two-tier scan (Quick daily / Full deep) across **10 engineering domains**, an eight-asset
 > governance inventory (2D), an increment table (3D), quality scoring, security-audit gate.
-> Governing principle: **gates-first** -- this repo runs its full ci gate chain in `pixi run ci` (live count: `bash scripts/check.sh --list`); the scan never re-checks by hand
+> Governing principle: **gates-first** -- this repo runs its full governance gate chain in `bash scripts/check.sh --strict` (live count: `bash scripts/check.sh --list`) and the product gate in `bash scripts/gate.sh`; the scan never re-checks by hand
 > what a gate proves. The scan (a) verifies every surface HAS an enforcement owner,
 > (b) runs gap checks where no gate exists, (c) spends deep analysis only where judgment is needed.
 > Reference precedents: [autoskills](https://github.com/B143KC47/autoskills), [agent-skill-discovery](https://github.com/ericgandrade/claude-superskills), [skill-update-team](https://github.com/franktsai2008-eng/skill-update-team), [agent-self-audit](https://github.com/Xxt-XN/agent-self-audit).
@@ -19,32 +19,31 @@ description: Whole-repo 10-domain engineering audit + six-asset governance inven
 - `/repo-audit quick` -- fast scan (default)
 - `/repo-audit full` -- deep scan (auto-escalated on first run or after >5 Quick runs)
 - `/repo-audit report` -- view the last scan report
-- `/repo-audit <domain>` -- single-domain deep dive (skills|rules|mcp|scripts|docs|book|cli|tests|structure|naming)
+- `/repo-audit <domain>` -- single-domain deep dive (skills|rules|mcp|scripts|docs|reference|cli|tests|structure|naming)
 - (alias `/ecosystem-scan ...` was retired; use `/repo-audit`) -- compatibilitr a grace period)
 
 ## The 10 Audit Domains
 
 | # | Domain | Surface | Enforcement owner (gates) | The scan adds |
 |---|--------|---------|---------------------------|---------------|
-| 1 | **skills** | `.agents/skills/` | gate-skills (inventory); gate-agents (SKILLS-INDEX segment) | duplicate detection, community comparison, utilization |
-| 2 | **rules** | `.agents/rules/` (81 files) | gate-rules, gate-agents | semantic dedup, runnable-command check, quality |
-| 3 | **mcp** | `.mcp.json`, host mirrors, `scripts/mcp-*` | gate-mcp (MCP-FILE segment via scripts/agents/mcp-file-guard.py) | launcher portability, pin drift, per-host parity |
-| 4 | **scripts** | `scripts/` (py/sh) | gate-docs 3 (names only) | syntax health sweep (`bash -n` / `ast.parse`), orphan detection (not referenced by pixi/gates/docs), CRLF/LF consistency, shebang + exec bits |
-| 5 | **docs** | `docs/` (README, env, whitepaper, sdd/, reference/) | gate-docs, spec-trace | cross-reference audit; numbering HOLES detected here, numbering SEMANTICS hand off to doc-audit dimension 3; gate-prose is deferred |
-| 6 | **book** | `book/` + `build/book/` | book-check, gate-docs book SUMMARY | toc<->SUMMARY<->sidebar nesting consistency, vendored offline assets, fold structure, title-length budget |
-| 7 | **cli** | `scripts/` entry points (`gate.sh`, `ctest.sh`, `agents/`) | gate-docs 3/3b | USAGE<->pixi task sync, sh/bat parity (advertised set diff), front-door discoverability |
-| 8 | **tests** | examples/, test-bundles, demo-*, ctest registry | cmake-smoke, ctest, demo legs | orphaned tests, registry<->examples consistency, dual-mode (human/ctest) coverage |
-| 9 | **structure** | repo tree | manual | AGENTS.md STRUCTURE tree vs `ls` drift, root pollution (unexpected top-level dirs), territory ownership (`build/` `target/` `.tools/`) |
-| 10 | **naming** | files, tasks, branches | gate-rules (partial) | case-collision detection, task-name style consistency, kebab-case adherence, mixed line-ending detection |
+| 1 | **skills** | `.agents/skills/` | skill-lint (`skills-links.py`), gate-agents (`SKILL.md` registry, SKILLS-INDEX) | duplicate detection, community comparison, utilization |
+| 2 | **rules** | `.agents/rules/` | rule-ref-lint, gate-i18n, agents-links, gate-agents | semantic dedup, runnable-command check, quality |
+| 3 | **mcp** | `.agents/mcp.json`, `.mcp.json`, host mirrors, `scripts/agents/mcp-*` | gate-mcp (server/rule lock), mcp-links, gate-agents | launcher portability, pin drift, per-host parity |
+| 4 | **scripts** | `scripts/` (py/sh) + root front doors | scripts-lint (`bash -n` / `ast.parse`) | orphan detection (not referenced by gates/docs/front door), CRLF/LF consistency, shebang + exec bits |
+| 5 | **docs** | `docs/` (`README`, architecture, derived/, modules/, plans/, reference/) | doc-links, check-promises, doc-recon, context-budget | cross-reference audit; numbering HOLES detected here, numbering SEMANTICS hand off to doc-audit dimension 3 |
+| 6 | **reference** | `docs/reference/` (externally sourced profiles; `.refinfo/` is read-only local corpus) | C2 sourcing review; `check-promises` path check | provenance/freshness anchors; no `book/` tree exists in PolyOrch |
+| 7 | **cli** | `polyorch.sh` + `scripts/` entry points (`check.sh`, `gate.sh`, `ctest.sh`, `agents/`, `mcp`) | entry (`scripts/check-entry.sh`), scripts-lint | USAGE<->forwarded task parity, front-door discoverability |
+| 8 | **tests** | `tests/cases/`, `tests/fixtures/`, examples, ctest registry | tests/run.sh, scripts/ctest.sh, legacy-gate | orphaned tests, registry<->examples consistency, dual-mode (human/ctest) coverage |
+| 9 | **structure** | repo tree | manual | AGENTS.md STRUCTURE tree vs `ls` drift, root pollution (unexpected top-level dirs), territory ownership (`build/` `target/`) |
+| 10 | **naming** | files, tasks, branches | scripts-lint + manual (partial) | case-collision detection, task-name style consistency, kebab-case adherence, mixed line-ending detection |
 
 **Reading the table**: if the enforcement owner is green, that domain's mechanical health is proven -- do not re-audit it.
-The scan's local value concentrates in domains 4, 9, 10 (thin/no gate coverage), domain 6's nesting consistency
-(toc<->SUMMARY<->sidebar has NO gate -- gate-docs book SUMMARY only resolves entries), and the judgment checks of 1-3, 5-8.
+The scan's local value concentrates in domains 4, 9, 10 (thin/no gate coverage), domain 6's external-source provenance (C2 needs a primary source), and the judgment checks of 1-3, 5-8.
 
-**Deliberately absent domain (agents/teams)**: the reference repo audits an `.agents/agents/` role
-tree and `.agents/teams/` files. This repo has no such substrate -- adding an always-SKIP
-domain would be exactly the paper-gate shape this repo rejects. If a role tree ever lands,
-the domain is a design decision for the maintainer, not a self-expansion.
+**Agents/teams substrate**: PolyOrch now has `.agents/agents/` (6 roles), `.agents/teams/`
+(3 team files), and `.agents/agents/targets.json`; `agent-lint.py` and the `quotas` leg enforce
+the role/team/MCP caps. They are inventoried in 2D (the experts and teams rows), not duplicated
+as an 11th domain.
 
 ## Entry Menu
 
@@ -81,12 +80,12 @@ With no arguments, pop up:
 2. rules:     conventions/decisions/pitfalls numbering contiguous; no orphan rule files
 3. mcp:       every instructions file referenced by the host configs exists; pins present
 4. scripts:   `bash -n` all *.sh, `ast.parse` all *.py -- zero syntax errors
-5. docs:      read the LAST gate output for gate-docs/spec-trace (do not hand-check; re-running the full gate is slower)
-6. book:      book-check green (no build artifacts = SKIP, same convention as gate-docs book SUMMARY); SUMMARY entry count == toc chapter count
-7. cli:       USAGE-advertised names all exist in pixi.toml (gate-docs 3/3b); .sh/.bat sets equal
-8. tests:     every demo-*/ctest entry has a live example file (spot-check 5)
+5. docs:      read the LAST gate output for doc-links/check-promises/doc-recon/context-budget (do not hand-check; re-running the full gate is slower)
+6. reference: every externally sourced claim in docs/reference/ carries a primary source (C2); `.refinfo/` stays git-ignored/read-only
+7. cli:       `polyorch.sh` USAGE matches its static commands and `.agents/pixi.toml` tasks; `entry` leg green; `.sh`/`.bat` activation trio sets equal
+8. tests:     every registered ctest entry has a live case under tests/cases/ (spot-check 5)
 9. structure: AGENTS.md STRUCTURE tree top-level dirs == actual `ls` (drift = finding)
-10. naming:   no case-variant filename collisions in .agents/ and docs/; no mixed EOL in docs/ book/
+10. naming:   no case-variant filename collisions in .agents/ and docs/; no mixed EOL in docs/ / .agents/
 ```
 
 ### 1B: External fast scan
@@ -117,8 +116,8 @@ Fetch READMEs with `webfetch`; 3-dimension quick scoring: tech-stack fit / alrea
 | rules | semantic dedup; runnable-command verification; cross-reference integrity; staleness |
 | mcp | launcher portability matrix (per-host cwd); pin vs installed drift; single-source consistency |
 | scripts | orphan candidates (referenced by nothing); duplicated logic; CRLF/LF mix; arg convention consistency; error-message convention (`GATE-* ✗` shapes) |
-| docs | dead-link detection; §N/PIT/D numbering contiguity; glossary consistency; polish-scope coverage |
-| book | toc/SUMMARY/sidebar triple consistency; fold structure; vendor freshness + license files; mermaid/lazy-loader pairing |
+| docs | dead-link detection; §N/PIT/D numbering contiguity; glossary consistency; doc-recon stale-copy check |
+| reference | primary-source anchors fresh; no prose copy from `.refinfo/` without C2 source; externally sourced claims verified |
 | cli | full USAGE parity both shells; task-advertising drift; exit-code convention |
 | tests | registry<->example bidirectional completeness; dual-mode entry coverage; golden-file freshness |
 | structure | territory ownership audit; gitignore gaps; generated-vs-canonical tree diff |
@@ -131,7 +130,7 @@ Fetch READMEs with `webfetch`; 3-dimension quick scoring: tech-stack fit / alrea
 1. **Known repos**: anthropics/skills, addyosmani/agent-skills, VoltAgent/awesome-agent-skills, ECC/affaan-m, superpowers
 2. **High-star discovery**: `websearch: "github opencode skills popular stars"`
 3. **Tech-stack specialization**: `websearch: "best AI agent skills for Rust/TypeScript/DevOps github"`
-4. **MCP search**: GitHub MCP-server repos (Rust, cargo, git, docker)
+4. **MCP search**: GitHub MCP-server repos (codegraph/LSP/browser/doc tooling)
 
 #### Scoring system (5 dimensions, max 10)
 
@@ -206,32 +205,32 @@ instead of tech-stack match. **Security**: patterns introduce no code, so the
 code/permission/exfil checks are n/a; repo-trust and freshness still apply before
 a pattern is worth reading.
 
-**Relay**: a P1 pattern that needs deep study is archived under `.refinfo/` and
-distilled into a `docs/reference/` profile -- repo-audit discovers and triages;
-the reference-library mechanism digests. Before citing a tracked reference clone,
-run `pixi run refinfo-sync` and paste the SHA it prints into the citing row
-(PIT-35, adjudication #31); HELD reference snapshots are one-shot snapshots cited at their
-recorded pin, FAIL reference snapshots go to the maintainer before any claim is drawn.
+**Relay**: a P1 pattern that needs deep study is archived under `.refinfo/` (git-ignored,
+read-only local corpus; never edit or `git add` it) and distilled into a `docs/reference/`
+profile under `docs/reference/` -- repo-audit discovers and triages. Before citing a tracked
+reference profile, record its provenance anchor/pin in the citing row; `.refinfo/` snapshots are
+one-shot snapshots cited at their recorded pin.
 
-### 2D: Six-Asset Governance Inventory (Full mode)
+### 2D: Eight-Asset Governance Inventory (Full mode)
 
 The 10 domains audit engineering health; 2D inventories the governance asset classes.
 Each class splits a **mechanical column** (proven by an existing gate -- never
 re-implement) and a **judgment column** (give a conclusion). Mechanical cells cite the
-gate; a class with no gate is a coverage hole fed to 3D. The reference project carries eight
-classes; this repo has no role/team substrate, so experts and teams are out -- six
-classes cover the real surface.
+gate; a class with no gate is a coverage hole fed to 3D. PolyOrch carries all eight
+classes: the six asset classes plus experts (roles) and teams.
 
 | Asset | True source | Mechanical (gate/script) | Judgment (conclusion) |
 |---|---|---|---|
-| skills | `.agents/skills/*` | gate-skills, skill-lint (incl. TRIGGERS coverage), gate-agents SKILLS-INDEX | duplicate? promote or retire? |
-| rules | `.agents/rules/**` | gate-rules, gate-i18n | semantic dup? stale? |
-| constraints | `CONSTRAINTS.md` (generated from `check.sh --list`) | gate-docs constraints-region match | bypassable? |
-| config | `scripts/agent-targets.json` / `scripts/agents/mcp-servers.json` / `.opencode/opencode.json` | gate-agents (single source + projection), gate-mcp MCP-FILE | over-configured? |
-| scripts | `scripts/**` | check.sh syntax legs, credential-filename guard, tail census | merge? missing gate? |
-| MCP | `.agents/mcp.json` + pins | gate-mcp (shape/lock/probe) | worth installing? permission scope? |
+| skills | `.agents/skills/*` | skill-lint (`skills-links.py`, incl. TRIGGERS coverage), gate-agents SKILLS-INDEX | duplicate? promote or retire? |
+| rules | `.agents/rules/**` | rule-ref-lint, gate-i18n, agents-links, gate-agents | semantic dup? stale? |
+| constraints | `CONSTRAINTS.md` (generated from `.agents/templates/CONSTRAINTS.md` + `scripts/check.sh --list`) | gate-agents (`hubs-links.py` check) | bypassable? |
+| config | `.agents/agents/targets.json` / `scripts/agents/mcp-servers.json` / `.opencode/opencode.json` | gate-agents (single source + projection), gate-mcp, mcp-links | over-configured? |
+| scripts | `scripts/**` + `polyorch.sh` | scripts-lint (`bash -n`/ast.parse), scripts/** self-tests | merge? missing gate? |
+| MCP | `.agents/mcp.json` + pins + `.mcp.json` | gate-mcp, mcp-links, mcp-probe (handshake/browser) | worth installing? permission scope? |
+| experts | `.agents/agents/*.md` | agent-lint (frontmatter + acceptance), quotas (role cap) | role blast radius / overlap? |
+| teams | `.agents/teams/*.md` + `routing.md` | agent-lint (members exist), quotas (members <= 4) | routing clarity? |
 
-**Substrate six-dimension lens** (judgment overlay): cross-map the six assets onto
+**Substrate six-dimension lens** (judgment overlay): cross-map the eight assets onto
 tool / memory / reasoning / policy / context / coordination. `memory` has no 2D home
 -> report the hole as a 3D candidate; widening the asset list is a design decision
 requiring user ruling -- do not self-expand the taxonomy.
@@ -356,7 +355,7 @@ session's synthesis, not to a member.
 ```
 member 1: structure-analyst (deep) -- domains 9+10 + scripts syntax sweep
 member 2: content-auditor (deep)   -- domains 1+2+5 (skills/rules/docs content)
-member 3: platform-auditor (deep)  -- domains 3+6+7+8 (mcp/book/cli/tests)
+member 3: platform-auditor (deep)  -- domains 3+6+7+8 (mcp/reference/cli/tests)
 member 4: repo-audit scanner (deep) -- Phase 2B external, 4 lanes parallel
 member 5: security-auditor (deep)  -- Phase 2B security audit
 member 6: synthesizer (deep)       -- Phase 3 synthesis (waits for 1-5; usually the main session)
@@ -381,19 +380,19 @@ This skill's composite design borrows from the following community precedents:
 
 Replace the variables:
 ```
-- tech stack: Rust + TypeScript + Docker + React -> {your tech stack}
+- tech stack: CMake helper surface + CMake case suites -> {your tech stack}
 - agent platform: OpenCode -> {your platform}
 - rules path: .agents/ -> {your rules path}
-- package manager: pixi -> {your package manager}
+- toolchain manager: `.agents/pixi.toml` governance env -> {your toolchain manager}
 - memory path: .agents/memorys/ -> {your memory path}
-- gate list: pixi.toml `ci = { depends-on = [...] }` -> {your gate list}
+- gate list: `scripts/check.sh --list` + `CONSTRAINTS.md` -> {your gate list}
 - entry docs: AGENTS.md + docs/architecture.md + CONSTRAINTS.md -> {your entry docs}
 ```
 
 ## Boundary with doc-audit
 
 - **repo-audit** (this skill): audits the **whole engineering surface** (10 domains above), inventories
-  the six governance assets (2D), emits increment candidates (3D), and scans the
+  the eight governance assets (2D), emits increment candidates (3D), and scans the
   **external** ecosystem for adoptable content (2B/2C).
 - **doc-audit**: audits **project documentation** consistency (architecture/design/decision records) in depth;
   it already carries the "Division of labor with repo-audit" table.
@@ -427,7 +426,7 @@ Replace the variables:
 ## Verification (evidence)
 
 - The scan report with per-domain verdict, per-item score + security verdict.
-- `GATE-SKILLS` and the gate-agents SKILLS-INDEX segment cover every skill (inventory consistent); the full ci chain green (live count via `bash scripts/check.sh --list`).
+- `GATE-SKILLS`, `check-agents-links.py`, and the gate-agents SKILLS-INDEX cover every skill (inventory consistent); `bash scripts/check.sh --strict` green (live count via `bash scripts/check.sh --list`).
 - 2C pattern cards cite source repo + path and pass the constitutional Fit check.
 - Gap findings cite file:line and name the enforcement owner that should own them.
 - 2D: every mechanical cell cites a real gate or script; a class with none is reported as a coverage hole feeding 3D, never silently filled.

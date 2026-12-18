@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   governance-gates:
     runs-on: ubuntu-latest
@@ -14,10 +17,25 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - name: strict governance gate
+      - name: resolve commit range for commit-shape
+        run: |
+          set -euo pipefail
+          range=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="${{ github.event.pull_request.base.sha }}..${{ github.sha }}"
+          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            range="${{ github.event.before }}..${{ github.sha }}"
+          fi
+          echo "POLYORCH_COMMIT_RANGE=$range" >> "$GITHUB_ENV"
+      - name: provision pinned pixi (governance env)
+        run: bash scripts/pixi-init.sh --manifest-path .agents/pixi.toml
+      - name: strict governance gate (pinned env)
         env:
           CI: "1"
-        run: bash scripts/check.sh --strict
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.pixi/bin:$PATH"
+          pixi run --manifest-path .agents/pixi.toml -- bash scripts/check.sh --strict
       - name: upload gate artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

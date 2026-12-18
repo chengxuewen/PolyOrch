@@ -60,8 +60,8 @@
   "lsp": {
     "rust-analyzer": {
       "command": [
-        "node",
-        ".opencode/init-lsp-wrap.mjs",
+        "bash",
+        ".opencode/lsp-launch.sh",
         "rust-analyzer"
       ],
       "extensions": [
@@ -70,8 +70,8 @@
     },
     "bash-language-server": {
       "command": [
-        "node",
-        ".opencode/init-lsp-wrap.mjs",
+        "bash",
+        ".opencode/lsp-launch.sh",
         "bash-language-server",
         "start"
       ],
@@ -82,8 +82,8 @@
     },
     "remark-language-server": {
       "command": [
-        "node",
-        ".opencode/init-lsp-wrap.mjs",
+        "bash",
+        ".opencode/lsp-launch.sh",
         "remark-language-server",
         "--stdio"
       ],
@@ -94,8 +94,8 @@
     },
     "clangd": {
       "command": [
-        "node",
-        ".opencode/init-lsp-wrap.mjs",
+        "bash",
+        ".opencode/lsp-launch.sh",
         "clangd"
       ],
       "extensions": [
@@ -111,8 +111,8 @@
     },
     "cmake-language-server": {
       "command": [
-        "node",
-        ".opencode/init-lsp-wrap.mjs",
+        "bash",
+        ".opencode/lsp-launch.sh",
         "cmake-language-server"
       ],
       "extensions": [

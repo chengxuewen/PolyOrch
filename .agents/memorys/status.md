@@ -24,7 +24,7 @@
 **Design landed; implementation in force.** Whitepaper v1.0, 12 verified project profiles,
 the architecture baseline (`docs/architecture.md`), and the module reference (`docs/modules/`)
 are in place. The CMake helper surface (`cmake/`, `scripts/`, `tests/`, `examples/`) is the product.
-The agent-governance port P1-P3 governance core landed on `feat/agent-governance-port` (D52/D53; see `docs/plans/agent-governance-port/PLAN.md`).
+The agent-governance port P1-P3 governance core landed on `feat/agent-governance-port` (D52-D54; see `docs/plans/agent-governance-port/PLAN.md`).
 
 ## Modules
 
@@ -46,9 +46,9 @@ The agent-governance port P1-P3 governance core landed on `feat/agent-governance
 | Check | Command | Result |
 |---|---|---|
 | CMake unit suite (baseline) | `bash tests/run.sh` | pass=84 fail=15 skip=50 on 2026-12-18 host baseline (environment-conditioned; recorded before the governance port) |
-| Full gate | `bash scripts/gate.sh` | C1-C6 + offline suite (run after changes) |
+| Full gate | `bash scripts/gate.sh` | C1-C6 + suites (offline/e2e/matrix/ctest; run after changes) |
 | Governance plan | `docs/plans/agent-governance-port/PLAN.md` | tracked plan; adjudications R1-R3/R1-R8 recorded |
-| Governance gates | `bash scripts/check.sh --strict` | ok=20 skip=0 optional_skip=1 fail=0 (2026-12-18); `test_agents.py` 15/15; C1-C6 pass; `scripts/check-entry.sh` contract pass |
+| Governance gates | `bash scripts/check.sh --strict` | ok=23 skip=0 optional_skip=1 fail=0 across 24 legs (2026-12-18; `legacy-gate` optional skip: ninja/cxx/cargo absent); `test_agents.py` 15/15; C1-C6 pass; `check-entry.sh`, LSP tests, and MCP handshakes pass |
 | Historical verification records | `history-archive.md` | verbatim pre-2026-12-18 status log |
 
 ## Open Items

@@ -5,7 +5,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 def main():
     fails = []
-    for p in sorted(list((ROOT / "scripts").rglob("*.sh")) + list((ROOT / "scripts/hooks").glob("*"))):
+    roots = [ROOT / "polyorch.sh", ROOT / "bootstrap.sh"]
+    roots = [p for p in roots if p.is_file()]
+    for p in sorted(list((ROOT / "scripts").rglob("*.sh")) + list((ROOT / "scripts/hooks").glob("*")) + roots):
         if p.is_file():
             r = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)
             if r.returncode != 0:

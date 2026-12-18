@@ -24,7 +24,7 @@ Loaded by the plugins declared in `.opencode/opencode.json` → `plugin`:
 | `ci-cd-automation` | Generic CI/CD pipeline management: Docker compose services, GitHub Actions gates (fmt/check/lint/test/audit... |
 | `code-review-and-quality` | Code review and quality for this engine: five-axis review, severity labels (Nit/Optional/FYI/Blocking), ~10... |
 | `code-simplification` | Reduce complexity in CMake, shell, Python and Rust/TS helper code. |
-| `constraint-driven-development` | Constraint-driven development for this engine: one quality-gate source of truth (CONSTRAINTS.md derived fro... |
+| `constraint-driven-development` | Constraint-driven development for this engine: one quality-gate source of truth (CONSTRAINTS.md generated f... |
 | `context-engineering` | Route language-specific rules to the right code in a multi-language workspace. |
 | `debugging-and-error-recovery` | Systematic debugging and error recovery for this engine: reproduce, localize, narrow (bisect), minimal fix,... |
 | `decision-lenses` | Three lenses are ALWAYS ON whenever options are presented for a choice: community/mainstream practice (with... |
@@ -46,7 +46,7 @@ Loaded by the plugins declared in `.opencode/opencode.json` → `plugin`:
 | `openspec-verify` | Verify that a PolyOrch change proposal was implemented correctly. |
 | `parallel-subagent-delivery` | Dispatch a multi-task plan to subagents: one fresh implementer per task, a spec-and-quality review after ea... |
 | `plan-brief` | Compress one plan document into a browsable brief: status card, condensed ruling ledger, ASCII task graph,... |
-| `repo-audit` | Whole-repo 10-domain engineering audit + six-asset governance inventory (2D) + increment table (3D) + gatek... |
+| `repo-audit` | Whole-repo 10-domain engineering audit + eight-asset governance inventory (2D) + increment table (3D) + gat... |
 | `repo-triage` | Layer triage for an ambiguous task in PolyOrch: map the ask to cmake helpers, tests, examples, scripts/agen... |
 | `reuse-first` | Borrow before build: prove the existing supplier face (a script verb, crate, helper, config, generator) can... |
 | `rust-engineering` | Rust engineering workflow for PolyOrch Rust helpers and examples: fmt/clippy/test gates, unsafe/C-ABI revie... |
