@@ -4,7 +4,7 @@
 |---|---|
 | Status | Target architecture for the replacement implementation; proposal, not implemented |
 | Date | 2026-12-18 |
-| Decision basis | D56, D57, D58, D60; adjudications recorded in [WHITEPAPER.md](./WHITEPAPER.md) |
+| Decision basis | D56, D57, D58, D60, D61; adjudications recorded in [WHITEPAPER.md](./WHITEPAPER.md) |
 | Companions | [PLAN.md](./PLAN.md) (delivery plan), [DESIGN.md](./DESIGN.md) (detailed contracts), [WHITEPAPER.md](./WHITEPAPER.md) (history and adjudication record) |
 
 > This document describes the next-generation replacement architecture. It does not replace
@@ -81,14 +81,21 @@ artifact traceability; no rebuilding infrastructure before real scale.
   downloads, installation, or environment writes; hermetic only).
 - Plan, print, and execute commands through execution providers. v1 runs action nodes in
   deterministic topological order (one node at a time) while native tools keep their own
-  internal parallelism; Phase 2 adds opt-in `--jobs N` multi-node parallelism without
-  changing event/JSON contracts.
+  internal parallelism; Phase 2 adds opt-in `--jobs N` multi-node parallelism with
+  deterministic queueing, output-conflict serialization/exclusive tasks, fail-fast/
+  keep-going cancellation and per-task isolated output, without changing event/JSON
+  contracts (D61/R4).
 - Stream structured events, diagnostics, and artifact records with stable JSON schemas;
   exit codes are fixed (`0` success, `1` task/build failure, `2` config/lock/tool
-  validation, `3` explicit capability SKIP).
+  validation, `3` explicit capability SKIP). Diagnostic codes are immutable
+  `POLYORCH_<AREA>_<SLUG>` strings governed by `schemas/diagnostics.json` with a CI
+  registry gate; four machine contracts carry independent integer schema versions and
+  evolve additively within a major version (D61/R5).
 - Record provenance (including script digests, secret names only) and expose
   graph/plan/explain/doctor/artifacts views; `plan`/`--dry-run` shows resolved plans
   without executing.
+- Branch/line governance (D61/R1): replacement work lives on a long-lived branch (working
+  name `next`); old CMake line stays maintenance-only until v0.1.0 cutover/archival.
 
 ### 2.2 Extension faces (four, orthogonal)
 
@@ -102,9 +109,13 @@ artifact traceability; no rebuilding infrastructure before real scale.
    PATH/environment injection is explicit and recorded (D51 injection-contract lesson).
    Provider tool binaries (`pixi`, `uv`, `cmake`, `cargo`, `docker`, `podman`) are never
    bundled; v1 discovers host PATH and records path/version, Phase 2 adds an explicit
-   `polyorch tool install` managed store with pinned version+checksum (never implicit
-   download). `--frozen` requires locked tool/environment state already present and
-   hermetic.
+   `polyorch tool install <name>@<version>` managed store with a narrow built-in pinned
+   catalog (`pixi`, optional `uv` only; version/platform -> official URL + SHA-256,
+   mirror must match digest, no online `latest`, no implicit downloads; atomic locked
+   cache; `tool list|verify|remove`). Lock records `source(managed|host)/path/digest`
+   including host executable digest; `--frozen` verifies digest and requires locked
+   tool/environment state already present and hermetic; compilers/container engines/
+   plugin binaries are not installed by the managed store.
 3. **DependencyProvider**: supplies orthogonal external dependencies (vcpkg, Conan,
    rosdep, system; optional Xrepo later) without copying dependency configuration into
    `polyorch.toml`. Native manifests/locks remain authoritative.
@@ -352,12 +363,18 @@ implement DAP.
 - Tool provider executables (`pixi`, `uv`, `cmake`, `cargo`, `docker`, `podman`) are
   discovered/pinned or reported missing; they are not bundled into the PolyOrch binary.
 - v1 release SHA-256 is integrity only and explicitly not publisher authentication; dev
-  override files/CLI/env are rejected under `--locked`/`--frozen`. Phase 2 adds GitHub
-  Artifact Attestations/Sigstore verification, signing, SBOM, and offline mirrors.
+  override files/CLI/env are rejected under `--locked`/`--frozen`. Phase 2 enables GitHub
+  Immutable Releases + Artifact Attestations (OIDC/Sigstore SLSA Build L2; optional wrapper
+  verification/offline bundle instructions) and adds channels one at a time on real
+  demand after v1 Releases (Docker digest image, Homebrew own tap, Scoop/winget,
+  Pixi/conda-forge, apt/deb, cargo/npm/PyPI wrappers), each with documented maintainer/
+  credential ownership, least privilege, clean-tag automation and rollback. cosign/
+  minisign self-managed keys, SBOM, and offline mirrors are trigger-based later items
+  (D61/R3/R6).
 
 ## 8. Related Documents
 
-- [WHITEPAPER.md](./WHITEPAPER.md): history, rationales, adjudication records D56-D60.
+- [WHITEPAPER.md](./WHITEPAPER.md): history, rationales, adjudication records D56-D61.
 - [DESIGN.md](./DESIGN.md): schemas, contracts, protocol, CLI, tests, release design, and
   C2 evidence notes.
 - [PLAN.md](./PLAN.md): phases, work breakdown, acceptance criteria, risks, open items.
@@ -365,8 +382,10 @@ implement DAP.
 ## 9. Evidence Notes (C2)
 
 External facts summarized above (platform/toolchain behavior, provider versions, protocol
-precedents, task/script practices, checksum/attestation limits) are sourced in
-[DESIGN.md](./DESIGN.md) §11 and the whitepaper adjudication record; those citations are
-dated 2026-12-18. Ecosystem-specific claims for adapters not yet implemented (Flutter,
-Android/iOS/Xcode, Colcon, LuaRocks, Docker/Podman details) remain design assumptions/TBD
-until each adapter/provider phase verifies primary sources.
+precedents, task/script practices, checksum/attestation limits, managed-tool/release
+channel patterns, diagnostics/schema evolution, parallel/output practices,
+branch/rewrite discussions) are sourced in [DESIGN.md](./DESIGN.md) §11 and the whitepaper
+adjudication record; those citations are dated 2026-12-18. Ecosystem-specific claims for
+adapters not yet implemented (Flutter, Android/iOS/Xcode, Colcon, LuaRocks, Docker/Podman
+details) remain design assumptions/TBD until each adapter/provider phase verifies primary
+sources.

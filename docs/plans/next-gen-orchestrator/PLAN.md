@@ -4,7 +4,7 @@
 |---|---|
 | Status | Tracked implementation plan for the replacement line; proposal, not started |
 | Date | 2026-12-18 |
-| Decision basis | D56 (ten adjudications), D57 (ecosystem integration model), D58 (script/runtime policy), D60 (expert-panel review adjudications) |
+| Decision basis | D56 (ten adjudications), D57 (ecosystem integration model), D58 (script/runtime policy), D60 (expert-panel review adjudications), D61 (remaining open-item adjudications) |
 | Companion docs | [ARCHITECTURE.md](./ARCHITECTURE.md), [DESIGN.md](./DESIGN.md), [WHITEPAPER.md](./WHITEPAPER.md) |
 
 ## 1. Goal and Boundary
@@ -54,6 +54,17 @@ analysis, remote execution, SBOM, signing; embedded orchestration/config scripti
 | 7 | External protocol | A: Phase 1 internal seam + fake fixtures; Phase 2 entry gate freezes protocol spec; explicit cancellation/no batch/no reverse requests/size/timeout/crash/seq/backpressure/error-code rules | Stable third-party protocol before exposure |
 | 8 | Scheduler and CLI contract | B: v1 sequential deterministic topological execution (native internal parallelism preserved); Phase 2 `--jobs N` opt-in; strict query JSON/execution NDJSON/diagnostic object/exit codes 0-3/dry-run/ordering | Stable machine interface and no nested parallelism oversubscription |
 
+### 2.2 Remaining open-item adjudications (D61, user-adjudicated one by one)
+
+| # | Decision | Ruling | Consequence |
+|---|---|---|---|
+| R1 | Branch/repository topology | A | Same repo long-lived branch (working name `next`); keep history/governance assets, remove old product tree on new branch; old line maintenance-only (safety/blockers); v0.1.0 switch default + archive tag/migration guide; no compat layer |
+| R2 | Managed tool store | A | Narrow catalog: `pixi`, optional `uv` only; built-in pinned catalog (version/platform -> official URL + SHA-256) shipped with PolyOrch; explicit `tool install <name>@<version>` only, mirror must match digest; cache atomic/locked, `tool list/verify/remove`; lock records source/path/digest (host tool digest too); `--frozen` verifies/never installs; no implicit tool download |
+| R3 | Release trust & channels | A | GitHub Artifact Attestations (OIDC/Sigstore, SLSA Build L2, offline verify) + Immutable Releases primary; wrapper optional verify/print command; cosign/minisign only on non-GitHub/offline need; channels: v1 Releases → 2a attestations + optional Docker digest image → 2b one channel at a time on demand (Homebrew own tap, Scoop/winget, Pixi/conda-forge, apt, cargo/npm/PyPI wrappers) with documented owner/credentials/rollback |
+| R4 | Phase 2 parallel scheduler | A | `--jobs N` (default 1) bounded deterministic; topo+lexicographic queue, global seq; declared-output overlap/nesting serialized + diagnostics, task `exclusive = true`; fail-fast cancels siblings/process trees, `--keep-going` independent continuation/dependent skip; per-task log isolation, `[taskId]`/`--output=group`, bounded queues; `supports_job_hint` receives `max(1, floor(N/active))`; adapters without hint keep native defaults documented; event/exit schema unchanged |
+| R5 | Diagnostics & schema evolution | A | Immutable string codes `POLYORCH_<AREA>_<SLUG>` fixed areas; registry `schemas/diagnostics.json` + generated docs + CI gate; message mutable/code stable; four independent integer schema versions (toml `schema`, lock `schemaVersion`, query/event/diagnostic `schemaVersion`); same major additive-only (consumers ignore unknown), breaking requires major/version bump + migration/dual-emit; explicit `polyorch migrate`, no auto-edit |
+| R6 | Phase 2 priority & Phase 3 triggers | A | Phase 2: 2a protocol/vcpkg/Conan/Docker/Podman/tool store/`--jobs`/attestations + first channel; 2b adapters by real fixture order Python→Node→dotnet→Gradle→Flutter→SwiftPM→Colcon (LuaRocks only real rockspec, xrepo only real demand); 2c platforms Linux arm64→macOS→Windows only with CI runner verification; Phase 3 each item requires measured trigger + ruling (cache/affected/remote/WASM/offline mirrors/SBOM/Starlark/Bazel eval); benchmark 100/1000/10000 targets before setting performance targets |
+
 ## 3. Delivery Dependency Graph
 
 ```text
@@ -77,20 +88,30 @@ Phase 0: foundation + license + workspace skeleton + schema contract
 ## 4. Phase 0: Foundation and Boundaries
 
 Deliverables:
-- Confirm branch/repository topology for the replacement line (new branch; no compat shims);
-  keep current CMake surface on its line until migration is consciously decided.
-- Add `LICENSE-APACHE`, `LICENSE-MIT`, workspace `Cargo.toml` with
-  `license = "MIT OR Apache-2.0"`; first tag policy `v0.1.0`; changelog/release notes stub.
-- Create Rust workspace skeleton from [DESIGN.md](./DESIGN.md) §1; CI Linux x64 starting
-  lanes (fmt, clippy, test, schema check) and commit-shape/tree hygiene integration.
-- Freeze draft JSON schemas for `polyorch.toml`, `polyorch.lock`, event/diagnostic
-  envelope; write CLI contract tests for JSON output and exit codes.
+- Apply R1 topology: create long-lived branch (working name `next`) from the latest
+  mainline/governance baseline; keep repository history plus governance assets
+  (`.agents/`, `scripts/agents/`, governance gates, memory, plans); remove the old
+  product tree (`cmake/`, old examples/tests/activation scripts and corresponding old
+  docs) on the new branch; add Rust workspace at root and `LICENSE-APACHE`/`LICENSE-MIT`
+  (old line keeps Apache-2.0); old line enters maintenance-only mode (security/blocking
+  fixes, no new features); document cutover criteria: v0.1.0 release → switch default
+  branch, archive/tag old line, publish manual consumer migration guide (no compatibility
+  layer).
+- First tag policy `v0.1.0`; changelog/release notes stub; CI Linux x64 starting lanes
+  (fmt, clippy, test, schema check) and commit-shape/tree hygiene integration.
+- Create Rust workspace skeleton from [DESIGN.md](./DESIGN.md) §1; freeze draft JSON
+  schemas for `polyorch.toml`, `polyorch.lock`, event/diagnostic envelopes and diagnostic
+  registry/schema-version rules (R5).
+- Write CLI contract tests for JSON output/exit codes; benchmark harness skeleton for
+  synthetic 100/1,000/10,000 targets (measure graph/plan time/memory; targets set after
+  baseline, R6).
 - Clean historical doc claims (O2/O5 in current status) and record baseline facts.
 
 Acceptance:
 - Workspace builds/tests on Linux x64 with `cargo test` (no runtime tools needed for
-  unit tests); license files present; schema files valid JSON; branch policy recorded;
-  no old CMake compatibility API exported from new crates.
+  unit tests); license files present; schema/diagnostic registry files valid JSON; branch
+  policy/cutover/maintenance policy recorded; no old CMake compatibility API exported
+  from new crates; old-product docs clearly separated on old line.
 - Existing governance gates still pass after doc/code changes.
 
 ## 5. Phase 1: Minimal Vertical Slice (v0.1.0, Linux x64 + Pixi)
@@ -145,21 +166,30 @@ Workstreams:
    dev overrides under locked/frozen; `.polyorch.local.toml` gitignored override mechanism;
    `polyorch` semver requirement and `schema` exact-match validation; v1 checksums are
    integrity only (not publisher authentication); release only from clean tagged commit.
-9. **Tests/fixtures**: integration fixture Cargo + CMake/C++ + Python script + Pixi; JSON
-   schema/event golden snapshots; negative tests for locked/frozen drift, non-hermetic under
-   frozen, missing tool/interpreter, wrong platform/host, dirty provenance, copy escape/
-   symlink/overwrite, env-secret redaction, invalid config/refs/cycles, version range/schema
-   mismatch; fake internal seam contract tests; release wrapper smoke from clean download.
+9. **Diagnostics/schema evolution (R5)**: implement `schemas/diagnostics.json` registry
+   with fixed areas and immutable `POLYORCH_<AREA>_<SLUG>` codes; generated docs/object;
+   CI gate (emitted codes registered, every registered code tested/explained, no ad-hoc
+   strings); four independent integer schema versions in envelopes; additive-only same-
+   major golden compatibility tests and unknown-field tolerance tests; explicit migrate
+   command reserved.
+10. **Tests/fixtures**: integration fixture Cargo + CMake/C++ + Python script + Pixi; JSON
+    schema/event golden snapshots; negative tests for locked/frozen drift, non-hermetic
+    under frozen, missing tool/interpreter, wrong platform/host, dirty provenance, copy
+    escape/symlink/overwrite, env-secret redaction, invalid config/refs/cycles, version
+    range/schema mismatch; fake internal seam contract tests; release wrapper smoke from
+    clean download.
 
 Acceptance for v0.1.0:
 - From a clean checkout, fixture demonstrates explicit bindings/typed refs/canonical
   platforms, `graph/plan/doctor` single-JSON output, build/test via CMake + Cargo, copy/exec
   task, lock generated, `env install --locked` provisioning, `--frozen` pass and planted
   drift/non-hermetic/missing-tool failures, NDJSON event order and exit codes, dry-run
-  no-execution/redaction, provenance records.
+  no-execution/redaction, provenance records, diagnostic registry gate/golden schemas.
 - Release archive runs on Linux x64 without Rust/Python installation for core commands;
   script task resolves Python from Pixi; no bundled interpreter in archive; checksum/cache/
   offline wrapper pin verified; dev override rejected under locked/frozen.
+- Benchmark harness runs and records baseline graph/plan time/memory for 100/1,000/10,000
+  synthetic targets (no fixed numeric SLO invented before data, R6).
 - All negative tests fail for the intended reason; clippy/fmt/test green; docs updated.
 
 ## 6. Phase 2: Multi-Language, Providers, Protocol, Platform Expansion
@@ -173,51 +203,68 @@ Entry gates before external protocol/parallel work:
   fake external-process contract fixtures passing; Phase 1 internal seam plus fixtures
   already reviewed.
 
-Deliverables:
-- External JSON-RPC 2.0 stdio protocol per DESIGN §6, including version negotiation,
-  capability discovery, event stream, explicit `$/cancelRequest`, error/diagnostic mapping,
-  timeouts/limits/crash handling/backpressure, and contract fixtures with fake adapters/
-  providers; reference external adapter/provider sample.
-- Built-in providers: vcpkg and Conan DependencyProviders (native manifests/locks truth, no
-  transcription, independent namespaces/conflict diagnostics); Docker/Podman
+Phase 2 is split into ordered waves (D61/R6):
+
+- **Phase 2a — core and trust first:** external JSON-RPC 2.0 stdio protocol per DESIGN §6
+  (version negotiation, capability discovery, event stream, explicit `$/cancelRequest`,
+  error/diagnostic mapping, timeouts/limits/crash handling/backpressure, contract fixtures,
+  reference external sample); vcpkg and Conan DependencyProviders (native manifests/locks
+  truth, no transcription, independent namespaces/conflict diagnostics); Docker/Podman
   ExecutionProvider (digest lock, mounts/UID/rootless/platform, separate image packaging
-  target); conda provider via environment contract; optional Xrepo provider only if real
-  demand (capability-gated, not core).
-- Managed tool store (`polyorch tool install`) with pinned version+checksum; explicit only,
-  never implicit build-time download; `--frozen` always cache/preinstalled-only.
-- Parallel scheduler `--jobs N` (default 1, opt-in; preserve deterministic event/schema
-  contract, detect overlapping output conflicts, support fail-fast cancellation of
-  siblings).
-- Additional adapters, prioritized by real fixtures: Python PEP 517/uv, Node/pnpm
+  target); managed tool store (`polyorch tool install <name>@<version>` for `pixi`, optional
+  `uv` only; built-in pinned catalog version/platform -> official URL+SHA-256; explicit
+  only, no implicit/locked/frozen tool download; mirror match digest; cache
+  atomic/locked; `tool list|verify|remove`; lock records source/path/digest incl. host
+  executable digest); parallel scheduler per DESIGN §7; GitHub Immutable Releases +
+  Artifact Attestations (OIDC/Sigstore; wrapper optional verify/print command; Docker
+  buildx attestations + digest); first demand-backed distribution channel (for example
+  Homebrew tap with documented credential/owner/rollback; 2b adds more channels one at a
+  time: Scoop/winget, Pixi/conda-forge, apt/deb, cargo/npm/PyPI wrappers only with clear
+  role); conda provider via environment contract; optional Xrepo only on real demand.
+- **Phase 2b — language breadth by real fixture order:** Python PEP 517/uv, Node/pnpm
   workspaces, dotnet/NuGet, Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, Colcon/ROS 2
-  (wrap, map underlay/overlay to environment layers), LuaRocks only where rockspec exists.
-- Platform expansion with real CI verification: macOS (x64/arm64 as supported), Windows x64,
-  Linux arm64; targets declare `requires_host`; unsupported combinations explicit SKIP.
-- Release governance: GitHub Artifact Attestations/Sigstore verification, code signing,
-  package channels (Pixi/conda, Homebrew, Scoop, apt, Docker image, cargo/npm/PyPI wrappers
-  as appropriate), cross-repo CI dual-track templates, dev link/status/unlink workflow,
-  release provenance checks.
-- UI prototypes: thin VS Code project graph/TUI clients over JSON/events (no DAP
-  implementation), MCP server adapter over the same API.
+  (wrap, map underlay/overlay to environment layers); LuaRocks only when a real rockspec
+  project exists. Each adapter needs a real/representative fixture + contract tests before
+  entering mainline.
+- **Phase 2c — platforms by CI evidence:** Linux arm64 → macOS (x64/arm64 per available
+  runner) → Windows x64; only claim after CI runner verification; others explicit SKIP
+  exit 3. `requires_host` remains enforced.
+- Cross-cutting: UI prototypes (thin VS Code project graph/TUI clients over JSON/events,
+  no DAP; MCP server adapter over same API), cross-repo CI dual-track templates, dev
+  link/status/unlink workflow, diagnostic registry/schema evolution per DESIGN §7.
 
 Acceptance: each adapter/provider has contract tests and a real fixture; fake protocol
 fixtures negative-tested (cancel still responds, batch/reverse rejected, oversize/timeout/
 crash mapped); parallel scheduler does not change event schema/exit codes and passes
-conflict tests; platform matrix verified only for platforms in CI; lock/frozen and
-provenance semantics hold across providers; no second package lock; no silent environment
-fallback.
+conflict/exclusive/fail-fast/keep-going/output-isolation tests; managed tool store passes
+digest/mirror/cache/frozen tests; platform matrix verified only for platforms in CI;
+lock/frozen and provenance semantics hold across providers; no second package lock; no
+silent environment fallback.
 
-## 7. Phase 3: Ecosystem and Scale (Only on Real Demand)
+## 7. Phase 3: Ecosystem and Scale (Only on Measured Triggers + Ruling)
 
-Candidate items, each requires its own trigger/ruling:
-- WASM light plugins (after external protocol proven; experimental upstream status noted);
-- task result cache, affected analysis, remote execution/sandboxing, remote cache;
-- offline mirrors, SBOM, provenance attestations, plugin registry/discovery;
-- Starlark config macros only if backlog trigger (multiple repos duplicating non-expressible
-  macros); Pkl/CUE/Jsonnet/Nix remain unadopted;
-- selective Bazel/Buck2 evaluation only at real scale, not wholesale replacement;
-- migrate remaining embedded CMake consumers to CLI-based workflow only after new core is
+Each candidate requires evidence satisfying its trigger and a new explicit ruling:
+- **Task result cache:** CI/local event telemetry shows ≥2 runs re-executing the same
+  unchanged inputs significantly, with stable declared inputs/outputs; measure before
+  implementing.
+- **Affected analysis:** target graph large enough and PR CI demonstrably runs many
+  unrelated targets (statistics from plan/events), not merely by target count assumption.
+- **Remote execution/remote cache:** local `--jobs` and caching stable, tasks hermetic
+  (explicit inputs/outputs/env/secrets) and single-machine parallelism saturated.
+- **WASM light plugins:** external JSON-RPC protocol has real third-party adapters/
+  providers and isolation/distribution/performance pain; no second plugin mechanism before.
+- **Offline mirrors/SBOM/provenance expansion:** real enterprise offline/compliance/mirror
+  distribution requirement; SBOM may start as incremental provenance/release attachment.
+- **Starlark/Pkl/CUE:** only when ≥2 real repos duplicate the same non-expressible TOML
+  macro and script/plugin solutions are clearly insufficient; current default stays
+  TOML-only; Pkl/CUE remain unadopted.
+- **Bazel/Buck2 evaluation:** only when measured graph/scheduler bottleneck proves core
+  limits; evaluate selectively, never wholesale replacement.
+- Migrate remaining embedded-CMake consumers to CLI-based workflow only after new core is
   proven, without compatibility shims in core.
+- Performance: Phase 1/2 build benchmark harness for synthetic 100/1,000/10,000 targets
+  measuring graph/plan time and memory; set SLOs only after baseline measurements; do not
+  introduce daemon/cache/remote before evidence.
 
 ## 8. Risks and Mitigations
 
@@ -238,21 +285,24 @@ Candidate items, each requires its own trigger/ruling:
 
 ## 9. Open Items (Not Yet Ruled / Deferred)
 
-- Exact new branch/repository topology and whether old CMake code remains reachable on its
-  line; migration guidance for existing consumers (no compatibility layer).
-- vcpkg/Conan/Docker/Podman delivery timing remains Phase 2 unless user reopens Phase 1/8
-  scope; same for extra adapters (Python/Node/dotnet/Gradle/Flutter/Colcon) and platforms.
-- Managed tool store implementation details (`polyorch tool install` pin sources/checksum
-  algorithm/offline cache/mirror flags) in Phase 2; v1 uses host PATH discovery only.
-- Release signing/attestation mechanism (GitHub Artifact Attestations vs cosign keys) and
-  package channel ownership; first-round `/v0.1.0` GitHub release credentials/CI secrets;
-  GitHub Immutable Release availability.
-- Exact stable values of the diagnostic-code registry and event schema evolution policy
-  (categories and exit codes are fixed; Phase 1 registers concrete codes with tests).
-- Phase 2 parallel scheduler conflict detection/resource-budget details for `--jobs N`;
-  fail-fast cancellation and output multiplexing; no event/schema changes allowed.
-- Cache/affected/remote execution/WASM/offline mirror/SBOM details (Phase 3 triggers);
-  Starlark/Pkl/CUE evaluation only if repeated macro trigger occurs.
+- Working branch name finalization (`next` placeholder) and concrete governance/CI
+  workflow separation on old vs new branch; old-line maintenance window end date and
+  consumer migration guide content (R1 resolved policy, details pending Phase 0).
+- vcpkg/Conan/Docker/Podman and extra adapters/platforms remain Phase 2 in the ordered
+  waves above unless user reopens scope; each adapter/platform needs its real fixture and
+  CI evidence.
+- Managed tool store exact catalog entries/update automation (which `pixi`/`uv` versions
+  are listed per PolyOrch release) and concrete cache path conventions per OS; policy
+  resolved in D61/R2, implementation in Phase 2.
+- Release credentials/secrets for first `v0.1.0` GitHub release; exact `actions/attest`
+  workflow file and attestation verification UX in wrapper (R3 policy resolved, Phase 2
+  implementation details); GitHub Immutable Release availability check; future cosign/
+  minisign trigger when non-GitHub mirror/offline need appears.
+- Concrete diagnostic code registry contents/explanation docs and schema migration tool
+  details (policy resolved D61/R5; Phase 1 registers initial codes/tests; benchmark
+  target numbers pending baseline harness measurements).
+- Phase 3 items remain evidence-gated and require a new ruling when their triggers fire
+  (cache/affected/remote/WASM/offline mirrors/SBOM/Starlark/Bazel evaluation).
 - Historical current-product open items (T-H7 legacy knob removal, python face beta, Rust
   deferred register, O2/O5 whitepaper claim cleanup) remain on the current line; O4 has a
   closure record in `history-archive.md` and status is updated.
@@ -271,20 +321,25 @@ Candidate items, each requires its own trigger/ruling:
   `pass_env`/`secrets` redaction, no shell expansion; provenance complete and dirty-source
   release guard tested.
 - [ ] Query single-JSON envelope and execution NDJSON event schema/order/final exitCode
-  tests; diagnostics object/categories; exit codes 0/1/2/3; dry-run no-execution/redaction.
+  tests; diagnostics object/categories/registry gate; exit codes 0/1/2/3; dry-run
+  no-execution/redaction; schema-version/additive-compat golden tests.
 - [ ] Sequence: v1 executes nodes sequentially in deterministic topological order; native
   tools keep internal parallelism; `--jobs` >1 rejected until Phase 2. External protocol
   internal seam/fixtures tested; protocol exposed only in Phase 2 after freeze gate.
 - [ ] Release archive + `.sha256` + exact `.polyorch-version` + wrapper cache/checksum/
   offline/dev-override tests; release notes/changelog tagged `v0.1.0`; MIT OR Apache-2.0
   files present; v1 integrity-only wording documented.
+- [ ] Branch topology applied (new branch keeps history/governance, removes old product
+  tree, old line maintenance-only, cutover/migration policy documented); benchmark
+  harness baseline recorded for 100/1k/10k synthetic targets.
 - [ ] No runtime/interpreter/tool bundled; no old CMake compatibility layer in new crates.
 - [ ] Governance gates (`bash scripts/check.sh --strict`) remain green after doc updates.
 
 ## 11. Evidence Notes (C2)
 
 External facts referenced by this plan (CI tools, lock semantics, protocol precedents,
-checksum/attestation limits, task practices, binding/platform approaches) are cited with
-primary-source URLs and the 2026-12-18 check date in [DESIGN.md](./DESIGN.md) §11 and the
-whitepaper adjudication record. Unimplemented ecosystem-specific adapter behavior remains
-TBD until each phase verifies primary sources (C2).
+checksum/attestation limits, task practices, binding/platform approaches, managed-tool/
+release-channel patterns, diagnostics/schema evolution, parallel/output practices) are
+cited with primary-source URLs and the 2026-12-18 check date in [DESIGN.md](./DESIGN.md)
+§11 and the whitepaper adjudication record. Unimplemented ecosystem-specific adapter
+behavior remains TBD until each phase verifies primary sources (C2).

@@ -258,3 +258,83 @@ Write-back: updated `docs/plans/next-gen-orchestrator/{ARCHITECTURE,DESIGN,PLAN}
 `WHITEPAPER.md` (row 9 four faces, D60 adjudication section, appendix/14.1 rows, examples),
 added C2 evidence notes and terminology cleanup; updated `.agents/memorys/status.md`.
 Evidence: `bash scripts/check.sh --strict` after write-back.
+
+
+## D61: remaining next-generation open-item adjudications executed (2026-12-18, user-adjudicated one by one)
+
+Six remaining open items were walked one by one after the D60 panel review and applied:
+
+1. **R1 branch/repository topology (A):** same repository long-lived branch (working name
+   `next`) carries the replacement implementation; keep repository history and governance
+   assets (`.agents/`, `scripts/agents/`, gates, memory, plans), remove old product tree
+   on the new branch, add Rust workspace and dual license; old CMake line enters
+   maintenance-only (security/blocking fixes, no new features); v0.1.0 cutover switches
+   default branch, archives/tags old line with manual migration guide; no compatibility
+   layer.
+2. **R2 managed tool store (A):** narrow scope only `pixi` and optionally `uv`; compilers/
+   build tools/package managers/container engines/plugin binaries excluded; built-in
+   catalog shipped with PolyOrch pins name+exact version+platform -> official upstream URL
+   + SHA-256 (future attestation optional); explicit `polyorch tool install <name>@<version>`
+   only, no online `latest`, mirror/proxy base URL allowed only matching digest; platform
+   cache path (e.g. `~/.cache/polyorch/tools/<name>/<version>/<platform>/`), temp download
+   -> digest verify -> atomic extract/move under file lock, `tool list|verify|remove`, no
+   background update; explicit install only outside `--frozen`, build commands never
+   auto-install (including `--locked`); lock records tool name/version/source(managed|host)/
+   path/digest (host executable digest too); `--frozen` verifies digest/requires exact
+   locked tools present, never installs.
+3. **R3 release trust & channels (A):** v1 SHA-256 remains integrity only; Phase 2 enables
+   GitHub Immutable Releases and GitHub Artifact Attestations (OIDC/Sigstore, SLSA Build
+   L2, `gh attestation verify` online or offline bundle/trusted root) for archives,
+   checksum manifest, release metadata; wrapper optional verification/printing command;
+   Docker images use buildx provenance/attestations + digest. cosign/minisign/self-managed
+   keys only when non-GitHub/offline distribution needs them. Channels: v1 Releases;
+   Phase 2a Releases + attestations + optional Docker digest image; Phase 2b one channel at
+   a time on demand (Homebrew own tap because core rejects third-party prebuilt binaries,
+   Scoop/winget, Pixi/conda-forge, apt/deb, cargo/npm/PyPI wrappers after clear role); each
+   channel has documented maintainer/credential ownership, least privilege, clean-tag
+   automation, rollback; no broad simultaneous launch.
+4. **R4 parallel scheduler (A):** v1 sequential remains N=1 subset; Phase 2 `--jobs N`
+   (default 1) bounded deterministic: ready queue topological+lexicographic, global
+   monotonic seq; declared output overlap/nesting detection serializes conflict nodes with
+   diagnostics, tasks may set `exclusive = true`; default fail-fast cancels running tasks/
+   kills process trees, `--keep-going` continues independent nodes and skips dependents
+   with stable diagnostics; Ctrl-C same cancellation path; adapters declaring
+   `supports_job_hint` receive `max(1, floor(N/active_core_jobs))` hint, others keep
+   native defaults documented; per-task stdout/stderr logs/queues, NDJSON events never
+   interleaved, human `[taskId]`/`--output=group`, bounded queues/coalescing; tests for all
+   cases; event/exit schema unchanged.
+5. **R5 diagnostics & schema evolution (A):** immutable ASCII codes
+   `POLYORCH_<AREA>_<SLUG>`, fixed AREA set (CONFIG/LOCK/FROZEN/TOOL/PLATFORM/ADAPTER/
+   PROVIDER/TASK/PROVENANCE/RELEASE/USAGE/INTERNAL), never renamed/reused; deprecated codes
+   kept with replacement; single registry `schemas/diagnostics.json` with
+   code/severity/area/summary/explanation/replacement; generated docs/object; CI gate all
+   emitted codes registered and every code tested/explained; diagnostic object fields with
+   mutable message and stable code; secrets never emitted. Tool version SemVer 2.0; four
+   independent integer schema versions (toml `schema`, lock `schemaVersion`, query/event/
+   diagnostic `schemaVersion` in every document/event, exported via `polyorch schema
+   --json`); same-major additive-only evolution (new optional fields/events/codes/enum
+   values; consumers ignore unknown; no removal/rename/type/semantic/required tightening),
+   breaking changes need major/version bump + migration notes; event protocol optional
+   dual-emit via `--event-schema-version`/capability for at least one release cycle;
+   config/lock schema bumps require explicit `polyorch migrate`, no silent edits.
+6. **R6 Phase 2 priority & Phase 3 triggers (A):** Phase 2 waves: 2a protocol freeze +
+   contract tests, vcpkg/Conan providers, Docker/Podman execution, managed tool store,
+   parallel `--jobs`, attestations + first demand-backed channel; 2b adapters by real
+   fixture order Python(PEP 517/uv) -> Node/pnpm -> dotnet/NuGet -> Gradle/Android ->
+   Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2 (LuaRocks only real rockspec, xrepo
+   only real demand); 2c platforms Linux arm64 -> macOS -> Windows only with CI runner
+   verification, unsupported explicit SKIP exit 3. Phase 3 each requires measured trigger
+   + new ruling: cache (≥2 runs repeating unchanged inputs with stable declarations),
+   affected analysis (large graph + evidenced unrelated PR tasks), remote execution
+   (local parallelism/cache stable, hermetic tasks, capacity saturation), WASM plugins
+   (real third-party JSON-RPC adapters/providers + isolation/distribution pain), offline
+   mirrors/SBOM/provenance expansion (real enterprise/compliance/mirror need; SBOM may
+   start as provenance attachment), Starlark/Pkl/CUE (≥2 repos duplicating same
+   non-expressible macro and script/plugin insufficient), Bazel/Buck2 evaluation only on
+   measured graph/scheduler bottleneck; benchmark harness for synthetic 100/1,000/10,000
+   targets measuring graph/plan time/memory before setting any performance SLO; no
+   daemon/cache/remote before evidence.
+
+Write-back: updated ARCHITECTURE.md, DESIGN.md, PLAN.md, WHITEPAPER.md (D61 section
+13.3, appendix row, fast reference, phase text), `.agents/memorys/status.md`, and
+evidence notes in DESIGN §11. Evidence: `bash scripts/check.sh --strict` after write-back.

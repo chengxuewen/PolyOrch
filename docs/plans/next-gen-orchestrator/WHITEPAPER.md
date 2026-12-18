@@ -13,7 +13,7 @@
 | Date | 2026-12-18 |
 | Status | Planning record; user-adjudicated one by one; no next-generation code landed |
 | Subject | PolyOrch brand history, project evolution, decision history, session discussion, next-generation workspace orchestrator architecture |
-| Historical basis | `docs/whitepaper.md` (frozen v1.0), `docs/architecture.md` (v0.1, 2026-09-20, D16 lens), `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D60), README, git log, ModuKit references in the discussion draft |
+| Historical basis | `docs/whitepaper.md` (frozen v1.0), `docs/architecture.md` (v0.1, 2026-09-20, D16 lens), `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D61), README, git log, ModuKit references in the discussion draft |
 | Evidence note | Repository documents and commit history are first-hand. Community practice in this plan comes from live web search on 2026-12-18; full-page versus search-snippet caliber is recorded in the source notes of the adjudication walk. Architecture proposals have not been prototyped |
 | Companion documents | [ARCHITECTURE.md](./ARCHITECTURE.md) (target architecture), [DESIGN.md](./DESIGN.md) (contracts and schemas), [PLAN.md](./PLAN.md) (phased implementation plan and open items) |
 
@@ -748,6 +748,24 @@ NDJSON, diagnostics and exit codes 0-3, Phase 2 opt-in `--jobs N` (B8). Full det
 C2 evidence notes are in [DESIGN.md](./DESIGN.md), [ARCHITECTURE.md](./ARCHITECTURE.md),
 and [PLAN.md](./PLAN.md).
 
+**D61 remaining open-item refinements (2026-12-18):** R1 same-repo long-lived branch
+(working name `next`) preserving history/governance but removing old product tree on the
+new branch, old line maintenance-only, v0.1.0 cutover/archival with manual migration guide
+and no compatibility layer; R2 narrow managed tool store (`pixi`, optional `uv`) with
+built-in pinned version/platform URL+SHA-256 catalog, explicit `tool install` only,
+matching-digest mirrors, atomic locked cache, lock tool source/path/digest, frozen
+verify-only; R3 GitHub Immutable Releases + Artifact Attestations primary for Phase 2 with
+optional wrapper verification, cosign/minisign only on non-GitHub/offline need, and
+demand-ordered channels each with documented credential ownership/rollback; R4 Phase 2
+bounded deterministic `--jobs N` scheduler with declared-output overlap serialization/
+exclusive tasks, fail-fast cancellation/`--keep-going`, isolated logs/NDJSON and
+`supports_job_hint`; R5 immutable namespaced diagnostic codes + `schemas/diagnostics.json`
+registry gate and four independent integer schema versions with additive-only same-major
+evolution/explicit migration/dual-emit; R6 ordered Phase 2 waves (2a core/trust, 2b
+adapters by real fixture order, 2c platforms by CI evidence) and measured triggers for all
+Phase 3 work plus a 100/1k/10k-target benchmark harness before performance targets. See
+§13.3, [DESIGN.md](./DESIGN.md), and [PLAN.md](./PLAN.md).
+
 ## 12. Key Risks and Open Items
 
 - **Product boundary risk:** drifting into reinventing build systems, package managers,
@@ -787,6 +805,12 @@ and [PLAN.md](./PLAN.md).
   provider-tool discovery, release/version/wrapper rules, protocol freeze gate, and
   sequential v1 scheduler/CLI contract are recorded; remaining open items are maintained in
   [PLAN.md](./PLAN.md) §9. C2 external-source notes live in [DESIGN.md](./DESIGN.md) §11.
+- **Remaining-open-item resolutions (D61):** branch topology (`next` branch; old line
+  maintenance-only), narrow managed tool store, attestation-first release trust/channel
+  order, bounded deterministic parallel scheduler, immutable diagnostic-code registry and
+  additive schema evolution, Phase 2 ordered waves and measured Phase 3 triggers are
+  recorded in §13.3; concrete branch name/catalog contents/benchmark numbers remain tracked
+  in [PLAN.md](./PLAN.md) §9.
 
 ## 13. Adjudication Record (2026-12-18, user-adjudicated one by one)
 
@@ -836,6 +860,17 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 | 7 | External protocol | A | Phase 1 internal seam + fixtures; Phase 2 entry gate protocol spec freeze with explicit cancellation/no batch/no reverse/limits/timeouts/crash/seq/backpressure/error rules |
 | 8 | Scheduler/CLI contract | B | v1 sequential deterministic topological execution (native parallelism preserved); Phase 2 opt-in `--jobs N`; query single JSON, execution NDJSON, diagnostic object, exit codes 0-3, dry-run/ordering |
 
+### 13.3 Remaining open-item adjudications (D61, 2026-12-18, user-adjudicated one by one)
+
+| # | Decision | Ruling | Key note |
+|---|---|---|---|
+| R1 | Branch/repository topology | A | Same repo long-lived branch (working name `next`); keep history/governance, remove old product tree on new branch; old line maintenance-only; v0.1.0 switch/archive + manual migration guide; no compat layer |
+| R2 | Managed tool store | A | Narrow catalog `pixi`/optional `uv`; built-in pinned version/platform URL+SHA-256; explicit `tool install <name>@<version>` only; mirror must match digest; atomic locked cache + list/verify/remove; lock tool source/path/digest (incl. host exec digest); frozen verify-only |
+| R3 | Release trust & channels | A | GitHub Immutable Releases + Artifact Attestations primary (SLSA Build L2, offline verify); wrapper optional verify/print command; cosign/minisign only on non-GitHub/offline need; channels v1 Releases → 2a attestations + optional Docker digest → 2b one at a time on demand with owner/credentials/rollback |
+| R4 | Phase 2 parallel scheduler | A | Bounded deterministic `--jobs N` (default 1); topo+lexicographic queue, global seq; output overlap/nesting serialized + `exclusive`; fail-fast sibling cancel/process-tree cleanup, `--keep-going`; isolated per-task logs/NDJSON; `supports_job_hint`; unchanged event/exit schema |
+| R5 | Diagnostics & schema evolution | A | Immutable `POLYORCH_<AREA>_<SLUG>` codes + `schemas/diagnostics.json` registry gate; message mutable/code stable; four independent integer schema versions; same-major additive-only/unknown-tolerant; breaking major + migration/dual-emit; explicit migrate |
+| R6 | Phase 2 priority & Phase 3 triggers | A | Phase 2 waves 2a core/trust, 2b fixtures-ordered adapters, 2c CI-verified platforms; Phase 3 triggers measured (cache/affected/remote/WASM/mirrors/SBOM/Starlark/Bazel eval); 100/1k/10k-target benchmark harness before performance targets |
+
 ## 14. Appendix: Key Historical Decisions
 
 | Decision | Content |
@@ -871,6 +906,7 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 | D58 | Script runtime policy: env-provider interpreters, no bundled runtime, Python default glue, Lua ecosystem-only, Starlark deferred to backlog |
 | D59 | Revised next-generation plan/architecture/design docs; updated docs hub/current architecture pointer; closed stale O4 status item |
 | D60 | Expert-panel review adjudications: locked/frozen modes, lock content/JCS, explicit bindings/platforms/refs, task security, tool bootstrap, release/version/wrapper, protocol freeze gate, sequential scheduler/CLI contract |
+| D61 | Remaining open-item adjudications: branch topology, managed tool store, attestation-first release/channel policy, parallel scheduler contract, diagnostic registry/schema evolution, Phase 2 waves and Phase 3 measured triggers |
 | ModuKit D64-D67 | PolyOrch as ModuKit orchestration layer; pixi/mise split; CMake root assembly; gitlink sole version authority; doctrine boundary |
 
 ### 14.1 Fast reference of session recommendations
@@ -883,7 +919,9 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 | Scripts | Python 3 default repo glue scripts, env-resolved interpreter (PEP 723/uv lock for deps); Lua only when project ecosystem already uses it; no bundled runtime; clean env + allowlists |
 | Dynamic extension | Built-in Rust traits for four faces; external adapter/provider JSON-RPC process (protocol frozen as Phase 2 gate); WASM later; no Lua/Python as primary config |
 | Lock/frozen | `polyorch.lock` resolution/plan only, RFC 8785 JCS digests; `--locked` immutable lock + locked provisioning; `--frozen` locked + offline/no-write + hermetic; artifact digests in provenance |
-| Scheduler/CLI | v1 sequential deterministic topological execution; Phase 2 opt-in `--jobs N`; single-JSON queries, NDJSON execution events, stable diagnostics, exit codes 0-3; plan/dry-run |
+| Scheduler/CLI | v1 sequential deterministic topological execution; Phase 2 opt-in `--jobs N` bounded deterministic (conflict/exclusive/fail-fast/keep-going/output isolation/job hint); single-JSON queries, NDJSON execution events, immutable diagnostic codes/registry, four schema versions additive-only, exit codes 0-3; plan/dry-run |
+| Distribution/trust | v1 Releases + SHA-256 integrity only; Phase 2 GitHub Immutable Releases + Artifact Attestations (wrapper optional verify), channels one-at-a-time on demand; managed tool store only `pixi`/optional `uv` via pinned catalog |
+| Expansion | Phase 2 waves 2a core/trust → 2b adapters by fixture order → 2c platforms by CI; Phase 3 items only on measured triggers; benchmark 100/1k/10k targets before SLOs; branch `next` + old line maintenance-only |
 | Plugin architecture | Built-in Rust traits; external JSON-RPC 2.0 over stdio; no dynamic-library ABI plugin in v1 |
 | xmake/xrepo | Borrow DSL, rule/task/plugin, multi-package-manager integration; optional adapter/provider only |
 | Distribution | Prebuilt CLI binary + checksums/signature + GitHub Releases, then Pixi/conda/Homebrew/Scoop/Docker; cargo/npm/PyPI supplements |
@@ -896,7 +934,7 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 - PolyOrch `docs/whitepaper.md` (frozen v1.0 record)
 - PolyOrch `docs/architecture.md` (v0.1 baseline with D16 lens)
 - PolyOrch `docs/derived/{adapters,cli,environment,naming,competitive-analysis,outline}.md`
-- PolyOrch `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D60)
+- PolyOrch `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D61)
 - PolyOrch `.agents/memorys/status.md`
 - PolyOrch git log (245 commits at the v0.3 whitepaper write-back, HEAD `539fc91`, 0.9.2; later doc commits follow)
 - [ARCHITECTURE.md](./ARCHITECTURE.md), [DESIGN.md](./DESIGN.md), [PLAN.md](./PLAN.md) (companion next-generation docs)

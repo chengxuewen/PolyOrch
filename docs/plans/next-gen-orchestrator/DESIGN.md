@@ -295,7 +295,23 @@ plus native lock/environment identities, so whitespace-only reformatting does no
   managed tool store (Phase 2, only via explicit `polyorch tool install` with pinned
   version+checksum, never implicit) → host PATH (record path/version, mark host-provided).
   Provider binaries are never bundled; `--frozen` accepts only already-present locked
-  tool versions.
+  tool versions. The managed store is narrow (D61/R2): initially `pixi` and optionally
+  `uv` only; compilers/build tools/package managers/container engines/plugin binaries are
+  not installed by it (`cmake`/`cargo`/etc. come from EnvProvider/Pixi env or system;
+  Docker/Podman engines are OS-managed; third-party plugin executables follow their own
+  distribution/path config). A catalog shipped with each PolyOrch release pins
+  name+exact version+platform -> official upstream URL + SHA-256 (future known
+  attestation optional); only explicit `polyorch tool install <name>@<version>` is
+  supported, no online `latest` resolution; mirror/proxy base URL overrides are allowed
+  only if the artifact matches the same built-in digest. Store path follows platform
+  cache conventions (for example `~/.cache/polyorch/tools/<name>/<version>/<platform>/`);
+  install downloads to a temporary path, verifies digest, then atomically extracts/moves
+  under a file lock; `polyorch tool list|verify|remove` are provided; no background
+  auto-update. Explicit install is allowed only in non-`--frozen` management commands;
+  build commands never auto-install tools (including `--locked`); lock records
+  `name/version/source(managed|host)/path/digest` (host tools also record executable
+  digest); `--frozen` verifies digest and requires exact locked tools present, never
+  installs.
 
 Resolution algorithm:
 1. Parse/validate manifest against JSON Schema; fail with stable config diagnostics.
@@ -422,11 +438,63 @@ Flags: `--json`, `--locked`, `--frozen`, `--platform`, `--manifest <path>`, `--d
 override flags (`--source <path>`, env `POLYORCH_DEV_SOURCE`).
 
 **Scheduling (v1):** deterministic topological order, one action/task node at a time
-(sequential core execution); native tools keep their own internal parallelism. Phase 2
-adds explicit `--jobs N` (default 1, opt-in multi-node parallel) with overlap/output
-conflict checks; event schema/exit contract remain unchanged. Phase 2 also adds `--jobs`
-flag; accepted values >1 are rejected before then with a clear error/exit 2. Plan/list/
-graph output ordered by topological + lexicographic tie-break.
+(sequential core execution); native tools keep their own internal parallelism.
+Plan/list/graph output ordered by topological + lexicographic tie-break.
+
+**Parallel scheduler (Phase 2, D61/R4):** Phase 2 adds explicit `--jobs N` (default 1;
+values >1 rejected before Phase 2 with clear error/exit 2). Rules:
+- concurrency budget counts core action/task nodes; ready queue ordered by topological
+  level + stable lexicographic tie-break; event stream assigns global monotonic `seq` so
+  repeated runs with same inputs have deterministic plan/event order (excluding wall
+  timestamps);
+- before parallel execution, declared `outputs` paths are checked for overlap/nesting;
+  conflicting nodes are serialized deterministically with a diagnostic (plan may surface
+  warnings); tasks may set `exclusive = true` to never run alongside any other task;
+  undeclared/unknown outputs produce diagnostic guidance to adapter/task declarations;
+- default fail-fast: first failure/timeout/cancel stops scheduling new ready nodes, sends
+  cancellation to running tasks, kills process trees, drains events, and emits final
+  `runFinished` with matching non-zero exit code; explicit `--keep-going` continues
+  independent nodes, marks dependents of failed nodes skipped with stable diagnostics;
+  Ctrl-C/signal cancellation uses the same path and cleans process trees;
+- adapter/provider capability `supports_job_hint`: core passes
+  `jobs_hint = max(1, floor(N / active_core_jobs))` (or more conservative 1); capable
+  adapters translate to native `-j`/`--parallel`; adapters without hint keep native
+  defaults (documented as not strictly bounded by core budget; users control native
+  budgets via environment provider configs);
+- each task's stdout/stderr is captured independently to log files/queues; NDJSON events
+  carry global `seq`/`taskId`/`type` without interleaving; human mode prefixes
+  `[taskId]` or supports `--output=group` (task-completion grouping like `make
+  --output-sync`); bounded queues/coalescing prevent memory growth; stdout stays
+  structured output/events, logs go to files.
+- tests: overlapping output serialization, `exclusive`, fail-fast sibling cancellation and
+  process-tree cleanup, `--keep-going` independent continuation/dependent skip,
+  deterministic event ordering, `jobs_hint` forwarding, log non-interleaving, signal
+  cancellation.
+
+**Machine contract evolution and diagnostics (D61/R5):**
+- Diagnostic codes are immutable ASCII strings `POLYORCH_<AREA>_<SLUG>` with fixed AREA
+  set (CONFIG, LOCK, FROZEN, TOOL, PLATFORM, ADAPTER, PROVIDER, TASK, PROVENANCE,
+  RELEASE, USAGE, INTERNAL); codes are never renamed/reused; deprecated codes remain
+  registered with `deprecated`/`replacement`. Single registry file
+  `schemas/diagnostics.json` records `{code, severity, area, summary, explanation,
+  replacement?}`; docs and diagnostic objects are generated/validated from it. CI gate:
+  every code emitted by code/tests exists in registry, every registered code has a test
+  or explanation, no ad-hoc string codes.
+- Diagnostic object: `{code, severity: error|warning|note|help, message, target?, task?,
+  related?, detail?}`; `message` is human text and may change; `code` is the machine
+  contract; secret values never appear.
+- Schema versioning: tool version uses SemVer 2.0; machine contracts use four independent
+  integer versions: `polyorch.toml` `schema`, `polyorch.lock` `schemaVersion`, CLI
+  query JSON and event/diagnostic `schemaVersion` (included in every document/event);
+  schema JSON files are exported via `polyorch schema --json`.
+- Evolution: same major version allows additive changes only — new optional fields, new
+  event types, new diagnostic codes, new enum values (consumers MUST ignore unknown
+  fields/events and treat unknown enum values as unknown). Forbidden within same major:
+  removing fields, renaming, changing types, adding required fields, changing field
+  semantics. Breaking changes require major/`schemaVersion` bump + migration notes;
+  event protocol may dual-emit old+new via `--event-schema-version` (or capability
+  negotiation) for at least one release cycle before removal; config/lock schema bumps
+  require explicit `polyorch migrate`, never silent file edits.
 
 **Machine output:**
 - Query commands with `--json`: stdout is a single JSON document
@@ -456,10 +524,23 @@ graph output ordered by topological + lexicographic tie-break.
   `LICENSE-APACHE`/`LICENSE-MIT`, `Cargo.toml` `license = "MIT OR Apache-2.0"`. SHA-256
   is integrity/corruption checking only; documentation MUST NOT claim it authenticates
   publisher identity (source: cargo-dist checksums docs, 2026-12-18; Headlamp verify
-  releases docs, 2026-12-18). GitHub Immutable Releases SHOULD be enabled when available.
-  Phase 2 adds GitHub Artifact Attestations/Sigstore verification (optional wrapper
-  verification; source: GitHub Artifact Attestations docs, 2026-12-18), code signing, and
-  package channels; no release from dirty tree.
+  releases docs, 2026-12-18). No release from dirty tree.
+- Phase 2 trust (D61/R3): enable GitHub Immutable Releases; generate GitHub Artifact
+  Attestations (Sigstore/OIDC, SLSA Build L2, `gh attestation verify` online or with
+  offline bundle/trusted root) for release archives, checksum manifest, and release
+  metadata; wrapper Phase 2 provides optional verification (invoke/detect verifier or
+  print the verification command) without hard-blocking environments lacking `gh`;
+  docs state attestation does not guarantee safety. Docker images use `docker buildx`
+  provenance/attestations and digest pinning. cosign/minisign/self-managed keys are not
+  a Phase 2 prerequisite; add only when non-GitHub mirror/offline distribution requires
+  it (Phase 3 or explicit trigger).
+- Phase 2 channels (D61/R3): 2a = GitHub Releases + attestations + optional Docker image
+  (digest); 2b = one channel at a time on real demand — Homebrew tap (own tap required;
+  homebrew/core does not accept third-party prebuilt binaries), Scoop/winget,
+  Pixi/conda-forge (if accepted), apt/deb, cargo/npm/PyPI wrappers only after clear role.
+  Every channel requires documented maintainer/credential ownership, least-privilege
+  tokens/backup notes, clean-tag automated release, and rollback steps; single
+  maintainer does not launch a broad channel matrix at once.
 - `.polyorch-version` contains exact `X.Y.Z` only (no ranges/latest). Wrapper
   `tools/polyorch` downloads exact platform archive from GitHub Releases, verifies
   SHA-256, extracts atomically into `~/.cache/polyorch/<version>/<platform>/` (or
@@ -482,11 +563,19 @@ graph output ordered by topological + lexicographic tie-break.
 - **Unit**: schema parsing/validation, canonical JSON digests (RFC 8785 behavior),
   topological/lexicographic planning, platform mapping, typed-ref parser/cycle detection,
   lock comparison (reformat-invariant), copy path/symlink/conflict rules, env precedence/
-  secret redaction, exit-code mapping, version-range checks.
+  secret redaction, exit-code mapping, version-range checks, diagnostic registry
+  coverage/forbidden ad-hoc codes, additive schema compatibility/unknown-field tolerance,
+  tool catalog digest/mirror mismatch, managed cache atomicity/verify/remove.
 - **Contract fixtures**: fake in-process adapter (Phase 1) and fake external JSON-RPC
   provider (Phase 2) covering initialize/capabilities, plan/run events, explicit
   cancellation response, reverse-request rejection, batch rejection, malformed/oversize
   messages, protocol mismatch, timeout, crash/EOF, backpressure; no heavyweight tools.
+- **Parallel scheduler (Phase 2)**: overlapping/nested output serialization, `exclusive`
+  mutual exclusion, fail-fast cancellation + process-tree cleanup, `--keep-going`
+  independent continuation/skipped dependents, deterministic event order, `jobs_hint`
+  forwarding, log non-interleaving, signal cancellation. Managed tool store tests:
+  pinned catalog digest verification, mirror base URL mismatch rejection, atomic
+  concurrent install lock, offline cache verify, `--frozen` never installs.
 - **Integration fixture**: CMake (C/C++) + Cargo (Rust) + Python script task + Pixi env:
   verify explicit bindings/typed refs/canonical platforms, graph/plan JSON single document,
   execution NDJSON event order/final exitCode, `env install --locked` provisioning,
@@ -504,13 +593,19 @@ graph output ordered by topological + lexicographic tie-break.
 
 Phase 1 implements sections 1-5, 7, 9 for Linux x64 + Pixi: built-in Cargo/CMake/process,
 Pixi env, locked/frozen modes, task security, sequential scheduler, full CLI/event/
-diagnostic/exit contract, host PATH tool discovery, release integrity/wrapper. Section 6
-stays internal seam + fake fixtures until Phase 2 protocol freeze gate. Phase 2 adds
-external protocol, parallel `--jobs`, managed tool store (`polyorch tool install`),
-vcpkg/Conan/Docker/Podman/conda, more adapters/platforms, attestations/signing/channels.
-Phase 3 adds optional WASM, cache/affected/remote, mirrors, SBOM; Starlark only if backlog
-trigger. Deferred: branch topology, exact error-code registry values, signing mechanism,
-cache/remote semantics, cross-platform packaging.
+diagnostic/exit contract, diagnostic registry/schema-version rules, host PATH tool
+discovery, release integrity/wrapper, branch topology per PLAN Phase 0. Section 6 stays
+internal seam + fake fixtures until Phase 2 protocol freeze gate. Phase 2 splits:
+2a core/trust (external protocol + contract tests, vcpkg/Conan, Docker/Podman, managed
+tool store `pixi`/`uv`, parallel `--jobs`, attestations + first demanded channel);
+2b language adapters in evidence-backed order (Python -> Node -> dotnet -> Gradle ->
+Flutter -> SwiftPM -> Colcon; LuaRocks only real rockspec; xrepo only real demand), each
+with real fixture + contract tests; 2c platforms Linux arm64 -> macOS -> Windows only with
+CI runner verification. Phase 3 requires measured triggers (PLAN §7): cache/affected/
+remote/WASM/offline mirrors/SBOM/Starlark/Bazel evaluation only on evidence; benchmark
+harness for 100/1,000/10,000 targets before setting performance targets. Deferred:
+working branch name finalization, concrete diagnostic code values, benchmark target
+numbers, Phase 3 trigger rulings, historical current-line open items.
 
 ## 11. Evidence Notes (C2)
 
@@ -550,3 +645,28 @@ External claims used in this design, checked 2026-12-18 via live web research
 - Ecosystem behavior claims (Flutter, Android/iOS/Xcode, Colcon, LuaRocks, Docker/Podman)
   are design assumptions to verify in their adapter/provider implementation phases;
   treat as TBD until primary-source checks are recorded there.
+- Managed tool patterns: mise.lock/`mise install --locked` and checksum/provenance
+  handling (https://mise.jdx.dev/dev-tools/mise-lock.html), aqua checksum verification
+  and `aqua-checksums.json` (https://aquaproj.github.io/docs/reference/config/checksum,
+  https://aquaproj.github.io/docs/reference/security/checksum), Bazelisk/Pixi/uv docs
+  from earlier checks (2026-12-18).
+- Release/channel practices: GitHub Artifact Attestations and immutable releases
+  (https://docs.github.com/en/actions/concepts/security/artifact-attestations,
+  https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases,
+  offline verification guide), cargo-dist GitHub Attestations/Homebrew/Checksums docs
+  (https://axodotdev.github.io/cargo-dist/book/supplychain-security/attestations/github.html,
+  https://axodotdev.github.io/cargo-dist/book/installers/homebrew.html,
+  https://axodotdev.github.io/cargo-dist/book/artifacts/checksums.html), Homebrew
+  Taps/Bottles docs (https://docs.brew.sh/Taps, https://docs.brew.sh/Bottles.html).
+- Diagnostics/schema evolution: Rust diagnostics/error codes/JSON output
+  (rustc-dev-guide diagnostics/error-codes, rustc JSON docs), JSON-RPC/LSP specs,
+  SemVer 2.0.0 (https://semver.org/spec/v2.0.0), OpenTelemetry versioning and stability
+  (https://opentelemetry.io/docs/specs/otel/versioning-and-stability,
+  https://opentelemetry.io/docs/specs/semconv/configuration/version-selection).
+- Parallelism/output: GNU Make Parallel Output and `--output-sync` (https://www.gnu.org/software/make/manual/html_node/Parallel-Output.html),
+  Nx parallel/affected/caching/remote-cache docs, Bazel Remote Execution/Caching docs
+  (https://bazel.build/remote, https://bazel.build/remote/caching), moonrepo language
+  tiers, colcon design/extension points (earlier checks, 2026-12-18).
+- Branch/rewrite topology: Git glossary/git-checkout official docs
+  (https://git-scm.com/docs/gitglossary, https://git-scm.com/docs/git-checkout) plus
+  community Q&A (StackExchange/StackOverflow) treated as weaker community opinion only.
