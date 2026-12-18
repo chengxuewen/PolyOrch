@@ -471,21 +471,25 @@ versions, or test parameters may move into this file.
 
 ### 9.5 Adapters, providers, and extension architecture
 
-**Adjudication 9 ruling:** three orthogonal extension axes; first-party capabilities are
-built into the Rust core behind traits; third-party extensions use the external process
-protocol:
+**Adjudication 9 + D57 refinement:** four orthogonal extension faces (the D56 shorthand
+"three axes" is superseded by making the environment/toolchain face explicit);
+first-party capabilities are built into the Rust core behind traits; third-party
+extensions use the external process protocol:
 
 - **BuildAdapter:** `probe / plan / build / test / pack / clean / graph / artifacts`.
   CMake adapter covers C/C++ project discovery, tests, install surface, compile database,
   and C/C++ language metadata. C/C++ is not a separate plugin.
+- **Toolchain/EnvironmentProvider:** Pixi, system, conda, Android SDK/NDK, Xcode/MSVC,
+  cross-compile toolchains; supplies tools and runtimes while keeping PATH injection
+  explicit.
 - **DependencyProvider:** vcpkg and Conan keep their native manifests/lockfiles
   (`vcpkg.json` + baseline/overrides; `conan.lock` + profiles) as sole truth; PolyOrch
   discovers, resolves, locks identity, and exposes package paths/tools without rewriting
   dependency resolution.
-- **ExecutionProvider:** Docker wraps where commands run; it is orthogonal to where
+- **ExecutionProvider:** Docker/Podman/host wrap where commands run; orthogonal to where
   toolchains come from (environment provider) and where libraries come from (dependency
-  provider).
-- **EnvProvider:** Pixi in v1; conda/system/later providers follow the same contract.
+  provider). Container image packaging is a separate target/artifact, not the same thing
+  as executing commands in a container.
 - Third-party external processes use **JSON-RPC 2.0 over stdio** (`initialize` negotiates
   protocol version and capabilities; `probe` returns tools/env/schema; `plan` returns
   command plans and expected artifacts; `run` streams structured events; `graph` returns
@@ -524,6 +528,59 @@ and events, and VS Code/TUI/Web are thin clients; CMake File API,
 compile_commands.json, cargo metadata, and Gradle Tooling API are converted by adapters
 into the unified graph model; VS Code integration calls CLI/JSON rather than
 implementing DAP.
+
+### 9.7 Ecosystem integration map and coupling rules (D57, adopted 2026-12-18)
+
+Languages are target metadata, not extension points. Every target has one primary
+BuildAdapter; cross-language composition uses artifact edges (for example a CMake
+library artifact consumed by a Python/Rust packaging target, or a server binary consumed
+by an OCI image target). The core only sees uniform target, edge, task, artifact, and
+environment objects.
+
+Two dependency patterns coexist:
+
+- **Coupled ecosystem suites:** the native tool owns its own resolution and lockfile
+  (Cargo/Cargo.lock, dotnet/NuGet, pnpm/npm workspaces, Flutter/pub, Gradle/Maven,
+  Python PEP 517 frontends). The ecosystem adapter reports dependency edges and lockfile
+  identity; do not force these through an external DependencyProvider.
+- **Orthogonal providers:** CMake does not resolve C/C++ packages (vcpkg/Conan do);
+  Pixi/system supply toolchains and runtimes; rosdep/conda/system supply system packages;
+  Docker/Podman supply execution isolation.
+
+| Ecosystem / scenario | BuildAdapter | Toolchain / EnvironmentProvider | DependencyProvider | Execution / notes |
+|---|---|---|---|---|
+| C/C++ (Linux/macOS/Windows/cross) | `cmake` (later Meson/Ninja/xmake); CMake File API, presets, compile_commands | Pixi, system, MSVC, Apple clang, Android NDK, cross toolchains | vcpkg, Conan, system (optional xrepo) | host / Docker / Podman; CMake remains build authority |
+| Rust | `cargo` via cargo metadata; build/test/pack/install | Pixi rust / rustup / system; cross triples via toolchain provider | Cargo owns Cargo.toml/Cargo.lock; native C libs may use vcpkg/Conan | host/container; rlib/cdylib/bin; artifact edges to Python/Node packaging |
+| Python | Python project adapter following PEP 517/518 and pyproject.toml; uv or build backend (setuptools, hatchling, maturin); do not hardcode pip | Pixi, uv venv, system, conda | pyproject + uv.lock/Poetry/pip-tools; Pixi/conda external sources | host/container; wheel/sdist; native extensions link via artifact edges |
+| C# / .NET | `dotnet` adapter (sln/csproj build/test/pack) | Pixi dotnet SDK / system | NuGet resolved natively (packages.lock.json + NuGet.config) | host/container; RID/platform matrix |
+| TS / JS frontend/backend | `node`/`pnpm` workspace adapter reading workspaces and native scripts/tsc/Vite/Next | Pixi node/pnpm / system | ecosystem package manager owns lockfile; never copy versions into polyorch.toml | host/container; dist/bundles/SSR services |
+| Flutter / Dart | `flutter`/`dart` adapter (pub get, build apk/ipa/web/desktop) | Pixi/system + Android SDK/NDK + Xcode (iOS/macOS targets need macOS host) | pub owns pubspec.yaml + pubspec.lock | device/emulator execution provider; never reimplement Flutter build |
+| Lua | `luarocks` adapter when rockspec exists; process adapter or host project otherwise; do not invent a universal Lua builder | Pixi/system | LuaRocks / system | usually embedded in a C/C++/xmake host target |
+| Android | `gradle` adapter (Android Gradle Plugin; Gradle Tooling API) | Pixi/system + Android SDK/NDK | Gradle/Maven native resolution; NDK C++ deps may use vcpkg/Conan | adb/emulator/device execution; Linux/macOS hosts common |
+| iOS / macOS | `xcodebuild` adapter or SwiftPM adapter | Xcode/Apple SDK/system (macOS host required) | SwiftPM/CocoaPods native locks | signing/provisioning may become SigningProvider; plan-only on non-macOS hosts |
+| ROS / ROS 2 | `colcon` adapter (package.xml, ament_cmake/ament_python/cmake, colcon list/graph/build/test) | System/Pixi/RoboStack or container image; rosdep provider | rosdep / conda(RoboStack) / system / private apt | underlay/overlay mapped to environment layers; Linux primary; wrap Colcon, do not rewrite it |
+| Docker / Podman | container packaging target only; not a compiler | runtime/image digest in environment snapshot | — | shared ExecutionProvider trait for host/container/image; handle mounts, UID, rootless, platform flags, digest lock |
+| Web/service mixed repos | Node + backend + container targets | composed per target | each native ecosystem lock | cross-language artifact edges, parallel tasks, gates, provenance |
+
+**Lock semantics.** `polyorch.lock` records orchestration-level resolution: selected
+adapter/provider versions, platform matrix expansion, target graph digest, paths and
+content hashes of native lockfiles, environment snapshots (for example image digest or
+Pixi lock digest), and artifact plan. It must not copy every package version into a
+second package lock. Providers without a native lock must emit a verifiable snapshot
+digest or be marked `non-hermetic` so `--frozen` stays honest.
+
+**Platform model.** Canonical platform axis combines OS/architecture/libc/target triple;
+targets declare `platforms` and `requires_host` (for example iOS/macOS build needs a
+macOS host). Matrix expansion is static; runtime capability checks produce explicit skip
+or failure, never a silent green.
+
+**Config and escalation.** Native tasks are preferred (`cargo test`, `dotnet test`,
+package scripts, CMake targets, `colcon test`). When a native task does not exist,
+`polyorch.toml` declares a reference to a repository script with `inputs`, `outputs`,
+`platforms`, and `needs`; multi-line shell logic must not be embedded in TOML. v1 has no
+embedded general-purpose orchestration language. v2 may add an optional sandboxed
+Starlark layer only when a real repeated macro need appears; Pkl/CUE/Jsonnet/Nix are not
+adopted. Dynamic discovery remains in adapter `probe/graph` JSON.
 
 ## 10. Distribution, Integration, and Dual-Track Co-Development
 
@@ -643,6 +700,19 @@ layer.
 | 8 | Platform/provider scope | A | Linux x64 + Pixi only in v1 |
 | 9 | C/C++/CMake/vcpkg/Conan/Docker architecture | A | Three orthogonal extension axes; first-party Rust traits built in; third-party JSON-RPC; borrow xmake/xrepo layering, not xmake/xrepo core. CMake/C++ in v1; vcpkg/Conan/Docker same architecture, timing per scope |
 | 10 | License | B | MIT OR Apache-2.0 dual license for the new implementation |
+
+### 13.1 Adopted architecture refinement (D57, 2026-12-18)
+
+After the adjudication walk, the user adopted the proposed ecosystem integration
+refinement: four explicit orthogonal extension faces (BuildAdapter,
+Toolchain/EnvironmentProvider, DependencyProvider, ExecutionProvider); coupled native
+ecosystem suites versus orthogonal providers; one primary adapter per target with
+artifact-edge composition; orchestration-level lock semantics referencing native
+lockfile digests; platform/host capability rules; Colcon wrapped rather than reimplemented;
+Docker/Podman as execution provider plus separate container packaging target; TOML only
+declaring connection/orchestration facts with external script references for glue; v1
+with no embedded orchestration scripting, and v2 optional sandboxed Starlark only on a
+real repeated macro need. Details are in section 9.7.
 
 ## 14. Appendix: Key Historical Decisions
 

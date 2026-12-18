@@ -103,3 +103,42 @@ Ten adjudication points from the v0.2 discussion draft were walked one by one an
 Evidence: `docs/plans/next-gen-orchestrator/WHITEPAPER.md` includes the full adjudication
 record and the corrected v0.3 English edition. Gate evidence is recorded in the closure
 summary; run `bash scripts/check.sh --strict`.
+
+
+## D57: next-generation ecosystem integration architecture adopted (2026-12-18, user-adopted)
+
+Adopted the recommended ecosystem integration refinement after the D56 adjudication walk:
+
+- **Four orthogonal extension faces:** BuildAdapter, Toolchain/EnvironmentProvider,
+  DependencyProvider, ExecutionProvider. This makes the EnvProvider role explicit and
+  supersedes the earlier "three axes" shorthand in plan prose (D56 remains historical).
+  First-party faces are built-in Rust traits; third-party extensions use JSON-RPC 2.0
+  over stdio.
+- **Coupled suites vs orthogonal providers:** Cargo, dotnet/NuGet, pnpm/npm workspaces,
+  Flutter/pub, Gradle/Maven, and Python PEP 517 frontends own their native dependency
+  resolution and lockfiles; vcpkg/Conan, Pixi/system/conda/SDKs, rosdep, and Docker/Podman
+  are orthogonal providers. Do not force coupled suites through an external provider.
+- **Target composition:** one primary BuildAdapter per target; cross-language pipelines
+  use artifact edges (CMake library -> Python/Rust packaging, server binary -> OCI image
+  target); language is metadata, not an extension point.
+- **Lock semantics:** `polyorch.lock` records orchestration resolution (adapter/provider
+  versions, matrix expansion, graph digest, native lockfile paths/digests, environment
+  snapshots, artifact plan), never a second copy of package locks; providers without a
+  native lock must emit a snapshot digest or be marked non-hermetic.
+- **Platform and execution:** canonical OS/arch/libc/triple platform axis with
+  `requires_host` constraints (for example iOS/macOS build needs macOS host); explicit
+  skip/failure on capability mismatch; Docker/Podman share an ExecutionProvider trait
+  and container image packaging is a separate target/artifact with digest locking.
+- **Ecosystem mapping:** C/C++ via CMake; Rust via Cargo; Python via PEP 517/uv; C# via
+  dotnet; TS/JS via Node workspace/pnpm; Flutter/Dart via Flutter adapter with mobile
+  SDKs; Lua via LuaRocks or process adapter; Android via Gradle; iOS/macOS via
+  xcodebuild/SwiftPM; ROS/ROS 2 by wrapping Colcon and mapping underlay/overlay to
+  environment layers.
+- **Config escalation:** native tasks first; repository script references with
+  inputs/outputs/platforms/needs for glue; no inline shell logic in TOML; v1 has no
+  embedded orchestration scripting language; v2 optional sandboxed Starlark only on a
+  real repeated macro need (Pkl/CUE/Jsonnet/Nix not adopted).
+
+Recorded in `docs/plans/next-gen-orchestrator/WHITEPAPER.md` sections 9.5, 9.7, and
+13.1. Evidence: live web checks on 2026-12-18 (Starlark specification, starlark-rust,
+Pkl docs/bindings, CUE/Dagger docs, Nix flakes docs) and the gate run after write-back.
