@@ -23,6 +23,10 @@ PolyOrch 面向多语言 monorepo：多种语言、多套构建系统、一张�
 | 技术栈 | CMake 辅助面；Pixi 环境；xmake = 参考语料 + 包管理来源（vcpkg · Conan 经 Xrepo） |
 | 测试 | `bash tests/run.sh`（离线）· `POLYORCH_TEST_E2E=1 bash tests/run.sh` · `bash tests/matrix.sh` |
 
+日常治理入口：`./polyorch.sh`（`version`、`init`、`agents sync|check|status`、
+`mcp status|pins|setup|sync|index`、`check [--strict]`、`ci`、`gate`；其余任务在
+`POLYORCH_TOOLCHAIN=auto|pixi|native` 下转发到 `.agents/pixi.toml`）。
+
 约束性门禁是 `.agents/memorys/conventions.md` 的 shell 检查（C0–C6），由 `scripts/gate.sh` 一并执行；
 测试体系即 `tests/` 的 cmake 用例套件。
 

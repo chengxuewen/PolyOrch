@@ -25,6 +25,10 @@ frozen v1.0 record (see D16 in `.agents/memorys/decisions.md`).
 | Stack | CMake helper surface; Pixi environments; xmake = reference corpus + package-management source (vcpkg · Conan via Xrepo) |
 | Tests | `bash tests/run.sh` (offline) · `POLYORCH_TEST_E2E=1 bash tests/run.sh` · `bash tests/matrix.sh` |
 
+Daily governance entry: `./polyorch.sh` (`version`, `init`, `agents sync|check|status`,
+`mcp status|pins|setup|sync|index`, `check [--strict]`, `ci`, `gate`; other tasks forward to
+`.agents/pixi.toml` under `POLYORCH_TOOLCHAIN=auto|pixi|native`).
+
 The binding gates are the shell checks in `.agents/memorys/conventions.md` (C0–C6) plus
 the cmake test suites above.
 

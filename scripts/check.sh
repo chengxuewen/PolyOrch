@@ -25,6 +25,7 @@ LEGS=(
   rule-ref-lint
   quotas
   doc-recon
+  entry
   legacy-conventions
   legacy-gate
 )
@@ -104,6 +105,7 @@ run_leg() {
     rule-ref-lint) leg_run_cmd "rule reference lint" bash -c 'python3 scripts/agents/rule-ref-lint.py --self-test && python3 scripts/agents/rule-ref-lint.py' ;;
     quotas) leg_run_cmd "role/team/MCP quotas" bash -c 'python3 scripts/agents/check-quotas.py --self-test && python3 scripts/agents/check-quotas.py' ;;
     doc-recon) leg_run_cmd "doc stale-copy recon" bash scripts/gate-doc-recon.sh ;;
+    entry) leg_run_cmd "entry front door contract" bash scripts/check-entry.sh ;;
     legacy-conventions) leg_run_cmd "legacy gate.sh C1-C6 conventions" bash scripts/gate.sh --conventions-only ;;
     legacy-gate) leg_legacy_gate ;;
     *) gate_fail "unknown leg '$leg'" ;;

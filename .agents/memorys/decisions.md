@@ -18,3 +18,17 @@ OpenDIADS fields while retaining the working singular `plugin` key; provider res
 `policies`; removed `oh-my-openagent` and `superpowers` plugins. Evidence: `bash scripts/check.sh`
 green 15/15; `python3 scripts/agents/test_agents.py` green 14/14; `bash scripts/check.sh --strict`
 green; product test baseline recorded before port (pass=84 fail=15 skip=50, environment-class).
+
+
+## D53: user-directed front door polyorch.sh (2026-12-18)
+
+The user directed a front door matching the OpenDIADS static-first pattern, overriding the port
+plan's initial rejection of the `entry` gate. Added `polyorch.sh` with static commands `-h`,
+`version` (CMakeLists.txt project version), `init` (hooks install + agents sync), `agents`/`mcp`
+(delegating to the existing CLIs), `check`/`ci` (`scripts/check.sh`), `gate` (`scripts/gate.sh`),
+and forwarded task execution via `POLYORCH_TOOLCHAIN=auto|pixi|native` into `.agents/pixi.toml`
+(no task table). Added adapted `scripts/check-entry.sh` and the `entry` required gate leg. Fixed
+`.agents/pixi.toml` task paths (`../scripts/...`) because pixi runs tasks with the manifest
+directory (`.agents/`) as cwd; this also repaired the serena task. Evidence:
+`bash scripts/check.sh --strict` green 20/20 required; `python3 scripts/agents/test_agents.py`
+green 15/15.

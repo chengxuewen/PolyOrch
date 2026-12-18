@@ -24,7 +24,7 @@
 **Design landed; implementation in force.** Whitepaper v1.0, 12 verified project profiles,
 the architecture baseline (`docs/architecture.md`), and the module reference (`docs/modules/`)
 are in place. The CMake helper surface (`cmake/`, `scripts/`, `tests/`, `examples/`) is the product.
-The agent-governance port P1-P3 governance core landed on `feat/agent-governance-port` (D52; see `docs/plans/agent-governance-port/PLAN.md`).
+The agent-governance port P1-P3 governance core landed on `feat/agent-governance-port` (D52/D53; see `docs/plans/agent-governance-port/PLAN.md`).
 
 ## Modules
 
@@ -37,7 +37,7 @@ The agent-governance port P1-P3 governance core landed on `feat/agent-governance
 | `cmake/PolyOrchVSCodeDebugHelpers.cmake` | Shared `.vscode` managed-region machinery (rust/node/python/native faces), knob family `PolyOrch_VSCODE_DEBUG_*` |
 | `cmake/PolyOrchPixiHelpers.cmake` | Single pixi CMake module: find/tool/install/env/activate/scripts/setup/report/bootstrap + manifest-mutating actions |
 | `cmake/PolyOrchOptionHelpers.cmake` | `polyorch_option` knobs (DEPENDS/EMIT_IF/OR_CONDITION/SET/SET_NEGATE/VERIFY, expressions, INPUT overrides) |
-| `scripts/` | Activation trio (`pixi.sh`/`.bat`/`.ps1`), gate/test entry points, governance scripts under `scripts/agents/` |
+| `scripts/` | Activation trio (`pixi.sh`/`.bat`/`.ps1`), front door `polyorch.sh`, gate/test entry points, governance scripts under `scripts/agents/` |
 | `examples/` | 21 fused/remote examples (pixi routes, rust/node/python faces, third-party recipes) |
 | `tests/` | `run.sh` + CTest registration; `cmake -P` case suites with `# requires:` capability gates and skip-contract tripwires |
 
@@ -48,7 +48,7 @@ The agent-governance port P1-P3 governance core landed on `feat/agent-governance
 | CMake unit suite (baseline) | `bash tests/run.sh` | pass=84 fail=15 skip=50 on 2026-12-18 host baseline (environment-conditioned; recorded before the governance port) |
 | Full gate | `bash scripts/gate.sh` | C1-C6 + offline suite (run after changes) |
 | Governance plan | `docs/plans/agent-governance-port/PLAN.md` | tracked plan; adjudications R1-R3/R1-R8 recorded |
-| Governance gates | `bash scripts/check.sh --strict` | ok=19 skip=0 optional_skip=1 fail=0 (2026-12-18); `test_agents.py` 15/15; C1-C6 pass |
+| Governance gates | `bash scripts/check.sh --strict` | ok=20 skip=0 optional_skip=1 fail=0 (2026-12-18); `test_agents.py` 15/15; C1-C6 pass; `scripts/check-entry.sh` contract pass |
 | Historical verification records | `history-archive.md` | verbatim pre-2026-12-18 status log |
 
 ## Open Items

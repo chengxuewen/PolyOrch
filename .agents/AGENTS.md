@@ -37,6 +37,7 @@ hubs. Edit `.agents/`; never hand-edit a generated layer.
 | Pre-action research protocol | `.agents/skills/think-before-act/SKILL.md` |
 | Tool routing (grep vs LSP vs codegraph) | `.agents/rules/common/tool-routing.md` |
 | Generated hubs / sync | `python3 scripts/agents/agents-cli.py check|sync` |
+| Daily front door / CLIs | `./polyorch.sh` (`agents`, `mcp`, `check`, `ci`, `gate`, `version`, `init`) |
 
 ## CONVENTIONS (this subtree)
 

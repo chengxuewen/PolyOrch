@@ -9,12 +9,12 @@ python = "3.12.*"
 nodejs = ">=22,<25"
 
 [tasks]
-agents = "python3 scripts/agents/agents-cli.py"
-gate-agents = "python3 scripts/agents/agents-cli.py check"
-gate-mcp = "python3 scripts/agents/gate-mcp.py"
-mcp = "python3 scripts/agents/mcp_cli.py"
-hooks-install = "bash scripts/install-hooks.sh"
-ci = "bash scripts/check.sh"
+agents = "python3 ../scripts/agents/agents-cli.py"
+gate-agents = "python3 ../scripts/agents/agents-cli.py check"
+gate-mcp = "python3 ../scripts/agents/gate-mcp.py"
+mcp = "python3 ../scripts/agents/mcp_cli.py"
+hooks-install = "bash ../scripts/install-hooks.sh"
+ci = "bash ../scripts/check.sh"
 
 [feature.serena.dependencies]
 python = "3.13.*"
@@ -23,7 +23,7 @@ python = "3.13.*"
 serena-agent = "==2.1.0"
 
 [feature.serena.tasks]
-mcp-serena = "bash scripts/agents/serena-launch.sh"
+mcp-serena = "bash ../scripts/agents/serena-launch.sh"
 
 [environments]
 default = { features = ["base"] }
