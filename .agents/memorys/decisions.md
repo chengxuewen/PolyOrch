@@ -195,3 +195,66 @@ Comprehensive documentation revision applied on top of D56-D58:
   item closed with pointer to `history-archive.md:297-300`.
 - All next-generation documents remain proposal-only; no Rust code, branch, or release
   artifact created. Evidence: `bash scripts/check.sh --strict` and generated-layer sync.
+
+
+## D60: expert-panel review adjudications executed (2026-12-18, user-adjudicated one by one)
+
+A five-role sequential expert-panel review (correctness, evidence/devil's advocate,
+architecture/long-term, security/supply-chain/operations, delivery/ecosystem; weaker
+isolation declared) audited the next-generation docs across 36 dimensions with live-web
+mainstream comparison. Eight adjudication points were ruled one by one and applied:
+
+1. **Locked/frozen modes (A):** `--locked` asserts lock unchanged (no lock writes) but
+   allows locked provisioning/downloads through providers; `--frozen` = locked + no
+   network/downloads/installs/environment writes + hermetic only, preinstalled tools/env
+   required; dev overrides rejected under both; explicit `system`/non-hermetic allowed
+   only normal/`--locked` and marked `hermetic: false`.
+2. **Lock content/canonicalization (A):** lock stores resolution and artifact **plan**
+   only (no output digests); output digests/provenance go to `artifacts --json`/provenance;
+   canonical digests follow RFC 8785 JCS semantics; lock comparison is
+   reformat-invariant.
+3. **Config bindings/platforms/refs (A):** explicit target/task `env`/`deps`/`exec`
+   references or `[defaults]`; no implicit filename/platform matching; canonical platform
+   catalog (OS/arch/ABI canonical IDs mapped to Rust triples, Pixi subdirs, native names);
+   typed `needs` refs `target:<id>`, `target:<id>#<verb>`, `task:<id>`,
+   `artifact:<target>/<artifact-id>` with cycle/unknown-ref validation.
+4. **Task/script security (A):** workspace-confined copy with absolute/`..` rejection,
+   no symlink following by default/out-of-workspace links rejected, conflict fails unless
+   `replace=true` atomic, exec bits preserved/setuid stripped; exec command arrays no
+   shell or `$` expansion, script files with runtime name, cwd in workspace; default clean
+   env with explicit `pass_env`/`secrets` allowlists, fixed precedence, missing secret
+   fails, values redacted everywhere; release guard records script digests and blocks
+   dirty/dev override; no implicit hooks.
+5. **Provider tool bootstrap (A):** provider binaries never bundled; discovery explicit
+   config/path (normal/`--locked`) → managed tool store (explicit `polyorch tool install`,
+   Phase 2, pinned version+checksum; no implicit downloads) → host PATH (record
+   path/version, host-provided); v1 only host discovery; `--frozen` requires hermetic
+   preinstalled state.
+6. **Release/version contract (A):** v1 SHA-256 is integrity only and must not claim
+   publisher authentication; Phase 2 adds GitHub Artifact Attestations/Sigstore and
+   signing; `.polyorch-version` exact `X.Y.Z`; wrapper cache/atomic/offline/locked
+   behavior; `.polyorch.local.toml` gitignored override and precedence (CLI `--source` >
+   `POLYORCH_DEV_SOURCE` > local file > locked release); `polyorch` is semver requirement
+   (`0.1` shorthand `>=0.1.0,<0.2.0`); `schema` integer exact match, no auto-migrate in
+   v1; lock records CLI/schema versions.
+7. **External protocol (A):** Phase 1 keeps internal seam + fake adapter fixtures;
+   Phase 2 entry gate requires frozen protocol spec + contract tests; explicit rules for
+   initialize/version mismatch, reject batch, explicit `$/cancelRequest` (cancelled request
+   still responds), reverse requests forbidden in protocol v1, message size limit (default
+   16 MiB), per-request timeout, crash/EOF pending-request failure + process-tree cleanup,
+   monotonic event seq/task id, bounded backpressure/coalescing, `shutdown`→`exit`, standard
+   plus application error-code namespace.
+8. **Scheduler/CLI contract (B):** v1 deterministic topological order executes one action
+   node at a time (native Cargo/CMake internal parallelism preserved); Phase 2 adds opt-in
+   `--jobs N` (default 1) with conflict checks and unchanged schemas; query `--json` =
+   single `{schemaVersion, command, data, diagnostics}` document; execution `--json` =
+   NDJSON events (runStarted/taskStarted/taskLog/taskDiagnostic/taskArtifact/taskFinished/
+   runFinished) with monotonic seq, final runFinished exitCode matching process; diagnostic
+   object/categories; exit codes 0 success, 1 task/build failure, 2 validation failure,
+   3 explicit capability SKIP; deterministic topological+lexicographic order; `plan`/
+   `--dry-run` prints resolved commands/cwd/redacted env/inputs/outputs without execution.
+
+Write-back: updated `docs/plans/next-gen-orchestrator/{ARCHITECTURE,DESIGN,PLAN}.md`,
+`WHITEPAPER.md` (row 9 four faces, D60 adjudication section, appendix/14.1 rows, examples),
+added C2 evidence notes and terminology cleanup; updated `.agents/memorys/status.md`.
+Evidence: `bash scripts/check.sh --strict` after write-back.
