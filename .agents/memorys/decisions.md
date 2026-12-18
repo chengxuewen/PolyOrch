@@ -142,3 +142,33 @@ Adopted the recommended ecosystem integration refinement after the D56 adjudicat
 Recorded in `docs/plans/next-gen-orchestrator/WHITEPAPER.md` sections 9.5, 9.7, and
 13.1. Evidence: live web checks on 2026-12-18 (Starlark specification, starlark-rust,
 Pkl docs/bindings, CUE/Dagger docs, Nix flakes docs) and the gate run after write-back.
+
+
+## D58: script runtime dependency and script language policy (2026-12-18, user-selected A)
+
+The user selected option A for script interpreter/runtime supply:
+
+- **Environment-provider resolution (A):** tasks declare a runtime name; the active
+  Toolchain/EnvironmentProvider (Pixi in v1) resolves exact interpreter path/version.
+  Explicit `provider = "system"` fallback is allowed but marked non-hermetic; optional
+  Docker/Podman execution can supply the interpreter inside a digest-pinned image later.
+- **Rejected:** bundling Python/Lua/Node runtimes into the PolyOrch binary/release bundle,
+  and repository vendoring of interpreter binaries as a general mechanism. PolyOrch core
+  stays a single Rust binary; only tasks using scripts need an interpreter.
+- **Lock/frozen behavior:** interpreter version, provider identity, and environment
+  snapshot/image digest go into lock/provenance; `--frozen` rejects implicit downloads and
+  fallback; missing interpreter is hard failure (optional SKIP only by explicit rule).
+- **Script language:** Python 3 is the default repository glue-script language (stdlib
+  first; third-party deps via project environment or PEP 723 + `uv lock --script`; `uv`
+  and other tools supplied by the environment provider, never bundled). Lua is allowed
+  only when the project ecosystem already uses Lua, with interpreter from its env
+  provider. Shell is limited to platform-specific or container-only tasks.
+- **Starlark:** removed from the default v1/v2 roadmap and deferred to backlog as a
+  candidate only if real repeated config-macro demand appears; Pkl/CUE/Jsonnet/Nix not
+  adopted. Declarative `copy`/`exec` tasks plus external scripts cover occasional
+  extensions; no implicit global hooks and no inline multi-line shell in TOML.
+
+Recorded in `docs/plans/next-gen-orchestrator/WHITEPAPER.md` sections 9.7, 9.8, and 13.1.
+Evidence: live web checks on 2026-12-18 (uv Python-version docs, Bazel rules_python
+toolchain docs, Pixi manifest/environment docs, pre-commit supported languages docs,
+PEP 723/uv scripts docs) and the gate run after write-back.

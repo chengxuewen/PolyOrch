@@ -577,10 +577,39 @@ or failure, never a silent green.
 **Config and escalation.** Native tasks are preferred (`cargo test`, `dotnet test`,
 package scripts, CMake targets, `colcon test`). When a native task does not exist,
 `polyorch.toml` declares a reference to a repository script with `inputs`, `outputs`,
-`platforms`, and `needs`; multi-line shell logic must not be embedded in TOML. v1 has no
-embedded general-purpose orchestration language. v2 may add an optional sandboxed
-Starlark layer only when a real repeated macro need appears; Pkl/CUE/Jsonnet/Nix are not
-adopted. Dynamic discovery remains in adapter `probe/graph` JSON.
+`platforms`, and `needs`; multi-line shell logic must not be embedded in TOML. v1 and v2
+have no embedded orchestration/config scripting language. Python 3 is the default
+language for repository glue scripts; Lua is used only when a project's own ecosystem
+already uses Lua, with its interpreter supplied by that project's environment provider.
+Starlark is deferred to backlog as a candidate, not a scheduled v1/v2 deliverable, and is
+reconsidered only if a real repeated config-macro need appears; Pkl/CUE/Jsonnet/Nix are
+not adopted. Dynamic discovery remains in adapter `probe/graph` JSON.
+
+### 9.8 Script runtime dependency policy (D58, adopted 2026-12-18)
+
+Interpreters and script runtimes are part of the environment, never part of the PolyOrch
+distribution:
+
+- **Default resolution:** tasks declare a runtime name (for example `runtime = "python"`);
+  the active Toolchain/EnvironmentProvider resolves the exact interpreter path/version.
+  v1 uses Pixi; later providers follow the same contract.
+- **Explicit system fallback:** `provider = "system"` may be selected explicitly, but is
+  marked `non-hermetic` in the lock/provenance and never used as a silent default.
+- **Container path:** Docker/Podman execution may supply the interpreter inside a
+  digest-pinned image (optional execution provider, not a v1 dependency).
+- **Rejected:** bundling a Python/Lua/Node runtime into the PolyOrch binary or release
+  bundle; vendoring interpreter binaries inside repositories as a general mechanism.
+- **Lock and frozen behavior:** `polyorch.lock` records interpreter version, provider
+  identity, and environment snapshot/image digest. `--frozen` rejects implicit downloads
+  and implicit fallback; a missing interpreter is a hard failure (optional task may SKIP
+  by explicit capability rule), not a silent switch to a system binary.
+- **Tooling:** provider executables (`pixi`, `uv`, `cmake`, `cargo`, `docker`, `podman`)
+  are also discovered/pinned or reported missing with a fix hint; they are not bundled
+  into the PolyOrch CLI. Scripts declare `inputs`, `outputs`, and `platforms` in their
+  task; third-party script dependencies come from the project environment manifest or
+  PEP 723 inline metadata with a lockfile (`uv lock --script`), never global installs.
+- Only tasks that use scripts need an interpreter; a workspace without scripts needs no
+  Python/Lua runtime. The PolyOrch core remains a single Rust binary.
 
 ## 10. Distribution, Integration, and Dual-Track Co-Development
 
@@ -713,6 +742,13 @@ Docker/Podman as execution provider plus separate container packaging target; TO
 declaring connection/orchestration facts with external script references for glue; v1
 with no embedded orchestration scripting, and v2 optional sandboxed Starlark only on a
 real repeated macro need. Details are in section 9.7.
+
+The user later selected **A** in the interpreter dependency option set and the plan was
+refined by D58: script interpreters are resolved by the Toolchain/EnvironmentProvider
+(Pixi in v1), with explicit `system` fallback marked non-hermetic, optional container
+runtime later, no bundled or repository-vendored interpreter; Python 3 is the default
+script language, Lua only when the project ecosystem already uses it, and Starlark is
+deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 
 ## 14. Appendix: Key Historical Decisions
 
