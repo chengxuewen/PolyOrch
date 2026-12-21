@@ -1,9 +1,10 @@
 # Environment, Platforms, and Dependencies
 
 > **Authoritative for the environment, platform, and dependency product surface** of the
-> next-generation replacement (D56-D65); not implemented yet. The frozen v1.0 record's
-> Xmake/Pixi narrative is historical; old CMake helpers on this branch are maintenance-only
-> (D61/R1).
+> next-generation replacement (D56-D65); Phase 0a foundation (vendored QuickJS, bootstrap,
+> draft contracts) is in progress on branch `next`, with runtime implementation staged
+> after G0b freeze. The frozen v1.0 record's Xmake/Pixi narrative is historical; old CMake
+> helpers live on the old line, maintenance-only (D61/R1).
 
 ## Script Runtime: Embedded QuickJS (D62/S1, D64 #6/#7)
 
@@ -75,8 +76,8 @@ reads them; `--locked` may call `materializeLocked` (Pixi `pixi install --locked
 
 End users of released `polyorch` binaries need no Rust, C compiler, Python/Node/Lua, or
 repository bootstrap. `polyorch init` generates a project template and `polyorch doctor`
-checks project prerequisites; neither is repository setup. The old-line `bootstrap.sh`
-(governance/pixi only) is not carried as product bootstrap.
+checks project prerequisites; neither is repository setup. The old-line governance
+`bootstrap.sh` is not carried; the new-line root `bootstrap.sh` exists on `next`.
 
 - **Single entry:** new-line repo-root `bootstrap.sh` is the sole contributor entry for
   v1 Linux x64 (no `.bat`/`.ps1` until Windows CI in Phase 2c). It checks Linux x64,
@@ -163,7 +164,8 @@ contribution protocol (env deltas/toolchain files/prefixes/lock identity; native
 `polyorch.toml`; independent namespaces/conflict diagnostics; no second package lock).
 CMake consumes contributions via standard toolchain/prefix/preset channels
 (`CMAKE_TOOLCHAIN_FILE`, `CMAKE_PREFIX_PATH`), never raw flags in TOML. Conda/provider
-contract and optional Xrepo follow on real demand. Cross-target artifact handoff uses
+contract follows in Phase 2a-2; Xrepo is Phase 2b on-demand only (recorded real demand).
+Cross-target artifact handoff uses
 canonical `artifact:<target>/<artifact-id>` locators + explicit consumer bindings; no
 implicit path guessing. Container execution (Docker/Podman) is an ExecutionProvider
 capability, not a dependency provider; built-in copy/link always execute host-side while

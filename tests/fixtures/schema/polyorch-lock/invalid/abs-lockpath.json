@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": {
+    "polyorch": "0.1.0",
+    "adapters": [
+      "cmake",
+      "cargo",
+      "process"
+    ]
+  },
+  "inputDigests": {
+    "config": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "scripts": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "nativeIdentities": {
+      "cmake": "id",
+      "cargo": "id2"
+    }
+  },
+  "platforms": {
+    "linux-x64": {
+      "targetGraphDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "targets": [
+        "cpp_core",
+        "host"
+      ],
+      "adapters": [
+        {
+          "id": "cmake",
+          "contract": "builtin-1"
+        },
+        {
+          "id": "cargo",
+          "contract": "builtin-1"
+        }
+      ],
+      "providers": {
+        "env": [
+          {
+            "id": "pixi",
+            "version": "0.87.0",
+            "protocol": "builtin-1",
+            "lockPath": "/home/user/pixi.lock",
+            "lockDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "locked": true
+          }
+        ],
+        "deps": [],
+        "exec": [
+          {
+            "id": "host",
+            "locked": false
+          }
+        ]
+      },
+      "tools": [
+        {
+          "name": "pixi",
+          "version": "0.87.0",
+          "source": "host"
+        }
+      ],
+      "environment": {
+        "scriptEngine": {
+          "name": "quickjs",
+          "version": "2026-06-04",
+          "snapshot": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "snapshotDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "locked": true
+      },
+      "artifactPlan": [
+        {
+          "id": "artifact:host/bin/host",
+          "kind": "binary",
+          "target": "host"
+        }
+      ]
+    }
+  }
+}

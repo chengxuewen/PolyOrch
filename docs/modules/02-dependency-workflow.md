@@ -1,7 +1,8 @@
 # Dependency and Development Workflow
 
 > Part of the [module reference](./00-overview.md). Target workflow for the next-generation
-> replacement (D56-D65), not implemented yet.
+> replacement (D56-D65); Phase 0a foundation is in progress on branch `next`, implementation
+> after G0b freeze.
 
 ## How a Project Uses PolyOrch
 
@@ -88,10 +89,10 @@ Modes (D64 #2):
 
 ## Branch, Release, and Co-Development Policy
 
-- **Branch topology (D61/R1):** replacement work in same repo long-lived branch (working
-  name `next`); history/governance assets preserved; old product tree removed on new
-  branch; old line maintenance-only until v0.1.0 cutover switches default, archives/tags
-  old line, publishes manual migration guide; no compatibility layer.
+- **Branch topology (D61/R1, LR1, LR2):** replacement work lives on long-lived branch
+  `next`; history/governance assets preserved; old product tree removed on the new branch
+  and remains only on the old line (maintenance-only for the ruled 90-day post-v0.1.0
+  window, then archive/freeze; manual migration guide; no compatibility layer).
 - **Phase gates (D64 #13):** 0a decisions/basis -> 0b schema-freeze gate; 1a core slice ->
   1b release/adoption; 2a-1 protocol spec + four-face fixtures -> 2a-2 providers/store/
   parallel/attestations/SARIF+JUnit exporters; 2b adapters by fixture; 2c platforms CI;

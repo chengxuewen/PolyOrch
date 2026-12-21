@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Target architecture baseline for the next-generation replacement (D56-D65); **not implemented yet** |
+| Status | Target architecture baseline for the next-generation replacement (D56-D65); Phase 0a foundation in progress on `next`; product phases begin after G0b freeze |
 | Date | 2026-12-21 |
 | Decision basis | [`../.agents/memorys/decisions.md`](../.agents/memorys/decisions.md) D56-D65; [next-generation whitepaper](./plans/next-gen-orchestrator/WHITEPAPER.md) |
 | Detailed contracts | [DESIGN.md](./plans/next-gen-orchestrator/DESIGN.md), [PLAN.md](./plans/next-gen-orchestrator/PLAN.md), [ARCHITECTURE.md](./plans/next-gen-orchestrator/ARCHITECTURE.md) |
@@ -10,8 +10,9 @@
 > **Authority and current line.** Authority is federated (C2): `docs/derived/` describes the
 > working product surface, `docs/architecture.md` and `docs/modules/` describe the design
 > baseline, and `docs/plans/` holds tracked implementation plans. `docs/whitepaper.md` is
-> the frozen v1.0 record, not the working authority. The source tree on this branch still
-> contains the old CMake helper surface (D16), which is maintenance-only under the D61/R1
+> the frozen v1.0 record, not the working authority. Branch `next` carries the Rust
+> workspace skeleton and Phase 0a contracts; the old CMake helper surface (D16) lives on
+> the old line, maintenance-only under the D61/R1
 > branch policy; the replacement implementation starts on a new long-lived branch (working
 > name `next`). Old-line details remain in git history and `.agents/memorys/decisions.md`.
 
@@ -54,9 +55,9 @@ plus host-local observations; explicit plugin trust/pinning; staged freeze/deliv
 flowchart TB
   subgraph Clients["Thin clients"]
     CLI["v1: polyorch CLI<br/>single-JSON queries / NDJSON execution events"]
-    MCP["Phase 2a-2: MCP server (before IDE plugin)"]
+    MCP["Phase 2a-2: MCP server (before clients)"]
     TUI["Phase 2b: TUI thin client"]
-    FUT["Later: loopback read-only serve / IDE adapter"]
+    IDE["Phase 2c: IDE thin CLI/JSON adapter"]
   end
 
   subgraph Core["PolyOrch core (single Rust binary)"]
@@ -92,7 +93,7 @@ flowchart TB
   CLI --> CFG
   MCP --> CFG
   TUI -.-> CFG
-  FUT -.-> CFG
+  IDE -.-> CFG
   CFG --> GRAPH --> SCHED
   CFG --> LOCK
   SCHED --> OPS
@@ -252,7 +253,7 @@ logic:
 |---|---|---|---|
 | **BuildAdapter** | Discover native targets/tasks/artifacts and invoke native build/test/pack/clean/run verbs; capability card exposes readonly vs configure probe, job hint, cancel/events, output/contribution declarations | CMake, Cargo, process (Rust traits + contract cards) | Phase 2b by real fixture order: Python PEP 517/uv -> Node/pnpm -> dotnet/NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2; LuaRocks only real rockspec; Xrepo only real demand |
 | **Toolchain/EnvironmentProvider** | Resolve tools/toolchains/interpreters/environment packages; typed binding fields; explicit env delta | Pixi (`manifest`/`lockfile`/`environment`) + explicit `system` (`locked: false`, non-hermetic) | conda/SDK providers Phase 2a-2; narrow managed store `pixi`/optional `uv` (explicit install only) |
-| **DependencyProvider** | Typed contribution protocol (env deltas/toolchain files/prefixes/lock identity) consumed by adapters; native locks authoritative | none | Phase 2a-2 vcpkg/Conan; optional Xrepo real demand |
+| **DependencyProvider** | Typed contribution protocol (env deltas/toolchain files/prefixes/lock identity) consumed by adapters; native locks authoritative | none | Phase 2a-2 vcpkg/Conan; Xrepo only on recorded real demand in Phase 2b |
 | **ExecutionProvider** | Control where commands run (host/container); workspace mount/UID/network/platform; built-in copy/link stay host-side | host | Phase 2a-2 Docker/Podman (digest image, mounts/UID/rootless/platform); image packaging separate task |
 
 - **Built-in adapter contracts (D64 #5):** CMake enforces out-of-tree build root under
@@ -408,7 +409,7 @@ resolved declared platform slices stored from day one; unsupported valid slice S
   codes; secrets never.
 - **Exit/status matrix:** `0` success (partial SKIP after executed task = 0 +
   `success_with_skips`); `1` task/build/test failure, timeout, cancel, internal panic
-  mapped with INTERNAL diagnostic, `--keep-going` any failure; `2` usage/config/schema/
+  mapped with INTERNAL diagnostic (Phase 2 `--keep-going` any failure); `2` usage/config/schema/
   lock/frozen/tool-missing/platform prerequisite unmet/invalid plugin; `3` only valid
   canonical platform/target unsupported capability with NO task executed; unknown
   platform = 2; `runFinished.exitCode` matches process exit; failure/validation priority
@@ -426,9 +427,9 @@ resolved declared platform slices stored from day one; unsupported valid slice S
   queries lock-free; lock released on exit; per-run private dir `.polyorch/runs/<run-id>/`
   (0700 logs 0600) retention documented; leaf fs shares lock.
 - **Clients (D62/S3, D64 #13):** v1 CLI/JSON/events only; MCP server adapter first in
-  Phase 2a-2 after contract stability; TUI thin client next; IDE thin CLI/JSON adapter
-  after; Web deferred (loopback read-only + token for writes); clients never own
-  subprocesses/credentials; no DAP/LSP/debugger/full Docker UI.
+  Phase 2a-2 after contract stability; TUI thin client in Phase 2b; IDE thin CLI/JSON
+  adapter in Phase 2c (after MCP and TUI); Web deferred (loopback read-only + token for
+  writes); clients never own subprocesses/credentials; no DAP/LSP/debugger/full Docker UI.
 
 ## 8. Security and Trust Boundaries
 
@@ -494,13 +495,14 @@ resolved declared platform slices stored from day one; unsupported valid slice S
   config/pinning/trust; close protocol open item.
 - **Phase 2a-2:** vcpkg/Conan; Docker/Podman; narrow managed store pixi/optional uv;
   parallel `--jobs` jobserver/bounded adapter/exclusive/resource locks; GitHub Immutable
-  Releases + Artifact Attestations + first demanded channel; conda provider; optional
-  Xrepo; additive SARIF/JUnit exporters; MCP server adapter after contract stability.
+  Releases + Artifact Attestations + first demanded channel; conda provider; additive
+  SARIF/JUnit exporters; MCP server adapter after contract stability.
 - **Phase 2b:** adapters by real fixture order Python -> Node -> dotnet -> Gradle ->
-  Flutter -> SwiftPM -> Colcon (LuaRocks real rockspec; Xrepo real demand); TUI thin
-  prototype after contract stability.
+  Flutter -> SwiftPM -> Colcon (LuaRocks real rockspec; Xrepo only on recorded real
+  demand, single ownership in 2b); TUI thin client after MCP/contract stability.
 - **Phase 2c:** platforms Linux arm64 -> macOS -> Windows with named CI runner ownership +
-  structured prerequisite probe/ELF validation; IDE thin CLI/JSON adapter; Web deferred.
+  structured prerequisite probe/ELF validation; IDE thin CLI/JSON adapter after
+  TUI/MCP; Web deferred.
 - **Phase 3 (measured triggers + ruling):** opt-in exported events/provenance metrics
   (no silent telemetry) with documented formulas; task cache, affected analysis, remote
   execution/cache, WASM plugins, offline mirrors/SBOM/provenance expansion, Bundle/CAS +

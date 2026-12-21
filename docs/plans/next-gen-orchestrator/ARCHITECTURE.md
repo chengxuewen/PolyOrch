@@ -326,7 +326,7 @@ from = "build/libcpp_core.so.1"
 to = "out/lib/libcpp_core.so"
 needs = ["target:cpp_core#build"]
 
-[tasks.release_check]
+[tasks.release_ready]
 kind = "group"
 needs = ["target:host#test", "task:gen_bindings"]
 ```

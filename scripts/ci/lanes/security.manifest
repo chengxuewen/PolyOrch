@@ -1,5 +1,7 @@
-# security lane scaffold (QuickJS security/etc. subjects activated by T0A-4)
+# security lane: QuickJS sanitizer/fuzz + fs/archive adversarial + redaction + plugin negative
 python3 scripts/ci/check-quarantine.py --self-test
 python3 scripts/ci/check-quarantine.py
 python3 scripts/ci/check-ci-workflows.py --self-test
 python3 scripts/ci/check-ci-workflows.py
+bash scripts/ci/test-quickjs.sh
+bash scripts/ci/quickjs-cve-drill.sh

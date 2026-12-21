@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "seq": 1,
+  "type": "runStarted",
+  "timestamp": "2026-12-21T00:00:00Z",
+  "command": "build",
+  "mode": "default",
+  "platform": "linux-x64",
+  "runId": "r1",
+  "planDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+}

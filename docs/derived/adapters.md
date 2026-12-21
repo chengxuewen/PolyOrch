@@ -1,9 +1,10 @@
 # Adapters and Providers
 
 > **Authoritative for the adapter and provider product surface.** Describes the
-> next-generation extension model (D56-D65); implementation has not started. The frozen
-> v1.0 whitepaper's adapter table is historical; the old CMake helper surface on this
-> branch is maintenance-only (D61/R1). Detailed contracts are in
+> next-generation extension model (D56-D65); Phase 0a foundation is in progress on branch
+> `next`, with product adapter implementation staged after G0b freeze. The frozen v1.0
+> whitepaper's adapter table is historical; the old CMake helper surface lives on the old
+> line, maintenance-only (D61/R1). Detailed contracts are in
 > [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §5-§6.
 
 ## Product Principle
@@ -92,7 +93,7 @@ deltas, toolchain file paths, package search prefixes, lock snapshot identity) c
 adapter capability declarations; multiple contributions to same key match or produce
 stable conflict diagnostic (never silent overwrite). vcpkg/Conan contribute through
 standard CMake toolchain/prefix/preset channels (e.g. `CMAKE_TOOLCHAIN_FILE`,
-`CMAKE_PREFIX_PATH`), no raw flags in `polyorch.toml`. Xrepo optional real demand;
+`CMAKE_PREFIX_PATH`), no raw flags in `polyorch.toml`. Xrepo is on-demand only in Phase 2b with a recorded demand record;
 rosdep/system later candidates.
 
 ## ExecutionProvider

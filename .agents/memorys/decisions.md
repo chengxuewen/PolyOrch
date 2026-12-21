@@ -694,3 +694,24 @@ redistribution or pack copies; push the local upstream AgentsKit fix commits and
 the submodule pin synced; future opt-in AgentsKit packs; later evaluation of AgentsKit
 MCP launcher/catalog and codegraph `1.6.7`. Write-back: new plan, D66, `docs/README.md`,
 `status.md`, generated decision index and memory digest.
+
+## D67: Phase 0a foundation landed on branch `next` (2026-12-21)
+
+Branch `next` was cut from `feat/agent-governance-port` and the old CMake product tree was
+removed from it (old line remains maintenance-only for the ruled 90-day post-v0.1.0 window,
+LR2). Phase 0a tasks T0A-1..T0A-7 were implemented and verified: Rust workspace skeleton
+with pinned toolchain 1.100.1/MSRV 1.85 and dual licenses; D65 `bootstrap.sh` with pinned
+rustup-init 1.29.4 SHA-256, mirror/update policy and clean-rootfs smoke; vendored QuickJS
+`2026-06-04` with no bytecode/libc/std/os, ASan/UBSan fuzz lane, CVE-2025-46687 floor seed,
+notices and simulated CVE re-vendor drill; DESIGN §12 contract closure plus seven draft
+schema/registry files and 46 valid/invalid fixtures; docs contradiction/phase cleanup
+(TUI 2b, IDE 2c, Xrepo 2b on-demand, conda 2a-2); CI lanes/validators/pins/benchmark
+scaffold. Evidence: `bash scripts/check.sh --strict`, `bash scripts/ci/run-lane.sh
+{fast,msrv,integration,security,system,perf}`, `scripts/ci/test-bootstrap.sh`,
+`scripts/ci/check-quickjs.py`, `scripts/ci/run-quickjs-security.sh`,
+`scripts/ci/quickjs-cve-drill.sh`, `scripts/ci/validate-schemas.py`, and
+`scripts/ci/check-doc-examples.py`. T0A-8 remains blocked on an explicit user decision:
+AgentsKit license confirmation and either pushing local upstream commits `a27213d`/
+`8002e14` or approving a local carry policy (`docs/governance/agentskit-status.json`,
+`scripts/ci/check-agentskit-boundary.py`); no push was performed and release/public
+distribution stays blocked until resolved.

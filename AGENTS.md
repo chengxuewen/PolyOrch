@@ -216,7 +216,7 @@ Rust workspace commands (cargo fmt/clippy/test, schema/diagnostic gates) arrive 
 <!-- BEGIN:agents-memory -->
 ## MEMORY DIGEST (generated summary; full text on demand)
 
-- D66: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
-- Corpus: 70 D entries (D1-D66); 1 verbatim chunks (D1-D51) + active tail D52-D66; full history via `.agents/memorys/decisions/INDEX.md`.
+- D67: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 71 D entries (D1-D67); 1 verbatim chunks (D1-D51) + active tail D52-D67; full history via `.agents/memorys/decisions/INDEX.md`.
 - Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
 <!-- END:agents-memory -->

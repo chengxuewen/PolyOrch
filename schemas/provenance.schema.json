@@ -1,0 +1,532 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://polyorch.dev/schemas/v1/provenance.schema.json",
+  "title": "PolyOrch provenance and artifacts record v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "polyorch",
+    "quickjs",
+    "contracts",
+    "source",
+    "run",
+    "tasks",
+    "artifacts",
+    "secrets"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "polyorch": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+){0,2}([-+][0-9A-Za-z.-]+)?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version"
+      ]
+    },
+    "quickjs": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+){0,2}([-+][0-9A-Za-z.-]+)?$"
+        },
+        "snapshot": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "snapshot"
+      ]
+    },
+    "contracts": {
+      "type": "object",
+      "properties": {
+        "configSchema": {
+          "type": "integer"
+        },
+        "lockSchema": {
+          "type": "integer"
+        },
+        "machineSchema": {
+          "type": "integer"
+        },
+        "protocolVersion": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "configSchema",
+        "lockSchema",
+        "machineSchema",
+        "protocolVersion"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "origin": {
+          "enum": [
+            "dev",
+            "release",
+            "unverified"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "dirty",
+        "origin"
+      ]
+    },
+    "run": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "default",
+            "locked",
+            "frozen"
+          ]
+        },
+        "platform": {
+          "enum": [
+            "linux-x64",
+            "linux-arm64",
+            "macos-x64",
+            "macos-arm64",
+            "windows-x64",
+            "android-arm64",
+            "ios-arm64"
+          ]
+        },
+        "status": {
+          "enum": [
+            "success",
+            "success_with_skips",
+            "failed",
+            "cancelled",
+            "timed_out",
+            "skipped",
+            "validation_failed"
+          ]
+        },
+        "exitCode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "finishedAt": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "runId",
+        "command",
+        "mode",
+        "platform",
+        "status",
+        "exitCode"
+      ]
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "kind": {
+            "enum": [
+              "native",
+              "copy",
+              "link",
+              "exec",
+              "group"
+            ]
+          },
+          "adapter": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "plugin": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "toolchains": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "digest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "version"
+              ]
+            }
+          },
+          "environmentSnapshotDigest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "script": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "digest"
+            ]
+          },
+          "inputsDigest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "outputsDigest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/artifact"
+            }
+          },
+          "secretNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "redaction": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "const": "literal"
+              },
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "bufferBytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "mode"
+            ]
+          },
+          "classification": {
+            "type": "object",
+            "properties": {
+              "coreComputed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reported": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "coreComputed",
+              "reported"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "outcome": {
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "skip"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "outcome"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "taskId",
+          "kind",
+          "classification"
+        ]
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
+          },
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "locator": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "prerequisites": {
+            "$ref": "#/$defs/platformPrereqs"
+          },
+          "classification": {
+            "enum": [
+              "core-computed",
+              "plugin-reported"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "classification"
+        ]
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "properties": {
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "valuesRecorded": {
+          "const": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "names",
+        "valuesRecorded"
+      ]
+    },
+    "determinism": {
+      "type": "object",
+      "properties": {
+        "timezone": {
+          "const": "UTC"
+        },
+        "clock": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "timezone"
+      ]
+    },
+    "gateResults": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "pass",
+              "fail",
+              "skip"
+            ]
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "status"
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "artifact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "locator": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "prerequisites": {
+          "$ref": "#/$defs/platformPrereqs"
+        },
+        "classification": {
+          "enum": [
+            "core-computed",
+            "plugin-reported"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "classification"
+      ]
+    },
+    "platformPrereqs": {
+      "type": "object",
+      "properties": {
+        "libc": {
+          "enum": [
+            "glibc",
+            "musl",
+            "static"
+          ]
+        },
+        "glibc_min": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+$"
+        },
+        "libstdcxx_min": {
+          "type": "string",
+          "pattern": "^(GLIBCXX|CXXABI)_[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+        },
+        "linux_kernel_min": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+        },
+        "distro_constraint": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+            },
+            "version_min": {
+              "type": "string",
+              "pattern": "^[0-9][0-9A-Za-z._-]*$"
+            },
+            "version_max": {
+              "type": "string",
+              "pattern": "^[0-9][0-9A-Za-z._-]*$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

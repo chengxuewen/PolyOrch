@@ -1,14 +1,15 @@
 # Error Model
 
 > Part of the [module reference](./00-overview.md). Target error/diagnostic policy for the
-> next-generation implementation (D56-D65); not implemented yet.
+> next-generation implementation (D56-D65); Phase 0a draft registry/schema are in progress
+> on `next`, runtime emission follows after G0b freeze.
 
 ## Exit and Status Matrix (D64 #9/#11)
 
 | Exit | Meaning |
 |---|---|
 | `0` | Success; explicit SKIP after at least one executed task remains `0` with `runFinished.status = success_with_skips` and skip diagnostics |
-| `1` | Build/test/task failure, timeout (`status timed_out`), user cancel (`status cancelled`), internal panic mapped with INTERNAL diagnostic; `--keep-going` any failure still 1 |
+| `1` | Build/test/task failure, timeout (`status timed_out`), user cancel (`status cancelled`), internal panic mapped with INTERNAL diagnostic; Phase 2 `--keep-going` any failure still 1 (v1 rejects the flag) |
 | `2` | Usage / config / schema / lock / frozen / tool-missing / invalid plugin / platform prerequisite validation failure (including unmet glibc/libstdc++/libc prerequisite); unknown platform id/name |
 | `3` | Only when requested target/valid canonical platform is unsupported by current PolyOrch capability and **no task executed** (never silent green) |
 
@@ -24,9 +25,9 @@ matching exit). Execution commands with `--json` always emit NDJSON ending in
 - Codes are immutable ASCII strings `POLYORCH_<AREA>_<SLUG>` with fixed AREA set: CONFIG,
   LOCK, FROZEN, TOOL, PLATFORM, ADAPTER, PROVIDER, TASK, PROVENANCE, RELEASE, USAGE,
   INTERNAL.
-- Single registry `schemas/diagnostics.json` records `{code, severity, area, summary,
-  explanation, help?, replacement?}`; schema file `schemas/diagnostics.schema.json` defines
-  the object/registry. Generated docs/objects and CI gate enforce every emitted code
+- Single registry `schemas/diagnostics.json` is `{schemaVersion: 1, codes: [{code,
+  severity, area, summary, explanation, help?, replacement?}]}` (98 initial codes); schema
+  file `schemas/diagnostics.schema.json` defines the object and `$defs.registry`. Generated docs/objects and CI gate enforce every emitted code
   registered, every registered code tested/explained, no ad-hoc string codes.
 - Emitted diagnostic object: `{code, severity: error|warning|note|help, message, help?,
   target?, task?, related?, detail?}`. `message` and `help` are human-editable; `code` is

@@ -1,0 +1,6 @@
+{
+  "code": "POLYORCH_CONFIG_UNKNOWN_KEY",
+  "severity": "error",
+  "message": "unknown key foo",
+  "help": "remove foo"
+}

@@ -10,6 +10,7 @@ permissions:
 
 env:
   CI: "1"
+  POLYORCH_FUZZ_SECONDS: "300"
 
 jobs:
   security-nightly:
@@ -20,6 +21,14 @@ jobs:
         run: bash scripts/ci/setup-ci-toolchain.sh
       - name: nightly security lane
         run: bash scripts/ci/run-lane.sh security
+      - name: upload QuickJS security artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quickjs-security-artifacts
+          path: target/quickjs-security/
+          retention-days: 90
+          if-no-files-found: warn
 
   system-nightly:
     runs-on: ubuntu-24.04

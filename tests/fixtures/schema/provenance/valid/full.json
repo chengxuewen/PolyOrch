@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "polyorch": {
+    "version": "0.1.0"
+  },
+  "quickjs": {
+    "version": "2026-06-04",
+    "snapshot": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "contracts": {
+    "configSchema": 1,
+    "lockSchema": 1,
+    "machineSchema": 1,
+    "protocolVersion": "1.0"
+  },
+  "source": {
+    "commit": "1234567",
+    "dirty": false,
+    "origin": "release"
+  },
+  "run": {
+    "runId": "r1",
+    "command": "build",
+    "mode": "frozen",
+    "platform": "linux-x64",
+    "status": "success",
+    "exitCode": 0
+  },
+  "tasks": [
+    {
+      "taskId": "host",
+      "kind": "native",
+      "adapter": "cargo",
+      "toolchains": [
+        {
+          "name": "cargo",
+          "version": "1.100.1"
+        }
+      ],
+      "script": {
+        "path": "tools/gen.js",
+        "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      "artifacts": [
+        {
+          "id": "artifact:host/bin/host",
+          "kind": "binary",
+          "classification": "core-computed"
+        }
+      ],
+      "secretNames": [
+        "TOKEN"
+      ],
+      "redaction": {
+        "mode": "literal",
+        "limits": {
+          "bufferBytes": 64
+        }
+      },
+      "classification": {
+        "coreComputed": [
+          "outputsDigest"
+        ],
+        "reported": [
+          "command"
+        ]
+      },
+      "results": [
+        {
+          "name": "test",
+          "outcome": "pass"
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "id": "artifact:host/bin/host",
+      "kind": "binary",
+      "locator": "target/release/host",
+      "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "classification": "core-computed"
+    }
+  ],
+  "secrets": {
+    "names": [
+      "TOKEN"
+    ],
+    "valuesRecorded": false
+  },
+  "determinism": {
+    "timezone": "UTC",
+    "seed": "1234",
+    "clock": "2026-12-21T00:00:00Z"
+  },
+  "gateResults": [
+    {
+      "name": "unit",
+      "status": "pass",
+      "evidence": "cargo test"
+    }
+  ]
+}

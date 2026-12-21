@@ -97,10 +97,19 @@ def validate(instance, schema, root=None, path="$"):
             if req not in instance:
                 errs.append("%s: missing required key %s" % (path, req))
         props = schema.get("properties", {})
+        if "propertyNames" in schema:
+            for key in instance:
+                errs.extend(validate(key, schema["propertyNames"], root, "%s.<key:%s>" % (path, key)))
+        pp = schema.get("patternProperties", {})
         for key, val in instance.items():
+            matched = False
+            for pat, sub in pp.items():
+                if re.search(pat, key):
+                    matched = True
+                    errs.extend(validate(val, sub, root, "%s.%s" % (path, key)))
             if key in props:
                 errs.extend(validate(val, props[key], root, "%s.%s" % (path, key)))
-            else:
+            elif not matched:
                 ap = schema.get("additionalProperties", True)
                 if ap is False:
                     errs.append("%s: unknown property %s" % (path, key))
@@ -132,9 +141,24 @@ def lint_schema(schema, name):
         bad.append("%s: missing type" % name)
     if "$id" not in schema and "title" not in schema:
         bad.append("%s: missing $id/title" % name)
-    for key in schema.get("properties", {}):
-        if PLACEHOLDER.match(key):
-            bad.append("%s: placeholder property name %s" % (name, key))
+    def walk(node, where):
+        if isinstance(node, dict):
+            for key, sub in node.get("properties", {}).items():
+                if PLACEHOLDER.match(key):
+                    bad.append("%s: placeholder property name %s at %s" % (name, key, where))
+                walk(sub, where + "." + key)
+            for key, sub in node.get("$defs", {}).items():
+                walk(sub, where + ".$defs." + key)
+            for key in ("items", "additionalProperties", "propertyNames"):
+                if isinstance(node.get(key), dict):
+                    walk(node[key], where + "." + key)
+            for key in ("anyOf", "oneOf", "allOf"):
+                for i, sub in enumerate(node.get(key, [])):
+                    walk(sub, "%s.%s[%d]" % (where, key, i))
+        elif isinstance(node, list):
+            for i, sub in enumerate(node):
+                walk(sub, "%s[%d]" % (where, i))
+    walk(schema, "$")
     return bad
 
 
@@ -154,11 +178,15 @@ def run(root):
         schemas[p.name[: -len(".schema.json")]] = doc
     fixture_root = root / "tests/fixtures/schema"
     checked = 0
-    if fixture_root.is_dir():
-        for stem, schema in schemas.items():
-            base = fixture_root / stem
-            if not base.is_dir():
-                continue
+    for stem, schema in schemas.items():
+        base = fixture_root / stem
+        if not base.is_dir():
+            findings.append("missing fixture directory tests/fixtures/schema/%s" % stem)
+            continue
+        for kind in ("valid", "invalid"):
+            if not list((base / kind).glob("*.json")):
+                findings.append("missing %s fixture for schema %s" % (kind, stem))
+        if True:
             for kind, want_valid in (("valid", True), ("invalid", False)):
                 for f in sorted((base / kind).glob("*.json")):
                     if not f.is_file():
@@ -175,9 +203,17 @@ def run(root):
                         findings.append("%s: expected valid, got: %s" % (f.relative_to(root), errs[0]))
                     if not want_valid and not errs:
                         findings.append("%s: expected invalid but validated" % f.relative_to(root))
+    if "diagnostics" in schemas and (schemas_dir / "diagnostics.json").is_file():
+        try:
+            reg = json.loads((schemas_dir / "diagnostics.json").read_text(encoding="utf-8"))
+        except ValueError as exc:
+            findings.append("diagnostics.json: invalid JSON: %s" % exc)
+        else:
+            for e in validate(reg, {"$ref": "#/$defs/registry"}, schemas["diagnostics"]):
+                findings.append("diagnostics.json: " + e)
     if findings:
         return findings
-    print("validate-schemas: ok (%d schema file(s), %d fixture(s), %d draft registry/file)" % (
+    print("validate-schemas: ok (%d schema file(s), %d fixture(s), %d json file(s))" % (
         len(schemas), checked, len(list(schemas_dir.glob("*.json")))))
     return []
 
@@ -201,6 +237,7 @@ def self_test():
         vdir.mkdir(parents=True)
         idir.mkdir(parents=True)
         (vdir / "ok.json").write_text('{"a": 2}', encoding="utf-8")
+        (idir / "bad.json").write_text('{"a": 0}', encoding="utf-8")
         if run(t):
             print("validate-schemas self-test FAIL: clean fixture failed: %s" % run(t))
             return 1

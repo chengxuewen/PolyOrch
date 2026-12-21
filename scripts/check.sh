@@ -37,6 +37,8 @@ LEGS=(
   tests-layout
   licenses
   schema-drafts
+  doc-examples
+  quickjs
   mcp-probe
 )
 OPTIONAL_LEGS=(
@@ -127,7 +129,9 @@ run_leg() {
     gate-evidence) leg_run_cmd "gate evidence ledger" bash -c 'python3 scripts/ci/check-gate-evidence.py --self-test && python3 scripts/ci/check-gate-evidence.py' ;;
     tests-layout) leg_run_cmd "tests layout contract" bash -c 'python3 scripts/ci/check-tests-layout.py --self-test && python3 scripts/ci/check-tests-layout.py' ;;
     licenses) leg_run_cmd "license inventory" bash -c 'python3 scripts/ci/check-licenses.py --self-test && python3 scripts/ci/check-licenses.py' ;;
-    schema-drafts) leg_run_cmd "schema validator" bash -c 'python3 scripts/ci/validate-schemas.py --self-test && python3 scripts/ci/validate-schemas.py' ;;
+    schema-drafts) leg_run_cmd "schema drafts" bash -c 'python3 scripts/ci/validate-schemas.py --self-test && python3 scripts/ci/validate-schemas.py' ;;
+    doc-examples) leg_run_cmd "doc examples" bash -c 'python3 scripts/ci/check-doc-examples.py --self-test && python3 scripts/ci/check-doc-examples.py' ;;
+    quickjs) leg_run_cmd "QuickJS vendor pin" bash -c 'python3 scripts/ci/check-quickjs.py --self-test && python3 scripts/ci/check-quickjs.py' ;;
     *) gate_fail "unknown leg '$leg'" ;;
   esac
 }

@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://polyorch.dev/schemas/v1/query.schema.json",
+  "title": "PolyOrch query envelope v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "command",
+    "data",
+    "diagnostics"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "command": {
+      "enum": [
+        "graph",
+        "list",
+        "describe",
+        "plan",
+        "doctor",
+        "env-show",
+        "artifacts",
+        "explain",
+        "dependents",
+        "schema",
+        "fs-copy",
+        "fs-link"
+      ]
+    },
+    "data": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    }
+  },
+  "$defs": {
+    "diagnostic": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^POLYORCH_(CONFIG|LOCK|FROZEN|TOOL|PLATFORM|ADAPTER|PROVIDER|TASK|PROVENANCE|RELEASE|USAGE|INTERNAL)_[A-Z0-9_]+$"
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning",
+            "note",
+            "help"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "help": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "related": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "detail": {
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "severity",
+        "message"
+      ]
+    }
+  }
+}

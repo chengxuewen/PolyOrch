@@ -1,0 +1,133 @@
+{
+  "workspace": {
+    "name": "acme",
+    "schema": 1,
+    "polyorch": ">=0.1,<0.2",
+    "version": "0.1.0"
+  },
+  "defaults": {
+    "env": "dev",
+    "exec": "host",
+    "platform_set": "linux"
+  },
+  "platform_sets": {
+    "linux": {
+      "platforms": [
+        "linux-x64"
+      ]
+    }
+  },
+  "env": {
+    "dev": {
+      "provider": "pixi",
+      "manifest": "pixi.toml",
+      "lockfile": "pixi.lock",
+      "environment": "default"
+    }
+  },
+  "exec": {
+    "host": {
+      "provider": "host"
+    }
+  },
+  "targets": {
+    "cpp_core": {
+      "adapter": "cmake",
+      "manifest": "native/CMakePresets.json",
+      "preset": "release"
+    },
+    "host": {
+      "adapter": "cargo",
+      "manifest": "crates/host/Cargo.toml",
+      "package": "host",
+      "profile": "release",
+      "features": [
+        "a"
+      ],
+      "all_features": false,
+      "no_default_features": true,
+      "needs": [
+        "target:cpp_core"
+      ],
+      "flags": [
+        "-O3"
+      ]
+    }
+  },
+  "tasks": {
+    "gen_bindings": {
+      "kind": "exec",
+      "runtime": "js",
+      "script": "tools/gen.js",
+      "args": [
+        "--format",
+        "json"
+      ],
+      "cwd": ".",
+      "inputs": [
+        "idl/**/*.idl"
+      ],
+      "outputs": [
+        "generated/"
+      ],
+      "limits": {
+        "time": "60s",
+        "memory": "256MiB",
+        "stack": "1MiB",
+        "ticks": 10000000,
+        "log_buffer": "16MiB"
+      },
+      "needs": [
+        "target:cpp_core#build"
+      ]
+    },
+    "copy_assets": {
+      "kind": "copy",
+      "from": [
+        "web/dist/"
+      ],
+      "to": "out/www/",
+      "exclude": [
+        "**/*.map"
+      ],
+      "replace": false
+    },
+    "link_lib": {
+      "kind": "link",
+      "mode": "symlink",
+      "from": "build/libengine.so.1",
+      "to": "out/lib/libengine.so",
+      "replace": true
+    },
+    "release_check": {
+      "kind": "group",
+      "needs": [
+        "target:host#test",
+        "task:gen_bindings"
+      ]
+    },
+    "native_check": {
+      "kind": "native",
+      "target": "host",
+      "verb": "test"
+    }
+  },
+  "plugins": {
+    "custom_adapter": {
+      "kind": "adapter",
+      "command": [
+        "tools/my-adapter",
+        "--stdio"
+      ],
+      "env": {
+        "A": "1"
+      },
+      "pass_env": [
+        "HOME"
+      ],
+      "secrets": [
+        "TOKEN"
+      ]
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "seq": 6,
+  "type": "taskFinished",
+  "timestamp": "2026-12-21T00:00:00Z",
+  "taskId": "host",
+  "status": "success",
+  "exitCode": 0,
+  "durationMs": 12,
+  "artifactIds": [
+    "artifact:host/bin/host"
+  ]
+}

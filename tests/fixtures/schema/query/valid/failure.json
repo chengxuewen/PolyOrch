@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "command": "plan",
+  "data": null,
+  "diagnostics": [
+    {
+      "code": "POLYORCH_CONFIG_UNKNOWN_KEY",
+      "severity": "error",
+      "message": "unknown key foo",
+      "help": "remove foo"
+    }
+  ]
+}

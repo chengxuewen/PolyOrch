@@ -152,8 +152,9 @@ with stable diagnostics.
   Only `linux-x64` required in v1; other platforms added only with CI evidence. Targets may
   declare `requires_host` (for example iOS/macOS builds need macOS host).
 - Structured platform prerequisites sit beside ID: `libc: "glibc"|"musl"|"static"`,
-  `glibc_min`, `libstdcxx_min`/`libstdcxx_family` (symbol-version floors, e.g.
-  `GLIBCXX_3.4.19`; full schema spelling in 0a), optional `linux_kernel_min`,
+  `glibc_min`, `libstdcxx_min` (symbol-version floor with family prefix, e.g.
+  `GLIBCXX_3.4.19` or `CXXABI_1.3.13`; full schema spelling in §12.2), optional
+  `linux_kernel_min`,
   `distro_constraint` default None; later macOS/MSVC. Phase 2c/3 host/ELF checks before
   execution/import; explicit declarations may raise not lower derived requirements.
 - Typed `needs` grammar: `target:<id>` (default verb = build), `target:<id>#<verb>`
@@ -233,7 +234,7 @@ to = "out/lib/libengine.so"
 replace = true
 needs = ["target:cpp_core#build"]
 
-[tasks.release_check]
+[tasks.release_ready]
 kind = "group"
 needs = ["target:host#test", "task:gen_bindings", "task:copy_assets", "task:link_lib"]
 
@@ -574,7 +575,9 @@ config/pinning/trust implemented. `shutdown`/`exit` lifecycle and error table fr
   requests/notifications before initialize except exit -> fixed `NotInitialized` error
   (notifications dropped except exit); `initialized` notification after successful
   initialize; then capability-gated methods only.
-- Application error code table (outside JSON-RPC reserved -32768..-32000) fixed in
+- Application error code table (assigned from the JSON-RPC implementation-defined
+  server-error range -32000..-32099, outside the JSON-RPC reserved -32768..-32000 range;
+  JSON-RPC 2.0 spec https://www.jsonrpc.org/specification) fixed in
   protocol doc: `RequestCancelled`, `UnsupportedProtocolVersion`, `NotInitialized`,
   `CapabilityUnavailable`, `Timeout`, `PluginCrashed`, `ProtocolViolation`,
   `InvalidParams` (use standard -32602 when applicable), plus standard JSON-RPC codes
@@ -725,7 +728,8 @@ golden/unknown-tolerance/config-strict tests gate Phase 0b freeze.
     `runFinished.status = success_with_skips` and skip diagnostics.
   - `1`: build/test/task failure, timeout, user cancel (`status cancelled|timed_out`,
     diagnostic; uncatchable SIGKILL OS aside), internal panic mapped 1 with INTERNAL
-    diagnostic; `--keep-going` any failure still 1, failed dependents skipped.
+    diagnostic; Phase 2 `--keep-going` any failure still 1 with failed dependents
+    skipped (v1 rejects the flag exit 2).
   - `2`: usage/config/schema/lock/frozen/tool missing/platform prerequisite not satisfied
     (e.g. glibc floor unmet), invalid workspace/plugin config; validation failures.
   - `3`: only when requested work has valid canonical platform/target but current PolyOrch
@@ -833,6 +837,23 @@ golden/unknown-tolerance/config-strict tests gate Phase 0b freeze.
   no auto geo-detection/default mirror; default build debug (`--release` optional).
   Bootstrap is repository dev tooling only: no change to `polyorch` runtime `--frozen`
   or D62/S5 no-implicit-download/provider rules.
+- **Pinned bootstrap values and update procedure (T0A-3, LR8; verified 2026-12-21):**
+  concrete `rust-toolchain.toml` channel is `1.100.1` (profile `minimal`, components
+  `rustfmt`, `clippy`; source: `https://static.rust-lang.org/dist/channel-rust-stable.toml`,
+  checked 2026-12-21); workspace `rust-version` MSRV is `1.85`; pinned `rustup-init` is
+  version `1.29.4` with SHA-256
+  `dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13` (source:
+  official versioned archive
+  `https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init`
+  and TUNA mirror counterpart, both checked live 2026-12-21; pins live in
+  `scripts/ci/pins.json` and `bootstrap.sh`). `--mirror cn` endpoint record: TUNA rustup
+  `https://mirrors.tuna.tsinghua.edu.cn/rustup` (+ `/rustup`) and RsProxy sparse
+  `sparse+https://rsproxy.cn/index/` (checked 2026-12-21 from D65 evidence; endpoint
+  revalidation is required on any pin or mirror update). Update owner/procedure
+  (maintainer): change `rustup-init` version/SHA-256 together in `bootstrap.sh` and
+  `scripts/ci/pins.json`, refresh this record's date/source and mirror endpoint
+  revalidation, then run `bash scripts/ci/test-bootstrap.sh` and the `system` lane;
+  records are checked by the pins-consistency assertion in `test-bootstrap.sh`.
 - **Benchmark protocol (D64 #13):** harness skeleton Phase 0; baseline Phase 1b for
   100/1,000/10,000 synthetic targets measuring graph/plan time+memory; record hardware/
   OS/CI runner, cold/warm distinction, >=5 repeats, median/min/max/memory peak, checked-in
@@ -1117,6 +1138,19 @@ External claims used in this design, checked 2026-12-18 via live web research
     https://ziglang.org/learn/overview/, https://ziglang.org/download/.
   - in-repo: `DESIGN.md:53` (source build needs C compiler), `PLAN.md:169` (old-glibc
     pinned-image release baseline), old `bootstrap.sh:2-9` (governance/pixi only).
+- Phase 2 release attestation sources (T0A-5, checked live 2026-12-21):
+  - GitHub Artifact Attestations — https://docs.github.com/en/actions/concepts/security/artifact-attestations
+    (GitHub generates attestations with Sigstore; public repositories use the Sigstore Public
+    Good Instance; `gh attestation verify` is documented; offline verification guide
+    https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/verify-attestations-offline).
+  - GitHub Immutable releases — https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases
+    (creating an immutable release automatically generates a release attestation recording
+    the release tag, commit SHA, and release assets).
+  - Docker Build attestations — https://docs.docker.com/build/attestations/ (attestation
+    records are wrapped in in-toto JSON and attached to the image index in a manifest for
+    the final image; `--provenance` and `--sbom` flags customize them).
+  These confirm the Phase 2a-2 direction only; no attestation implementation may rely on
+  unchecked details and the T2A2-5 task must re-verify the concrete action/workflow UX.
 - D64 third-round evidence (checked 2026-12-21 via live web search page excerpts unless noted;
   role 4/5 read quickjs-ng SECURITY.md full file; role 3 checked Bellard license page):
   - Locks/versions: Cargo Book `cargo-generate-lockfile`/`cargo-metadata`
@@ -1209,3 +1243,192 @@ External claims used in this design, checked 2026-12-18 via live web research
     https://bazel.build/reference/command-line-reference), GitHub JUnit/SARIF
     (https://docs.github.com/en/actions/tutorials/build-and-test-code/python,
     https://docs.github.com/en/code-security/concepts/code-scanning/sarif-files).
+
+## 12. Phase 0a Contract Closure (T0A-5)
+
+This section closes the Phase 0a technical contract defaults delegated under LR4.
+Architecture/external/license/cost decisions remain user-adjudicated (none were added by
+T0A-5; attestation primary sources were verified and cited in §11; the D66 AgentsKit
+license/pin item remains recorded in `docs/governance/agentskit-status.json`).
+
+### 12.1 Versions and schemas
+
+| Contract | Version field/value | Schema/registry | Evolution |
+|---|---|---|---|
+| Config `polyorch.toml` | `workspace.schema = 1` | `schemas/polyorch.schema.json` | strict closed schema; unknown keys rejected; breaking change bumps schema + `polyorch migrate` |
+| Portable lock | `schemaVersion = 1` | `schemas/polyorch-lock.schema.json` | additive fields without semantic change; semantic change bumps version |
+| Machine interface | `schemaVersion = 1` | `schemas/query.schema.json`, `schemas/events.schema.json`, `schemas/diagnostics.schema.json` | readers ignore unknown fields/events/enum values; additive only |
+| Diagnostics registry | `schemaVersion = 1` (registry document) | `schemas/diagnostics.json` (98 initial codes) + `diagnostics.schema.json` `$defs.registry` | immutable codes; deprecation keeps `replacement` |
+| Provenance/artifacts | `schemaVersion = 1` | `schemas/provenance.schema.json` | additive/unknown tolerance; breaking bump + migration |
+| External plugin protocol | `protocolVersion = "1.0"` (draft skeleton; final freeze at G2a1) | protocol tables in §12.5 | major/minor negotiation; see §12.5 |
+| CLI/package version | `0.1.0` (`Cargo.toml` `[workspace.package]`) | `Cargo.lock` | SemVer; workspace requirement checked before run |
+| Embedded script engine | QuickJS `2026-06-04` snapshot SHA-256 `b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a` | `vendor/quickjs/` | pinned; lock records version+snapshot |
+
+JSON Schema dialect: draft 2020-12 (`https://json-schema.org/draft/2020-12/schema`).
+T0A-5 uses the stdlib subset validator `scripts/ci/validate-schemas.py` (supports
+type/required/properties/additionalProperties/items/enum/const/pattern/min-max/
+allOf/anyOf/oneOf/local `$ref`); T0B-1 may pin a full draft-2020-12 linter but must keep
+the same validation results and fixtures.
+
+### 12.2 Field spellings and defaults
+
+- **Identifiers:** target/task/env/deps/exec/plugin ids and platform-set ids match
+  `^[a-z][a-z0-9_-]*$`; canonical artifact refs are
+  `artifact:<target>/<artifact-id>` where `<artifact-id>` matches
+  `^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$` with no empty segment and no `..` segment.
+- **Config schema:** top-level tables are exactly `workspace`, `defaults`, `targets`,
+  `env`, `deps`, `exec`, `tasks`, `platform_sets`, `plugins`. `workspace` requires
+  `name`, `schema=1`, `polyorch` semver requirement (optional `version`);
+  `defaults` allows `env`, `exec`, optional `deps`, optional `platform_set`; each
+  binding and target/task field name matches `schemas/polyorch.schema.json` exactly.
+  Target selectors are adapter-validated native names only: CMake `preset`/`native_target`,
+  Cargo `package`/`profile`/`features`/`all_features`/`no_default_features`; raw
+  compiler/linker flags are rejected. `requires_host` is one of the canonical platform
+  ids. Task kinds are `native`, `copy`, `link`, `exec`, `group`; copy/link destination
+  `to` is the declared output (generic `outputs` rejected for copy/link); copy/link
+  fields are `from` (string or array for copy, string for link), `to`, `exclude`
+  (copy), `replace`, and `mode` (`symlink|hardlink`, link). `exec` is XOR `command`
+  (non-empty argument array) or `script` + `runtime = "js"` + optional literal `args`.
+  `plugins.<id>` fields are `kind` (`adapter|environment|dependency|execution`),
+  `command` (non-empty array), optional `env`, `pass_env`, `secrets`.
+- **Limits durations/sizes:** duration grammar `^[0-9]+(ms|s|m|h)$`; size grammar
+  `^[0-9]+(B|KiB|MiB|GiB)$` (binary multiples: KiB=1024, MiB=1048576, GiB=1073741824).
+  JS defaults: time `60s`, memory `256MiB` (268435456 bytes), stack `1MiB` (1048576
+  bytes), ticks `10000000` positive integer interrupt-callback polls, log buffer
+  `16MiB` (16777216 bytes). Task `timeout` overrides the JS time default; `limits`
+  overrides individual JS fields. Copy/link glob dialect is `/` separated `*`, `**`,
+  `?`, `[chars]`, case-sensitive on Linux v1; no brace/extglob; patterns starting
+  with `/` or containing `..` segments are rejected (`POLYORCH_TASK_GLOB_ESCAPE`).
+- **Lock shape:** lock fields are exactly those in `schemas/polyorch-lock.schema.json`
+  (`schemaVersion`, `generatedBy`, `inputDigests`, `platforms.<id>.{targetGraphDigest,
+  targets, adapters, providers, tools, environment, artifactPlan}`). Digests are
+  `sha256:<64 lowercase hex>`. Canonical JSON is RFC 8785 JCS over the resolution
+  projection = the lock document **excluding top-level `generatedBy`**; pretty output
+  is 2-space JSON + trailing newline; identity comparison uses the JCS projection.
+  Host paths/executable digests/output content digests are forbidden in the lock
+  (`POLYORCH_LOCK_HOST_PATH_FORBIDDEN`, `POLYORCH_LOCK_OUTPUT_DIGEST_FORBIDDEN`).
+- **Local state shape (`.polyorch/local-state.json`, gitignored, never in lock):**
+  `{"schemaVersion":1,"platform":"<id>","tools":[{"name","version","path","sha256",
+  "source":"host|managed"}],"providers":[{"id","kind":"env|deps|exec","manifestPath"?,
+  "lockPath"?,"lockDigest"?,"verified":bool,"locked":bool}],"plugins":[{"id","kind",
+  "path","sha256"}],"updatedAt":"<RFC3339 UTC>"}`; no secret values. Provenance in
+  `.polyorch/runs/<run-id>/` follows `provenance.schema.json`; `origin` is one of
+  `dev|release|unverified`.
+- **Platform prerequisites + ELF scanner:** prerequisite object fields are `libc`
+  (`glibc|musl|static`), `glibc_min` (`^[0-9]+\.[0-9]+$`, PEP 600 2-component),
+  `libstdcxx_min` (`^(GLIBCXX|CXXABI)_[0-9]+\.[0-9]+(\.[0-9]+)?$`),
+  `linux_kernel_min` (`^[0-9]+\.[0-9]+(\.[0-9]+)?$`), optional `distro_constraint`
+  `{id, version_min?, version_max?}` where `id` matches
+  `^[a-z0-9][a-z0-9._-]{0,63}$` and versions match `^[0-9][0-9A-Za-z._-]*$`;
+  `version_min` is inclusive and `version_max` exclusive on numeric dot-segment
+  comparison. Canonical platform ids are `linux-x64`, `linux-arm64`, `macos-x64`,
+  `macos-arm64`, `windows-x64`, `android-arm64`, `ios-arm64`. Parser/validator lives
+  in `polyorch-core::platform`; the ELF scanner is an in-tree minimal ELF64
+  little-endian parser in `polyorch-core::elf` (no external crate) handling
+  `e_machine` (x86_64=62, aarch64=183), `PT_INTERP` (static/musl/glibc detection), and
+  GNU `verneed` symbol-version maxima for `GLIBC_`/`GLIBCXX_`/`CXXABI_`. Non-ELF policy:
+  binary artifacts with declared libc/ELF prerequisites fail
+  `POLYORCH_PLATFORM_NON_ELF_REJECTED`; non-ELF files without prerequisites are
+  accepted and not probed.
+- **Release guard flags/markers:** dev override precedence is CLI `--source` >
+  `POLYORCH_DEV_SOURCE` > `.polyorch.local.toml` > normal; any dev override under
+  `--locked`/`--frozen` fails usage exit 2 (`POLYORCH_FROZEN_DEV_OVERRIDE_REJECTED`).
+  Release guard runs `git status --porcelain=v2 -z --untracked-files=all
+  --ignore-submodules=none` at start and end; the end check ignores declared output
+  paths, `.polyorch/` and gitignored files while still requiring tracked config/lock/
+  task scripts/plugin executables to be unchanged from HEAD and `polyorch.lock` to
+  match (`POLYORCH_RELEASE_*`). Origin marker: `release` only when start/end guards
+  pass, an exact tag exists (`git describe --exact-match --tags HEAD`), the lock
+  matches, and no dev override is active; `unverified` when no git repository exists;
+  otherwise `dev`. `--jobs N`/`--keep-going`/`--event-schema-version` are Phase 2
+  flags; v1 rejects `--jobs >1` and unimplemented flags with exit 2.
+- **Local dev override shape (`.polyorch.local.toml`, gitignored):** minimal closed
+  table with top-level `source = "<path>"` only (workspace-relative or absolute path to
+  a local PolyOrch source/build; unknown keys rejected); precedence CLI `--source` >
+  `POLYORCH_DEV_SOURCE` > this file > normal; rejected with exit 2 under `--locked`/
+  `--frozen` and never modifies manifest/lock; provenance origin is marked `dev` with
+  commit/dirty state.
+
+### 12.3 CLI grammar summary
+
+Selectors: `target:<id>`, `target:<id>#<verb>` (`verb` in `build|test|pack|clean|run`,
+default `build`), `task:<id>`, `artifact:<target>/<artifact-id>`, or bare `<id>` when
+unique across targets and tasks (otherwise `POLYORCH_CONFIG_AMBIGUOUS_SELECTOR` exit 2).
+Global flags: `--json`, `--locked`, `--frozen`, `--platform <canonical-id>`,
+`--manifest <path-to-polyorch.toml>`, `--dry-run`, `--no-color`, `--verbose`,
+`--source <path>`. `--locked` + `--frozen` together is usage exit 2. `--dry-run` is a
+read-only `plan` alias and never executes project code. Query JSON commands use
+kebab-case `command` values: `graph`, `list`, `describe`, `plan`, `doctor`,
+`env-show`, `artifacts`, `explain`, `dependents`, `schema`, plus leaf `fs-copy` and
+`fs-link`. Exit codes follow §7.3 (0 success/success_with_skips, 1 failure/cancel/
+timeout/internal panic, 2 usage/config/schema/lock/frozen/tool/platform-prerequisite,
+3 valid-but-unsupported capability with no task executed).
+
+### 12.4 Diagnostics areas and initial registry
+
+AREAs are the fixed 12: `CONFIG`, `LOCK`, `FROZEN`, `TOOL`, `PLATFORM`, `ADAPTER`,
+`PROVIDER`, `TASK`, `PROVENANCE`, `RELEASE`, `USAGE`, `INTERNAL`. Code format is
+`POLYORCH_<AREA>_<SLUG>` (uppercase ASCII). The 98 initial codes are registered in
+`schemas/diagnostics.json` (`schemaVersion: 1`, `codes` array of registry entries);
+`diagnostics.schema.json` validates both the emitted diagnostic object and the
+registry. Emitted diagnostics always use a registry code; registry/emitted-code
+coverage is checked by T0B-2/T1A-10 (no ad-hoc codes).
+
+### 12.5 External protocol tables (pre-freeze skeleton, final at G2a1)
+
+- Version: `protocolVersion` matches `^[0-9]+\.[0-9]+$`; this draft defines `"1.0"`,
+  supported list `["1.0"]`; client `initialize` lists `supportedProtocolVersions` in
+  preference order, server picks the first item it supports, else responds
+  `UnsupportedProtocolVersion` listing supported versions and terminates.
+- Methods: common `initialize`, `initialized`, `shutdown`, `exit`, `doctor`,
+  `explain`, `$/cancelRequest`; plugin events `$/event`. BuildAdapter:
+  `adapter/probe`, `adapter/graph`, `adapter/plan`, `adapter/run` (verb in
+  `build|test|pack|clean|run`; clean/run go through `adapter/run`, no separate
+  `adapter/clean`), `adapter/artifacts`. EnvironmentProvider: `env/probe`,
+  `env/resolve`, `env/lockIdentity`, `env/materializeLocked`, `env/verifyLocked`.
+  DependencyProvider: `dep/probe`, `dep/resolve`, `dep/materialize`,
+  `dep/lockIdentity`, `dep/explain`. ExecutionProvider: `exec/probe`, `exec/run`,
+  `exec/cancel`.
+- Error codes: standard JSON-RPC `-32700` Parse error, `-32600` Invalid Request,
+  `-32601` Method not found, `-32602` Invalid params, `-32603` Internal error;
+  application codes assigned inside the JSON-RPC implementation-defined server-error
+  range `-32000..-32099` (which lies outside the `-32768..-32000` reserved/pre-defined
+  range; JSON-RPC 2.0 spec https://www.jsonrpc.org/specification): `-32001` RequestCancelled,
+  `-32002` UnsupportedProtocolVersion, `-32003` NotInitialized, `-32004`
+  CapabilityUnavailable, `-32005` Timeout, `-32006` PluginCrashed, `-32007`
+  ProtocolViolation. `error.data` is `{diagnostic?: <diagnostic object>, pluginCode?:
+  number|string, retryable?: boolean}`; plugin raw codes stay in `pluginCode`.
+- Limits/transport: newline-delimited UTF-8 JSON-RPC 2.0 over stdio; stdout is
+  protocol-only; batch requests and plugin→core requests are rejected; max inbound
+  message line (excluding trailing LF) 16777216 bytes; max in-flight requests 64;
+  default per-request timeout 60 s (core-configured); cancel grace 2 s then SIGKILL
+  of the plugin process tree; shutdown wait 5 s; `exit` notification exits 0 only if
+  `shutdown` was received, else 1. `$/event` reuses the task-level event subset;
+  plugins cannot emit authoritative `runFinished`/exit/output digests. Final freeze
+  requires the G2a1 four-face fixture suite.
+
+### 12.6 Benchmark protocol
+
+A benchmark artifact is JSON with `schemaVersion = 1`, `scenario` in
+`targets-100|targets-1000|targets-10000` (10^2, 10^3, and 10^4 synthetic targets), `mode`
+(`cold|warm`), `repeats` (>=5), `measurements` array per repeat with
+`graphMs`, `planMs`, `peakMemoryBytes` (including child processes), and recorded
+context `commit`, `polyorchVersion`, `hardware` (`cpuModel`, `logicalCpus`,
+`memoryBytes`), `os` (`name`, `version`, `arch`, `kernel`), `runner` (`kind`, `label`,
+`image`), `toolchain` (`rust`, `quickjs`). Statistics per scenario/mode are
+`medianMs`, `minMs`, `maxMs`, `medianPeakMemoryBytes`. Cold means a fresh process per
+repeat after removing transient `.polyorch/` state; warm means repeats after one
+warmup invocation with state intact. The checked-in baseline carries its SHA-256 and
+invalidation rule (re-baseline when commit, runner/image, toolchain, or measured
+scenario changes); numeric SLO/regression thresholds require the T3-9 ruling. T0B-4
+materializes the machine-readable schema and harness fixture; T1B-3 records the
+baseline artifact.
+
+### 12.7 Draft validation and closure
+
+`python3 scripts/ci/validate-schemas.py` validates the six schema files plus
+`diagnostics.json` and 46 representative valid/invalid fixtures under
+`tests/fixtures/schema/`. Phase 0b T0B-1..T0B-4 freeze the schemas/registry/CLI/
+protocol skeleton/benchmark schema; no placeholder fields remain. The §12.1a closure
+ledger in `PLAN.md` records owner/resolved-value/evidence per G0a item and the
+fresh-context review record lives at `docs/governance/t0a5-contract-review.md`.

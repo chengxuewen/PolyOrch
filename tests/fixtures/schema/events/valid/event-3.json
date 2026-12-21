@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "seq": 4,
+  "type": "taskDiagnostic",
+  "timestamp": "2026-12-21T00:00:00Z",
+  "taskId": "host",
+  "diagnostic": {
+    "code": "POLYORCH_CONFIG_UNKNOWN_KEY",
+    "severity": "error",
+    "message": "unknown key foo",
+    "help": "remove foo"
+  }
+}

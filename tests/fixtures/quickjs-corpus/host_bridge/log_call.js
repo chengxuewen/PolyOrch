@@ -1,0 +1,1 @@
+polyorch.log({ a: [1, 2, 3], b: 'text' }); 'ok';

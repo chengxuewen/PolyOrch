@@ -1,0 +1,105 @@
+{
+  "workspace": {
+    "name": "acme",
+    "schema": 1,
+    "polyorch": ">=0.1,<0.2"
+  },
+  "defaults": {
+    "env": "dev",
+    "exec": "host",
+    "platform_set": "linux"
+  },
+  "platform_sets": {
+    "linux": {
+      "platforms": [
+        "linux-x64"
+      ]
+    }
+  },
+  "targets": {
+    "cpp_core": {
+      "adapter": "cmake",
+      "manifest": "native/CMakePresets.json",
+      "preset": "release"
+    },
+    "host": {
+      "adapter": "cargo",
+      "manifest": "crates/host/Cargo.toml",
+      "package": "host",
+      "profile": "release",
+      "needs": [
+        "target:cpp_core"
+      ]
+    }
+  },
+  "env": {
+    "dev": {
+      "provider": "pixi",
+      "manifest": "pixi.toml",
+      "lockfile": "pixi.lock",
+      "environment": "default"
+    }
+  },
+  "exec": {
+    "host": {
+      "provider": "host"
+    }
+  },
+  "tasks": {
+    "gen_bindings": {
+      "kind": "exec",
+      "script": "tools/gen_bindings.js",
+      "runtime": "js",
+      "args": [
+        "--format",
+        "json"
+      ],
+      "cwd": ".",
+      "inputs": [
+        "idl/**/*.idl"
+      ],
+      "outputs": [
+        "generated/"
+      ],
+      "limits": {
+        "time": "60s",
+        "memory": "256MiB",
+        "stack": "1MiB"
+      },
+      "needs": [
+        "target:cpp_core#build"
+      ],
+      "platform_set": "linux"
+    },
+    "copy_assets": {
+      "kind": "copy",
+      "from": [
+        "frontend/dist/"
+      ],
+      "to": "out/www/",
+      "needs": [
+        "target:host#build"
+      ],
+      "platform_set": "linux"
+    },
+    "link_lib": {
+      "kind": "link",
+      "mode": "symlink",
+      "from": "build/libengine.so.1",
+      "to": "out/lib/libengine.so",
+      "needs": [
+        "target:cpp_core#build"
+      ],
+      "platform_set": "linux"
+    },
+    "release_ready": {
+      "kind": "group",
+      "needs": [
+        "target:host#test",
+        "task:gen_bindings",
+        "task:copy_assets",
+        "task:link_lib"
+      ]
+    }
+  }
+}

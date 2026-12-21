@@ -1,7 +1,8 @@
 # The PolyOrch Contract
 
 > Part of the [module reference](./00-overview.md). Target contracts for the next-generation
-> implementation (D56-D65); not implemented yet. Normative requirements live in
+> implementation (D56-D65); Phase 0a foundation/draft contracts are in progress on `next`
+> and implementation starts after G0b freeze. Normative requirements live in
 > [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md).
 
 ## Authority Boundary
@@ -95,7 +96,7 @@
   Cargo package/profile/features native validation/`--locked`/`--offline` mapping/stable
   JSON messages; process manifest reuses task schema subset. Phase 2b adapter order Python
   PEP 517/uv -> Node/pnpm -> dotnet/NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/
-  xcodebuild -> Colcon/ROS 2; LuaRocks real rockspec; Xrepo real demand.
+  xcodebuild -> Colcon/ROS 2; LuaRocks real rockspec; Xrepo Phase 2b only on recorded real demand.
 - **Toolchain/EnvironmentProvider:** single provider binding; Pixi typed `manifest`/
   `lockfile`/`environment` (native manifests/locks truth, never rewritten); host-first
   discovery recorded; explicit `system` (`locked: false`, non-hermetic, frozen-rejected);
@@ -105,7 +106,7 @@
   rustup-mise-proto delegation/managed compilers/toolchain Bundle.
 - **DependencyProvider:** v1 none; Phase 2a-2 vcpkg/Conan native manifests/locks truth,
   typed contributions (env/toolchain/prefix/lock identity) with conflict diagnostics, no
-  second package lock; optional Xrepo real demand.
+  second package lock; Xrepo Phase 2b only on recorded real demand (not Phase 2a-2).
 - **ExecutionProvider:** host v1; Phase 2a-2 Docker/Podman digest image/mount/UID/network/
   platform; copy/link/host fs primitives always host-side; container sees mounted workspace;
   image packaging separate artifact task.
@@ -164,7 +165,7 @@
   coverage gate, messages/help editable, codes immutable, secrets never emitted; object
   `{code,severity,message,help?,target?,task?,related?,detail?}`.
 - Exit/status matrix: 0 success (partial SKIP after task = success_with_skips); 1 task/
-  failure/timeout/cancel/panic/keep-going failure; 2 usage/config/schema/lock/frozen/
+  failure/timeout/cancel/panic failure (Phase 2 keep-going); 2 usage/config/schema/lock/frozen/
   missing tool/plugin/prerequisite invalid; 3 valid unsupported capability no task run;
   unknown platform 2; runFinished matches exit; failure/validation beats skip.
 - Scheduler/workspace: v1 sequential deterministic; task timeout/exclusive; cancel TERM-

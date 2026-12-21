@@ -2,9 +2,10 @@
 
 > Internals reference for the next-generation replacement (D56-D65). Read
 > [`../architecture.md`](../architecture.md) first. These documents describe target
-> contracts; implementation has not started. The old CMake helper surface on this branch is
-> maintenance-only (D61/R1) and its historical function reference lives in git history/old
-> line, not in the new module contract.
+> contracts; Phase 0a foundation is in progress on branch `next`, with product
+> implementation starting after G0b freeze. The old CMake helper surface lives on the old
+> line, maintenance-only (D61/R1), and its historical function reference lives in git
+> history/old line, not in the new module contract.
 
 ## Target Implementation Form
 

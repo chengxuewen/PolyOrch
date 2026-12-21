@@ -1,8 +1,10 @@
 # External Plugins and Third-Party Face
 
 > Part of the [module reference](./00-overview.md). Target design for external
-> adapter/provider plugins and third-party extension protocol (D56-D65); not implemented
-> yet. Old-line CMake third-party dependency face (D50) retired with old CMake line.
+> adapter/provider plugins and third-party extension protocol (D56-D65); Phase 0a draft
+> protocol tables/schema shape are in progress on `next`, implementation begins in Phase
+> 2a-1 after G0b freeze. Old-line CMake third-party dependency face (D50) retired with old
+> CMake line.
 
 ## Plugin Configuration, Pinning, and Trust (D64 #12)
 
@@ -44,7 +46,7 @@ accepted afterwards; exit code 0 if shutdown received else 1; EOF terminates; cr
 fail pending requests with stable diagnostics.
 
 Error table: JSON-RPC standard codes (-32700/-32600/-32601/-32602/-32603) plus PolyOrch
-application codes outside reserved -32768..-32000 (`RequestCancelled`,
+application codes assigned in the implementation-defined server-error range -32000..-32099 (`RequestCancelled`,
 `UnsupportedProtocolVersion`, `NotInitialized`, `CapabilityUnavailable`, `Timeout`,
 `PluginCrashed`, `ProtocolViolation`, ...); `error.data` fixed
 `{diagnostic?: {code,message,help?,detail?}, pluginCode?: number|string, retryable?: bool}`;

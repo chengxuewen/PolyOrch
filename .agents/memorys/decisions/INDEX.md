@@ -84,3 +84,4 @@
 | D64 | third-round expert-panel review and 13 adjudications (2026-12-21, user-adjudicated one by one) | [active](../decisions.md) |
 | D65 | contributor bootstrap and onboarding contract (2026-12-21, user-directed) | [active](../decisions.md) |
 | D66 | AgentsKit governance refactor plan and nine adjudications (2026-12-21, user-adjudicated one by one) | [active](../decisions.md) |
+| D67 | Phase 0a foundation landed on branch `next` (2026-12-21) | [active](../decisions.md) |

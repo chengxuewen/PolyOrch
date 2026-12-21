@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "seq": 2,
+  "type": "taskStarted",
+  "timestamp": "2026-12-21T00:00:00Z",
+  "taskId": "host",
+  "kind": "native",
+  "ref": "target:host#build",
+  "verb": "build",
+  "extra": 1
+}

@@ -1,0 +1,858 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://polyorch.dev/schemas/v1/polyorch.schema.json",
+  "title": "PolyOrch polyorch.toml config schema v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "workspace"
+  ],
+  "properties": {
+    "workspace": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "schema": {
+          "const": 1
+        },
+        "polyorch": {
+          "type": "string",
+          "pattern": "^(>=|<=|>|<|=|\\^|~)?[0-9]+(\\.[0-9]+){0,2}(,[<>=^~]+[0-9]+(\\.[0-9]+){0,2})*$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+){0,2}([-+][0-9A-Za-z.-]+)?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "schema",
+        "polyorch"
+      ]
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "env": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "exec": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "deps": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "platform_set": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "platform_sets": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "platforms": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "linux-x64",
+                "linux-arm64",
+                "macos-x64",
+                "macos-arm64",
+                "windows-x64",
+                "android-arm64",
+                "ios-arm64"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "platforms"
+        ]
+      },
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      }
+    },
+    "targets": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "adapter": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "manifest": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00]+$"
+          },
+          "preset": {
+            "type": "string"
+          },
+          "native_target": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "all_features": {
+            "type": "boolean"
+          },
+          "no_default_features": {
+            "type": "boolean"
+          },
+          "env": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "exec": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "deps": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "needs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+            }
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "linux-x64",
+                "linux-arm64",
+                "macos-x64",
+                "macos-arm64",
+                "windows-x64",
+                "android-arm64",
+                "ios-arm64"
+              ]
+            },
+            "minItems": 1
+          },
+          "platform_set": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "requires_host": {
+            "enum": [
+              "linux-x64",
+              "linux-arm64",
+              "macos-x64",
+              "macos-arm64",
+              "windows-x64",
+              "android-arm64",
+              "ios-arm64"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "adapter",
+          "manifest"
+        ]
+      },
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      }
+    },
+    "env": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "manifest": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00]+$"
+          },
+          "lockfile": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00]+$"
+          },
+          "environment": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "provider"
+        ]
+      },
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      }
+    },
+    "deps": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "provider"
+        ]
+      },
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      }
+    },
+    "exec": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "provider"
+        ]
+      },
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      }
+    },
+    "tasks": {
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "native"
+              },
+              "target": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "verb": {
+                "enum": [
+                  "build",
+                  "test",
+                  "pack",
+                  "clean",
+                  "run"
+                ]
+              },
+              "needs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                }
+              },
+              "platforms": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "linux-x64",
+                    "linux-arm64",
+                    "macos-x64",
+                    "macos-arm64",
+                    "windows-x64",
+                    "android-arm64",
+                    "ios-arm64"
+                  ]
+                },
+                "minItems": 1
+              },
+              "platform_set": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "inputs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "env": {
+                "$ref": "#/$defs/stringMap"
+              },
+              "pass_env": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "secrets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "timeout": {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s|m|h)$"
+              },
+              "exclusive": {
+                "type": "boolean"
+              },
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "time": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ms|s|m|h)$"
+                  },
+                  "memory": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+                  },
+                  "stack": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+                  },
+                  "ticks": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "log_buffer": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "target",
+              "verb"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "copy"
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "minItems": 1
+                  }
+                ]
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1
+              },
+              "exclude": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "replace": {
+                "type": "boolean"
+              },
+              "needs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                }
+              },
+              "platforms": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "linux-x64",
+                    "linux-arm64",
+                    "macos-x64",
+                    "macos-arm64",
+                    "windows-x64",
+                    "android-arm64",
+                    "ios-arm64"
+                  ]
+                },
+                "minItems": 1
+              },
+              "platform_set": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "timeout": {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s|m|h)$"
+              },
+              "exclusive": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "from",
+              "to"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "link"
+              },
+              "mode": {
+                "enum": [
+                  "symlink",
+                  "hardlink"
+                ]
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1
+              },
+              "replace": {
+                "type": "boolean"
+              },
+              "needs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                }
+              },
+              "platforms": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "linux-x64",
+                    "linux-arm64",
+                    "macos-x64",
+                    "macos-arm64",
+                    "windows-x64",
+                    "android-arm64",
+                    "ios-arm64"
+                  ]
+                },
+                "minItems": 1
+              },
+              "platform_set": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "timeout": {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s|m|h)$"
+              },
+              "exclusive": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "mode",
+              "from",
+              "to"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "exec"
+              },
+              "needs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                }
+              },
+              "platforms": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "linux-x64",
+                    "linux-arm64",
+                    "macos-x64",
+                    "macos-arm64",
+                    "windows-x64",
+                    "android-arm64",
+                    "ios-arm64"
+                  ]
+                },
+                "minItems": 1
+              },
+              "platform_set": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "inputs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "env": {
+                "$ref": "#/$defs/stringMap"
+              },
+              "pass_env": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "secrets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "timeout": {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s|m|h)$"
+              },
+              "exclusive": {
+                "type": "boolean"
+              },
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "time": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ms|s|m|h)$"
+                  },
+                  "memory": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+                  },
+                  "stack": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+                  },
+                  "ticks": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "log_buffer": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "command"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "exec"
+              },
+              "needs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                }
+              },
+              "platforms": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "linux-x64",
+                    "linux-arm64",
+                    "macos-x64",
+                    "macos-arm64",
+                    "windows-x64",
+                    "android-arm64",
+                    "ios-arm64"
+                  ]
+                },
+                "minItems": 1
+              },
+              "platform_set": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "inputs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "env": {
+                "$ref": "#/$defs/stringMap"
+              },
+              "pass_env": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "secrets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "timeout": {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s|m|h)$"
+              },
+              "exclusive": {
+                "type": "boolean"
+              },
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "time": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ms|s|m|h)$"
+                  },
+                  "memory": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+                  },
+                  "stack": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+                  },
+                  "ticks": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "log_buffer": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "script": {
+                "type": "string",
+                "minLength": 1
+              },
+              "runtime": {
+                "const": "js"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "script",
+              "runtime"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "group"
+              },
+              "needs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                }
+              },
+              "platforms": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "linux-x64",
+                    "linux-arm64",
+                    "macos-x64",
+                    "macos-arm64",
+                    "windows-x64",
+                    "android-arm64",
+                    "ios-arm64"
+                  ]
+                },
+                "minItems": 1
+              },
+              "platform_set": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "needs"
+            ]
+          }
+        ]
+      },
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      }
+    },
+    "plugins": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "adapter",
+              "environment",
+              "dependency",
+              "execution"
+            ]
+          },
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "env": {
+            "$ref": "#/$defs/stringMap"
+          },
+          "pass_env": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "command"
+        ]
+      },
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      }
+    }
+  },
+  "$defs": {
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -1,9 +1,10 @@
 # CLI and Configuration
 
 > **Authoritative for the CLI/configuration product surface** of the next-generation
-> replacement (D56-D65). The Rust CLI is not implemented yet; Phase 1a/1b delivers the
-> surface below for Linux x64 + Pixi. The frozen v1.0 record's CLI examples remain
-> historical; the old CMake helper surface on this branch is maintenance-only (D61/R1).
+> replacement (D56-D65). Phase 0a foundation/draft schemas are in progress on branch
+> `next`; Phase 1a/1b delivers the executable surface below for Linux x64 + Pixi after
+> G0b freeze. The frozen v1.0 record's CLI examples remain historical; the old CMake
+> helper surface lives on the old line, maintenance-only (D61/R1).
 > Repository/contributor bootstrap is the separate new-line `bootstrap.sh` (D65), not a
 > `polyorch` subcommand; released-binary users need no Rust/C compiler.
 
@@ -25,7 +26,7 @@ accepted only when unique across targets/tasks. `build/test/pack/clean` take tar
 selectors; `run` executes a target's adapter `run` verb or a standalone task; `pack`/`run`
 require a selector. `plan` accepts target or task selectors; `--dry-run` is the execution-
 command alias of `plan` (read-only probes only; never executes; explicit configure is a
-separate action). `why` is removed (or a deprecated alias of `explain`); `explain`/
+separate action). `why` is not a v1 command (removed, no alias; unknown command exits 2); `explain`/
 `dependents` cover graph/dependency/planning/blocking/reverse graph, not cache misses.
 
 Workspace discovery searches upward for `polyorch.toml` unless `--manifest <path>` (the
@@ -50,16 +51,16 @@ diagnostic `code` is immutable.
 
 **Exit/status matrix:** `0` success (partial SKIP after at least one executed task still
 `0` with `success_with_skips`); `1` build/test/task failure, timeout, cancellation,
-internal panic mapped with INTERNAL diagnostic, `--keep-going` any failure; `2` usage/
+internal panic mapped with INTERNAL diagnostic (Phase 2 `--keep-going` any failure); `2` usage/
 config/schema/lock/frozen/tool-missing/platform prerequisite unmet/invalid plugin;
 `3` valid canonical platform/target unsupported by current PolyOrch capability with no
 task executed. Unknown platform id = 2; `runFinished.exitCode` matches process exit;
 failure/validation beats skip.
 
 v1 clients are CLI/JSON/events only. MCP server adapter follows in Phase 2a-2 after
-contract stability, then TUI thin client, then IDE thin CLI/JSON adapter (no DAP); Web is
-deferred (future loopback read-only serve + token for writes); no LSP/debugger/full
-Docker UI. Clients never own subprocesses/credentials.
+contract stability, then TUI thin client in Phase 2b, then IDE thin CLI/JSON adapter in
+Phase 2c (no DAP); Web is deferred (future loopback read-only serve + token for writes);
+no LSP/debugger/full Docker UI. Clients never own subprocesses/credentials.
 
 ## `polyorch.toml` Schema v1 (Draft, closed per D64 #4)
 
@@ -139,7 +140,7 @@ provider = "host"
 
 [tasks.copy_assets]
 kind = "copy"
-from = ["web/dist/"]
+from = ["frontend/dist/"]
 to = "out/www/"
 exclude = ["**/*.map"]
 
@@ -160,7 +161,7 @@ outputs = ["generated/"]
 limits = { time = "60s", memory = "256MiB", stack = "1MiB" }
 needs = ["target:cpp_core#build"]
 
-[tasks.release_check]
+[tasks.release_ready]
 kind = "group"
 needs = ["target:host#test", "task:gen_bindings", "task:copy_assets", "task:link_lib"]
 ```
@@ -168,7 +169,7 @@ needs = ["target:host#test", "task:gen_bindings", "task:copy_assets", "task:link
 ### Tasks and Operations
 
 - `native`: adapter forwarder with `target` + `verb`; no duplicated build semantics.
-- `group`: `needs` only aggregation/gate task (used by `release_check`).
+- `group`: `needs` only aggregation/gate task (used for release-ready aggregation).
 - `copy`: `from`/`to`/`exclude`/`replace`; `to` is the declared output; workspace-relative
   fd-relative confinement (`openat2`/dirfd fallback), reject special/multi-link sources,
   symlink rules inside workspace, glob dialect fixed (`*`,`**`,`?`,`[chars]`, `/`

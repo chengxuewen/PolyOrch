@@ -3,8 +3,9 @@
 > This document is the index and reading entry point for the PolyOrch documentation
 > library. `whitepaper.md` is the frozen v1.0 record; authority is federated across the
 > documents below. The next-generation replacement architecture (D56-D65) is the working
-> design baseline; implementation has not started, and the old CMake helper surface on
-> this branch is maintenance-only.
+> design baseline; Phase 0a foundation is in progress on branch `next` (old CMake surface
+> lives on the old line, maintenance-only; draft contracts validate with
+> `scripts/ci/validate-schemas.py`).
 
 > **A scalable build orchestrator for polyglot monorepos.**
 >

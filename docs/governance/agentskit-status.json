@@ -1,0 +1,30 @@
+{
+  "pin": "8002e1413b9cfe27a09216c792a642d4fd15e111",
+  "upstream_remote": "https://gitee.com/chengxuewen/AgentsKit.git",
+  "upstream_remote_main": "833fc3bb94a85d83873b8ec69b986479fe7cb32c",
+  "local_commits_not_on_remote": [
+    "a27213d",
+    "8002e14"
+  ],
+  "pin_in_remote": false,
+  "fetch_check": "pending: pin 8002e14 is local-only (not reachable from origin/main 833fc3b)",
+  "license": "UNLICENSED (per D66 survey; pyproject/README confirmation pending owner)",
+  "license_status": "pending-owner",
+  "public_distribution_allowed": false,
+  "archiving_allowed": false,
+  "pack_copy_allowed": false,
+  "carry_policy": {
+    "approved_by_user": false,
+    "record": null,
+    "note": "Pushing local upstream commits requires explicit user authorization; no push performed. Until pushed or a user-approved carry policy exists, this is an open G0a/release blocker (LR3)."
+  },
+  "open_items": [
+    "confirm AgentsKit license with owner before public distribution/archiving or pack/template copy",
+    "push local upstream fix commits a27213d and 8002e14 when authorized and sync submodule pin, or record explicit user-approved fetch/carry policy",
+    "future opt-in AgentsKit packs need a new ruling and NOTICE/license review",
+    "later AgentsKit MCP launcher/catalog and codegraph 1.6.7 evaluation"
+  ],
+  "owner": "PolyOrch maintainer",
+  "checked": "2026-12-21",
+  "pre_existing_rule_overlap": "Pre-D66 .agents/rules language packs share identical content with AgentsKit packs (ported toolchain, D66 #5); excluded from pack-copy scan."
+}

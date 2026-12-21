@@ -1,11 +1,12 @@
 # PolyOrch Tutorials
 
-> **Target workflow guide — not executable yet.** These tutorials describe the planned
-> Phase 1 (v0.1.0) workflows and contracts from D56-D65. The next-generation
-> implementation has not started; the old CMake helper surface on this branch is
-> maintenance-only (D61/R1), historical tutorial content is in git history/old line.
-> Commands/examples are target contracts, not claims of shipped behavior. All v1 examples
-> below validate under the closed schema (D64 #4/#13).
+> **Target workflow guide — Phase 0a in progress; commands not executable yet.** These
+> tutorials describe the planned Phase 1 (v0.1.0) workflows and contracts from D56-D65.
+> Branch `next` carries the Phase 0a foundation and draft schema v1; product execution
+> starts after G0b freeze. The old CMake helper surface lives on the old line
+> (maintenance-only, D61/R1). Commands/examples are target contracts, not claims of
+> shipped behavior. The v1 TOML example below validates against the draft schema via
+> `scripts/ci/check-doc-examples.py`.
 
 ## Who This Is For
 
@@ -91,7 +92,6 @@ kind = "exec"
 script = "tools/gen_bindings.js"
 runtime = "js"
 args = ["--format", "json"]
-env = "dev"
 cwd = "."
 inputs = ["idl/**/*.idl"]
 outputs = ["generated/"]
@@ -101,7 +101,7 @@ platform_set = "linux"
 
 [tasks.copy_assets]
 kind = "copy"
-from = ["web/dist/"]
+from = ["frontend/dist/"]
 to = "out/www/"
 needs = ["target:host#build"]
 platform_set = "linux"
@@ -114,7 +114,7 @@ to = "out/lib/libengine.so"
 needs = ["target:cpp_core#build"]
 platform_set = "linux"
 
-[tasks.release_check]
+[tasks.release_ready]
 kind = "group"
 needs = ["target:host#test", "task:gen_bindings", "task:copy_assets", "task:link_lib"]
 ```
@@ -200,12 +200,12 @@ polyorch fs link --mode symlink --from build/libengine.so.1 --to out/lib/libengi
 A task script (`runtime = "js"`) runs in the embedded QuickJS runner:
 
 ```js
-// tools/gen_bindings.js — target host API example (not implemented yet)
-const ctx = polyorch.task.context(); // read-only context: id/kind/cwd/platform/inputs/outputs/args
+// tools/gen_bindings.js — target host API example (Phase 1a; not shipped yet)
+const ctx = polyorch.task; // read-only object: id/kind/cwd/platform/inputs/outputs/args
 const ids = polyorch.fs.readFile("idl/schema.idl", { encoding: "utf8" });
 polyorch.fs.mkdir("generated", { recursive: true });
 polyorch.fs.writeFile("generated/schema.idl", ids); // only under declared outputs
-polyorch.log.info("generated bindings for", ctx.platform);
+polyorch.log("generated bindings for", ctx.platform);
 ```
 
 - Host API: `polyorch.fs.copy`/`link` + readFile/writeFile (writes only declared outputs,

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "command": "list",
+  "data": null,
+  "diagnostics": [
+    {
+      "code": "foo",
+      "severity": "fatal",
+      "message": "x"
+    }
+  ]
+}

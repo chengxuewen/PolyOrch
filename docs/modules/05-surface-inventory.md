@@ -14,7 +14,7 @@
 | Selectors | `target:<id>`, `target:<id>#<verb>` (build/test/pack/clean/run; default build), `task:<id>`, `artifact:<target>/<artifact-id>`; bare `<id>` only when unique |
 | Global flags | `--json`, `--locked`, `--frozen` (mutually exclusive; frozen implies locked), `--platform <canonical-id>`, `--manifest <path>` (config path), `--dry-run`, `--no-color`, `--verbose`/log level, dev override `--source <path>`/`POLYORCH_DEV_SOURCE`; Phase 2 flags `--jobs N`, `--keep-going`, `--event-schema-version` phase-marked/rejected in v1 when unsupported |
 | Non-v1 surfaces | No TUI/Web/IDE crate in v1; MCP server adapter Phase 2a-2 after contract stability; TUI thin client Phase 2b; IDE thin CLI/JSON adapter Phase 2c; Web deferred (loopback/read-only + token for writes); no DAP/LSP/full Docker UI; no cache-miss explain before cache exists; no managed `tool`/`migrate` in v1 (Phase 2a-2/ future) |
-| Output/exit contract | Query/leaf JSON single doc; execution NDJSON event types/payload fields fixed in `events.schema.json` (runStarted/taskStarted/taskLog/taskDiagnostic/taskArtifact/taskFinished/runFinished), bounded stdout backpressure coalesces taskLog only, lifecycle/diagnostic never dropped; exit/status matrix 0 success/partial-SKIP-success, 1 task/timeout/cancel/panic/keep-going failure, 2 usage/config/schema/lock/frozen/tool-missing/platform prerequisite/plugin invalid (unknown platform 2), 3 valid unsupported capability no task run |
+| Output/exit contract | Query/leaf JSON single doc; execution NDJSON event types/payload fields fixed in `events.schema.json` (runStarted/taskStarted/taskLog/taskDiagnostic/taskArtifact/taskFinished/runFinished), bounded stdout backpressure coalesces taskLog only, lifecycle/diagnostic never dropped; exit/status matrix 0 success/partial-SKIP-success, 1 task/timeout/cancel/panic failure (Phase 2 keep-going), 2 usage/config/schema/lock/frozen/tool-missing/platform prerequisite/plugin invalid (unknown platform 2), 3 valid unsupported capability no task run |
 
 ## `polyorch.toml` Surface (Schema v1, closed per D64 #4)
 
@@ -43,7 +43,7 @@ See [`../derived/cli.md`](../derived/cli.md) for illustrative v1-valid example.
 | `polyorch-lock.schema.json` | Lock JSON Schema (`schemaVersion`; additive non-semantic only; semantic changes bump) |
 | `query.schema.json` | Query envelope + per-command `data` shapes |
 | `events.schema.json` | NDJSON event envelopes/payloads/status enums (`runStarted`, `taskStarted`, `taskLog`, `taskDiagnostic`, `taskArtifact`, `taskFinished`, `runFinished`; seq monotonic; timestamps; timestamps ignored in deterministic tests) |
-| `diagnostics.json` + `diagnostics.schema.json` | Immutable code registry `{code,severity,area,summary,explanation,help?,replacement?}` + schema; emitted object `{code,severity,message,help?,target?,task?,related?,detail?}`; fixed AREA set; CI coverage gate |
+| `diagnostics.json` + `diagnostics.schema.json` | Immutable registry `{schemaVersion:1, codes:[{code,severity,area,summary,explanation,help?,replacement?}]}` (98 initial codes) + schema; emitted object `{code,severity,message,help?,target?,task?,related?,detail?}`; fixed AREA set; CI coverage gate |
 | `provenance.schema.json` | Provenance + artifact records schema/version; core-computed canonical tree SHA-256; secret names only; release/dev/unverified markers; per-run private dir |
 | Evolution | Four independent integer versions (config `schema`, lock `schemaVersion`, machine interface query/event/diagnostic `schemaVersion`, provenance/artifact `schemaVersion`); machine readers ignore unknown fields/events/enums; breaking bumps + migration/dual-emit; `polyorch schema --json` exports all |
 
@@ -71,8 +71,8 @@ See [`../derived/cli.md`](../derived/cli.md) for illustrative v1-valid example.
 |---|---|---|
 | Built-in ops | `fs.copy`, `fs.link` single Rust registry on fd-relative layer; TOML/leaf CLI/JS host + `.d.ts`; host fs primitives share layer; secure archive extraction/tool-store/wrapper rules | Further atomics only via explicit ruling/registry |
 | BuildAdapter | `cmake`, `cargo`, `process` with capability cards/readonly-config probes/native selectors | Phase 2b: Python PEP 517/uv -> Node/pnpm -> dotnet/NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2; LuaRocks real rockspec; Xrepo real demand |
-| EnvironmentProvider | `pixi` typed fields + explicit `system` (`locked:false`, non-hermetic); host-first discovery; no provider fallback lists | Phase 2a-2 narrow managed store `pixi`/optional `uv`; later conda/SDK |
-| DependencyProvider | none | Phase 2a-2 vcpkg/Conan via contribution protocol (env/toolchain/prefix/lock identity, conflict diagnostics); optional Xrepo real demand |
+| EnvironmentProvider | `pixi` typed fields + explicit `system` (`locked:false`, non-hermetic); host-first discovery; no provider fallback lists | Phase 2a-2 narrow managed store `pixi`/optional `uv` + conda provider; SDK later |
+| DependencyProvider | none | Phase 2a-2 vcpkg/Conan via contribution protocol (env/toolchain/prefix/lock identity, conflict diagnostics); Xrepo Phase 2b only on recorded real demand |
 | ExecutionProvider | host | Phase 2a-2 Docker/Podman digest/image/mount/UID/platform; host-side copy/link; image packaging separate task |
 | Third-party protocol/plugins | internal seam + fake fixtures only; `[plugins.<id>]` schema/prep | Phase 2a-1 four-face JSON-RPC 2.0/stdio spec freeze gate + fake external fixtures/negative tests; explicit command/clean env/secrets, lock/local digest verify, trust=project code, core recompute metadata |
 | Reserved extension faces | none | CacheBackend/BundleStore only if Phase 3 Bundle/CAS trigger fires + new ruling |

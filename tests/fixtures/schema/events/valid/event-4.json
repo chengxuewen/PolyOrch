@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "seq": 5,
+  "type": "taskArtifact",
+  "timestamp": "2026-12-21T00:00:00Z",
+  "taskId": "host",
+  "artifact": {
+    "id": "artifact:host/bin/host",
+    "kind": "binary",
+    "locator": "target/release/host",
+    "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "classification": "core-computed"
+  }
+}

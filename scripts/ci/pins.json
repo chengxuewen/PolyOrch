@@ -7,12 +7,38 @@
     "source": "https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init",
     "checked": "2026-12-21"
   },
-  "runners": ["ubuntu-24.04", "macos-14", "windows-2022"],
+  "runners": [
+    "ubuntu-24.04",
+    "macos-14",
+    "windows-2022"
+  ],
   "build_image": {
     "ref": "debian:bullseye-slim@sha256:e5b6442dd2e9684cf5e87d8338b5968f3b348636fc0be6d7850a381e3731a2bd",
     "source": "registry-1.docker.io/library/debian (bullseye-slim manifest list digest)",
     "checked": "2026-12-21",
     "role": "linux-x64 old-glibc compatibility build/smoke image"
   },
-  "runner_policy": "GitHub-hosted pinned labels only; no floating -latest; non-container macOS/Windows labels and toolchains pinned in this file; new platform requires owner/cost record (LR6)."
+  "runner_policy": "GitHub-hosted pinned labels only; no floating -latest; non-container macOS/Windows labels and toolchains pinned in this file; new platform requires owner/cost record (LR6).",
+  "mirror_cn": {
+    "rustup_instance": "https://mirrors.tuna.tsinghua.edu.cn/rustup/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init",
+    "rustup_dist_server": "https://mirrors.tuna.tsinghua.edu.cn/rustup",
+    "rustup_update_root": "https://mirrors.tuna.tsinghua.edu.cn/rustup/rustup",
+    "cargo_sparse_registry": "sparse+https://rsproxy.cn/index/",
+    "checked": "2026-12-21",
+    "revalidation": "Re-verify mirror endpoints on every rustup-init pin or mirror endpoint update; record date/source here and in DESIGN §8; never persist mirror config."
+  },
+  "quickjs": {
+    "version": "2026-06-04",
+    "snapshot_sha256": "b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a",
+    "url": "https://bellard.org/quickjs/quickjs-2026-06-04.tar.xz",
+    "checked": "2026-12-21",
+    "license": "MIT (Fabrice Bellard, Charlie Gordon)"
+  },
+  "sanitizer": {
+    "compiler": "pinned ubuntu-24.04 runner system cc; local verification gcc 9.4.0 (Ubuntu 20.04.2), 2026-12-21",
+    "flags": "-fsanitize=address,undefined -fno-omit-frame-pointer -fwrapv -g -O1",
+    "nightly_seconds": 300,
+    "pr_seconds": 2,
+    "artifact_retention_days": 90
+  }
 }
