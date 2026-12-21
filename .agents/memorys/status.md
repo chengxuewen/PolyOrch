@@ -22,7 +22,7 @@
 
 ## Phase
 
-**Phase 0a complete; G0a passed 2026-12-21 (portal review remediated).**
+**Phase 0a complete; G0a passed 2026-12-21 (panel review remediated).**
 T0A-1 cut over branch/old-tree/gates; T0A-2 workspace/toolchain; T0A-3 bootstrap; T0A-4
 QuickJS vendor/build/security lane; T0A-5 DESIGN §12 contracts + draft seven schema/
 registry files + 64 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
