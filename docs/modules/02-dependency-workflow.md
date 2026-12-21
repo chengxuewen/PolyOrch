@@ -1,7 +1,7 @@
 # Dependency and Development Workflow
 
 > Part of the [module reference](./00-overview.md). Target workflow for the next-generation
-> replacement (D56-D64), not implemented yet.
+> replacement (D56-D65), not implemented yet.
 
 ## How a Project Uses PolyOrch
 
@@ -24,6 +24,37 @@
 - No implicit tool-binary downloads; build commands never auto-install tools (including
   `--locked`); `--frozen` verifies existing locked tools/digests, never installs.
 - No toolchain Bundle/CAS/Bundle export/import in v1; Phase 3 trigger candidates (D62/S2).
+
+## Contributor Bootstrap (D65)
+
+- **Split:** released-binary users need no Rust/C compiler/bootstrap; `polyorch init`
+  creates a v1-valid project template and `polyorch doctor` checks project prerequisites;
+  neither does repository setup. New-line repo-root `bootstrap.sh` is the sole contributor
+  entry for v1 Linux x64 (no `.bat`/`.ps1` until Windows CI in Phase 2c); old-line
+  governance/pixi `bootstrap.sh` is not carried.
+- **CLI/help contract:** `-h`/`--help` side-effect-free (no network/tool checks), English
+  usage with side effects/env/exit codes, exit 0; unknown argument exit 2; prerequisite/
+  build failure exit 1. Flags: `--mirror cn`, `--release`, `--install-compiler`,
+  `--no-install-compiler`, `-h`/`--help`. Default flow: OS/arch -> compiler probe/install
+  -> rustup/toolchain -> `cargo build --locked` -> print binary/next steps; idempotent.
+- **A+ compiler:** honor `CC` then `cc`/`gcc`/`clang` with compile+link probe; existing
+  virtual env (Dev Container/Nix/Pixi) used without install. Missing: per-distro package
+  command hint, interactive `[Y/n]` default Y via root/sudo and re-probe; non-interactive
+  default no mutation + exit 1; `--install-compiler` unattended; `--no-install-compiler`
+  forbids writes. Only missing package; no system upgrade/shell rc/PATH/Cargo-config
+  writes/existing compiler overwrite/`curl|sh` compiler. Dev Container optional
+  zero-host-change docs; no built-in Zig/Pixi/Nix default (future Zig explicit option +
+  new ruling).
+- **Rust/mirrors:** committed `rust-toolchain.toml` exact stable pin + rustfmt/clippy +
+  minimal, committed `Cargo.lock`, workspace `rust-version` MSRV + CI MSRV job; pinned
+  `rustup-init` version+SHA-256 from `RUSTUP_UPDATE_ROOT`, verify then install with
+  `--no-modify-path`; no shell rc edits; product build needs no npm/pip/Pixi/Python.
+  `--mirror cn` invocation-scoped TUNA rustup + RsProxy sparse crates via temporary
+  Cargo config; no user/repo Cargo/shell config writes; OS mirrors system-owned; no auto
+  mirror. Repo bootstrap is dev tooling, separate from runtime `--frozen`/D62-S5.
+- **Testing:** clean-container first/rerun, `-h`/bad args, missing/broken compiler,
+  interactive/flag/no-install paths, existing CC/virtual-env skip, SHA-256 mismatch,
+  command/env write guards, mirror non-persistence (see DESIGN §9 and PLAN DoD).
 
 ## Lockfile and Native Lock Relationship
 

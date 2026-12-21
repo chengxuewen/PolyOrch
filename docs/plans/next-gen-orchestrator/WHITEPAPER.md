@@ -10,10 +10,10 @@
 | Field | Value |
 |---|---|
 | Document version | v0.4 (English formal edition, post-adjudication) |
-| Date | 2026-12-18 (D62 addendum 2026-12-21) |
+| Date | 2026-12-18 (D65 addendum 2026-12-21) |
 | Status | Planning record; user-adjudicated one by one; no next-generation code landed |
 | Subject | PolyOrch brand history, project evolution, decision history, session discussion, next-generation workspace orchestrator architecture |
-| Historical basis | `docs/whitepaper.md` (frozen v1.0), `docs/architecture.md` (v0.1, 2026-09-20, D16 lens), `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D62), README, git log, ModuKit references in the discussion draft |
+| Historical basis | `docs/whitepaper.md` (frozen v1.0), `docs/architecture.md` (v0.1, 2026-09-20, D16 lens), `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D65), README, git log, ModuKit references in the discussion draft |
 | Evidence note | Repository documents and commit history are first-hand. Community practice in this plan comes from live web search on 2026-12-18 and 2026-12-21; full-page versus search-snippet caliber is recorded in the source notes of the adjudication walk. Architecture proposals have not been prototyped |
 | Companion documents | [ARCHITECTURE.md](./ARCHITECTURE.md) (target architecture), [DESIGN.md](./DESIGN.md) (contracts and schemas), [PLAN.md](./PLAN.md) (phased implementation plan and open items) |
 
@@ -948,6 +948,31 @@ Write-back: updated `docs/plans/next-gen-orchestrator/{DESIGN,PLAN,ARCHITECTURE}
 `docs/architecture.md`, `docs/derived/`, `docs/modules/`, `docs/tutorials.md`,
 root README/AGENTS/constraints/status, and `.agents/memorys/decisions.md` (D64).
 
+## 13.6 Contributor bootstrap and onboarding adjudications (D65, 2026-12-21, user-directed)
+
+After D64, the user selected a single-script, foolproof contributor bootstrap modeled on
+vcpkg and requested discussion of compiler acquisition, China mirrors, and virtual
+environments; the final ruling is A+ with these points:
+
+| # | Decision | Ruling | Key consequence |
+|---|---|---|---|
+| B1 | Single bootstrap entry, help, flags | A+ root `bootstrap.sh` for v1 Linux x64 (no `.bat`/`.ps1` until Windows CI in Phase 2c); `-h`/`--help` side-effect-free exit 0; unknown arg exit 2; failure exit 1; flags `--mirror cn`, `--release`, `--install-compiler`, `--no-install-compiler` | Released-binary users need no Rust/C compiler/bootstrap; `polyorch init`/`doctor` remain product commands; old governance `bootstrap.sh` not carried |
+| B2 | System compiler auto-install (A+) | Detect `CC`/`cc`/`gcc`/`clang` with compile+link probe; existing virtual-env/`CC` used without install; missing compiler prints exact OS package-manager command, interactive `[Y/n]` default Y via root/sudo, non-interactive default no mutation + exit 1, explicit `--install-compiler` unattended, `--no-install-compiler` forbids writes; no system upgrade/rc/global Cargo-config writes/overwrite/compiler curl\|sh | Friendly out-of-box behavior while keeping auditability; no built-in Zig/Pixi/Nix default; optional Dev Container docs are zero-host-change path |
+| B3 | Rust/lockfile/mirrors | Commit `rust-toolchain.toml` (exact stable pin + rustfmt/clippy + minimal; concrete version in Phase 0a), `Cargo.lock`, workspace `rust-version` + CI MSRV; bootstrap downloads pinned `rustup-init` version+SHA-256 from `RUSTUP_UPDATE_ROOT`, verifies then installs per `--no-modify-path`; `--mirror cn` invocation-scoped (TUNA rustup + RsProxy sparse crates via temporary config), never writes user/repo Cargo or shell config; OS package mirrors system-owned | vcpkg-style pinned-tool bootstrap; repo dev tooling separate from runtime `--frozen`/D62-S5; no auto geo-detect/default mirror |
+
+Evidence (checked 2026-12-21): vcpkg current bootstrap script and Microsoft Learn docs
+(prerequisite checks/per-distro hints, pinned checksum tool download, no compiler
+install); uv CONTRIBUTING and rust-lang/cc-rs docs (Rust + system C compiler required;
+cc-rs does not ship compiler); Rust Book/rustup book (`rust-toolchain.toml`, track
+`Cargo.lock`, `RUSTUP_DIST_SERVER`/`RUSTUP_UPDATE_ROOT`); TUNA/RsProxy mirror docs;
+VS Code Dev Containers, Nix `nix develop`/NixOS Wiki Rust, Pixi Rust/compiler docs,
+Zig C-compiler docs; versioned rustup-init archive URL checked on official + TUNA.
+Full URLs/caliber in DESIGN §11.
+
+Write-back: updated DESIGN/PLAN/ARCHITECTURE and root architecture baseline, environment/
+outline/cli/tutorials, modules, README/README_zh/AGENTS, constraints, status, generated
+layers, and decisions D65.
+
 ## 14. Appendix: Key Historical Decisions
 
 | Decision | Content |
@@ -985,6 +1010,9 @@ root README/AGENTS/constraints/status, and `.agents/memorys/decisions.md` (D64).
 | D60 | Expert-panel review adjudications: locked/frozen modes, lock content/JCS, explicit bindings/platforms/refs, task security, tool bootstrap, release/version/wrapper, protocol freeze gate, sequential scheduler/CLI contract |
 | D61 | Remaining open-item adjudications: branch topology, managed tool store, attestation-first release/channel policy, parallel scheduler contract, diagnostic registry/schema evolution, Phase 2 waves and Phase 3 measured triggers |
 | D62 | Second-round adjudications: embedded QuickJS single JS script stack + copy/link operation registry; Bundle/CAS/cache Phase 3; CLI-first client order; platform prerequisites + Linux binary compatibility model; explicit toolchain binding/narrow managed store; explicit typed needs/static config authority |
+| D63 | Project documentation revised to the D56-D62 target baseline |
+| D64 | Third-round expert-panel review: 13 adjudications (lock/frozen/config/adapters/QuickJS/JS API/fs/scheduler/provenance/CLI/plugins/phases) |
+| D65 | Contributor bootstrap: single `bootstrap.sh` with A+ system compiler auto-install, side-effect-free `-h`, opt-in China mirror, existing `CC`/virtual-env reuse, no built-in Zig/Pixi/Nix |
 | ModuKit D64-D67 | PolyOrch as ModuKit orchestration layer; pixi/mise split; CMake root assembly; gitlink sole version authority; doctrine boundary |
 
 ### 14.1 Fast reference of session recommendations
@@ -1007,6 +1035,7 @@ root README/AGENTS/constraints/status, and `.agents/memorys/decisions.md` (D64).
 | xmake/xrepo | Borrow DSL, rule/task/plugin, multi-package-manager integration; optional adapter/provider only |
 | Distribution | Prebuilt CLI binary + checksums/signature + GitHub Releases, then Pixi/conda/Homebrew/Scoop/Docker; cargo/npm/PyPI supplements |
 | Project integration | `polyorch.toml` + `polyorch.lock` + optional `.polyorch-version`/wrapper; no default Rust crate or submodule dependency |
+| Contributor bootstrap | Single root `bootstrap.sh` (v1 Linux x64): `-h`/`--help`, A+ compiler probe/consent auto-install or `--install-compiler`, `--no-install-compiler`, `--mirror cn` invocation-scoped, `--release`; committed `rust-toolchain.toml`/`Cargo.lock`; honors existing `CC`/virtual env; no Zig/Pixi/Nix default; Dev Container optional (D65) |
 | Co-development | Release locked version + dev local override + dual-track CI; monorepo only for tight coupling |
 | Artifacts | Record origin, environment, toolchain, input/output digests, PolyOrch origin; dev artifacts blocked from release |
 
@@ -1015,7 +1044,7 @@ root README/AGENTS/constraints/status, and `.agents/memorys/decisions.md` (D64).
 - PolyOrch `docs/whitepaper.md` (frozen v1.0 record)
 - PolyOrch `docs/architecture.md` (v0.1 baseline with D16 lens)
 - PolyOrch `docs/derived/{adapters,cli,environment,naming,competitive-analysis,outline}.md`
-- PolyOrch `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D62)
+- PolyOrch `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D65)
 - PolyOrch `.agents/memorys/status.md`
 - PolyOrch git log (245 commits at the v0.3 whitepaper write-back, HEAD `539fc91`, 0.9.2; later doc commits follow)
 - [ARCHITECTURE.md](./ARCHITECTURE.md), [DESIGN.md](./DESIGN.md), [PLAN.md](./PLAN.md) (companion next-generation docs)

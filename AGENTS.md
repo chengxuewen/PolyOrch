@@ -6,7 +6,7 @@
 
 PolyOrch — a scalable build orchestrator for polyglot monorepos, providing adapter-based
 integration for heterogeneous build systems, environments, and package managers.
-Target architecture (D56-D64): a standalone **Rust workspace CLI** (`polyorch`) driven by
+Target architecture (D56-D65): a standalone **Rust workspace CLI** (`polyorch`) driven by
 closed static TOML (`polyorch.toml`): native tools/manifests stay authoritative; built-in
 `copy`/`link` + minimal host fs primitives over an fd-relative confinement layer and an
 embedded official Bellard QuickJS `2026-06-04` script runner live in one Rust binary; four
@@ -65,10 +65,10 @@ PolyOrch/
 | Task | Location | Notes |
 |---|---|---|
 | What PolyOrch is / product surface | `docs/derived/` | target working surface: adapters/providers, CLI/config, environment/platforms, outline |
-| Target architecture + diagrams | `docs/architecture.md` | D56-D62 baseline; detailed contracts under `docs/plans/next-gen-orchestrator/` |
+| Target architecture + diagrams | `docs/architecture.md` | D56-D65 baseline; detailed contracts under `docs/plans/next-gen-orchestrator/` |
 | Detailed contracts | `docs/plans/next-gen-orchestrator/DESIGN.md` | schemas, traits, protocol, CLI, tests, release, C2 evidence notes |
 | Implementation plan/phases | `docs/plans/next-gen-orchestrator/PLAN.md` | Phase 0-3, acceptance, risks, open items |
-| Decision rationale / adjudications | `docs/plans/next-gen-orchestrator/WHITEPAPER.md`, `.agents/memorys/decisions.md` | D56-D62 latest; frozen v1.0 record is `docs/whitepaper.md` |
+| Decision rationale / adjudications | `docs/plans/next-gen-orchestrator/WHITEPAPER.md`, `.agents/memorys/decisions.md` | D56-D65 latest; frozen v1.0 record is `docs/whitepaper.md` |
 | Target module reference | `docs/modules/00-overview.md` | contracts, workflow, error model, tests, planned surface inventory, third-party face |
 | Current project state | `.agents/memorys/status.md` | current tree status vs target; verification records |
 | Binding rules + runnable checks | `.agents/memorys/conventions.md` | C0-C10 executable checks |
@@ -88,7 +88,7 @@ Runnable checks live in `.agents/memorys/conventions.md`.
 - **Authority is federated (C2):** frozen `docs/whitepaper.md` is historical; `docs/derived/`
   is product surface; `docs/architecture.md` + `docs/modules/` are target design baseline;
   `docs/plans/` holds tracked plans; external facts need primary sources or `TBD`.
-- **Target boundaries (D56-D64):** closed static TOML + explicit typed `needs`/artifact
+- **Target boundaries (D56-D65):** closed static TOML + explicit typed `needs`/artifact
   refs/handoff only (no free-form metadata, provider fallback lists, matrix/condition/
   interpolation, auto cross-target inference, `[workspace] members`, singular `[target.*]`,
   untyped `deps`, target outputs); single-provider `env`/`deps`/`exec` bindings with
@@ -157,6 +157,12 @@ Rust workspace commands (cargo fmt/clippy/test, schema/diagnostic gates) arrive 
   smoke/benchmark baseline); 2a-1 protocol+four-face fixtures -> 2a-2 providers/store/
   parallel/attestations/SARIF+JUnit exporters; MCP then TUI then IDE; Phase 3 opt-in
   exported metrics + ruling.
+- **Contributor bootstrap (D65):** new-line root `bootstrap.sh` only (v1 Linux x64):
+  `-h`/`--help` zero side effects; A+ `CC` compile+link probe, interactive default-Y
+  distro package install/`--install-compiler`, `--no-install-compiler`, invocation-scoped
+  `--mirror cn`; reuse virtual env; commit `rust-toolchain.toml`/`Cargo.lock`/MSRV;
+  no default Zig/Pixi/Nix; old governance bootstrap not carried; `init`/`doctor` are
+  product commands; runtime `--frozen` unaffected.
 - **`.agents/rules/` + `.agents/skills/` are ported toolchain, not project opinions**; see
   `SKILL.md` 2a registry; vendored xmake skills reference-only since D31.
 
@@ -208,7 +214,7 @@ Rust workspace commands (cargo fmt/clippy/test, schema/diagnostic gates) arrive 
 <!-- BEGIN:agents-memory -->
 ## MEMORY DIGEST (generated summary; full text on demand)
 
-- D64: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
-- Corpus: 68 D entries (D1-D64); 1 verbatim chunks (D1-D51) + active tail D52-D64; full history via `.agents/memorys/decisions/INDEX.md`.
+- D65: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 69 D entries (D1-D65); 1 verbatim chunks (D1-D51) + active tail D52-D65; full history via `.agents/memorys/decisions/INDEX.md`.
 - Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
 <!-- END:agents-memory -->

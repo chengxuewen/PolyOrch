@@ -2,7 +2,7 @@
 
 > This document is the index and reading entry point for the PolyOrch documentation
 > library. `whitepaper.md` is the frozen v1.0 record; authority is federated across the
-> documents below. The next-generation replacement architecture (D56-D62) is the working
+> documents below. The next-generation replacement architecture (D56-D65) is the working
 > design baseline; implementation has not started, and the old CMake helper surface on
 > this branch is maintenance-only.
 
@@ -20,11 +20,11 @@
 | :--- | :--- |
 | [Whitepaper](./whitepaper.md) | **Frozen v1.0 record** -- historical snapshot for brand naming, historical decisions, system architecture, and technical positioning. Not the working authority |
 | [This index](./README.md) | Documentation index, navigation table, and reading paths for three audience types |
-| [Architecture Design](./architecture.md) | **Target design baseline (D56-D62)**: invariants, system overview, core/embedded QuickJS/operation registry, four extension faces, config authority, platforms/Linux compatibility, lock/frozen/provenance, security, phases, superseded whitepaper statements |
+| [Architecture Design](./architecture.md) | **Target design baseline (D56-D65)**: invariants, system overview, core/embedded QuickJS/operation registry, four extension faces, config authority, platforms/Linux compatibility, lock/frozen/provenance, contributor bootstrap, security, phases, superseded whitepaper statements |
 | [Tutorials](./tutorials.md) | **Target workflow learning path** -- planned v0.1 CLI/config/tasks/JS scripts/lock/frozen/platform prerequisites (not executable yet) |
 | [Module Reference](./modules/00-overview.md) | Target module/crate internals reference: contracts, dependency workflow, error model, testing strategy, planned surface inventory, external providers/third-party face |
 | [Adapters and Providers](./derived/adapters.md) | Working product surface: four extension faces, v1/Phase 2 adapters/providers, built-in ops vs native packaging |
-| [Environment, Platforms, Dependencies](./derived/environment.md) | Embedded QuickJS script stack, Pixi/host-first tool discovery, narrow managed store, platform IDs + structured prerequisites, Linux binary compatibility, DependencyProvider |
+| [Environment, Platforms, Dependencies](./derived/environment.md) | Embedded QuickJS script stack, Pixi/host-first tool discovery, narrow managed store, contributor bootstrap/onboarding, platform IDs + structured prerequisites, Linux binary compatibility, DependencyProvider |
 | [CLI and Configuration](./derived/cli.md) | Target `polyorch` command surface, `polyorch.toml` schema/rules/tasks, lock/frozen modes, diagnostics/exit codes |
 | [Naming](./derived/naming.md) | Brand naming origin, naming rules, PBOS, historical decisions and positioning convergence |
 | [Competitive Analysis](./derived/competitive-analysis.md) | Sourced comparison summary and PolyOrch differentiation (unverified historical competitor claims marked TBD) |
@@ -32,7 +32,7 @@
 | [Reference Profiles](./reference/README.md) | Externally-sourced profiles of 12 related projects (research zone, C2 sourcing rule) |
 | [Reuse-First: Supplier](./governance/reuse-first-supplier.md) | Supplier-side projection of the workspace reuse-first charter: face intake procedure, inventory pointer, managed-region contract, guardrails |
 | [Agent Governance Port Plan](./plans/agent-governance-port/PLAN.md) | Tracked plan for porting the agent-governance system: adjudicated scope, target architecture, phases, acceptance, and rollback |
-| [Next-Generation Whitepaper](./plans/next-gen-orchestrator/WHITEPAPER.md) | History, decision path, replacement rationale, and D56-D62 adjudication records |
+| [Next-Generation Whitepaper](./plans/next-gen-orchestrator/WHITEPAPER.md) | History, decision path, replacement rationale, and D56-D65 adjudication records |
 | [Next-Generation Architecture](./plans/next-gen-orchestrator/ARCHITECTURE.md) | Target architecture: four extension faces, coupling rules, lock/provenance, platform and script policy |
 | [Next-Generation Design](./plans/next-gen-orchestrator/DESIGN.md) | Detailed contracts: TOML/lock schemas, adapter/provider traits, JSON-RPC protocol, CLI, release and test design, C2 evidence notes |
 | [Next-Generation Plan](./plans/next-gen-orchestrator/PLAN.md) | Tracked phased implementation plan (Phase 0-3), acceptance criteria, risks, and open items |
@@ -41,7 +41,7 @@
 and `whitepaper.md` is the frozen v1.0 record rather than the arbiter of product facts.
 The directory a document lives in states its class: `derived/` is the working product
 surface, `modules/` together with `architecture.md` is the design baseline (target
-architecture D56-D62; invariants and empirically verified findings), `reference/` is
+architecture D56-D65; invariants and empirically verified findings), `reference/` is
 externally sourced, `governance/` holds projections of workspace charters (the normative
 source lives in the parent workspace docs tree), and `plans/` holds tracked implementation
 plans. This directory's root holds four anchors: this hub, the record, the design
@@ -56,7 +56,7 @@ source its external facts** -- see `.agents/memorys/conventions.md` C2.
 | :--- | :--- | :--- |
 | Newcomer (what is this project?) | Whitepaper (historical) -> Architecture Design -> Project Outline -> Naming -> CLI -> (optional) Environment & Dependencies -> (optional) Competitive Analysis | Build a holistic understanding of PolyOrch's positioning and target workflow |
 | Architect (evaluating system design) | Architecture Design -> Next-Generation Architecture -> Next-Generation Design -> Adapters -> Environment & Dependencies -> Next-Generation Plan | Evaluate invariants, extension faces, embedded QuickJS script stack, platform/Linux compatibility, lock/frozen, and phase boundaries |
-| Contributor (joining development) | Architecture Design -> Module Reference -> CLI -> Tutorials -> Next-Generation Design -> Next-Generation Plan (Phase 0/1 acceptance) | Understand target contracts, planned surfaces, and implementation sequence before coding on branch `next` |
+| Contributor (joining development) | Architecture Design -> Module Reference -> CLI -> Tutorials (including D65 bootstrap contract) -> Next-Generation Design -> Next-Generation Plan (Phase 0/1 acceptance) | Understand target contracts, planned surfaces, and implementation sequence before coding on branch `next` |
 
 ---
 

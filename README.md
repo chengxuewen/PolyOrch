@@ -15,7 +15,7 @@ bounded execution, lock/frozen behavior, diagnostics, and provenance.
 
 ## Status
 
-**Target architecture defined (D56-D64); next-generation implementation not started yet.**
+**Target architecture defined (D56-D65); next-generation implementation not started yet.**
 The replacement is a Rust workspace CLI (`polyorch`) driven by static TOML
 (`polyorch.toml`), delivered as a direct replacement on a new long-lived branch (working
 name `next`) with no compatibility layer. The source tree on this branch still contains
@@ -25,7 +25,7 @@ cutover; old-line implementation details remain in git history and the decision 
 | | |
 |---|---|
 | Target stack (v0.1.0) | Rust CLI + closed static TOML schema; Linux x64 + Pixi; built-in CMake/Cargo/process adapters with capability cards; embedded official Bellard QuickJS `2026-06-04` with minimal JS host API; portable per-platform lock + local-state/provenance; fd-relative fs safety; four orthogonal extension faces + Phase 2a-1 four-face plugin protocol; core-computed provenance/artifacts/diagnostics; phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
-| Decisions | D56-D64 in `.agents/memorys/decisions.md`; architecture baseline in `docs/architecture.md`; detailed contracts in `docs/plans/next-gen-orchestrator/DESIGN.md` |
+| Decisions | D56-D65 in `.agents/memorys/decisions.md`; architecture baseline in `docs/architecture.md`; detailed contracts in `docs/plans/next-gen-orchestrator/DESIGN.md` |
 | Documentation | Start at [`docs/README.md`](./docs/README.md) |
 | Governance entry | `./polyorch.sh` (`version`, `init`, `agents sync|check|status`, `mcp status|pins|setup|sync|index`, `check [--strict]`, `ci`, `gate`; other tasks forward to `.agents/pixi.toml` under `POLYORCH_TOOLCHAIN=auto|pixi|native`) |
 | Gates | `bash scripts/check.sh --strict` (single leg census: `bash scripts/check.sh --list`); current old-line product suite baseline remains environment-conditioned in `.agents/memorys/status.md` |
@@ -69,6 +69,14 @@ Key target decisions:
   0a decisions/basis -> 0b freeze gate, Phase 1 into 1a core -> 1b release/adoption, Phase 2
   into 2a-1 protocol/fixtures -> 2a-2 providers/store/parallel/attestations/SARIF+JUnit
   exporters; deliberate v1 boundaries keep cache/CAS/Bundle/TUI/Web/IDE out of v1.
+- **Contributor bootstrap (D65, planned on `next`).** Single repo-root `bootstrap.sh` for
+  v1 Linux x64: side-effect-free `-h`/`--help`, A+ C compiler probe + consent-based
+  distro-package auto-install (`--install-compiler`/`--no-install-compiler`),
+  invocation-scoped `--mirror cn`, `--release`, and existing `CC`/virtual-env reuse;
+  committed `rust-toolchain.toml`/`Cargo.lock`; no default Zig/Pixi/Nix downloader
+  (optional Dev Container docs are the zero-host-change path). Released-binary users
+  need no Rust/C compiler/bootstrap; `polyorch init`/`doctor` remain product commands.
+  On this old branch `./bootstrap.sh` is governance/pixi only and is not carried.
 
 ## Repository Layout
 
@@ -76,14 +84,14 @@ Key target decisions:
 docs/                                 documentation hub — start at docs/README.md
   README.md                           documentation index and reading paths
   whitepaper.md                       frozen v1.0 record (historical; not working authority)
-  architecture.md                     target design baseline (D56-D62) with diagrams
+  architecture.md                     target design baseline (D56-D65) with diagrams
   tutorials.md                        target workflow guide (not executable yet)
   derived/                            working product surface: adapters, cli, environment, naming, competitive-analysis, outline
   modules/                            target internals reference: contract, workflow, errors, tests, surface inventory, third-party face
   reference/                          externally sourced profiles of related projects (research zone)
   governance/                         generated context budget + reuse-first projection
   plans/agent-governance-port/        tracked governance port plan
-  plans/next-gen-orchestrator/        whitepaper, architecture, design, plan (D56-D64) for the replacement line
+  plans/next-gen-orchestrator/        whitepaper, architecture, design, plan (D56-D65) for the replacement line
 cmake/                                old-line CMake helper surface (maintenance-only; retired with D16/D61 cutover)
 tests/                                old-line CMake fixture suites (maintenance-only)
 examples/                             old-line example families (maintenance-only)

@@ -13,7 +13,7 @@ PolyOrch 面向多语言 monorepo：多种语言、多套构建系统、一张�
 
 ## 状态
 
-**目标架构已确定（D56-D64）；下一代实现尚未开始。** 替代方案是静态 TOML（`polyorch.toml`）驱动的
+**目标架构已确定（D56-D65）；下一代实现尚未开始。** 替代方案是静态 TOML（`polyorch.toml`）驱动的
 Rust workspace CLI（`polyorch`），在同一仓库的长期分支（工作名 `next`）上直接替换，不做兼容层。
 当前分支源码树仍包含旧的 CMake 辅助面，按 D61/R1 处于**仅维护**状态，直到 v0.1.0 切换/归档；
 旧线实现细节保留在 git 历史与决策记录中。
@@ -21,7 +21,7 @@ Rust workspace CLI（`polyorch`），在同一仓库的长期分支（工作名 
 | | |
 |---|---|
 | 目标技术栈（v0.1.0） | Rust CLI + 闭合静态 TOML schema；Linux x64 + Pixi；内置 CMake/Cargo/process 适配器与能力卡；内嵌官方 Bellard QuickJS `2026-06-04` 与最小 JS 宿主 API；可移植 per-platform lock + 本机状态/provenance；fd 相对限制文件安全层；四个正交扩展面 + Phase 2a-1 四面插件协议；核心自算 provenance/产物/诊断；阶段门 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
-| 决策记录 | `.agents/memorys/decisions.md` 的 D56-D64；架构基线 `docs/architecture.md`；详细契约 `docs/plans/next-gen-orchestrator/DESIGN.md` |
+| 决策记录 | `.agents/memorys/decisions.md` 的 D56-D65；架构基线 `docs/architecture.md`；详细契约 `docs/plans/next-gen-orchestrator/DESIGN.md` |
 | 文档入口 | 从 [`docs/README.md`](./docs/README.md) 开始（英文为主，`README_zh.md` 为中文镜像） |
 | 日常治理入口 | `./polyorch.sh`（`version`、`init`、`agents sync|check|status`、`mcp status|pins|setup|sync|index`、`check [--strict]`、`ci`、`gate`；其余任务在 `POLYORCH_TOOLCHAIN=auto|pixi|native` 下转发到 `.agents/pixi.toml`） |
 | 门禁 | `bash scripts/check.sh --strict`（单一 census：`bash scripts/check.sh --list`）；当前旧线产品套件基线仍按环境条件记录在 `.agents/memorys/status.md` |
@@ -54,6 +54,13 @@ Rust workspace CLI（`polyorch`），在同一仓库的长期分支（工作名 
   项、无自由 metadata）；统一选择器与四份版本化机器契约；`init`/`doctor`/`dependents`/`clean`；Phase 0
   拆 0a 定稿→0b 冻结门，Phase 1 拆 1a 核心→1b 发布/可用性，Phase 2 拆 2a-1 协议/夹具→2a-2 provider/
   托管库/并行/证明/SARIF+JUnit 导出；缓存/CAS/Bundle/TUI/Web/IDE 仍不在 v1。
+- **贡献者引导（D65，计划在 `next` 线落地）。** 仓库根单一 `bootstrap.sh`（v1 Linux
+  x64）：无副作用 `-h`/`--help`、A+ C 编译器探测 + 交互确认的发行版包自动安装
+  （`--install-compiler`/`--no-install-compiler`）、仅本次生效的 `--mirror cn`、
+  `--release`，并直接复用已有 `CC`/虚拟环境；提交 `rust-toolchain.toml`/`Cargo.lock`；
+  不默认内置 Zig/Pixi/Nix 下载器（可选 Dev Container 文档作为零主机改动路线）。发布二进制
+  用户无需 Rust/C 编译器或 bootstrap；`polyorch init`/`doctor` 仍是产品命令。当前旧线的
+  `./bootstrap.sh` 仅治理/pixi，不带到新线。
 
 ## 仓库结构
 
@@ -61,7 +68,7 @@ Rust workspace CLI（`polyorch`），在同一仓库的长期分支（工作名 
 docs/                                 文档枢纽 —— 从 docs/README.md 开始
   README.md                           文档索引与阅读路径
   whitepaper.md                       冻结的 v1.0 记录（历史快照，非工作权威）
-  architecture.md                     目标设计基线（D56-D62，含示意图）
+  architecture.md                     目标设计基线（D56-D65，含示意图）
   tutorials.md                        目标工作流教程（尚未可执行）
   derived/                            工作用产品面：adapters、cli、environment、naming、competitive-analysis、outline
   modules/                            目标内部参考：契约、工作流、错误、测试、surface 清单、第三方扩展面

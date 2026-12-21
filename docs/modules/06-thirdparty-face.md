@@ -1,7 +1,7 @@
 # External Plugins and Third-Party Face
 
 > Part of the [module reference](./00-overview.md). Target design for external
-> adapter/provider plugins and third-party extension protocol (D56-D64); not implemented
+> adapter/provider plugins and third-party extension protocol (D56-D65); not implemented
 > yet. Old-line CMake third-party dependency face (D50) retired with old CMake line.
 
 ## Plugin Configuration, Pinning, and Trust (D64 #12)

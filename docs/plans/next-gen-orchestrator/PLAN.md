@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Tracked implementation plan for the replacement line; proposal, not started |
-| Date | 2026-12-18 (D62 revision 2026-12-21) |
-| Decision basis | D56 (ten adjudications), D57 (ecosystem integration model), D58 (script/runtime policy), D60 (expert-panel review adjudications), D61 (remaining open-item adjudications), D62 (second-round adjudications) |
+| Date | 2026-12-18 (D65 revision 2026-12-21) |
+| Decision basis | D56 (ten adjudications), D57 (ecosystem integration model), D58 (script/runtime policy), D60 (expert-panel review adjudications), D61 (remaining open-item adjudications), D62 (second-round adjudications), D64 (third-round expert-panel adjudications), D65 (contributor bootstrap/onboarding) |
 | Companion docs | [ARCHITECTURE.md](./ARCHITECTURE.md), [DESIGN.md](./DESIGN.md), [WHITEPAPER.md](./WHITEPAPER.md) |
 
 ## 1. Goal and Boundary
@@ -96,12 +96,18 @@ the single core script stack; native build tools/packagers remain environment-pr
 | 12 | External plugins and JSON-RPC protocol | A | `[plugins.<id>]` table (kind/command/clean env/secrets allowlist), explicit no-PATH/no-download, lock/provenance identity+digest verification, trust=code execution (no host sandbox), plugin metadata untrusted/core recomputes; full four-face method/notification/error/cancel/lifecycle/version/limits spec; four-face fake fixtures + negative tests required for freeze gate |
 | 13 | Phase sequencing, scope, measurement, governance | A | Phase 0 split 0a decisions/basis -> 0b freeze gate; Phase 1 split 1a core slice -> 1b release/adoption; add init/doctor/log controls/dependents query/cache-key descriptor; fresh-CI pinned setup-pixi docs; unconditional old-glibc pinned-image smoke; Phase 2 split 2a-1 protocol -> 2a-2 providers/store/parallel/attestations/SARIF+JUnit exporters, MCP then TUI then IDE; Phase 3 opt-in export/metrics definitions + benchmark protocol; docs single-source + CONTRIBUTING/SECURITY/DCO/license transition/credential backup |
 
+### 2.5 Contributor bootstrap and onboarding (D65, user-directed, 2026-12-21)
 
+| # | Decision | Ruling | Consequence |
+|---|---|---|---|
+| B1 | Single repository bootstrap and flags | A+ single root `bootstrap.sh` for v1 Linux x64 (no `.bat`/`.ps1` until Windows CI in Phase 2c); `-h`/`--help` side-effect-free exit 0; unknown arg exit 2; failure exit 1; flags `--mirror cn`, `--release`, `--install-compiler`, `--no-install-compiler` | Users of released binaries need no Rust/C compiler; `polyorch init`/`doctor` stay product commands; old-line governance `bootstrap.sh` not carried |
+| B2 | Compiler, Rust, mirrors, isolation | A+ system compiler: probe `CC`/`cc`/`gcc`/`clang` with compile+link test; missing -> per-distro package-manager command, interactive prompt default Y via root/sudo, non-interactive only with `--install-compiler` (default no mutation), `--no-install-compiler` forbids writes; no system upgrade/rc/Cargo-config writes; reuse existing virtual env/`CC`; no built-in Zig/Pixi/Nix; Dev Container optional docs. Commit `rust-toolchain.toml`, `Cargo.lock`, MSRV; pinned rustup-init version+SHA-256; `--mirror cn` invocation-scoped (TUNA rustup + RsProxy sparse crates), never writes user/repo Cargo or shell config | vcpkg-style thin bootstrap with consent-based auto-install; repo dev tooling separate from `--frozen`/D62-S5 no-implicit-download runtime rules; optional Dev Container is zero-host-change path |
 
 ## 3. Delivery Dependency Graph
 
 ```text
-Phase 0a: branch/license/workspace/QuickJS vendor + open-field decisions + docs cleanup
+Phase 0a: branch/license/workspace/QuickJS vendor + bootstrap.sh/rust-toolchain/Cargo.lock
+          + open-field decisions + docs cleanup
     |
     v
 Phase 0b: schema/diagnostic/CLI/protocol freeze gate (golden + example + fixtures)
@@ -110,7 +116,7 @@ Phase 0b: schema/diagnostic/CLI/protocol freeze gate (golden + example + fixture
     |        |
     |        v
     |   Phase 1b: init/doctor/logs/dependents + release/wrapper/notices + old-glibc smoke
-    |              + benchmark baseline + fresh-CI docs + migration guide + docs cleanup
+    |              + benchmark baseline + fresh-CI/bootstrap onboarding docs + migration guide + docs cleanup
     |        |
     |        v
     |   v0.1.0 release
@@ -133,6 +139,7 @@ Phase 0b: schema/diagnostic/CLI/protocol freeze gate (golden + example + fixture
 
 **Phase 0a — basis and decisions (no placeholder freeze):**
 - Apply R1 topology: create long-lived branch (working name `next`) from governance baseline; keep history/governance; remove old product tree on the new branch; add Rust workspace + dual license `LICENSE-APACHE`/`LICENSE-MIT`; old line maintenance-only; document v0.1.0 cutover/archive/manual migration policy.
+- Add contributor bootstrap files and contract per D65: root `bootstrap.sh` (v1 Linux x64; `-h`/`--help` side-effect-free; `--mirror cn`, `--release`, `--install-compiler`, `--no-install-compiler`; A+ compiler probe/consent install; no system upgrade/rc/global Cargo-config writes; honors existing `CC`/virtual env), commit `rust-toolchain.toml` (exact stable pin + rustfmt/clippy/minimal, concrete version chosen here), committed `Cargo.lock`, workspace `rust-version` MSRV; pin `rustup-init` version + SHA-256; clean-container first-run/rerun smoke; old governance `bootstrap.sh` not carried as product bootstrap.
 - Vendor official Bellard QuickJS `2026-06-04` snapshot with digest, license, patch series, static C build lane and fuzz/ASan/UBSan plan (D64 #6).
 - Close the remaining field/contract spellings from D64: schema files and version table (D64 #11), diagnostics registry initial codes + `help`, CLI selector/flag grammar, plugin protocol error-code table/version format (D64 #12), link/copy rules and JS host API (D64 #7/#8), platform prerequisite schema spelling/parser, lock per-platform schema and local-state shape (D64 #1), limits defaults (60 s wall, 256 MiB heap, 1 MiB C stack, 16 MiB log/event buffer — exact schema spellings confirmed), release-guard command/flags (D64 #10), benchmark protocol.
 - Prepare a v1-valid representative fixture/config/tutorial examples and schema drafts; clean documented contradictions (old architecture authority, diagnostics filenames, `why`/`explain`, `plan build`, `release_check`, tutorial `web`/v1-invalid adapters, `naming.md` historical markers).
@@ -143,7 +150,7 @@ Phase 0b: schema/diagnostic/CLI/protocol freeze gate (golden + example + fixture
 - Freeze CLI/diagnostic/protocol contract tables; afterwards changes follow the additive/schema-version rules, no silent breaking edits.
 
 Acceptance 0a/0b:
-- Workspace builds/tests on Linux x64 with `cargo test` including vendored QuickJS build (no external Python/Node/Lua runtime needed); dual license files present; branch/cutover/maintenance policy recorded; no old CMake compatibility API in new crates.
+- Workspace builds/tests on Linux x64 with `cargo test` including vendored QuickJS build (no external Python/Node/Lua runtime needed); `./bootstrap.sh -h` side-effect-free and `./bootstrap.sh` clean-container build path works per D65; `rust-toolchain.toml`/`Cargo.lock` committed; dual license files present; branch/cutover/maintenance policy recorded; no old CMake compatibility API in new crates.
 - All D64-decided field/contract tables written in DESIGN; schemas pass validation/golden tests; example config validates; diagnostic registry lint/coverage skeleton passes; four-face fake fixtures skeleton exists.
 - Governance gates pass after doc/code changes. No Phase-1 UI work starts before 0b freeze; Phase 0a/0b are explicit checkpoints.
 
@@ -168,7 +175,7 @@ Goal: one real multi-language fixture runs end-to-end (query -> plan -> build/te
 - Release pipeline: GitHub Releases Linux x64 archive + `.sha256` (integrity only), `.polyorch-version`, wrapper parsing `--locked/--frozen`/dev override before download, private cache permissions/secure extraction/re-verify checksum, MIT OR Apache-2.0 files + `THIRD_PARTY_NOTICES` (QuickJS MIT copyright/license).
 - Unconditional old-glibc smoke using pinned container image digest/toolchain, measured glibc/libstdc++ baseline recorded in release metadata; no glibc bundling.
 - Benchmark protocol executed for 100/1,000/10,000 synthetic targets (record hardware/OS/runner, cold/warm, >=5 repeats, median/min/max/memory peak, checksummed baseline artifact; numeric SLO/regression threshold set only after baseline in a separate ruling).
-- Fresh-CI onboarding docs pinned to official setup-pixi action/version + CMake/Cargo prerequisites (explicit bootstrap; v1 managed store remains Phase 2 per D62/S5); migration guide/old-line maintenance window/cutover policy; docs single-source cleanup (D64 #13).
+- Fresh-CI onboarding docs pinned to official setup-pixi action/version + CMake/Cargo prerequisites (explicit bootstrap; v1 managed store remains Phase 2 per D62/S5); contributor onboarding docs (D65 bootstrap flags/help/exit codes, package-manager matrix in clean containers, `--mirror cn` non-persistence/persistence snippet, optional zero-host-change Dev Container docs, no-Zig/Pixi/Nix default statement); migration guide/old-line maintenance window/cutover policy; docs single-source cleanup (D64 #13/D65).
 
 Acceptance v0.1.0: all 1a/1b items above green; fixture demonstrates explicit bindings/typed refs/platforms, graph/plan/doctor/dependents single JSON, build/test CMake+Cargo, copy/link, embedded QuickJS JS task via host API with generated `.d.ts`, lock generated, `env install --locked`, `--frozen` pass/planted failures, NDJSON event order/exit codes, dry-run no execution/read-only probe, redaction/release guard, provenance digests, schema/diagnostic gates, wrapper/release smoke on Linux x64 without Rust/Python for core commands, unconditional old-glibc smoke, benchmark baseline recorded, `init`/`doctor`/docs valid, no external interpreter bundled, `--jobs` >1 rejected until Phase 2, governance gates green.
 
@@ -225,14 +232,17 @@ Each candidate requires evidence from opt-in exported events/provenance (no sile
 - Managed tool store exact catalog entries/update automation/cache path per OS (Phase 2a-2 policy R2 resolved; implementation there).
 - QuickJS exact snapshot digest/patch series maintenance process (version 2026-06-04 chosen D64 #6; security response/update owner ownership documented in 0a/1a); upstream advisory watch procedure.
 - Cross-platform CI runner ownership/cost for 2c; old-glibc baseline container digest/measured baseline (1b).
+- D65 bootstrap implementation details: exact pinned `rustup-init` version + SHA-256 and update/owner procedure; exact per-distro package-manager command/package set and clean-container validation matrix; mirror preset endpoint maintenance (TUNA/RsProxy checked 2026-12-21); optional Dev Container docs/acceptance; future zero-sudo private Zig compiler only on explicit demand + new ruling.
 - Phase 3 items remain evidence-gated with defined measurement formulas but thresholds/implementation require new ruling (cache/affected/remote/WASM/offline mirrors/Bundle+CAS/SBOM/Starlark/Bazel evaluation).
 - Historical current-line open items (T-H7 legacy knob removal, python face beta, Rust deferred register, O2/O5 whitepaper claim cleanup) remain on old line; O4 closed in history archive.
 - Resolved by D64 (closed): lock portability/multi-platform/QuickJS placeholder; frozen/hermetic/probe purity; artifact handoff/provider composition; config schema closure/matrix/metadata/native/process fields; v1 adapter/provider contracts + capability fields; QuickJS source/version/security/notices; JS host API/module/determinism/limits; fs/archive security; scheduler/jobserver/determinism/output conflicts/timeouts/cancel/exit matrix/workspace lock/backpressure; provenance/artifact digest/redaction/release guard; CLI/schema/diagnostics/version table; plugin config/trust/JSON-RPC protocol; phase split/init/doctor/dependents/cache-key readiness/measurement/governance.
+- Resolved by D65 (closed): contributor/end-user bootstrap split; single root `bootstrap.sh` for v1 Linux x64; `-h`/flags/exit codes; A+ system compiler detection/prompt/install/noninteractive flag/no-mutation flag; existing virtual env reuse; no default Zig/Pixi/Nix; optional Dev Container; pinned rustup-init/toolchain/Cargo.lock/MSRV; opt-in invocation-scoped China mirror; bootstrap separate from runtime `--frozen`.
 
 ## 10. Definition of Done (Phase 1 / v0.1.0)
 
 - [ ] Phase 0a/0b gates passed: branch topology/cutover/migration policy, dual license, workspace skeleton + vendored QuickJS 2026-06-04 build lane/security plan, frozen schemas/diagnostic registry with lint/golden/example validation/four-face fixture skeleton, benchmark protocol, docs contradiction cleanup.
 - [ ] `cargo fmt --check`, `cargo clippy`, `cargo test` green on Linux x64; cgroup/openat2 fallback tests where applicable; ASan/UBSan/fuzz lane for QuickJS.
+- [ ] Contributor bootstrap: root `bootstrap.sh -h`/`--help` side-effect-free exit 0, unknown arg exit 2; clean Linux x64 container first-run builds via A+ system compiler (interactive/`--install-compiler`), non-interactive default/`--no-install-compiler` never mutate system; existing `CC`/virtual env skips install; broken compiler compile+link probe fails distinctly; no system upgrade/rc/global Cargo-config writes; pinned rustup-init SHA-256 verified; `rust-toolchain.toml`/`Cargo.lock`/MSRV in place; `--mirror cn` invocation-scoped without user/repo config writes; `--release` builds; rerun idempotent; old-line governance bootstrap absent on `next`.
 - [ ] JSON Schema files (config/lock/query/events/diagnostics + registry/provenance) and golden snapshots committed; four-version contract table verified; unknown-field/enum tolerance and config strict-unknown tests; `polyorch schema --json` exports all.
 - [ ] Fixture builds/tests through CMake/Cargo, built-in copy/link, embedded QuickJS JS task via `polyorch.fs` + `.d.ts`, Pixi env with typed bindings, canonical platforms, typed needs + artifact handoff/provider contribution; operation registry parity across TOML/leaf CLI/JS host; runner limits/determinism/module confinement/cancellation; no shell/std/os/bytecode/external interpreter.
 - [ ] Lock (portable per-platform, JCS, concrete QuickJS, no output digests, informational versions excluded), `env install --locked`, `--locked`/`--frozen` negative tests (drift, non-hermetic, missing tool/env, system substitution, dev override); host A lock validates on host B different path; patch version no churn; QuickJS mismatch rejected.
@@ -240,7 +250,7 @@ Each candidate requires evidence from opt-in exported events/provenance (no sile
 - [ ] Task/fs/script security: copy/link fd-relative confinement/race/symlink/hardlink/special/multi-link/atomic-dir failures; glob/metadata rules; malicious archive adversarial extraction tests for tool store/wrapper; JS host writes only declared outputs; secrets precedence/pass_env missing/streaming chunk-boundary redaction + documented encoded/binary/artifact limits; release guard git porcelain-v2 dirty/untracked/submodule/ignored/dev-override/start-end/output-exclusion matrix; core recomputes adapter-provided digests; provenance schema/canonical tree golden.
 - [ ] Scheduler/lifecycle: v1 sequential; timeout/cancel TERM→KILL, process group+subreaper (+optional cgroup) orphan cleanup; workspace single-writer lock/leaf fs lock/read-only queries; per-run private dirs/log perms/retention; bounded stdout backpressure preserving lifecycle events; `--jobs`>1 rejected until Phase 2; Phase 2 jobserver/bounded adapter tests planned in contract fixtures.
 - [ ] Adapter/provider contracts: CMake out-of-tree/native selector/File API lifecycle/readonly vs configure; Cargo package/profile/features/offline flags/JSON messages; process manifest schema reuse; Pixi manifest/lockfile/environment binding + mode mapping; contribution protocol conflict diagnostics; capability card tests.
-- [ ] `init` (v1-only template), `doctor` checks/fix hints, `dependents` query, `--verbose`/log paths, cache-key descriptor fields, fresh-CI setup-pixi/docs prerequisites; no v1-invalid examples in docs/tutorials.
+- [ ] `init` (v1-only template), `doctor` checks/fix hints, `dependents` query, `--verbose`/log paths, cache-key descriptor fields, fresh-CI setup-pixi/docs prerequisites, contributor bootstrap/CONTRIBUTING/mirror/Dev Container docs; no v1-invalid examples in docs/tutorials.
 - [ ] Release archive + `.sha256` + exact `.polyorch-version` + wrapper pre-CLI mode/dev-override handling, private cache/secure extraction/re-verify checksum/offline; MIT OR Apache-2.0 + `THIRD_PARTY_NOTICES` (QuickJS MIT); integrity-only wording; release metadata measured Linux compatibility baseline; unconditional old-glibc pinned-image smoke passes.
 - [ ] Benchmark protocol run for 100/1k/10k targets with hardware/runner/cold-warm/repeats/statistics/baseline artifact; no invented numeric SLO before baseline.
 - [ ] Docs single-source cleanup + CONTRIBUTING/SECURITY/DCO-license transition/credential backup; governance gates (`bash scripts/check.sh --strict`) green; old CMake compatibility absent.
@@ -252,5 +262,6 @@ cache/Bundle/client patterns, Linux binary compatibility and structured prerequi
 dependency authority, toolchain/lockfile patterns, managed-tool/release-channel patterns,
 diagnostics/schema evolution, parallel/output practices) are cited with primary-source
 URLs and the 2026-12-18 / 2026-12-21 check dates in [DESIGN.md](./DESIGN.md) §11 and the
-whitepaper adjudication record. Unimplemented ecosystem-specific adapter behavior remains
-TBD until each phase verifies primary sources (C2).
+whitepaper adjudication record (including vcpkg/uv/cc-rs/rustup/mirror/virtual-env sources
+for D65). Unimplemented ecosystem-specific adapter behavior remains TBD until each phase
+verifies primary sources (C2).

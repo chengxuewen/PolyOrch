@@ -1,6 +1,6 @@
 # PolyOrch Modules — Overview
 
-> Internals reference for the next-generation replacement (D56-D64). Read
+> Internals reference for the next-generation replacement (D56-D65). Read
 > [`../architecture.md`](../architecture.md) first. These documents describe target
 > contracts; implementation has not started. The old CMake helper surface on this branch is
 > maintenance-only (D61/R1) and its historical function reference lives in git history/old
@@ -18,6 +18,10 @@ and process adapters.
 
 ```text
 Cargo.toml                       # workspace; license = "MIT OR Apache-2.0"
+Cargo.lock                       # committed workspace dependency lock (D65)
+rust-toolchain.toml              # pinned Rust toolchain + rustfmt/clippy (D65)
+bootstrap.sh                     # sole contributor bootstrap; v1 Linux x64 (D65)
+CONTRIBUTING.md                  # contributor onboarding (Phase 1b; D65)
 LICENSE-APACHE / LICENSE-MIT
 THIRD_PARTY_NOTICES              # incl. vendored QuickJS MIT notices
 vendor/quickjs/                  # official Bellard QuickJS 2026-06-04 snapshot + patches
@@ -63,14 +67,14 @@ not in the portable committed lock (D64 #1).
 | Script runtime | Pinned QuickJS runner subprocess, limits/determinism/workspace-only modules, `polyorch.fs`/task context/logging/errors, generated `.d.ts`, fuzz/ASan/update/notices policy |
 | Extension faces | BuildAdapter/EnvProvider/DepProvider/ExecProvider with capability cards, provider contribution protocol, artifact handoff; first-party Rust traits; Phase 2a-1 external four-face JSON-RPC 2.0/stdio spec + fixtures; `[plugins.<id>]` explicit config/pinning/trust |
 | Lock/platform/provenance | Portable per-platform resolution lock (JCS, logical tool identity, concrete QuickJS, no output digests/host paths), locked/frozen honest tiers/readonly probes, structured platform prerequisites/Linux checks, core-computed canonical tree SHA-256 provenance/artifacts, streaming literal redaction, exact release guard |
-| Interface/contracts | Unified selectors/commands/flags (incl init/doctor/dependents/clean/fs), four versioned contracts/schema files, query single JSON always, execution NDJSON ending runFinished, diagnostics registry/help/CI gate, 0–3 exit/status matrix, release wrapper/notices/benchmark protocol, docs/governance |
+| Interface/contracts | Unified selectors/commands/flags (incl init/doctor/dependents/clean/fs), four versioned contracts/schema files, query single JSON always, execution NDJSON ending runFinished, diagnostics registry/help/CI gate, 0–3 exit/status matrix, release wrapper/notices/benchmark protocol, contributor bootstrap contract, docs/governance |
 
 ## Modules
 
 | Module | Covers |
 |---|---|
 | [`01-contract.md`](./01-contract.md) | Authority, closed config schema, tasks/operations/JS runtime, adapter/provider/plugin contracts, platform/Linux, lock/provenance/schema contracts |
-| [`02-dependency-workflow.md`](./02-dependency-workflow.md) | How a project depends on PolyOrch (release/wrapper/dev override), fresh-CI prerequisites, branch/cutover, phases |
+| [`02-dependency-workflow.md`](./02-dependency-workflow.md) | How a project depends on PolyOrch (release/wrapper/dev override), fresh-CI prerequisites, contributor bootstrap, branch/cutover, phases |
 | [`03-error-model.md`](./03-error-model.md) | Exit/status matrix, diagnostics registry/object/help, failure policy |
 | [`04-testing-strategy.md`](./04-testing-strategy.md) | Planned Phase 0b gate + unit/contract/integration/negative/golden/release/plugin/protocol tests and C0 discipline |
 | [`05-surface-inventory.md`](./05-surface-inventory.md) | Target CLI/query/event/diagnostic/schema/JS host/plugin surface (planned, not shipped) |

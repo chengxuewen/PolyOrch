@@ -1,6 +1,6 @@
 # Project Outline
 
-> **Authoritative for goals, non-goals, and roadmap summary.** Based on D56-D64; tracked
+> **Authoritative for goals, non-goals, and roadmap summary.** Based on D56-D65; tracked
 > implementation plan is [`../plans/next-gen-orchestrator/PLAN.md`](../plans/next-gen-orchestrator/PLAN.md).
 > Implementation has not started; roadmaps are not claims of shipped behavior. The frozen
 > v1.0 record's goals/milestones are historical.
@@ -61,15 +61,16 @@
 | Lock / platform / provenance | Portable per-platform resolution lock (JCS, logical tool identity, concrete QuickJS, host observations local-state/provenance), locked/frozen honest tiers/readonly probes, structured prerequisites/Linux checks, core-computed canonical tree SHA-256 provenance/artifacts, streaming literal redaction, exact release guard |
 | External plugins | `[plugins.<id>]` explicit command/clean env/secrets, lock/local digest pinning, trust=project code/core revalidates metadata; four-face JSON-RPC 2.0/stdio spec + four-face fake fixtures/negative tests before exposure |
 | Governance contract | Four versioned contracts/schema files + diagnostics registry/help/CI gate; strict config vs additive machine tolerance; docs single-source cleanup, CONTRIBUTING/SECURITY/DCO/license transition/credential backup |
+| Contributor bootstrap | Repo-root `bootstrap.sh` (v1 Linux x64, planned): `-h`/`--help`, A+ system compiler probe/consent auto-install or `--install-compiler`, `--no-install-compiler`, invocation-scoped `--mirror cn`, existing `CC`/virtual-env reuse; committed `rust-toolchain.toml`/`Cargo.lock`; no default Zig/Pixi/Nix; Dev Container optional; separate from `polyorch init`/`doctor` and runtime `--frozen` (D65) |
 
 ## Roadmap Summary (Tracked in PLAN)
 
 | Phase | Scope | Status |
 |---|---|---|
-| Phase 0a | Branch topology/dual license/Rust skeleton + vendored QuickJS 2026-06-04; resolve D64 field/spelling/default/registry/table decisions; v1-valid fixture/examples/schema drafts; docs contradiction cleanup; benchmark protocol/CI skeleton | Not started |
+| Phase 0a | Branch topology/dual license/Rust skeleton + bootstrap.sh/rust-toolchain.toml/Cargo.lock (D65) + vendored QuickJS 2026-06-04; resolve D64 field/spelling/default/registry/table decisions; v1-valid fixture/examples/schema drafts; docs contradiction cleanup; benchmark protocol/CI skeleton | Not started |
 | Phase 0b | Freeze gate: schemas/registry/CLI/event/query/provenance/protocol skeleton after lint/golden/example validation/four-face fixture skeletons | Not started |
 | Phase 1a | Core vertical slice: config/graph/needs/artifact handoff/platform sets; CMake/Cargo/process + capability cards; Pixi/system; portable lock/locked/frozen/probe purity; copy/link + JS host API/QuickJS/limits/determinism/d.ts; CLI/query/events/diagnostics/exit incl init/doctor/dependents/verbose/leaf fs; provenance/digests/redaction/release guard; scheduler timeout/cancel/workspace lock/run dirs/backpressure; cache-key descriptor; tests/fixture | Not started |
-| Phase 1b | Release pipeline/wrapper/checksums/notices; unconditional old-glibc pinned-image smoke; benchmark baseline 100/1k/10k protocol; v1-valid tutorials; fresh-CI pinned setup-pixi docs; migration guide/cutover; docs/governance cleanup; v0.1.0 | Not started |
+| Phase 1b | Release pipeline/wrapper/checksums/notices; unconditional old-glibc pinned-image smoke; benchmark baseline 100/1k/10k protocol; v1-valid tutorials; fresh-CI pinned setup-pixi docs + contributor bootstrap/mirror/Dev Container docs + clean-container compiler matrix; migration guide/cutover; docs/governance cleanup; v0.1.0 | Not started |
 | Phase 2a-1 | Normative four-face JSON-RPC/stdio spec + fake external plugin fixtures/negative tests; plugin config/pinning/trust; close protocol open item | Not started |
 | Phase 2a-2 | vcpkg/Conan; Docker/Podman; narrow managed store pixi/optional uv; parallel `--jobs` jobserver/bounded adapter/exclusive/resource locks; Immutable Releases + Artifact Attestations + first demanded channel; conda provider; optional Xrepo; additive SARIF/JUnit exporters; MCP server adapter after contract stability | Not started |
 | Phase 2b | Adapters by real fixture order Python(PEP 517/uv) -> Node/pnpm -> dotnet/NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2; LuaRocks real rockspec; Xrepo real demand; TUI thin prototype after contract stability | Not started |
@@ -91,7 +92,7 @@
 | [Competitive Analysis](./competitive-analysis.md) | Positioning and comparison summary (sourced, conservative) |
 | [Next-Generation Design](../plans/next-gen-orchestrator/DESIGN.md) | Detailed contracts, schemas, protocol, CLI, tests, release, C2 evidence |
 | [Next-Generation Plan](../plans/next-gen-orchestrator/PLAN.md) | Tracked phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3, acceptance, open items |
-| [Next-Generation Whitepaper](../plans/next-gen-orchestrator/WHITEPAPER.md) | History, rationale, D56-D64 adjudication records |
+| [Next-Generation Whitepaper](../plans/next-gen-orchestrator/WHITEPAPER.md) | History, rationale, D56-D65 adjudication records |
 
 ## Related Docs
 

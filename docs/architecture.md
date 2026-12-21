@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Status | Target architecture baseline for the next-generation replacement (D56-D64); **not implemented yet** |
+| Status | Target architecture baseline for the next-generation replacement (D56-D65); **not implemented yet** |
 | Date | 2026-12-21 |
-| Decision basis | [`../.agents/memorys/decisions.md`](../.agents/memorys/decisions.md) D56-D64; [next-generation whitepaper](./plans/next-gen-orchestrator/WHITEPAPER.md) |
+| Decision basis | [`../.agents/memorys/decisions.md`](../.agents/memorys/decisions.md) D56-D65; [next-generation whitepaper](./plans/next-gen-orchestrator/WHITEPAPER.md) |
 | Detailed contracts | [DESIGN.md](./plans/next-gen-orchestrator/DESIGN.md), [PLAN.md](./plans/next-gen-orchestrator/PLAN.md), [ARCHITECTURE.md](./plans/next-gen-orchestrator/ARCHITECTURE.md) |
 
 > **Authority and current line.** Authority is federated (C2): `docs/derived/` describes the
@@ -39,7 +39,7 @@ by earlier generations:
    It does not create a second dependency lock, archive format, compiler, or container
    runtime.
 
-Additional approved principles (D56-D64): static parseable configuration first;
+Additional approved principles (D56-D65): static parseable configuration first;
 machine-readable output first; four orthogonal extension faces with one explicit external
 JSON-RPC protocol; one Rust implementation per built-in operation exposed uniformly to
 TOML/CLI/JS; explicit typed cross-target edges and artifact handoff; embedded self-contained
@@ -469,7 +469,8 @@ resolved declared platform slices stored from day one; unsupported valid slice S
 
 ## 9. Delivery Phases and Boundary
 
-- **Phase 0a:** branch topology/dual license/Rust workspace skeleton + vendored QuickJS
+- **Phase 0a:** branch topology/dual license/Rust workspace skeleton + single contributor
+  `bootstrap.sh`/`rust-toolchain.toml`/`Cargo.lock` per D65 + vendored QuickJS
   2026-06-04 build lane; resolve D64 field/spelling/default/registry/protocol table
   decisions; v1-valid fixture/examples/schema drafts; docs contradiction cleanup;
   benchmark protocol skeleton; CI skeleton.
@@ -485,8 +486,10 @@ resolved declared platform slices stored from day one; unsupported valid slice S
 - **Phase 1b (v0.1.0 completion):** release pipeline/wrapper/checksums/notices;
   unconditional old-glibc pinned-image smoke; benchmark baseline 100/1k/10k with fixed
   protocol (hardware/cold-warm/repeats/statistics/artifact; thresholds later ruling);
-  tutorials/examples v1-valid; fresh-CI pinned setup-pixi docs; migration guide/old-line
-  cutover policy; docs/governance cleanup.
+  tutorials/examples v1-valid; fresh-CI pinned setup-pixi docs; contributor onboarding/
+  bootstrap docs (flags/help/exit codes, clean-container compiler matrix, mirror
+  persistence, optional Dev Container); migration guide/old-line cutover policy;
+  docs/governance cleanup.
 - **Phase 2a-1:** normative four-face JSON-RPC protocol/fix/negative fixtures; plugin
   config/pinning/trust; close protocol open item.
 - **Phase 2a-2:** vcpkg/Conan; Docker/Podman; narrow managed store pixi/optional uv;
@@ -508,9 +511,16 @@ resolved declared platform slices stored from day one; unsupported valid slice S
 ## Superseded From The Whitepaper
 
 - **Delivery form:** the frozen v1.0 record's Lua/Xmake-addon model was replaced by D16's
-  CMake helper surface; D56-D64 define the next-generation Rust CLI/TOML target as a
+  CMake helper surface; D56-D65 define the next-generation Rust CLI/TOML target as a
   direct replacement on branch `next` (no compatibility layer). Old CMake helper surface
   remains on old line maintenance-only.
+- **Contributor onboarding:** D65 makes the new-line repo-root `bootstrap.sh` the sole
+  contributor entry for v1 Linux x64 (A+ system compiler probe/consent auto-install,
+  `-h`/`--help`, `--install-compiler`, `--no-install-compiler`, invocation-scoped
+  `--mirror cn`, existing `CC`/virtual-env reuse, `rust-toolchain.toml`/`Cargo.lock`;
+  no built-in Zig/Pixi/Nix; old governance `bootstrap.sh` not carried). Released-binary
+  users need no Rust/C compiler/bootstrap; `polyorch init`/`doctor` remain product
+  commands and repo bootstrap does not alter `--frozen`/D62-S5 runtime rules.
 - **Engine role:** Xmake is no longer a PolyOrch engine; reference corpus/package source
   only. PolyOrch does not generate Xmake projects or replace native build engines.
 - **Script runtime:** D58's environment-provided external interpreter policy is superseded
@@ -525,7 +535,7 @@ resolved declared platform slices stored from day one; unsupported valid slice S
 
 - [`./plans/next-gen-orchestrator/DESIGN.md`](./plans/next-gen-orchestrator/DESIGN.md) — detailed schemas, contracts, protocol, CLI, tests, release design, C2 evidence notes
 - [`./plans/next-gen-orchestrator/PLAN.md`](./plans/next-gen-orchestrator/PLAN.md) — phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3, acceptance, risks, open items
-- [`./plans/next-gen-orchestrator/WHITEPAPER.md`](./plans/next-gen-orchestrator/WHITEPAPER.md) — history, rationale, D56-D64 adjudications
+- [`./plans/next-gen-orchestrator/WHITEPAPER.md`](./plans/next-gen-orchestrator/WHITEPAPER.md) — history, rationale, D56-D65 adjudications
 - [`./README.md`](./README.md) — documentation hub and reading paths
 - [`./derived/adapters.md`](./derived/adapters.md), [`./derived/cli.md`](./derived/cli.md), [`./derived/environment.md`](./derived/environment.md), [`./derived/outline.md`](./derived/outline.md)
 - [`./modules/00-overview.md`](./modules/00-overview.md) — module reference
@@ -550,3 +560,4 @@ implementation-phase references are in
 - openat2 / cap-std / Python tarfile filters — https://man7.org/linux/man-pages/man2/openat2.2.html, https://docs.rs/cap-std/latest/cap_std/fs/index.html, https://docs.python.org/3/library/tarfile.html
 - GNU Make jobserver / Ninja jobserver / Linux cgroup v2 — https://www.gnu.org/software/make/manual/html_node/Job-Slots.html, https://ninja-build.org/manual.html, https://docs.kernel.org/admin-guide/cgroup-v2.html
 - SLSA Provenance v1 / in-toto / Nix NAR — https://slsa.dev/spec/v1.0/provenance, https://github.com/in-toto/attestation/blob/v1.0/spec/v1.0/statement.md, https://nix.dev/manual/nix/latest/protocols/nix-archive
+- Contributor bootstrap (D65) — vcpkg bootstrap script under https://github.com/microsoft/vcpkg/tree/master/scripts, uv CONTRIBUTING https://raw.githubusercontent.com/astral-sh/uv/main/CONTRIBUTING.md, cc-rs https://docs.rs/cc/latest/cc/, Rust/rustup docs https://doc.rust-lang.org/book/ch01-01-installation.html + https://rust-lang.github.io/rustup/overrides.html, mirrors https://mirrors.tuna.tsinghua.edu.cn/help/rustup/ + https://rsproxy.cn/, Dev Containers https://code.visualstudio.com/docs/devcontainers/containers (all checked 2026-12-21)

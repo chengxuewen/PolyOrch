@@ -14,7 +14,7 @@
 
 ## Scope
 
-PolyOrch's target product is the next-generation Rust CLI/TOML orchestrator (D56-D62; implementation
+PolyOrch's target product is the next-generation Rust CLI/TOML orchestrator (D56-D65; implementation
 starts on branch `next`, crates/workspace per `docs/plans/next-gen-orchestrator/PLAN.md`). The current
 branch still carries the old CMake helper surface under `cmake/`, `tests/`, `examples/`, which is
 maintenance-only (D61/R1). Governance lives under `.agents/` and `scripts/agents/`.
@@ -48,3 +48,14 @@ maintenance-only (D61/R1). Governance lives under `.agents/` and `scripts/agents
   command/clean env/secrets with lock/local digest verification and four-face JSON-RPC
   fixtures passing; phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 with no schema freeze before
   0a decisions and tests.
+- **Contributor bootstrap boundary (D65):** new-line repo-root `bootstrap.sh` is the sole
+  contributor entry for v1 Linux x64 (`-h`/`--help` side-effect-free exit 0; unknown arg
+  exit 2; failure exit 1); A+ compiler detection uses `CC` then `cc`/`gcc`/`clang` with
+  compile+link probe, reuses existing virtual env/`CC`, interactive prompt default Y for
+  distro package install, non-interactive only with `--install-compiler`, and
+  `--no-install-compiler` forbids writes; no system upgrade/shell rc/PATH/Cargo-config
+  writes/compiler overwrite/compiler `curl|sh`; `--mirror cn` invocation-scoped and never
+  writes user/repo Cargo or shell config; commit `rust-toolchain.toml`/`Cargo.lock`/MSRV
+  and pin rustup-init version+SHA-256; no default Zig/Pixi/Nix; released-binary users
+  need no Rust/C compiler; old-line governance `bootstrap.sh` not carried; repo bootstrap
+  remains separate from `polyorch init`/`doctor`, D62/S5, and runtime `--frozen`.

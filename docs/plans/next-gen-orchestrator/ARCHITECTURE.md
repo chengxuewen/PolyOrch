@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Target architecture for the replacement implementation; proposal, not implemented |
-| Date | 2026-12-18 (D62 revision 2026-12-21) |
-| Decision basis | D56, D57, D58, D60, D61, D62; adjudications recorded in [WHITEPAPER.md](./WHITEPAPER.md) |
+| Date | 2026-12-18 (D65 revision 2026-12-21) |
+| Decision basis | D56-D65; adjudications recorded in [WHITEPAPER.md](./WHITEPAPER.md) |
 | Companions | [PLAN.md](./PLAN.md) (delivery plan), [DESIGN.md](./DESIGN.md) (detailed contracts), [WHITEPAPER.md](./WHITEPAPER.md) (history and adjudication record) |
 
 > This document describes the next-generation replacement architecture. The root
@@ -128,7 +128,12 @@ artifact traceability; no rebuilding infrastructure before real scale.
   Phase 0 splits 0a decisions/basis -> 0b schema-freeze gate; Phase 1 splits 1a core slice
   -> 1b release/adoption; Phase 2 splits 2a-1 protocol/fixtures -> 2a-2 providers/store/
   parallel/attestations/exporters; Phase 3 triggers have documented opt-in metrics and
-  benchmark protocol.
+  benchmark protocol. Contributor onboarding on the new line is the single repo-root
+  `bootstrap.sh` (v1 Linux x64; `-h`/`--help`, A+ consent-based system compiler install
+  or `--install-compiler`, `--no-install-compiler`, invocation-scoped `--mirror cn`,
+  existing `CC`/virtual-env reuse; `rust-toolchain.toml`/`Cargo.lock`; no default
+  Zig/Pixi/Nix; old governance bootstrap not carried) (D65); this is repository dev
+  tooling, not a runtime feature or an exception to D62/S5 or `--frozen`.
 
 ### 2.2 Extension faces (four, orthogonal)
 
@@ -512,7 +517,7 @@ contract stability, TUI next, IDE thin adapter, Web deferred.
 
 ## 8. Related Documents
 
-- [WHITEPAPER.md](./WHITEPAPER.md): history, rationales, adjudication records D56-D62.
+- [WHITEPAPER.md](./WHITEPAPER.md): history, rationales, adjudication records D56-D65.
 - [DESIGN.md](./DESIGN.md): schemas, contracts, protocol, CLI, tests, release design, and
   C2 evidence notes.
 - [PLAN.md](./PLAN.md): phases, work breakdown, acceptance criteria, risks, open items.

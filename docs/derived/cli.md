@@ -1,9 +1,11 @@
 # CLI and Configuration
 
 > **Authoritative for the CLI/configuration product surface** of the next-generation
-> replacement (D56-D64). The Rust CLI is not implemented yet; Phase 1a/1b delivers the
+> replacement (D56-D65). The Rust CLI is not implemented yet; Phase 1a/1b delivers the
 > surface below for Linux x64 + Pixi. The frozen v1.0 record's CLI examples remain
 > historical; the old CMake helper surface on this branch is maintenance-only (D61/R1).
+> Repository/contributor bootstrap is the separate new-line `bootstrap.sh` (D65), not a
+> `polyorch` subcommand; released-binary users need no Rust/C compiler.
 
 ## Command Surface (Target v1)
 
@@ -92,7 +94,11 @@ Rules (D64 #1-#5/#12):
   `polyorch migrate` (future, never auto-edit); plugin table `[plugins.<id>]` (kind/
   command array/env/pass_env/secrets) validated by typed plugin schema.
 - `init` generates a v1-valid template; `doctor` checks Pixi/CMake/Cargo versions, lock,
-  platform, plugins, run/cache dir permissions and prints fix hints.
+  platform, plugins, run/cache dir permissions and prints fix hints. Neither installs a
+  Rust/C toolchain or performs repository bootstrap; that is `./bootstrap.sh` on the
+  PolyOrch repo itself (D65, v1 Linux x64, `-h`/`--help`, A+ system compiler
+  probe/consent auto-install, `--install-compiler`/`--no-install-compiler`,
+  invocation-scoped `--mirror cn`, existing `CC`/virtual-env reuse).
 
 Illustrative v1-valid example (future-phase providers/plugins marked separately):
 

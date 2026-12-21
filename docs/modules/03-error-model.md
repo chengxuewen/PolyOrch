@@ -1,7 +1,7 @@
 # Error Model
 
 > Part of the [module reference](./00-overview.md). Target error/diagnostic policy for the
-> next-generation implementation (D56-D64); not implemented yet.
+> next-generation implementation (D56-D65); not implemented yet.
 
 ## Exit and Status Matrix (D64 #9/#11)
 

@@ -24,7 +24,7 @@
   marked trigger phrases are the only exceptions (plus `README_zh.md`).
 - **Generated layer:** `.agents/` is the source; generated hubs and MCP/openCode layers are checked
   by `python3 scripts/agents/agents-cli.py check` (C7).
-- **Next-generation architecture (D56-D62) is binding on new work:** static `polyorch.toml` with
+- **Next-generation architecture (D56-D65) is binding on new work:** static `polyorch.toml` with
   explicit typed `needs` only (no auto cross-target manifest inference, no `[workspace] members`
   / singular `[target.*]` / untyped deps / target outputs / TOML conditions in v1); explicit
   `[env.*]` bindings and host-first tools (Phase 2 narrow managed store `pixi`/optional `uv` only;
@@ -44,7 +44,7 @@
 
 ## Scope boundary
 
-PolyOrch's target product is the next-generation Rust CLI/TOML orchestrator (D56-D62): implementation
+PolyOrch's target product is the next-generation Rust CLI/TOML orchestrator (D56-D65): implementation
 lives in a Rust workspace under `crates/` (plus `schemas/`, `tests/`, `tools/` per DESIGN §1) on the
 replacement branch `next`. The current branch still carries the old CMake helper surface under
 `cmake/`, `tests/`, `examples/`, which is maintenance-only (D61/R1) until the v0.1.0 cutover. Governance
@@ -62,3 +62,14 @@ contract for new crates.
   best-effort streaming literal secret redaction; exact git porcelain-v2 release guard;
   plugins only via `[plugins.<id>]` explicit command/clean env/secrets + lock/local digest
   verification + four-face JSON-RPC fixtures; phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3.
+- **D65 contributor bootstrap boundary:** new-line repo-root `bootstrap.sh` is the sole
+  contributor entry for v1 Linux x64 (`-h`/`--help` side-effect-free exit 0; unknown arg
+  exit 2; failure exit 1); A+ compiler probe uses `CC`/`cc`/`gcc`/`clang` with compile+link
+  check, reuses existing virtual env, interactive prompt default Y installs distro package,
+  non-interactive only with `--install-compiler`, `--no-install-compiler` forbids writes;
+  no system upgrade/rc/PATH/global Cargo-config writes/compiler overwrite/`curl|sh`
+  compiler; `--mirror cn` invocation-scoped only, never writes user/repo Cargo/shell
+  config; commit `rust-toolchain.toml`/`Cargo.lock`/MSRV + pinned rustup-init SHA-256;
+  no default Zig/Pixi/Nix; released-binary users need no Rust/C compiler; old governance
+  `bootstrap.sh` not carried; repo bootstrap is separate from `polyorch init`/`doctor`,
+  D62/S5, and runtime `--frozen`.

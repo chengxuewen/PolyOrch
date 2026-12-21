@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Implementation design for the replacement line; proposal, not implemented |
-| Date | 2026-12-18 (D62 revision 2026-12-21) |
-| Basis | D56-D62; [ARCHITECTURE.md](./ARCHITECTURE.md), [PLAN.md](./PLAN.md), [WHITEPAPER.md](./WHITEPAPER.md) |
+| Date | 2026-12-18 (D65 revision 2026-12-21) |
+| Basis | D56-D65; [ARCHITECTURE.md](./ARCHITECTURE.md), [PLAN.md](./PLAN.md), [WHITEPAPER.md](./WHITEPAPER.md) |
 
 This document defines the concrete contracts to implement. Normative keywords (MUST,
 SHOULD, MAY) describe requirements for the new implementation; nothing here is implemented
@@ -18,6 +18,10 @@ not carried as a compatibility layer. The proposed layout is:
 
 ```text
 Cargo.toml                       # workspace; license = "MIT OR Apache-2.0"
+Cargo.lock                       # committed workspace dependency lock (D65)
+rust-toolchain.toml              # pinned Rust toolchain + rustfmt/clippy (D65)
+bootstrap.sh                     # sole contributor bootstrap; v1 Linux x64 (D65)
+CONTRIBUTING.md                  # contributor/onboarding/mirror docs (Phase 1b; D65)
 LICENSE-APACHE / LICENSE-MIT
 THIRD_PARTY_NOTICES              # incl. vendored QuickJS MIT copyright/license
 vendor/quickjs/                  # pinned official QuickJS 2026-06-04 snapshot + patches + provenance
@@ -750,7 +754,7 @@ golden/unknown-tolerance/config-strict tests gate Phase 0b freeze.
   retention documented (e.g. keep last N runs) and future clean command; leaf fs shares
   lock; failures leave no half-visible outputs (atomic writes).
 
-## 8. Release, Wrapper, Versioning, QuickJS Maintenance (D64 #2/#6/#8/#10/#13)
+## 8. Release, Wrapper, Versioning, QuickJS Maintenance, Contributor Bootstrap (D64 #2/#6/#8/#10/#13; D65)
 
 - v1 release: GitHub Releases Linux x64 archive
   `polyorch-v0.1.0-x86_64-unknown-linux-gnu.tar.gz` + `.sha256` (integrity only, not
@@ -792,13 +796,50 @@ golden/unknown-tolerance/config-strict tests gate Phase 0b freeze.
   -> 2b one channel at a time on demand (Homebrew own tap, Scoop/winget, Pixi/conda-forge,
   apt/deb, cargo/npm/PyPI wrappers with documented owner/credentials/rollback); single
   maintainer no broad simultaneous launch; SBOM trigger-based later.
+- **Repository bootstrap and contributor onboarding (D65):** released-binary users need
+  no Rust, C compiler, Python/Node/Lua, or repository bootstrap; `polyorch init` generates
+  a project template and `polyorch doctor` checks project prerequisites, never repository
+  setup. On the new line the repository root `bootstrap.sh` is the sole contributor entry
+  for v1 Linux x64 (no `.bat`/`.ps1` until Windows CI in Phase 2c); the old-line
+  governance `bootstrap.sh` is not carried as product bootstrap. It checks Linux x64,
+  probes/install the C compiler, sets up rustup/toolchain, runs `cargo build --locked`,
+  and prints the binary path/next steps; reruns are idempotent. `-h`/`--help` prints
+  English usage without network/tool checks and exits 0; unknown arguments exit 2;
+  prerequisite/build failure exits 1. Flags: `--mirror cn`, `--release`,
+  `--install-compiler`, `--no-install-compiler`, `-h`/`--help`; help documents side
+  effects, env vars, and exit codes.
+- **Bootstrap compiler policy (A+, D65):** honor explicit `CC`, then `cc`/`gcc`/`clang`,
+  and verify a trivial compile+link probe (not just executable presence). Existing
+  virtual environments (Dev Container/Nix/Pixi/...) are detected through `CC`/PATH and
+  never trigger installation. Missing compiler: show exact OS package-manager command
+  (Debian/Ubuntu `build-essential`, Fedora/RHEL `gcc`, Arch `gcc`, Alpine `build-base`,
+  SUSE `gcc`), prompt `[Y/n]` default yes interactively, run via root/sudo, re-probe;
+  non-interactive defaults to no system mutation + hint + exit 1; explicit
+  `--install-compiler` allows unattended install; `--no-install-compiler` forbids all
+  system package writes. Only install the missing compiler package (no system upgrade,
+  no shell rc/PATH/Cargo-config writes, no overwrite existing compiler, no `curl|sh`
+  compiler download). Optional Dev Container docs are the zero-host-change route;
+  built-in Zig/Pixi/Nix/default compiler downloaders are rejected (Zig private compiler
+  only as a future explicit option + new ruling).
+- **Bootstrap Rust, lockfile, mirrors (D65):** commit `rust-toolchain.toml` (exact stable
+  pin + `rustfmt`/`clippy` + `minimal` profile; concrete version fixed in Phase 0a),
+  `Cargo.lock`, and workspace `rust-version` MSRV with CI MSRV job. `bootstrap.sh`
+  downloads a pinned `rustup-init` version + SHA-256 from `RUSTUP_UPDATE_ROOT` (official
+  or mirror), verifies before execution, runs `rustup-init -y --no-modify-path --profile
+  minimal --default-toolchain none`, then installs the `rust-toolchain.toml` toolchain;
+  no shell rc edits; helper env printed for later `cargo` use. `--mirror cn` is opt-in
+  and invocation-scoped (TUNA rustup + RsProxy sparse crates via temporary Cargo config),
+  never writes `~/.cargo/config.toml`/shell config; OS package mirrors remain system-owned;
+  no auto geo-detection/default mirror; default build debug (`--release` optional).
+  Bootstrap is repository dev tooling only: no change to `polyorch` runtime `--frozen`
+  or D62/S5 no-implicit-download/provider rules.
 - **Benchmark protocol (D64 #13):** harness skeleton Phase 0; baseline Phase 1b for
   100/1,000/10,000 synthetic targets measuring graph/plan time+memory; record hardware/
   OS/CI runner, cold/warm distinction, >=5 repeats, median/min/max/memory peak, checked-in
   baseline artifact; numeric SLO/regression threshold only after baseline via ruling; no
   daemon/cache/remote before measured triggers.
 
-## 9. Verification and Test Design (D64 #1-#13)
+## 9. Verification and Test Design (D64 #1-#13; D65)
 
 - **Phase 0b freeze gate:** schema lint/golden tests for all schema files; config unknown-key
   strict tests; unknown-field/event/enum tolerance tests; example workspace validates;
@@ -883,18 +924,31 @@ golden/unknown-tolerance/config-strict tests gate Phase 0b freeze.
   old-glibc pinned-image smoke unconditional; release metadata baseline recorded; notices
   present; checksum integrity-only wording; benchmark harness protocol/repeatable baseline
   run for 100/1k/10k (hardware/cold-warm/repeats/stats/baseline artifact).
+- **Bootstrap/onboarding tests (D65):** `-h`/`--help` exits 0 without network/tool
+  checks/writes; unknown argument exits 2; compile+link probe rejects missing/broken
+  compiler and header/linker failures; existing `CC` and virtual-env compiler skip
+  package install; interactive missing-compiler prompt default Y runs exact package
+  command and re-probes; non-interactive default does not mutate system and exits 1;
+  `--install-compiler` allows unattended run; `--no-install-compiler` forbids writes;
+  no system upgrade/shell rc/Cargo config mutation/compiler overwrite; pinned rustup-init
+  download verifies SHA-256 and rejects mismatch; toolchain from `rust-toolchain.toml`
+  installed, `cargo build --locked` succeeds, binary path printed, rerun idempotent;
+  `--mirror cn` affects only invocation and leaves user/repo Cargo config untouched;
+  clean-container package-manager matrix and no-compiler failure path; old-line
+  governance bootstrap not present on new branch.
 - **Benchmark/measurement:** benchmark harness graph/plan time/memory synthetic 100/1k/10k;
   export/metric formulas documented/validated from events+provenance (no silent
   telemetry).
 - **Negative-proof discipline:** each gate/test observed failing on planted violation
   before trusted (C0/C2).
 
-## 10. Phase Mapping and Deferred Items (D64 #13)
+## 10. Phase Mapping and Deferred Items (D64 #13; D65)
 
 - **Phase 0a:** branch topology/dual license/workspace skeleton + vendored QuickJS
-  2026-06-04 build lane; resolve all D64 field/spelling/default/registry/protocol table
-  decisions; v1-valid fixture/examples/schema drafts; docs contradiction cleanup; benchmark
-  protocol skeleton; CI skeleton.
+  2026-06-04 build lane; add `bootstrap.sh`, `rust-toolchain.toml`, committed `Cargo.lock`
+  and bootstrap contract/clean-container smoke per D65; resolve all D64 field/spelling/
+  default/registry/protocol table decisions; v1-valid fixture/examples/schema drafts;
+  docs contradiction cleanup; benchmark protocol skeleton; CI skeleton.
 - **Phase 0b:** freeze schemas/registry/CLI/event/query/provenance/protocol skeleton after
   lint/golden/example validation/four-face fake fixture skeletons pass; afterwards additive/
   version rules only.
@@ -906,7 +960,9 @@ golden/unknown-tolerance/config-strict tests gate Phase 0b freeze.
   cancel/workspace lock/run dirs/log backpressure; cache-key descriptor; tests/fixture.
 - **Phase 1b:** release pipeline/wrapper/checksums/notices; unconditional old-glibc pinned
   image smoke; benchmark baseline; tutorials/examples v1-valid; fresh-CI setup-pixi docs;
-  migration guide/old-line cutover policy; governance/docs cleanup; v0.1.0.
+  contributor onboarding docs (bootstrap flags, mirror persistence, optional Dev Container)
+  and full clean-container compiler package matrix; migration guide/old-line cutover
+  policy; governance/docs cleanup; v0.1.0.
 - **Phase 2a-1:** external protocol normative spec/freeze + four-face fake external
   fixtures + negative tests; plugin config/pinning/trust; close protocol open item.
 - **Phase 2a-2:** vcpkg/Conan; Docker/Podman; narrow managed store pixi/optional uv;
@@ -1038,6 +1094,29 @@ External claims used in this design, checked 2026-12-18 via live web research
   https://cmake.org/cmake/help/latest/manual/cmake-buildsystem.7.html and
   target_link_libraries https://cmake.org/cmake/help/latest/command/target_link_libraries.html.
 
+- D65 contributor bootstrap/onboarding evidence (checked 2026-12-21; vcpkg/uv/cc-rs/rust
+  docs read as full-page text or raw file; mirror and devcontainer pages full-page text;
+  Pixi issue row was search-snippet-only):
+  - vcpkg bootstrap and docs: https://raw.githubusercontent.com/microsoft/vcpkg/master/scripts/bootstrap.sh,
+    https://learn.microsoft.com/en-us/vcpkg/get_started/get-started-packaging,
+    https://learn.microsoft.com/en-us/vcpkg/concepts/supported-hosts (prerequisite hints,
+    pinned tool checksum, no compiler install).
+  - Rust toolchain/compiler docs: https://doc.rust-lang.org/book/ch01-01-installation.html,
+    https://rust-lang.github.io/rustup/overrides.html,
+    https://rust-lang.github.io/rustup/environment-variables.html,
+    https://docs.rs/cc/latest/cc/ (C compiler requirement; `CC`/`AR`; no bundled compiler),
+    https://raw.githubusercontent.com/astral-sh/uv/main/CONTRIBUTING.md.
+  - mirrors: https://mirrors.tuna.tsinghua.edu.cn/help/rustup/, https://rsproxy.cn/,
+    versioned rustup-init archive URL checked on static.rust-lang.org and TUNA.
+  - isolation options: https://code.visualstudio.com/docs/devcontainers/containers,
+    https://nixos.org/manual/nix/stable/command-ref/new-cli/nix3-develop.html,
+    https://wiki.nixos.org/wiki/Rust, https://pixi.sh/latest/tutorials/rust,
+    https://pixi.prefix.dev/dev/build/key_concepts/compilers/,
+    https://prefix.dev/channels/conda-forge/packages/gcc,
+    https://github.com/prefix-dev/pixi/issues/5586 (snippet only; glibc/sysroot caveat),
+    https://ziglang.org/learn/overview/, https://ziglang.org/download/.
+  - in-repo: `DESIGN.md:53` (source build needs C compiler), `PLAN.md:169` (old-glibc
+    pinned-image release baseline), old `bootstrap.sh:2-9` (governance/pixi only).
 - D64 third-round evidence (checked 2026-12-21 via live web search page excerpts unless noted;
   role 4/5 read quickjs-ng SECURITY.md full file; role 3 checked Bellard license page):
   - Locks/versions: Cargo Book `cargo-generate-lockfile`/`cargo-metadata`

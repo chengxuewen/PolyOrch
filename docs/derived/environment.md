@@ -1,7 +1,7 @@
 # Environment, Platforms, and Dependencies
 
 > **Authoritative for the environment, platform, and dependency product surface** of the
-> next-generation replacement (D56-D64); not implemented yet. The frozen v1.0 record's
+> next-generation replacement (D56-D65); not implemented yet. The frozen v1.0 record's
 > Xmake/Pixi narrative is historical; old CMake helpers on this branch are maintenance-only
 > (D61/R1).
 
@@ -70,6 +70,50 @@ reads them; `--locked` may call `materializeLocked` (Pixi `pixi install --locked
 - **Fresh-CI onboarding:** v1 does not download tools; docs/`doctor` check Pixi/CMake/Cargo
   versions with install hints; CI tutorial pins official setup-pixi action version +
   CMake/Cargo prerequisites (C2 sources in DESIGN §11).
+
+## Repository Bootstrap and Contributor Onboarding (D65)
+
+End users of released `polyorch` binaries need no Rust, C compiler, Python/Node/Lua, or
+repository bootstrap. `polyorch init` generates a project template and `polyorch doctor`
+checks project prerequisites; neither is repository setup. The old-line `bootstrap.sh`
+(governance/pixi only) is not carried as product bootstrap.
+
+- **Single entry:** new-line repo-root `bootstrap.sh` is the sole contributor entry for
+  v1 Linux x64 (no `.bat`/`.ps1` until Windows CI in Phase 2c). It checks Linux x64,
+  probes/installs the C compiler, sets up rustup/toolchain, runs `cargo build --locked`
+  (debug default; `--release` optional), prints the binary path/next steps, and is
+  idempotent on rerun.
+- **Help/exit contract:** `-h`/`--help` is side-effect-free (no network, no tool checks),
+  prints English usage including side effects/env/exit codes, exits 0; unknown arguments
+  exit 2; prerequisite/build failure exits 1. Flags: `--mirror cn`, `--release`,
+  `--install-compiler`, `--no-install-compiler`, `-h`/`--help`.
+- **A+ system compiler:** honor explicit `CC` then `cc`/`gcc`/`clang`; verify with a
+  compile+link probe (not just `command -v`). Existing virtual environments
+  (Dev Container/Nix/Pixi/...) are detected via `CC`/PATH and skip install. Missing
+  compiler: print exact OS package-manager command (Debian/Ubuntu `build-essential`,
+  Fedora/RHEL `gcc`, Arch `gcc`, Alpine `build-base`, SUSE `gcc`), prompt `[Y/n]` default
+  yes interactively, run via root/sudo, re-probe. Non-interactive defaults to no system
+  mutation + hint + exit 1; `--install-compiler` allows unattended install;
+  `--no-install-compiler` forbids all system package writes. Only install the missing
+  compiler package: no system upgrade, no shell rc/PATH/Cargo-config writes, no
+  overwrite/removal of existing tools, no `curl|sh` compiler download. Optional Dev
+  Container docs are the zero-host-change route; built-in Zig/Pixi/Nix compiler
+  downloaders are not v1 defaults (future Zig private compiler requires explicit option +
+  new ruling).
+- **Rust and lockfiles:** commit `rust-toolchain.toml` (exact stable pin + rustfmt/clippy
+  + minimal profile; concrete version in Phase 0a), committed `Cargo.lock`, workspace
+  `rust-version` MSRV with CI MSRV job. Bootstrap downloads a pinned `rustup-init` version
+  + SHA-256 from `RUSTUP_UPDATE_ROOT` (official or mirror), verifies before execution,
+  runs `-y --no-modify-path --profile minimal --default-toolchain none`, then installs the
+  `rust-toolchain.toml` toolchain; no shell rc edits; product build needs no
+  npm/pip/Pixi/Python.
+- **Mirror/egress:** default official sources; `--mirror cn` is opt-in and
+  invocation-scoped (rustup TUNA `RUSTUP_DIST_SERVER`/`RUSTUP_UPDATE_ROOT` + crates
+  RsProxy sparse via temporary Cargo config), never overwrites `~/.cargo/config.toml` or
+  shell config; OS package mirrors remain system-owned; no auto geo-detection/default
+  mirror. Rustup's own auto-install is standard rustup behavior, not PolyOrch runtime
+  behavior. Repository bootstrap is dev tooling only and does not change runtime
+  `--frozen`/D62-S5 no-implicit-download guarantees. Full evidence in DESIGN §11 (D65).
 
 ## Platforms and Linux Binary Compatibility (D62/S4, D64 #9)
 
@@ -169,3 +213,4 @@ container commands see workspace via mount; image packaging is a separate artifa
 - rustup overrides — https://github.com/rust-lang/rustup/blob/main/doc/user-guide/src/overrides.md (2026-12-21)
 - Bazel toolchains/platforms — https://bazel.build/extending/toolchains, https://bazel.build/concepts/platforms (2026-12-21)
 - CMake File API/FetchContent — https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html, https://cmake.org/cmake/help/latest/module/FetchContent.html (2026-12-21)
+- Contributor bootstrap (D65) — vcpkg bootstrap https://raw.githubusercontent.com/microsoft/vcpkg/master/scripts/bootstrap.sh, uv CONTRIBUTING https://raw.githubusercontent.com/astral-sh/uv/main/CONTRIBUTING.md, cc-rs https://docs.rs/cc/latest/cc/, Rust installation https://doc.rust-lang.org/book/ch01-01-installation.html, rustup overrides/environment https://rust-lang.github.io/rustup/overrides.html + https://rust-lang.github.io/rustup/environment-variables.html, TUNA/RsProxy https://mirrors.tuna.tsinghua.edu.cn/help/rustup/ + https://rsproxy.cn/, Dev Containers https://code.visualstudio.com/docs/devcontainers/containers (2026-12-21)

@@ -1,7 +1,7 @@
 # PolyOrch Tutorials
 
 > **Target workflow guide — not executable yet.** These tutorials describe the planned
-> Phase 1 (v0.1.0) workflows and contracts from D56-D64. The next-generation
+> Phase 1 (v0.1.0) workflows and contracts from D56-D65. The next-generation
 > implementation has not started; the old CMake helper surface on this branch is
 > maintenance-only (D61/R1), historical tutorial content is in git history/old line.
 > Commands/examples are target contracts, not claims of shipped behavior. All v1 examples
@@ -258,7 +258,46 @@ old-glibc smoke; no glibc bundling.
   compatibility baseline + unconditional old-glibc smoke; Phase 2a-2 adds GitHub Immutable
   Releases, Artifact Attestations, and demand-driven package channels.
 
-## 8. Where to Go Next
+## 8. Building PolyOrch Itself (Contributor Bootstrap, D65; Target Contract)
+
+End users of a released `polyorch` binary need no Rust, C compiler, or repository
+bootstrap. `polyorch init`/`doctor` are project-facing commands, not repository setup.
+On the new line, contributors use the single repo-root `./bootstrap.sh` (v1 Linux x64;
+no `.bat`/`.ps1` until Windows CI in Phase 2c):
+
+```text
+./bootstrap.sh -h                 # usage, flags, env, exit codes; no network/tool checks
+./bootstrap.sh                    # check -> compiler -> rustup/toolchain -> cargo build --locked
+./bootstrap.sh --release          # build target/release/polyorch
+./bootstrap.sh --mirror cn        # invocation-scoped China mirrors (opt-in)
+./bootstrap.sh --install-compiler # unattended missing C compiler install (root/sudo)
+./bootstrap.sh --no-install-compiler  # never mutate system packages
+```
+
+- Exit codes: `0` success/help, `1` prerequisite/build failure, `2` unknown argument.
+- C compiler probe checks `CC` then `cc`/`gcc`/`clang` with a compile+link probe; an
+  existing virtual environment (Dev Container/Nix/Pixi) is used directly. Missing
+  compiler: interactive `[Y/n]` default yes runs the distro package-manager command
+  (Debian/Ubuntu `build-essential`, Fedora/RHEL `gcc`, Arch `gcc`, Alpine `build-base`,
+  SUSE `gcc`); non-interactive default does not mutate the system and exits 1 unless
+  `--install-compiler` is passed. No system upgrade, shell rc/PATH/Cargo-config writes,
+  existing compiler overwrite, or `curl|sh` compiler download.
+- Rust: committed `rust-toolchain.toml` exact stable pin + rustfmt/clippy + minimal
+  profile, committed `Cargo.lock`, workspace `rust-version` MSRV; bootstrap downloads a
+  pinned `rustup-init` version+SHA-256 from `RUSTUP_UPDATE_ROOT` (official/mirror),
+  verifies it, installs with `--no-modify-path`, then installs the pinned toolchain and
+  builds. Product build needs no npm/pip/Pixi/Python; reruns are idempotent.
+- `--mirror cn` uses TUNA rustup + RsProxy sparse crates only for that invocation and
+  never writes `~/.cargo/config.toml`/shell config; OS package mirrors stay system-managed.
+  Specifying a mirror persistently in user config is a user choice (snippet in
+  CONTRIBUTING docs at Phase 1b). No auto geo-detection/default mirror.
+- Optional zero-host-change route: run inside a Dev Container (or existing Nix/Pixi
+  environment) with gcc + rustup; bootstrap detects and uses its `CC`. Built-in
+  Zig/Pixi/Nix compiler downloaders are not v1 defaults; a private Zig compiler requires
+  an explicit future option + new ruling. Repo bootstrap is dev tooling only and does not
+  alter runtime `--frozen`/D62-S5 guarantees.
+
+## 9. Where to Go Next
 
 - [`./architecture.md`](./architecture.md) — architecture baseline and diagrams
 - [`./derived/cli.md`](./derived/cli.md) — CLI/config/task reference
@@ -266,7 +305,7 @@ old-glibc smoke; no glibc bundling.
 - [`./derived/outline.md`](./derived/outline.md) — goals, non-goals, roadmap summary
 - [`./plans/next-gen-orchestrator/PLAN.md`](./plans/next-gen-orchestrator/PLAN.md) — phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3
 - [`./plans/next-gen-orchestrator/DESIGN.md`](./plans/next-gen-orchestrator/DESIGN.md) — normative schemas/contracts
-- [`./plans/next-gen-orchestrator/WHITEPAPER.md`](./plans/next-gen-orchestrator/WHITEPAPER.md) — decisions D56-D64
+- [`./plans/next-gen-orchestrator/WHITEPAPER.md`](./plans/next-gen-orchestrator/WHITEPAPER.md) — decisions D56-D65
 
 ## External Source Notes (C2)
 
@@ -275,3 +314,4 @@ old-glibc smoke; no glibc bundling.
 - PEP 600 glibc compatibility tags — https://peps.python.org/pep-0600/ (2026-12-21)
 - Pixi lock/env/CI — https://pixi.sh/latest/workspace/lockfile, https://pixi.sh/latest/integration/ci/github_actions (2026-12-21)
 - CMake File API/out-of-source — https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html, https://cmake.org/cmake/help/book/mastering-cmake/chapter/Getting%20Started.html (2026-12-21)
+- Contributor bootstrap (D65) — vcpkg bootstrap https://raw.githubusercontent.com/microsoft/vcpkg/master/scripts/bootstrap.sh, uv CONTRIBUTING https://raw.githubusercontent.com/astral-sh/uv/main/CONTRIBUTING.md, cc-rs https://docs.rs/cc/latest/cc/, Rust/rustup https://doc.rust-lang.org/book/ch01-01-installation.html + https://rust-lang.github.io/rustup/overrides.html + https://rust-lang.github.io/rustup/environment-variables.html, mirrors https://mirrors.tuna.tsinghua.edu.cn/help/rustup/ + https://rsproxy.cn/, Dev Containers https://code.visualstudio.com/docs/devcontainers/containers (2026-12-21)

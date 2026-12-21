@@ -574,3 +574,63 @@ Write-back: updated PLAN/DESIGN/ARCHITECTURE/WHITEPAPER next-gen docs, root
 README/README_zh/AGENTS, constraints template + rules, status, naming/competitive notes,
 and generated layers. Evidence: governance gates after write-back (`bash scripts/check.sh
 --strict`) and agents-cli check.
+
+
+## D65: contributor bootstrap and onboarding contract (2026-12-21, user-directed)
+
+The user directed a single foolproof repository bootstrap for the next-generation line
+(A+), modeled on vcpkg's thin bootstrap contract and refined through community/long-term
+review. End users of released `polyorch` binaries still need no Rust, C compiler,
+Python/Node/Lua, or repository bootstrap; `polyorch init` remains the project-template
+command and `polyorch doctor` the project-prerequisite checker, never repository setup.
+The old-line `bootstrap.sh` is governance/pixi only and is not carried as product
+bootstrap; the new-line root `bootstrap.sh` is the sole contributor entry for v1 Linux
+x64 (no `.bat`/`.ps1` until Windows CI in Phase 2c).
+
+1. **Single entry and help:** `./bootstrap.sh` performs OS/arch check, compiler
+   probe/install, rustup/toolchain setup, `cargo build --locked`, and prints the binary
+   path/next steps; `-h`/`--help` is side-effect-free: help requires no network/tool
+   checks, exits 0; unknown args exit 2; exit 1 for prerequisite or build failure.
+   Flags: `--mirror cn`, `--release`, `--install-compiler`, `--no-install-compiler`,
+   `-h`/`--help`; help documents side effects, env vars, and exit codes in English (C4).
+2. **A+ system compiler path:** honor `CC` then `cc`/`gcc`/`clang` and verify with a
+   compile+link probe, not only `command -v`; existing virtual environments
+   (Dev Container/Nix/Pixi/...) are used directly and never trigger installation.
+   Missing compiler: show the exact OS package-manager command (Debian/Ubuntu
+   build-essential, Fedora/RHEL gcc, Arch gcc, Alpine build-base, SUSE gcc), prompt
+   `[Y/n]` default yes interactively, run via root/sudo and re-probe; non-interactive
+   default never mutates the system and prints the command/exit 1; explicit
+   `--install-compiler` allows unattended install; `--no-install-compiler` forbids all
+   system package writes. Only install the missing compiler package: no system upgrade,
+   no shell rc/PATH/Cargo-config writes, no overwrite of existing compiler, no `curl|sh`
+   compiler download. Optional Dev Container docs are the zero-host-change route;
+   built-in Zig/Pixi/Nix/default compiler downloaders are rejected (a Zig private
+   compiler only as a future explicit option + new ruling).
+3. **Rust/dependency bootstrap:** commit `rust-toolchain.toml` (exact stable pin,
+   `rustfmt`/`clippy`, `minimal` profile; concrete version chosen in Phase 0a),
+   `Cargo.lock`, and workspace `rust-version` MSRV with CI MSRV job. `bootstrap.sh`
+   downloads a pinned `rustup-init` version + SHA-256 (from `RUSTUP_UPDATE_ROOT`,
+   official or mirror), verifies it, runs `-y --no-modify-path --profile minimal
+   --default-toolchain none`, then installs the toolchain from `rust-toolchain.toml`; no
+   shell rc edits; idempotent reruns skip installed pieces; product build needs no
+   npm/pip/Pixi/Python. `cargo build --locked` default (debug; `--release` optional).
+4. **Mirror/egress policy:** default uses official sources; `--mirror cn` is explicit
+   only, applies to this invocation (rustup TUNA `RUSTUP_DIST_SERVER`/`RUSTUP_UPDATE_ROOT`
+   plus crates RsProxy sparse via temporary Cargo config), never overwrites user
+   `~/.cargo/config.toml` or writes shell configs; OS package mirrors remain system-owned;
+   no auto geo-detection/default mirror; rustup auto-install is rustup's standard
+   behavior, not PolyOrch runtime behavior; repo bootstrap is dev tooling and does not
+   change `--frozen`/no-implicit-download runtime guarantees (D62/S5).
+5. **Evidence (checked 2026-12-21):** vcpkg current `scripts/bootstrap.sh` (prerequisite
+   checks/per-distro hints, pinned tool + SHA-512, no compiler install) and Microsoft
+   Learn bootstrap docs; uv CONTRIBUTING (Rust + C compiler, distro commands);
+   rust-lang/cc-rs docs (does not ship compiler); Rust Book/rustup book
+   (`rust-toolchain.toml`, track `Cargo.lock`, `RUSTUP_DIST_SERVER`/`RUSTUP_UPDATE_ROOT`);
+   TUNA/RsProxy mirror docs; VS Code Dev Containers docs, Nix `nix develop`/NixOS Wiki
+   Rust, Pixi Rust/compiler docs, Zig C-compiler docs; versioned rustup-init archive URL
+   checked on official + TUNA. Full URLs/caliber in DESIGN §11 and WHITEPAPER §13.6.
+
+Write-back: updated DESIGN/PLAN/WHITEPAPER/ARCHITECTURE and root architecture baseline,
+`docs/derived/*`, `docs/modules/*`, `docs/tutorials.md`, README/README_zh/AGENTS,
+constraints template + rules, status, and generated layers. Evidence: governance gates
+after write-back (`bash scripts/check.sh --strict`) and agents-cli check.

@@ -1,7 +1,7 @@
 # The PolyOrch Contract
 
 > Part of the [module reference](./00-overview.md). Target contracts for the next-generation
-> implementation (D56-D64); not implemented yet. Normative requirements live in
+> implementation (D56-D65); not implemented yet. Normative requirements live in
 > [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md).
 
 ## Authority Boundary

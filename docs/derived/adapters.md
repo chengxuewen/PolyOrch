@@ -1,7 +1,7 @@
 # Adapters and Providers
 
 > **Authoritative for the adapter and provider product surface.** Describes the
-> next-generation extension model (D56-D64); implementation has not started. The frozen
+> next-generation extension model (D56-D65); implementation has not started. The frozen
 > v1.0 whitepaper's adapter table is historical; the old CMake helper surface on this
 > branch is maintenance-only (D61/R1). Detailed contracts are in
 > [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §5-§6.

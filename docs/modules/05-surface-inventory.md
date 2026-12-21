@@ -1,7 +1,7 @@
 # Target Surface Inventory (Planned)
 
 > Part of the [module reference](./00-overview.md). **Planned next-generation contract
-> surface** (D56-D64); nothing here is implemented yet. Old-line CMake helper inventory is
+> surface** (D56-D65); nothing here is implemented yet. Old-line CMake helper inventory is
 > historical (git history/old branch); new core exposes no CMake compatibility APIs.
 
 ## CLI Commands and Flags (v1 target; D64 #11/#13)
