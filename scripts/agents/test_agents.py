@@ -31,7 +31,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SRC_AGENTS = os.path.join(REPO, "scripts", "agents")
 
 GENERATED = ["AGENTS.md", "CONSTRAINTS.md", "SKILL.md", ".mcp.json",
-             ".opencode/opencode.json"]
+             ".opencode/opencode.json", ".opencode/agents/code-reviewer.md"]
 
 
 def _copy_tree(src, dst):
@@ -59,6 +59,13 @@ class GeneratorTest(unittest.TestCase):
                    os.path.join(self.tmp, "scripts", "hooks"))
         _copy_tree(os.path.join(REPO, ".agents"), os.path.join(self.tmp, ".agents"))
         _copy_tree(os.path.join(REPO, ".opencode"), os.path.join(self.tmp, ".opencode"))
+        kit_src = os.path.join(REPO, "tools", "AgentsKit")
+        kit_dst = os.path.join(self.tmp, "tools", "AgentsKit")
+        os.makedirs(os.path.join(kit_dst, "scripts"))
+        _copy_tree(os.path.join(kit_src, "agents_kit"), os.path.join(kit_dst, "agents_kit"))
+        _copy_tree(os.path.join(kit_src, "packs", "mcp"), os.path.join(kit_dst, "packs", "mcp"))
+        shutil.copy2(os.path.join(kit_src, "scripts", "dev.py"),
+                     os.path.join(kit_dst, "scripts", "dev.py"))
         for rel in GENERATED + [".gitignore"]:
             shutil.copy2(os.path.join(REPO, rel), os.path.join(self.tmp, rel))
 
@@ -219,8 +226,9 @@ class GeneratorTest(unittest.TestCase):
             ("AGENTS.md", "- %s: latest decision" % cur, "- %s: latest decision" % prev, "AGENTS.md memory digest"),
             ("CONSTRAINTS.md", "gate-i18n,", "gate-i18n-drift,", "CONSTRAINTS.md drift"),
             ("SKILL.md", "| `skill-router` |", "| `skill-router` | drifted |", "SKILL.md drift"),
-            (".mcp.json", '"local-codegraph": {', '"local-ghost": {', ".mcp.json drift"),
-            (".opencode/opencode.json", '"local-codegraph": {', '"ghost-server": {"type": "local", "enabled": true, "command": ["true"]}, "local-codegraph": {', "opencode mcp{} drift"),
+            (".mcp.json", '"local-codegraph": {', '"local-ghost": {', "MCP_DRIFT .mcp.json"),
+            (".opencode/opencode.json", '"local-codegraph": {', '"ghost-server": {"type": "local", "enabled": true, "command": ["true"]}, "local-codegraph": {', "MCP_DRIFT .opencode/opencode.json"),
+            (".opencode/agents/code-reviewer.md", "My acceptance:", "My acceptance: drifted", "ADAPTER_DRIFT .opencode/agents/code-reviewer.md"),
         ]
         for rel, find, replace, expect in cases:
             with self.subTest(rel=rel, expect=expect):
@@ -339,7 +347,7 @@ class GeneratorTest(unittest.TestCase):
                 self.assertEqual(self._cli("check").returncode, 0)
 
     def test_missing_delegate_generator_is_red(self):
-        for name in ("mcp-links.py", "skills-links.py", "hubs-links.py"):
+        for name in ("skills-links.py", "hubs-links.py", "agent-lint.py"):
             with self.subTest(name=name):
                 path = os.path.join(self.tmp, "scripts", "agents", name)
                 os.rename(path, path + ".off")
@@ -350,6 +358,30 @@ class GeneratorTest(unittest.TestCase):
                 finally:
                     os.rename(path + ".off", path)
                 self.assertEqual(self._cli("check").returncode, 0)
+        dev = os.path.join(self.tmp, "tools", "AgentsKit", "scripts", "dev.py")
+        os.rename(dev, dev + ".off")
+        try:
+            out = self._cli("check")
+            self.assertEqual(out.returncode, 1, "missing AgentsKit dev helper must fail")
+            self.assertIn("missing required AgentsKit", out.stdout)
+        finally:
+            os.rename(dev + ".off", dev)
+        self.assertEqual(self._cli("check").returncode, 0)
+
+    def test_generated_tracked_detects_untracked_role_card(self):
+        self.assertEqual(self._git("init", "-q").returncode, 0)
+        self.assertEqual(self._git("add", "-A").returncode, 0)
+        script = self._path("scripts/agents/check-generated-tracked.py")
+        out = subprocess.run([sys.executable, script], cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stdout)
+        self.assertEqual(self._git("rm", "--cached", "-q", ".opencode/agents/release-captain.md").returncode, 0)
+        out = subprocess.run([sys.executable, script], cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual(out.returncode, 1, "untracked role card must be red")
+        self.assertIn("untracked: .opencode/agents/release-captain.md", out.stdout)
+        os.remove(self._path(".opencode/agents/release-captain.md"))
+        out = subprocess.run([sys.executable, script], cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual(out.returncode, 1, "missing role card must be red")
+        self.assertIn("missing generated file: .opencode/agents/release-captain.md", out.stdout)
 
     # 8. local overlay is ignored ----------------------------------------
     def test_local_overlay_is_ignored(self):
@@ -417,6 +449,27 @@ class GeneratorTest(unittest.TestCase):
         # staging the synced output restores green
         self._write("CONSTRAINTS.md", original)
         self.assertEqual(self._git("add", "CONSTRAINTS.md").returncode, 0)
+        self.assertEqual(self._cli("check", "--staged").returncode, 0)
+
+    def test_staged_snapshot_uses_real_agentskit_and_detects_role_drift(self):
+        self.assertEqual(self._git("init", "-q").returncode, 0)
+        self.assertEqual(self._git("add", "-A").returncode, 0)
+        # A real staged snapshot carries only the gitlink for tools/AgentsKit, not its payload.
+        self.assertEqual(self._git("rm", "-r", "--cached", "-q", "tools/AgentsKit").returncode, 0)
+        out = self._cli("check", "--staged")
+        self.assertEqual(out.returncode, 0,
+                         "snapshot without AgentsKit payload must use real checkout:\n" + out.stdout)
+        original = self._read(".opencode/agents/code-reviewer.md")
+        broken = original.replace("My acceptance:", "My acceptance: drifted", 1)
+        self._write(".opencode/agents/code-reviewer.md", broken)
+        self.assertEqual(self._git("add", ".opencode/agents/code-reviewer.md").returncode, 0)
+        out = self._cli("check", "--staged")
+        self.assertEqual(out.returncode, 1, "staged role card drift must be red:\n" + out.stdout)
+        self.assertIn("ADAPTER_DRIFT", out.stdout)
+        self.assertEqual(self._read(".opencode/agents/code-reviewer.md"), broken,
+                         "staged check must not rewrite the worktree")
+        self._write(".opencode/agents/code-reviewer.md", original)
+        self.assertEqual(self._git("add", ".opencode/agents/code-reviewer.md").returncode, 0)
         self.assertEqual(self._cli("check", "--staged").returncode, 0)
 
 

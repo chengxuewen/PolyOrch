@@ -2,7 +2,13 @@
 """Generated host files exist and are not silently ignored (C7)."""
 import pathlib, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-paths = ["CONSTRAINTS.md", "SKILL.md", ".mcp.json", ".opencode/opencode.json"]
+paths = ["AGENTS.md", "CONSTRAINTS.md", "SKILL.md", ".mcp.json", ".opencode/opencode.json"]
+role_dir = ROOT / ".agents" / "agents"
+roles = sorted(p.stem for p in role_dir.glob("*.md")) if role_dir.is_dir() else []
+if not roles:
+    print("check-generated-tracked: missing role sources under .agents/agents")
+    sys.exit(1)
+paths.extend(".opencode/agents/%s.md" % role for role in roles)
 bad = []
 for rel in paths:
     p = ROOT / rel
