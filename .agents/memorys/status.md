@@ -22,20 +22,18 @@
 
 ## Phase
 
-**Target architecture and docs revised through D65; implementation not started.** D64 closed
-the third-round expert-panel review (13 user-adjudicated decisions, all A) covering lock/
-local-state, locked/frozen tiers, artifact handoff, closed config schema, adapter/provider
-capability cards, QuickJS 2026-06-04/security/notices, JS host API/runner, fs/archive
-safety, scheduler/lifecycle, provenance/redaction/release guard, four machine contracts/
-CLI/schemas/diagnostics, external plugin JSON-RPC protocol/fixtures, and phases
-0a/0b/1a/1b/2a-1/2a-2/2b/2c/3. D65 added the contributor bootstrap/onboarding
-contract: single root `bootstrap.sh` for v1 Linux x64 (`-h`/`--help` side-effect-free,
-A+ system compiler probe + interactive consent auto-install/`--install-compiler`/
-`--no-install-compiler`, invocation-scoped `--mirror cn`, `--release`, existing `CC`/
-virtual-env reuse); committed `rust-toolchain.toml`/`Cargo.lock`/MSRV; pinned rustup-init
-version+SHA-256; no default Zig/Pixi/Nix (optional Dev Container docs); repo bootstrap
-separate from `polyorch init`/`doctor` and runtime `--frozen`/D62-S5. Old CMake line
-remains maintenance-only. Phase 0a/0b work has not started.
+**Target architecture and docs revised through D65; implementation not started.** D64
+closed the third-round expert-panel review (13 decisions, all A) covering lock/local-state,
+honest frozen tiers, artifact handoff, closed config schema, adapter/provider cards,
+QuickJS 2026-06-04/security/notices, JS host API, fs/archive safety, scheduler/lifecycle,
+provenance/redaction/release guard, machine contracts/CLI/schemas/diagnostics, plugin
+JSON-RPC protocol/fixtures, and phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3. D65 added the
+single root `bootstrap.sh` contributor contract (v1 Linux x64; `-h`/`--help` side-effect-
+free, A+ compiler probe/consent install/`--install-compiler`/`--no-install-compiler`,
+invocation-scoped `--mirror cn`, `--release`, `CC`/virtual-env reuse; committed
+`rust-toolchain.toml`/`Cargo.lock`/MSRV; pinned rustup-init version+SHA-256; no default
+Zig/Pixi/Nix; separate from `polyorch init`/`doctor` and runtime `--frozen`/D62-S5). Old
+CMake line remains maintenance-only; Phase 0a/0b not started.
 
 ## Modules (Target vs Current)
 
@@ -62,6 +60,9 @@ remains maintenance-only. Phase 0a/0b work has not started.
   docs cleanup, benchmark protocol/CI skeleton) → 0b schema/protocol freeze gate; 1a core
   vertical slice → 1b release/adoption; 2a-1 four-face protocol fixtures → 2a-2 providers/
   store/parallel/attestations/SARIF+JUnit exporters; 2b adapters; 2c platforms.
+- [ ] **Branch/cutover policy (0a/1b)**: finalize working branch name `next`, old/new
+  governance+CI workflow separation, old-line maintenance window end date, and user
+  migration guide final content (R1 policy resolved).
 - [ ] **D64 implementation details/Phase 0a**: exact protocol application error-code
   numbers/version matching table; platform prerequisite schema spelling/`distro_constraint`
   grammar/ELF scanner library; initial diagnostic registry list; JSON Schema draft/tooling;
@@ -84,13 +85,10 @@ remains maintenance-only. Phase 0a/0b work has not started.
   compat reads when zero grep hits and one minor cycle.
 - [ ] **Old-line deferred items (maintenance)**: D10.4 residual; python face beta corpus;
   Rust deferred register; O2/O5 whitepaper claims; Guild/CLion DAP claim review.
-- [x] **D65 contributor bootstrap/onboarding (2026-12-21)**: user-directed single
-  `bootstrap.sh` A+ contract written back across DESIGN/PLAN/ARCHITECTURE/WHITEPAPER,
-  architecture, derived/modules/tutorials, README/README_zh, AGENTS/constraints, status,
-  decisions; generated layers synced.
-- [x] **D64 third-round expert-panel adjudications (2026-12-21)**: 13/13 ruled A and
-  written back across DESIGN/PLAN/ARCHITECTURE/WHITEPAPER/derived/modules/tutorials/
-  README/AGENTS/constraints/status/decisions.
+- [x] **D65 contributor bootstrap (2026-12-21)**: A+ `bootstrap.sh` contract written
+  back across docs/AGENTS/constraints/status/decisions; generated layers synced.
+- [x] **D64 adjudications (2026-12-21)**: 13/13 ruled A and written back across
+  docs/AGENTS/constraints/status/decisions.
 - [x] **O4** closed 2026-11-04 (Conan in Pixi env; vcpkg via third-party face) —
   `history-archive.md:297-300`.
 - [x] **OpenSpec coverage**: six `openspec-*` skills removed under D55.

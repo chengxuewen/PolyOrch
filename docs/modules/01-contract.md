@@ -148,7 +148,8 @@
 - Modes: default read-only probe/resolve/write lock/materialize; `--locked` lock immutable,
   may materialize locked env via `materializeLocked`; `--frozen` locked + no PolyOrch
   network/download/install/environment/lock writes + all providers locked/verified;
-  `system` explicit/not silent; dev overrides rejected; allowed writes outputs/logs/
+  `system` explicit/not silent under default/`--locked`, rejected (with all non-hermetic
+  providers) under `--frozen`; dev overrides rejected; allowed writes outputs/logs/
   provenance under `.polyorch/`; host not claimed OS-hermetic; plan/dry-run read-only
   probes only; `hermetic` reserved for sandboxed execution.
 - Four independent integer versions: config `schema`, lock `schemaVersion`, machine

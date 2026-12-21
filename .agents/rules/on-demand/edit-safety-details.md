@@ -3,10 +3,12 @@
 > **Target audience**: AI agents editing PolyOrch source code.
 > **Violation of these rules causes token waste from repeated fix cycles.**
 >
-> Provenance (doc-audit 2026-10-10): `PIT-nn` citations dated 2026-08 and numbers above PIT-64
-> come from an external pre-D1 delivery memory whose numbering was removed here (D1); they are
-> historical markers, NOT references to this repository's `.agents/memorys/pitfalls.md`
-> (PIT-1..64, which reuses some numbers for different events).
+> Provenance (doc-audit 2026-10-10; updated 2026-12-21): `PIT-nn` citations dated 2026-08
+> and numbers above PIT-64 come from an external pre-D1 delivery memory whose numbering was
+> removed here (D1); they are historical markers, NOT references to this repository's
+> `.agents/memorys/pitfalls.md` (PIT-1..68). In particular, external historical PIT-54/56/68
+> references below share numbers with unrelated local pitfalls; always read the date/source.
+> Check `scripts/agents/rule-ref-allowlist.txt` for external markers.
 
 ## Tool Selection
 

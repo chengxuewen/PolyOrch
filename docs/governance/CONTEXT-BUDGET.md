@@ -7,8 +7,8 @@
 
 | Surface | Current | Cap | Rule |
 |---|---|---|---|
-| `instructions[]` total | 52991 | 65536 (64 KiB) | hard cap; only essential core mounted |
-| `.agents/memorys/status.md` | 7798 | 8000 | resident digest cap |
+| `instructions[]` total | 52828 | 65536 (64 KiB) | hard cap; only essential core mounted |
+| `.agents/memorys/status.md` | 7635 | 8000 | resident digest cap |
 | `AGENTS.md` | 16226 | 16384 (16 KiB) | compact entry map + generated digest |
 | active `.agents/memorys/decisions.md` | 47638 | 256000 | append ledger tail |
 | decision chunks | 1 chunks | each <= 256000 B, <= 64 entries | verbatim history under `.agents/memorys/decisions/` |
@@ -20,7 +20,7 @@
 | Path | Bytes | State | Owner |
 |---|---|---|---|
 | `AGENTS.md` | 16226 | always-on | maintainer |
-| `.agents/memorys/status.md` | 7798 | always-on | maintainer |
+| `.agents/memorys/status.md` | 7635 | always-on | maintainer |
 | `.agents/memorys/conventions.md` | 14516 | always-on | maintainer |
 | `.agents/rules/common/constraints.md` | 5647 | always-on | maintainer |
 | `.agents/rules/common/security.md` | 1659 | always-on | maintainer |
@@ -33,7 +33,7 @@
 
 | Path | Bytes | State | Owner |
 |---|---|---|---|
-| `.agents/rules/README.md` | 4203 | on-demand | maintainer |
+| `.agents/rules/README.md` | 4182 | on-demand | maintainer |
 | `.agents/rules/common/agents.md` | 4084 | on-demand | maintainer |
 | `.agents/rules/common/code-review.md` | 4266 | on-demand | maintainer |
 | `.agents/rules/common/coding-style.md` | 7470 | on-demand | maintainer |
@@ -79,7 +79,7 @@
 | `.agents/rules/kotlin/patterns.md` | 3614 | on-demand | maintainer |
 | `.agents/rules/kotlin/security.md` | 2801 | on-demand | maintainer |
 | `.agents/rules/kotlin/testing.md` | 3361 | on-demand | maintainer |
-| `.agents/rules/on-demand/edit-safety-details.md` | 30828 | on-demand | maintainer |
+| `.agents/rules/on-demand/edit-safety-details.md` | 31011 | on-demand | maintainer |
 | `.agents/rules/perl/coding-style.md` | 1137 | on-demand | maintainer |
 | `.agents/rules/perl/hooks.md` | 485 | on-demand | maintainer |
 | `.agents/rules/perl/patterns.md` | 1465 | on-demand | maintainer |

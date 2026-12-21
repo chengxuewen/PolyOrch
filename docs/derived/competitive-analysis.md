@@ -2,11 +2,10 @@
 
 > **Positioning summary, not a benchmark.** The frozen v1.0 record's competitor table
 > (whitepaper §7) is historical; claims without primary sources stay marked `TBD` (C2).
-> External facts below are limited to documented workflows verified in the D56-D62
-> research (2026-12-21); treat all performance/qualitative comparisons as TBD until
-> measured. D64 added explicit reverse-dependency query/init/doctor, standard CI
-exporters (Phase 2a-2), and plugin protocol/pinning aligned with LSP/BSP/MCP/JSON-RPC
-precedents; performance claims remain unmeasured (C2).
+> External facts below were verified in the D56-D62 research (2026-12-21); D64 later
+> added explicit reverse-dependency query/init/doctor, standard CI exporters (Phase
+> 2a-2), and plugin protocol/pinning aligned with LSP/BSP/MCP/JSON-RPC precedents. Treat
+> all performance/qualitative comparisons as TBD until measured (C2).
 
 ## Competitor Practices (Verified Surface)
 
@@ -23,7 +22,7 @@ Historical rows for Aster, moon, Pants, and Guild in the frozen v1.0 record are 
 re-verified here; their positioning claims remain `TBD` and must not be treated as
 authoritative.
 
-## PolyOrch Differentiation (D56-D62)
+## PolyOrch Differentiation (D56-D62 research; updated by D64)
 
 1. **Native tools stay authoritative with explicit orchestration.** PolyOrch connects
    existing CMake/Cargo/ecosystem projects without rewriting build logic, copying native
@@ -45,10 +44,12 @@ authoritative.
    (libc/glibc/libstdc++/kernel/distro/macOS/MSVC), pre-run checks (PEP 600 glibc tuple,
    `GLIBCXX_*` symbol versions, static/musl rules), and no TOML condition/interpolation
    language. Diagnostics are immutable `POLYORCH_<AREA>_<SLUG>` codes with a registry.
-5. **Reproducibility and release honesty.** Lock records resolution/plan only (no output
-   content digests); `--locked` asserts lock without writing but may provision locked
-   environments; `--frozen` adds offline/no-write/hermetic-only; v1 SHA-256 is explicitly
-   integrity-only, with GitHub attestations/signing/channels gated to Phase 2/3.
+5. **Reproducibility and release honesty.** Lock records portable per-platform
+   resolution/plan only (no output content digests); `--locked` asserts lock without
+   writing but may provision locked environments; `--frozen` adds no PolyOrch network/
+   download/install/environment/lock writes and requires locked/verified providers, with
+   no OS-hermetic claim on host execution; v1 SHA-256 is explicitly integrity-only, with
+   GitHub attestations/signing/channels gated to Phase 2/3.
 6. **Evidence before scale.** Task cache, affected analysis, remote execution, CAS/Bundle
    export/import, WASM plugins, offline mirrors, SBOM, and extra config languages are
    Phase 3 candidates requiring measured triggers and a new ruling; no daemon/cache/remote

@@ -48,7 +48,7 @@ artifact traceability; no rebuilding infrastructure before real scale.
 +----------------------------------v----------------------------------+
 | PolyOrch core (single Rust binary)                                  |
 | manifest/schema - workspace model - target graph - action planner   |
-| scheduler - platform matrix - lock/frozen - events/diagnostics -    |
+| scheduler - platform sets - lock/frozen - events/diagnostics -     |
 | gates - provenance - atomic ops (copy/link) - embedded QuickJS JS   |
 +----+------------------+------------------+------------------+-------+
      | first-party Rust traits; third-party = external process JSON-RPC 2.0/stdio
@@ -195,8 +195,8 @@ target/edge/task/artifact/environment objects.
 
 `polyorch.toml` declares orchestration and connection facts only: workspace metadata,
 target-to-native-project mapping, adapter choice, typed `needs` references, platform
-matrix, named `env`/`deps`/`exec` provider bindings (directly on targets/tasks or via
-`[defaults]`), and task wiring/gates. No implicit filename/platform-to-provider matching;
+sets (`[platform_sets.<id>]`), named `env`/`deps`/`exec` provider bindings (directly on
+targets/tasks or via `[defaults]`), and task wiring/gates. No implicit filename/platform-to-provider matching;
 unresolved or ambiguous bindings fail validation. Native manifests remain authoritative
 for project-internal dependencies/locks; cross-target edges are explicit typed `needs` and
 adapter probe/graph facts do not auto-infer cross-target edges (D62/S6). Canonical
@@ -204,9 +204,10 @@ platform IDs (for example `linux-x64`) map to Rust triples, Pixi subdirs, and na
 platform names; optional structured prerequisites (libc/glibc/libstdc++/kernel/distro/
 macOS/MSVC minimums) sit beside the ID, never inside it (D62/S4). Compiler flags,
 dependency versions, link options, and test/build semantics stay in native manifests.
-Configuration is static TOML with deterministic matrix/template expansion and exported JSON
-Schema; no `[workspace] members`, singular `[target.*]`, untyped mixed `deps`, target
-`outputs`, or condition/interpolation evaluator is added in v1 (D62/S6). Dynamic discovery
+Configuration is static TOML with named `platform_sets` expansion (no matrix/template
+expressions; D64 #4) and exported JSON Schema; no `[workspace] members`, singular
+`[target.*]`, untyped mixed `deps`, target `outputs`, or condition/interpolation evaluator
+is added in v1 (D62/S6, D64 #4). Dynamic discovery
 comes from adapter `probe`/`graph` JSON, cached and auditable. Exact schema/ref grammar is
 in [DESIGN.md](./DESIGN.md) §3.
 
@@ -345,7 +346,7 @@ the ID, not part of the ID: `libc: glibc|musl|static`, `glibc_min`, `libstdcxx_m
 optional `linux_kernel_min`, optional `distro_constraint` (default None), later
 `macos_min_version`/`msvc_runtime_min`; distribution names never enter platform IDs
 (D62/S4). Targets declare `platforms` and `requires_host` (for example iOS/macOS builds
-require a macOS host); matrix expansion is static; runtime capability checks produce
+require a macOS host); `platform_sets` expansion is static; runtime capability checks produce
 explicit SKIP (exit 3) or failure with diagnostics. v1 ships and validates `linux-x64`
 only; macOS, Windows, and other architectures are added only with real CI matrix
 verification (D61/R6 order; no loongarch64/riscv64 claims without CI).
@@ -432,7 +433,8 @@ polyorch.toml (connections)           native manifests/locks (truth)
                              v
   (3) Resolve EnvironmentProvider/DepProvider; check lock per mode:
       default may update; --locked never writes lock but may provision env;
-      --frozen requires locked+hermetic state already present
+      --frozen requires locked/verified state already present (no host OS-hermetic claim;
+      system/non-hermetic rejected)
                              v
   (4) Build action plan; plan/--dry-run/doctor/explain inspect commands, bindings,
       cwd, redacted env names, and reasons without executing

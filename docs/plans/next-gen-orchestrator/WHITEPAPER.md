@@ -332,7 +332,8 @@ Historical costs and lessons:
    PolyEnsemble and PolyAxis; avoid narrow or conflicting names such as PolyBuild,
    OmniBuild and UniBuild.
 4. **Implementation language, config DSL, plugins, Xmake/Xrepo.** Rust core; TOML static
-   primary config with deterministic matrix/template expansion and JSON schema export;
+   primary config with deterministic matrix/template expansion and JSON schema export
+   (later D64 #4: named `platform_sets`, no matrix/template expressions);
    v1/v2 have no embedded orchestration/config scripting language; Python 3 is the default
    repository glue-script language with interpreter supplied by the environment provider;
    Lua is used only when a project's own ecosystem already uses Lua; Starlark is deferred
@@ -438,7 +439,8 @@ Inherit the six second-generation invariants, and add:
 
 ### 9.4 Configuration surface: `polyorch.toml`
 
-Sketch structure:
+Historical pre-D64 sketch (non-v1; kept for context only — provider lists, `[matrix.*]`,
+and the node adapter are not valid v1 closed schema; see DESIGN §3.2):
 
 ```toml
 [workspace]
@@ -501,7 +503,7 @@ provider bindings (explicit on target/task or via `[defaults]`), canonical platf
 plus optional structured prerequisites beside the ID (D62/S4), and typed `needs` refs
 (`target:`/`target:#verb`/`task:`/`artifact:`); deterministic matrix/template expansion
 with no condition/interpolation evaluator and no auto-inferred cross-target edges
-(D62/S6); export `polyorch.schema.json`; dynamic discovery is adapter-probe JSON, cached
+(D62/S6; matrix/template superseded by D64 #4 named `platform_sets`); export `polyorch.schema.json`; dynamic discovery is adapter-probe JSON, cached
 and auditable; config remains data (embedded JS is for explicit task scripts, not config
 evaluation); `polyorch.lock` records resolution/plan (adapter/provider versions, graph
 digest, native lock paths/digests, environment snapshot, tool paths/versions, artifact
@@ -653,7 +655,9 @@ distribution:
   version, provider identity, environment snapshot/image digest, and artifact plan (no
   artifact content digests). Default may update lock/materialize env; `--locked` never
   modifies the lock but may materialize missing locked environments; `--frozen` means
-  locked + no network/downloads/installs/environment writes + hermetic only; missing
+  locked + no network/downloads/installs/environment writes + hermetic only [historical
+  D60 wording; superseded by D64 #2: `--frozen` adds no PolyOrch network/download/install/
+  environment/lock writes and host execution is never claimed OS-hermetic]; missing
   interpreter/tool/environment or non-hermetic state is a hard failure (optional task may
   SKIP by explicit capability rule, exit 3), never a silent switch to a system binary;
   dev overrides are rejected under both locked and frozen.
@@ -886,11 +890,11 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 
 | # | Decision | Ruling | Key note |
 |---|---|---|---|
-| 1 | Locked/frozen modes | A | `--locked`: lock immutable, locked provisioning allowed; `--frozen`: locked + no network/downloads/install/writes + hermetic only; dev overrides rejected in both |
+| 1 | Locked/frozen modes | A | `--locked`: lock immutable, locked provisioning allowed; `--frozen`: locked + no network/downloads/install/writes + hermetic only (historical D60; superseded by D64 #2: host v1 never claimed OS-hermetic); dev overrides rejected in both |
 | 2 | Lock content/canonicalization | A | Lock = resolution/plan only; artifact output digests in provenance/artifacts; RFC 8785 JCS canonical digests; reformat-invariant comparison |
 | 3 | Config bindings/platforms/refs | A | Explicit `env`/`deps`/`exec` bindings or `[defaults]`; canonical platform mapping table; typed `needs` refs with cycle detection |
 | 4 | Task/script security | A | Confined copy rules; no shell/`$` expansion; default clean env; `pass_env`/`secrets` allowlists + redaction; fixed precedence; release guard |
-| 5 | Provider tool bootstrap | A | Host PATH discovery in v1; explicit `polyorch tool install` managed store Phase 2; nothing bundled; frozen hermetic/preinstalled only; locked marks non-hermetic |
+| 5 | Provider tool bootstrap | A | Host PATH discovery in v1; explicit `polyorch tool install` managed store Phase 2; nothing bundled; frozen hermetic/preinstalled only (historical D60; superseded by D64 #2: frozen requires locked/verified state, host not OS-hermetic; system/non-hermetic rejected); locked marks non-hermetic |
 | 6 | Release/version contract | A | v1 SHA-256 integrity only (not authentication); Phase 2 attestations/signing; `.polyorch-version` exact; wrapper cache/atomic/offline; `.polyorch.local.toml` precedence; semver `polyorch` + exact `schema` |
 | 7 | External protocol | A | Phase 1 internal seam + fixtures; Phase 2 entry gate protocol spec freeze with explicit cancellation/no batch/no reverse/limits/timeouts/crash/seq/backpressure/error rules |
 | 8 | Scheduler/CLI contract | B | v1 sequential deterministic topological execution (native parallelism preserved); Phase 2 opt-in `--jobs N`; query single JSON, execution NDJSON, diagnostic object, exit codes 0-3, dry-run/ordering |
@@ -919,7 +923,7 @@ offline-distribution concerns.
 | S3 | TUI/Web/IDE/MCP clients | A | v1 CLI + single-JSON queries + NDJSON events/diagnostics/exit codes only; TUI Phase 2 thin client after contract stability (only existing features), MCP before dedicated IDE plugin, IDE thin CLI/JSON adapter (no DAP), Web deferred (future loopback/read-only + token for writes); clients never own subprocesses/credentials; no LSP/debugger/full Docker UI |
 | S4 | Platform IDs + structured prerequisites | A + Linux binary compatibility model | Keep canonical `os-arch` IDs; no arch-first rename; no loongarch/riscv64 before CI evidence; optional additive prerequisites (`libc: glibc|musl|static`, `glibc_min`, `libstdcxx_min`, optional kernel/distro/macOS/MSVC) outside ID; distro names never in platform IDs; Phase 2c/3 host/ELF validation before execution/import; glibc `(major,minor)` PEP 600 comparison, libstdc++ symbol-version check, static/musl rules, stable PLATFORM diagnostics; release baseline metadata + old-glibc smoke test; no glibc bundling |
 | S5 | Toolchain resolution/managed tools | A | Explicit `[env.*]` binding + host-first discovery; Phase 2 narrow managed store `pixi`/optional `uv` only; no `mode` selector, implicit adapter-default discovery, external manager delegation, managed compilers/engines/plugins, or toolchain Bundle; lock source/path/digest, frozen verify-only |
-| S6 | Dependency authority/config schema | A | Native manifests own project-internal deps/locks only; cross-target edges explicit typed `needs`; no manifest auto-inference of cross-target edges; reject `[workspace] members`, singular `[target.*]`, untyped mixed `deps`, target `outputs`, TOML condition/interpolation; static TOML + deterministic matrix/template; `why`/`explain` not cache-miss before cache exists |
+| S6 | Dependency authority/config schema | A | Native manifests own project-internal deps/locks only; cross-target edges explicit typed `needs`; no manifest auto-inference of cross-target edges; reject `[workspace] members`, singular `[target.*]`, untyped mixed `deps`, target `outputs`, TOML condition/interpolation; static TOML + deterministic matrix/template (matrix/template superseded by D64 #4 named `platform_sets`); `why`/`explain` not cache-miss before cache exists |
 
 ## 13.5 Third-round expert-panel review adjudications (D64, 2026-12-21, user-adjudicated one by one)
 
@@ -1021,19 +1025,18 @@ layers, and decisions D65.
 |---|---|
 | Position | Multi-language, multi-platform workspace orchestrator/control plane; does not replace native build systems |
 | Implementation language | Rust |
-| Primary config | Static TOML + deterministic matrix/template + JSON schema; explicit bindings/platform table/typed `needs`; native manifests own internal deps only; no cross-target auto-inference, `members`/untyped deps/target outputs/conditions (D60/D62/S6) |
+| Primary config | Closed static TOML with named `platform_sets` and single-provider bindings (no matrix/template expressions) + JSON schema; explicit bindings/typed `needs`; native manifests own internal deps only; no cross-target auto-inference, `members`/untyped deps/target outputs/conditions (D60/D62/S6, D64 #4) |
 | Scripts | Single embedded QuickJS JS stack (vendored/static, same-binary isolated runner + limits; `runtime = "js"`); built-in `copy`/fs `link` ops shared through one Rust registry exposed as TOML tasks/leaf CLI/JS host bindings; no external Python/Node/Lua orchestration runtime or duplicate script libraries; no arbitrary shell host binding; Starlark backlog only (D62/S1) |
-| Dynamic extension | Built-in Rust traits for four faces; external adapter/provider JSON-RPC process (protocol frozen as Phase 2 gate); WASM later; no Lua/Python as primary config |
-| Lock/frozen | `polyorch.lock` resolution/plan only, RFC 8785 JCS digests; `--locked` immutable lock + locked provisioning; `--frozen` locked + offline/no-write + hermetic; artifact digests in provenance |
-| Scheduler/CLI | v1 sequential deterministic topological execution; Phase 2 opt-in `--jobs N` bounded deterministic (conflict/exclusive/fail-fast/keep-going/output isolation/job hint); single-JSON queries, NDJSON execution events, immutable diagnostic codes/registry, four schema versions additive-only, exit codes 0-3; plan/dry-run |
+| Dynamic extension | Built-in Rust traits for four faces; external adapter/provider JSON-RPC process (protocol frozen in Phase 2a-1 after four-face fixtures pass); WASM later; no Lua/Python as primary config |
+| Lock/frozen | `polyorch.lock` portable per-platform resolution/plan only, RFC 8785 JCS; `--locked` immutable lock + locked provisioning; `--frozen` locked + no PolyOrch network/download/install/lock-env writes + providers locked/verified, host never claimed OS-hermetic (D64 #2); artifact digests in provenance |
+| Scheduler/CLI | v1 sequential deterministic topological execution; Phase 2 opt-in `--jobs N` with jobserver/exclusive/conflict rules; single-JSON queries, NDJSON execution events ending `runFinished`, immutable diagnostic codes/registry; four independent schema versions (config strict exact-match; machine contracts additive/unknown-tolerant, D64 #11), exit codes 0-3; plan/dry-run |
 | Distribution/trust | v1 Releases + SHA-256 integrity only; Phase 2 GitHub Immutable Releases + Artifact Attestations (wrapper optional verify), channels one-at-a-time on demand; managed tool store only `pixi`/optional `uv` via pinned catalog |
-| Expansion | Phase 2 waves 2a core/trust → 2b adapters by fixture order → 2c platforms by CI + structured prerequisite probe/validation; Phase 3 items only on measured triggers (cache/affected/remote/WASM/mirrors/Bundle+CAS/SBOM/Starlark/Bazel); benchmark 100/1k/10k targets before SLOs; branch `next` + old line maintenance-only |
+| Expansion | Phase 0 split 0a decisions/basis → 0b schema freeze; Phase 1 split 1a core → 1b release/adoption; Phase 2 split 2a-1 protocol/fixtures → 2a-2 providers/store/parallel/attestations/exporters, then 2b adapters by fixture order → 2c platforms by CI + structured prerequisite probe/validation; Phase 3 only on measured triggers + ruling; benchmark 100/1k/10k targets before SLOs; branch `next` + old line maintenance-only (D64 #13) |
 | Linux compatibility | Canonical `os-arch` IDs + optional structured prerequisites beside ID (libc/glibc/libstdc++/kernel/distro/macOS/MSVC); glibc `(major,minor)` PEP 600 check, `GLIBCXX_*` symbol-version check, static/musl rules, pre-run diagnostics; release baseline metadata + old-glibc smoke; no glibc bundling; no unverified arch claims (D62/S4) |
 | Clients | v1 CLI + single-JSON queries + NDJSON events/exit codes only; TUI Phase 2 thin client after contract stability; MCP before IDE plugin; Web deferred with loopback/read-only/token-for-writes rule; clients never own subprocesses/credentials (D62/S3) |
 | Cache/Bundle | No v1 CAS/Bundle/cache/CacheBackend/BundleStore; future Bundle+CAS requires separate manifest/CAS/GC/trust/license/prerequisite design and trigger ruling; lock never stores output digests (D62/S2) |
 | Plugin architecture | Built-in Rust traits; external JSON-RPC 2.0 over stdio; no dynamic-library ABI plugin in v1 |
 | xmake/xrepo | Borrow DSL, rule/task/plugin, multi-package-manager integration; optional adapter/provider only |
-| Distribution | Prebuilt CLI binary + checksums/signature + GitHub Releases, then Pixi/conda/Homebrew/Scoop/Docker; cargo/npm/PyPI supplements |
 | Project integration | `polyorch.toml` + `polyorch.lock` + optional `.polyorch-version`/wrapper; no default Rust crate or submodule dependency |
 | Contributor bootstrap | Single root `bootstrap.sh` (v1 Linux x64): `-h`/`--help`, A+ compiler probe/consent auto-install or `--install-compiler`, `--no-install-compiler`, `--mirror cn` invocation-scoped, `--release`; committed `rust-toolchain.toml`/`Cargo.lock`; honors existing `CC`/virtual env; no Zig/Pixi/Nix default; Dev Container optional (D65) |
 | Co-development | Release locked version + dev local override + dual-track CI; monorepo only for tight coupling |
@@ -1042,7 +1045,7 @@ layers, and decisions D65.
 ### 14.2 Main source documents (live)
 
 - PolyOrch `docs/whitepaper.md` (frozen v1.0 record)
-- PolyOrch `docs/architecture.md` (v0.1 baseline with D16 lens)
+- PolyOrch `docs/architecture.md` (D56-D65 target design baseline; D63 replacement)
 - PolyOrch `docs/derived/{adapters,cli,environment,naming,competitive-analysis,outline}.md`
 - PolyOrch `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D65)
 - PolyOrch `.agents/memorys/status.md`
