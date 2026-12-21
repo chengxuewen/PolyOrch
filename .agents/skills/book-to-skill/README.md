@@ -256,7 +256,7 @@ assistant loads a small resident core plus the one pre-compiled chapter it needs
 no discovery loop, no compress-to-fit, and the full extracted source stays on disk
 for verification.
 
-**Measured, not asserted.** Running [`tools/discovery_tax.py`](tools/discovery_tax.py)
+**Measured, not asserted.** Running `tools/discovery_tax.py`
 on three real books — tokens entering context to answer a single targeted question
 (book-to-skill = resident core + one compiled chapter ≈ 5,000 tokens):
 
@@ -452,7 +452,7 @@ book-to-skill is free and MIT-licensed, maintained on personal time. If it saves
 
 **[Become a sponsor → github.com/sponsors/virgiliojr94](https://github.com/sponsors/virgiliojr94)**
 
-Every sponsor is listed in [BACKERS.md](BACKERS.md). Thank you for keeping open, privacy-first tooling alive. ✨
+Every sponsor is listed in `BACKERS.md`. Thank you for keeping open, privacy-first tooling alive. ✨
 
 ## License
 
