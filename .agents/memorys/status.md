@@ -16,7 +16,7 @@
 | Current source tree | Old CMake helper surface (`cmake/`, old `tests/`, `examples/`) = old line maintenance-only (D16/D61/R1) until branch `next` cutover |
 | Vendored deps | 58 Xmake agent skills (Apache-2.0, pinned `ef67caa`), retired to `docs/reference/xmake-skills/` (D31), C5-verified |
 | Language policy | English for all artifacts; Chinese only AI chat, `.omo/` plan docs, `README_zh.md` — C4 |
-| Git | `main`; development branch `feat/agent-governance-port`; replacement line long-lived branch working name `next` |
+| Git | `main`; development branch `feat/agent-governance-port`; replacement line branch `next` |
 
 > Working-copy location is intentionally not stated here (C6); see D10 and git-excluded plan zone.
 
@@ -64,9 +64,8 @@ maintenance-only; Phase 0a/0b not started. D66 AgentsKit refactor implemented 20
 - [ ] **AgentsKit follow-ups (D66)**: confirm license before public distribution or
   pack copy; push local upstream fix commits and keep submodule pin synced; future
   opt-in pack adoption needs a ruling.
-- [ ] **Branch/cutover policy (0a/1b)**: finalize working branch name `next`, old/new
-  governance+CI workflow separation, old-line maintenance window end date, and user
-  migration guide final content (R1 policy resolved).
+- [ ] **Branch/cutover execution (0a/1b)**: `next`; 90-day post-v0.1.0 maintenance window
+  ruled 2026-12-21; remaining: workflow split, cutoff date, migration guide.
 - [ ] **D64 implementation details/Phase 0a**: exact protocol application error-code
   numbers/version matching table; platform prerequisite schema spelling/`distro_constraint`
   grammar/ELF scanner library; initial diagnostic registry list; JSON Schema draft/tooling;
@@ -82,9 +81,9 @@ maintenance-only; Phase 0a/0b not started. D66 AgentsKit refactor implemented 20
   SBOM, Bundle/CAS + future CacheBackend/BundleStore, Starlark/Pkl/CUE, selective
   Bazel/Buck2 evaluation.
 - [ ] **Governance/adoption docs (1b)**: `CONTRIBUTING.md` (incl. bootstrap/mirror/
-  virtual-env guidance), `SECURITY.md` (PolyOrch disclosure + QuickJS watch), DCO/CLA
-  sign-off decision, license transition note (old Apache-2.0 -> new MIT OR Apache-2.0),
-  release credential backup/second custodian, docs single-source cleanup.
+  virtual-env guidance), `SECURITY.md` (PolyOrch disclosure + QuickJS watch), DCO
+  sign-off rules (no CLA), license transition note (old Apache-2.0 -> new MIT OR
+  Apache-2.0), release credential backup/second custodian drill, docs cleanup.
 - [ ] **T-H7 legacy-knob removal (old line)**: remove `PolyOrch_{RUST,NODE,PYTHON}_VSCODE_DEBUG`
   compat reads when zero grep hits and one minor cycle.
 - [ ] **Old-line deferred items (maintenance)**: D10.4 residual; python face beta corpus;

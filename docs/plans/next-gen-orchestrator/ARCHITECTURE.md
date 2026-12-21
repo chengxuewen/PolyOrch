@@ -124,7 +124,7 @@ artifact traceability; no rebuilding infrastructure before real scale.
   diagnostics; unknown platform id = 2, valid-unsupported capability no task run = 3,
   prerequisite unmet = 2 (D62/S4, D64 #9).
 - Branch/line governance (D61/R1, D64 #13): replacement work lives on a long-lived branch
-  (working name `next`); old CMake line maintenance-only until v0.1.0 cutover/archival;
+  `next` (LR1); old CMake line maintenance-only until the v0.1.0 cutover plus the ruled 90-day post-release window (LR2);
   Phase 0 splits 0a decisions/basis -> 0b schema-freeze gate; Phase 1 splits 1a core slice
   -> 1b release/adoption; Phase 2 splits 2a-1 protocol/fixtures -> 2a-2 providers/store/
   parallel/attestations/exporters; Phase 3 triggers have documented opt-in metrics and

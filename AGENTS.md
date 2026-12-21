@@ -16,8 +16,8 @@ frozen/probe-purity tiers, core-computed provenance/artifacts, versioned machine
 diagnostics, plugin protocol/pinning, and phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 are
 first-class.
 
-Next-generation implementation **has not started**: it lands on a new long-lived branch
-(working name `next`) as a direct replacement with no compatibility layer (D61/R1). The
+Next-generation implementation **has not started**: it lands on the long-lived branch
+`next` as a direct replacement with no compatibility layer (D61/R1, LR1). The
 current tracked tree carries the old **CMake helper surface** (`cmake/`, old tests/
 examples), maintenance-only until v0.1.0 cutover/archival. Xmake is reference corpus +
 package source only.

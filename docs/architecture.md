@@ -124,7 +124,7 @@ PolyOrch owns connection, ordering, environment resolution, bounded execution, l
 behavior, diagnostics, and provenance.
 
 The replacement is a **direct replacement without a compatibility layer** on a new
-long-lived branch (working name `next`); the old CMake helper surface stays on the old line
+long-lived branch `next` (LR1); the old CMake helper surface stays on the old line
 maintenance-only until the v0.1.0 cutover and archival (D56-D61). Delivery is staged
 (D64 #13): Phase 0a decisions/basis -> Phase 0b schema-freeze gate; Phase 1a core vertical
 slice -> Phase 1b release/adoption; Phase 2a-1 external protocol/fixtures -> Phase 2a-2
