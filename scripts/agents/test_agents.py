@@ -422,6 +422,13 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn(".agents/mcp.local.json", gi)
 
     # 9. pre-commit checks index without rewriting worktree --------------
+    def test_agents_tmp_scratch_markdown_links_are_not_ruled(self):
+        os.makedirs(self._path(".agents/tmp/sdd"), exist_ok=True)
+        self._write(".agents/tmp/sdd/plan.md", "# Scratch\n\nSee [missing](gone.md).\n")
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 0,
+                         "gitignored .agents/tmp scratch must not fail rules gate:\n" + out.stdout)
+
     def test_precommit_is_read_only_and_checks_index(self):
         self.assertEqual(self._git("init", "-q").returncode, 0)
         self.assertEqual(self._git("add", "-A").returncode, 0)

@@ -1,6 +1,6 @@
 # AgentsKit Governance Refactor Implementation Plan
 
-> **Status:** Implemented 2026-12-21 (Tasks 1-5); verification: AgentsKit check 0 errors / 0 warnings, `test_agents.py` 19/19, `bash scripts/check.sh --strict` ok=25 skip=0 optional_skip=1 fail=0. Open items remain under §6.
+> **Status:** Implemented 2026-12-21 (Tasks 1-5); verification: AgentsKit check 0 errors / 0 warnings, `test_agents.py` 20/20, `bash scripts/check.sh --strict` ok=25 skip=0 optional_skip=1 fail=0. Open items remain under §6.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use parallel-subagent-delivery (recommended for multi-task dispatch) or executing-plans (inline) to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

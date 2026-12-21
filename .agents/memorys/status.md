@@ -62,7 +62,7 @@ maintenance-only; Phase 0a/0b not started. D66 AgentsKit refactor implemented 20
 - [x] **AgentsKit governance refactor (D66, 2026-12-21)**: Tasks 1-5 done (schema 3/2
   config, teams + tracked `.opencode/agents`, thin `agents-cli`, retired `mcp-links.py`).
 - [ ] **AgentsKit follow-ups (D66)**: confirm license before public distribution or
-  pack copy; push local upstream fix `a27213d` and keep submodule pin synced; future
+  pack copy; push local upstream fix commits and keep submodule pin synced; future
   opt-in pack adoption needs a ruling.
 - [ ] **Branch/cutover policy (0a/1b)**: finalize working branch name `next`, old/new
   governance+CI workflow separation, old-line maintenance window end date, and user
