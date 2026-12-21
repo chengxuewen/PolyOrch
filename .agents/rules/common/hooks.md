@@ -20,6 +20,8 @@ granularity, or a misread requirement.
 
 ## Git hooks (this repo)
 
+- `scripts/agents/agents-cli.py` orchestrates AgentsKit (`tools/AgentsKit`) for generated
+  MCP/role layers and PolyOrch hubs; `check --staged` validates the staged snapshot.
 - `scripts/hooks/pre-commit` -- runs `agents-cli.py check --staged` against the staged index
   (read-only: never rewrites the worktree); never `--no-verify` a config change.
 - `scripts/hooks/commit-msg` -- enforces the commit shape (C9).

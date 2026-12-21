@@ -32,7 +32,7 @@ single root `bootstrap.sh` contributor contract (v1 Linux x64; `-h`/`--help`, A+
 probe/consent install, `--mirror cn`, `--release`, `CC`/virtual-env reuse;
 `rust-toolchain.toml`/`Cargo.lock`/MSRV; pinned rustup-init; no default Zig/Pixi/Nix;
 separate from `polyorch init`/`doctor` and runtime `--frozen`). Old CMake line remains
-maintenance-only; Phase 0a/0b not started.
+maintenance-only; Phase 0a/0b not started. D66 AgentsKit refactor implemented 2026-12-21.
 
 ## Modules (Target vs Current)
 
@@ -46,7 +46,7 @@ maintenance-only; Phase 0a/0b not started.
 
 | Check | Command | Result |
 |---|---|---|
-| Governance gates | `bash scripts/check.sh --strict` | ok=25 skip=0 optional_skip=1 fail=0 (2026-12-21; optional `legacy-gate` skipped because `ninja`/C++/`cargo` absent on host; D65 write-back verified) |
+| Governance gates | `bash scripts/check.sh --strict` | ok=25 skip=0 optional_skip=1 fail=0 (2026-12-21; optional `legacy-gate` skipped because `ninja`/C++/`cargo` absent on host; D66 verified; AgentsKit 0 errors/0 warnings) |
 | Old-line CMake unit suite baseline | `bash tests/run.sh` | pass=84 fail=15 skip=50 on 2026-12-18 host baseline (environment-conditioned; old line only) |
 | Next-generation tests | not available | Implementation not started; test plan in `docs/modules/04-testing-strategy.md` and DESIGN §9 |
 
@@ -59,12 +59,11 @@ maintenance-only; Phase 0a/0b not started.
   docs cleanup, benchmark protocol/CI skeleton) → 0b schema/protocol freeze gate; 1a core
   vertical slice → 1b release/adoption; 2a-1 four-face protocol fixtures → 2a-2 providers/
   store/parallel/attestations/SARIF+JUnit exporters; 2b adapters; 2c platforms.
-- [ ] **AgentsKit governance refactor (D66)**: plan + 9 adjudications in
-  `docs/plans/agentskit-governance-refactor/PLAN.md`; implementation not started (Tasks
-  1-5: upstream rules-gate fix/submodule pin, schema 3/2 config migration, team
-  frontmatter + tracked `.opencode/agents`, thin `agents-cli` sync/check/staged,
-  docs/status). Open: AgentsKit license confirmation before public distribution/pack
-  copy; future opt-in packs.
+- [x] **AgentsKit governance refactor (D66, 2026-12-21)**: Tasks 1-5 done (schema 3/2
+  config, teams + tracked `.opencode/agents`, thin `agents-cli`, retired `mcp-links.py`).
+- [ ] **AgentsKit follow-ups (D66)**: confirm license before public distribution or
+  pack copy; push local upstream fix `a27213d` and keep submodule pin synced; future
+  opt-in pack adoption needs a ruling.
 - [ ] **Branch/cutover policy (0a/1b)**: finalize working branch name `next`, old/new
   governance+CI workflow separation, old-line maintenance window end date, and user
   migration guide final content (R1 policy resolved).

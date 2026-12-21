@@ -13,7 +13,7 @@ PolyOrch installs git hooks with `bash scripts/install-hooks.sh` (copied into `.
 never `hooksPath`):
 
 - `pre-commit` -- `python3 scripts/agents/agents-cli.py check --staged` (read-only staged-index
-  validation; run `sync` yourself after editing `.agents/`).
+  validation through AgentsKit plus PolyOrch hubs; run `sync` yourself after editing `.agents/`).
 - `commit-msg` -- C9 commit-shape enforcement.
 
 ## Rust verification after edits

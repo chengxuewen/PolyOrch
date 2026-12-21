@@ -683,10 +683,13 @@ Nine items were presented one at a time and all ruled A:
 9. **Plan record:** create tracked `docs/plans/agentskit-governance-refactor/PLAN.md`,
    record D66, update `docs/README.md`, `status.md`, and generated layers.
 
-Open items: AgentsKit license confirmation before public redistribution/pack copy;
-upstream AgentsKit rules-gate fix and submodule pin update; future opt-in AgentsKit
-packs; later evaluation of AgentsKit MCP launcher/catalog and codegraph `1.6.7`.
-Implementation has not started. Evidence: read-only `agents-kit status --json`,
-`adopt --check`, and `check --json` outputs; existing `bash scripts/check.sh --strict`
-baseline. Write-back: new plan, D66, `docs/README.md`, `status.md`, generated decision
-index and memory digest.
+Implementation completed 2026-12-21 in the task series `f28fc50..a0b9945` with upstream
+submodule commit `a27213d`: schema 3/2 config, team frontmatter plus tracked
+`.opencode/agents/`, thin `agents-cli.py` orchestration, retired `mcp-links.py`, and
+fixed `book-to-skill` placeholder links. Evidence: `agents-kit check --json` 0 errors /
+0 warnings; `scripts/agents/test_agents.py` 19/19; `bash scripts/check.sh --strict`
+ok=25 skip=0 optional_skip=1 fail=0. Open items: AgentsKit license confirmation before
+public redistribution or pack copies; push the local upstream AgentsKit fix commit
+`a27213d` and keep the submodule pin synced; future opt-in AgentsKit packs; later
+evaluation of AgentsKit MCP launcher/catalog and codegraph `1.6.7`. Write-back: new
+plan, D66, `docs/README.md`, `status.md`, generated decision index and memory digest.

@@ -1,5 +1,7 @@
 # AgentsKit Governance Refactor Implementation Plan
 
+> **Status:** Implemented 2026-12-21 (Tasks 1-5); verification: AgentsKit check 0 errors / 0 warnings, `test_agents.py` 19/19, `bash scripts/check.sh --strict` ok=25 skip=0 optional_skip=1 fail=0. Open items remain under §6.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use parallel-subagent-delivery (recommended for multi-task dispatch) or executing-plans (inline) to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Migrate PolyOrch's agent governance onto the pinned AgentsKit submodule while keeping PolyOrch's project-specific hubs, memory, and strong gates.
@@ -90,11 +92,11 @@ Date: 2026-12-21. All items were presented one at a time in plain text and user-
 - Produces: an AgentsKit commit whose `RulesGate` skips hidden directories under `.agents/` (names starting with `.`), `node_modules`, `__pycache__`, and nested directories containing `.git`; normal rule files under `.agents/rules/` still report broken links.
 - Produces: PolyOrch submodule pointer updated to that commit; `book-to-skill` no longer contains Markdown links to generated-only files (`glossary.md`, `patterns.md`, `cheatsheet.md`, `tools/discovery_tax.py`, `BACKERS.md`) in prose that AgentsKit scans\).
 
-- [ ] **Step 1:** In AgentsKit `tests/test_governance_gates.py`, add a fixture with a broken link under `.agents/.pixi/dep/README.md`, a nested git repo under `.agents/vendor/.git`, and a broken link under `.agents/rules/common/bad.md`; assert the first two are ignored and the third is `RULE_LINK_BROKEN`. Run `python3 -m unittest discover -s tests` and verify the new test fails before the implementation.
-- [ ] **Step 2:** Update `RulesGate.validate` traversal to prune hidden directories below `source_dir`, `node_modules`, `__pycache__`, and nested `.git` directories; keep normal `.agents/rules/**/*.md` checks intact. Re-run the AgentsKit unit suite and verify the new test is green.
-- [ ] **Step 3:** Commit the upstream AgentsKit fix on its repository branch; update the PolyOrch submodule pointer to that commit.
-- [ ] **Step 4:** Replace the 7 `book-to-skill` placeholder Markdown links with inline code or fenced example text without changing skill behavior; run `rg -n '\]\((glossary|patterns|cheatsheet|tools/discovery_tax|BACKERS)' .agents/skills/book-to-skill` and expect zero hits.
-- [ ] **Step 5:** Run `python3 tools/AgentsKit/scripts/dev.py --repo . check --json` and verify the `.pixi`/`.lsp-prefix`/`book-to-skill` false positives are gone; remaining findings must only be the real migration items tracked by Tasks 2-3.
+- [x] **Step 1:** In AgentsKit `tests/test_governance_gates.py`, add a fixture with a broken link under `.agents/.pixi/dep/README.md`, a nested git repo under `.agents/vendor/.git`, and a broken link under `.agents/rules/common/bad.md`; assert the first two are ignored and the third is `RULE_LINK_BROKEN`. Run `python3 -m unittest discover -s tests` and verify the new test fails before the implementation.
+- [x] **Step 2:** Update `RulesGate.validate` traversal to prune hidden directories below `source_dir`, `node_modules`, `__pycache__`, and nested `.git` directories; keep normal `.agents/rules/**/*.md` checks intact. Re-run the AgentsKit unit suite and verify the new test is green.
+- [x] **Step 3:** Commit the upstream AgentsKit fix on its repository branch; update the PolyOrch submodule pointer to that commit.
+- [x] **Step 4:** Replace the 7 `book-to-skill` placeholder Markdown links with inline code or fenced example text without changing skill behavior; run `rg -n '\]\((glossary|patterns|cheatsheet|tools/discovery_tax|BACKERS)' .agents/skills/book-to-skill` and expect zero hits.
+- [x] **Step 5:** Run `python3 tools/AgentsKit/scripts/dev.py --repo . check --json` and verify the `.pixi`/`.lsp-prefix`/`book-to-skill` false positives are gone; remaining findings must only be the real migration items tracked by Tasks 2-3.
 
 ### Task 2: Canonical configuration migration
 
@@ -116,10 +118,10 @@ Date: 2026-12-21. All items were presented one at a time in plain text and user-
   - `websearch` custom remote `{"enabled": false, "type": "remote", "url": "https://websearch.opencode.ai"}`
 - Remove obsolete target fields (`opencode_extra_mcp`, `opencode_file`, `mcp_file`, `skills_delivery`, `rules`/`skills`/`mcp` booleans, `generated_files`/regions metadata) and update thin scripts to derive their paths from the schema or fixed project constants; keep `.opencode/opencode.json` non-MCP keys unchanged on sync.
 
-- [ ] **Step 1:** Write a failing `scripts/agents/test_agents.py` assertion that loads `.agents/targets.json` expecting schema 3 hosts, `.agents/mcp.json` expecting schema 2 servers, all three local servers enabled with explicit `bash scripts/agents/mcp-launch.sh <name>` args, `local-mcap` disabled, and `websearch` disabled remote; also assert `.agents/agents/targets.json` is absent and `opencode_extra_mcp` no longer appears. Run the test and observe red.
-- [ ] **Step 2:** Write `.agents/targets.json` schema 3 and delete `.agents/agents/targets.json`; update `.agents/mcp.json` schema 2 and `.agents/mcp.local.json.example` shape per AgentsKit protocol; keep the pin registry `scripts/agents/mcp-servers.json` unchanged (codegraph `1.6.2` remains authoritative in this refactor).
-- [ ] **Step 3:** Adapt `scripts/agents/agent_common.py`, `mcp_cli.py`, `gate-mcp.py`, and any `check-generated-tracked.py` reader to schema 3/2; grep for `opencode_extra_mcp`, `mcpServers`, and `.agents/agents/targets.json` in `scripts/agents/` and remove stale reads. Re-run the test and observe green.
-- [ ] **Step 4:** Run a dry-run AgentsKit sync (`python3 tools/AgentsKit/scripts/dev.py --repo . sync --dry-run --diff`) and record the diff; verify `.mcp.json` and `.opencode/opencode.json` MCP entries are semantically equivalent to the pre-migration generated files (apart from AgentsKit's stable header/format) and that non-MCP opencode keys are unchanged.
+- [x] **Step 1:** Write a failing `scripts/agents/test_agents.py` assertion that loads `.agents/targets.json` expecting schema 3 hosts, `.agents/mcp.json` expecting schema 2 servers, all three local servers enabled with explicit `bash scripts/agents/mcp-launch.sh <name>` args, `local-mcap` disabled, and `websearch` disabled remote; also assert `.agents/agents/targets.json` is absent and `opencode_extra_mcp` no longer appears. Run the test and observe red.
+- [x] **Step 2:** Write `.agents/targets.json` schema 3 and delete `.agents/agents/targets.json`; update `.agents/mcp.json` schema 2 and `.agents/mcp.local.json.example` shape per AgentsKit protocol; keep the pin registry `scripts/agents/mcp-servers.json` unchanged (codegraph `1.6.2` remains authoritative in this refactor).
+- [x] **Step 3:** Adapt `scripts/agents/agent_common.py`, `mcp_cli.py`, `gate-mcp.py`, and any `check-generated-tracked.py` reader to schema 3/2; grep for `opencode_extra_mcp`, `mcpServers`, and `.agents/agents/targets.json` in `scripts/agents/` and remove stale reads. Re-run the test and observe green.
+- [x] **Step 4:** Run a dry-run AgentsKit sync (`python3 tools/AgentsKit/scripts/dev.py --repo . sync --dry-run --diff`) and record the diff; verify `.mcp.json` and `.opencode/opencode.json` MCP entries are semantically equivalent to the pre-migration generated files (apart from AgentsKit's stable header/format) and that non-MCP opencode keys are unchanged.
 
 ### Task 3: Roles and teams migration
 
@@ -134,10 +136,10 @@ Date: 2026-12-21. All items were presented one at a time in plain text and user-
 - `.opencode/agents/<role>.md` is generated by AgentsKit from `.agents/agents/<role>.md`; role names, `read_only` downgrade, and `.opencode/agents/` tracking are checked by `test_agents.py`.
 - `agent-lint.py` retains the PolyOrch-specific `My acceptance:` check and team member existence; it does not fight AgentsKit frontmatter validation.
 
-- [ ] **Step 1:** Add a failing test in `scripts/agents/test_agents.py` that parses each `.agents/teams/*.md` frontmatter and asserts required keys, `name` = filename, `members` exist in `.agents/agents/`, and `skills` exist in `.agents/skills/`; assert `.opencode/agents/` is not ignored by `git check-ignore` and expected generated role cards exist after sync.
-- [ ] **Step 2:** Convert the 3 team files to YAML frontmatter preserving their current members and orchestration intent; run the test and observe the team assertions green and role-card assertion red before sync.
-- [ ] **Step 3:** Remove `/.opencode/agents/` from root `.gitignore`; run `python3 tools/AgentsKit/scripts/dev.py --repo . sync --dry-run --diff`, then `sync`; verify all 6 `.opencode/agents/*.md` are generated, read-only roles retain `permission` deny fields and lack edit/write/bash tools, and rerunning sync is byte-identical.
-- [ ] **Step 4:** Update `scripts/agents/agent-lint.py` to ignore `targets.json` no longer living under `.agents/agents/` and keep `My acceptance:` validation; update `.agents/AGENTS.md` and `AGENTS.md` structure/notes to list `.agents/targets.json`, `.agents/mcp.json`, `.opencode/agents/`, and the 6 roles without stale `targets.json` in `.agents/agents/`.
+- [x] **Step 1:** Add a failing test in `scripts/agents/test_agents.py` that parses each `.agents/teams/*.md` frontmatter and asserts required keys, `name` = filename, `members` exist in `.agents/agents/`, and `skills` exist in `.agents/skills/`; assert `.opencode/agents/` is not ignored by `git check-ignore` and expected generated role cards exist after sync.
+- [x] **Step 2:** Convert the 3 team files to YAML frontmatter preserving their current members and orchestration intent; run the test and observe the team assertions green and role-card assertion red before sync.
+- [x] **Step 3:** Remove `/.opencode/agents/` from root `.gitignore`; run `python3 tools/AgentsKit/scripts/dev.py --repo . sync --dry-run --diff`, then `sync`; verify all 6 `.opencode/agents/*.md` are generated, read-only roles retain `permission` deny fields and lack edit/write/bash tools, and rerunning sync is byte-identical.
+- [x] **Step 4:** Update `scripts/agents/agent-lint.py` to ignore `targets.json` no longer living under `.agents/agents/` and keep `My acceptance:` validation; update `.agents/AGENTS.md` and `AGENTS.md` structure/notes to list `.agents/targets.json`, `.agents/mcp.json`, `.opencode/agents/`, and the 6 roles without stale `targets.json` in `.agents/agents/`.
 
 ### Task 4: Thin script adaptation and unified entrypoint
 
@@ -153,10 +155,10 @@ Date: 2026-12-21. All items were presented one at a time in plain text and user-
 - `agents-cli.py check --staged` materializes the staged index into a temp dir exactly as today, then invokes the real checkout's `tools/AgentsKit/scripts/dev.py --repo <temp>` plus PolyOrch checks against that temp snapshot; it must not require `tools/AgentsKit` inside the temp tree and must never modify the worktree.
 - `hubs-links.py` continues to generate `AGENTS.md` markers, `SKILL.md`, and `CONSTRAINTS.md`; uses new schema paths or fixed project constants and fails if required templates are missing.
 
-- [ ] **Step 1:** Extend `scripts/agents/test_agents.py` with a staged-snapshot test: create a temporary index snapshot using `git checkout-index` (or the same helper), run the wrapper check against it from the real repo, assert it uses real `tools/AgentsKit` and reports drift when a generated file is modified in the temp tree; observe red before implementation.
-- [ ] **Step 2:** Implement `agents-cli.py` orchestration and helper functions; adapt `hubs-links.py`, `skills-links.py`, `check-generated-tracked.py`, and `agent_common.py` to the new config paths/keys. Remove `mcp-links.py` calls from `agents-cli.py` and confirm AgentsKit MCP sync/check produces the same `.mcp.json`/opencode MCP selection (including preserved non-MCP keys and disabled `websearch` omitted).
-- [ ] **Step 3:** Adapt `check-generated-tracked.py` to check the new generated list (`.mcp.json`, `.opencode/opencode.json`, `.opencode/agents/*.md`, `AGENTS.md`, `SKILL.md`, `CONSTRAINTS.md`), and update tests that inject ghost/disabled MCP entries or remove generated role cards; run `python3 scripts/agents/test_agents.py` green and `python3 scripts/agents/agents-cli.py sync` twice to prove byte-identical output.
-- [ ] **Step 4:** Delete `scripts/agents/mcp-links.py` only after a full `check` proves AgentsKit covers its behavior; update `scripts/check.sh` leg descriptions if they mention old files and confirm `python3 scripts/agents/agents-cli.py check`/`check --staged`/`status` work.
+- [x] **Step 1:** Extend `scripts/agents/test_agents.py` with a staged-snapshot test: create a temporary index snapshot using `git checkout-index` (or the same helper), run the wrapper check against it from the real repo, assert it uses real `tools/AgentsKit` and reports drift when a generated file is modified in the temp tree; observe red before implementation.
+- [x] **Step 2:** Implement `agents-cli.py` orchestration and helper functions; adapt `hubs-links.py`, `skills-links.py`, `check-generated-tracked.py`, and `agent_common.py` to the new config paths/keys. Remove `mcp-links.py` calls from `agents-cli.py` and confirm AgentsKit MCP sync/check produces the same `.mcp.json`/opencode MCP selection (including preserved non-MCP keys and disabled `websearch` omitted).
+- [x] **Step 3:** Adapt `check-generated-tracked.py` to check the new generated list (`.mcp.json`, `.opencode/opencode.json`, `.opencode/agents/*.md`, `AGENTS.md`, `SKILL.md`, `CONSTRAINTS.md`), and update tests that inject ghost/disabled MCP entries or remove generated role cards; run `python3 scripts/agents/test_agents.py` green and `python3 scripts/agents/agents-cli.py sync` twice to prove byte-identical output.
+- [x] **Step 4:** Delete `scripts/agents/mcp-links.py` only after a full `check` proves AgentsKit covers its behavior; update `scripts/check.sh` leg descriptions if they mention old files and confirm `python3 scripts/agents/agents-cli.py check`/`check --staged`/`status` work.
 
 ### Task 5: Gates, documentation, memory, and license write-back
 
@@ -168,11 +170,11 @@ Date: 2026-12-21. All items were presented one at a time in plain text and user-
 - `scripts/check.sh --list` remains the single leg census; no duplicated AgentsKit check leg unless explicitly added with negative-proof coverage.
 - `status.md` open items include: AgentsKit license confirmation before public distribution/pack copy; upstream AgentsKit pin update; future opt-in pack adoption/ruling.
 
-- [ ] **Step 1:** Run `rg -n 'agents/targets\.json|mcp-links\.py|opencode_extra_mcp|mcpServers' AGENTS.md .agents scripts docs README.md` and update all remaining stale references; do not rewrite frozen `docs/whitepaper.md` history.
-- [ ] **Step 2:** Update `.agents/memorys/status.md` with the completed plan/remaining implementation items and license open item while keeping the file under 8,000 bytes; update `docs/README.md` doc map with the new plan link; keep D66 in `.agents/memorys/decisions.md` and regenerate `decisions/INDEX.md`, `AGENTS.md` digest, and `docs/governance/CONTEXT-BUDGET.md` via the normal sync/write commands.
-- [ ] **Step 3:** Run `python3 scripts/agents/agents-cli.py sync` then `check`; verify second sync is byte-identical and staged `check --staged` passes on a clean staged snapshot.
-- [ ] **Step 4:** Run `bash scripts/check.sh --strict`, `python3 scripts/agents/test_agents.py`, and `git diff --check`; verify `legacy-gate` optional skip behavior is unchanged and no required leg regressed. Run `python3 scripts/agents/mcp_probe.py local-codegraph` if MCP is provisioned; record optional skip honestly if not.
-- [ ] **Step 5:** Verify the AgentsKit check returns 0 errors on PolyOrch after Tasks 1-5; inspect `agents-kit check --json` for warnings only (if any) and record them in status.
+- [x] **Step 1:** Run `rg -n 'agents/targets\.json|mcp-links\.py|opencode_extra_mcp|mcpServers' AGENTS.md .agents scripts docs README.md` and update all remaining stale references; do not rewrite frozen `docs/whitepaper.md` history.
+- [x] **Step 2:** Update `.agents/memorys/status.md` with the completed plan/remaining implementation items and license open item while keeping the file under 8,000 bytes; update `docs/README.md` doc map with the new plan link; keep D66 in `.agents/memorys/decisions.md` and regenerate `decisions/INDEX.md`, `AGENTS.md` digest, and `docs/governance/CONTEXT-BUDGET.md` via the normal sync/write commands.
+- [x] **Step 3:** Run `python3 scripts/agents/agents-cli.py sync` then `check`; verify second sync is byte-identical and staged `check --staged` passes on a clean staged snapshot.
+- [x] **Step 4:** Run `bash scripts/check.sh --strict`, `python3 scripts/agents/test_agents.py`, and `git diff --check`; verify `legacy-gate` optional skip behavior is unchanged and no required leg regressed. Run `python3 scripts/agents/mcp_probe.py local-codegraph` if MCP is provisioned; record optional skip honestly if not.
+- [x] **Step 5:** Verify the AgentsKit check returns 0 errors on PolyOrch after Tasks 1-5; inspect `agents-kit check --json` for warnings only (if any) and record them in status.
 
 ## 5. Acceptance Criteria
 

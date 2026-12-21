@@ -28,7 +28,7 @@ description: Whole-repo 10-domain engineering audit + eight-asset governance inv
 |---|--------|---------|---------------------------|---------------|
 | 1 | **skills** | `.agents/skills/` | skill-lint (`skills-links.py`), gate-agents (`SKILL.md` registry, SKILLS-INDEX) | duplicate detection, community comparison, utilization |
 | 2 | **rules** | `.agents/rules/` | rule-ref-lint, gate-i18n, agents-links, gate-agents | semantic dedup, runnable-command check, quality |
-| 3 | **mcp** | `.agents/mcp.json`, `.mcp.json`, host mirrors, `scripts/agents/mcp-*` | gate-mcp (server/rule lock), mcp-links, gate-agents | launcher portability, pin drift, per-host parity |
+| 3 | **mcp** | `.agents/mcp.json`, `.mcp.json`, host mirrors, `scripts/agents/mcp-*` | gate-mcp (server/rule lock), AgentsKit/agents-cli check, gate-agents | launcher portability, pin drift, per-host parity |
 | 4 | **scripts** | `scripts/` (py/sh) + root front doors | scripts-lint (`bash -n` / `ast.parse`) | orphan detection (not referenced by gates/docs/front door), CRLF/LF consistency, shebang + exec bits |
 | 5 | **docs** | `docs/` (`README`, architecture, derived/, modules/, plans/, reference/) | doc-links, check-promises, doc-recon, context-budget | cross-reference audit; numbering HOLES detected here, numbering SEMANTICS hand off to doc-audit dimension 3 |
 | 6 | **reference** | `docs/reference/` (externally sourced profiles; `.refinfo/` is read-only local corpus) | C2 sourcing review; `check-promises` path check | provenance/freshness anchors; no `book/` tree exists in PolyOrch |
@@ -41,9 +41,9 @@ description: Whole-repo 10-domain engineering audit + eight-asset governance inv
 The scan's local value concentrates in domains 4, 9, 10 (thin/no gate coverage), domain 6's external-source provenance (C2 needs a primary source), and the judgment checks of 1-3, 5-8.
 
 **Agents/teams substrate**: PolyOrch now has `.agents/agents/` (6 roles), `.agents/teams/`
-(3 team files), and `.agents/agents/targets.json`; `agent-lint.py` and the `quotas` leg enforce
-the role/team/MCP caps. They are inventoried in 2D (the experts and teams rows), not duplicated
-as an 11th domain.
+(3 team files), `.agents/targets.json`, and `.agents/mcp.json`; `agent-lint.py` and the `quotas`
+leg enforce the role/team/MCP caps. They are inventoried in 2D (the experts and teams rows),
+not duplicated as an 11th domain.
 
 ## Entry Menu
 
@@ -224,9 +224,9 @@ classes: the six asset classes plus experts (roles) and teams.
 | skills | `.agents/skills/*` | skill-lint (`skills-links.py`, incl. TRIGGERS coverage), gate-agents SKILLS-INDEX | duplicate? promote or retire? |
 | rules | `.agents/rules/**` | rule-ref-lint, gate-i18n, agents-links, gate-agents | semantic dup? stale? |
 | constraints | `CONSTRAINTS.md` (generated from `.agents/templates/CONSTRAINTS.md` + `scripts/check.sh --list`) | gate-agents (`hubs-links.py` check) | bypassable? |
-| config | `.agents/agents/targets.json` / `scripts/agents/mcp-servers.json` / `.opencode/opencode.json` | gate-agents (single source + projection), gate-mcp, mcp-links | over-configured? |
+| config | `.agents/targets.json` / `.agents/mcp.json` / `scripts/agents/mcp-servers.json` / `.opencode/opencode.json` | gate-agents (single source + projection), gate-mcp, AgentsKit check | over-configured? |
 | scripts | `scripts/**` + `polyorch.sh` | scripts-lint (`bash -n`/ast.parse), scripts/** self-tests | merge? missing gate? |
-| MCP | `.agents/mcp.json` + pins + `.mcp.json` | gate-mcp, mcp-links, mcp-probe (handshake/browser) | worth installing? permission scope? |
+| MCP | `.agents/mcp.json` + pins + `.mcp.json` | gate-mcp, AgentsKit check, mcp-probe (handshake/browser) | worth installing? permission scope? |
 | experts | `.agents/agents/*.md` | agent-lint (frontmatter + acceptance), quotas (role cap) | role blast radius / overlap? |
 | teams | `.agents/teams/*.md` + `routing.md` | agent-lint (members exist), quotas (members <= 4) | routing clarity? |
 

@@ -49,3 +49,5 @@ hubs. Edit `.agents/`; never hand-edit a generated layer.
   `scripts/gate-i18n.sh`.
 - `.refinfo/**` is read-only donor reference; never edit or `git add` it.
 - `.agents/mcp.local.json` is local-only and gitignored; it never affects generated output.
+- AgentsKit schema 3/2 is canonical; `agents-cli.py` delegates generated MCP/role layers to
+  `tools/AgentsKit` and owns PolyOrch hubs/checks.

@@ -7,10 +7,10 @@
 
 | Surface | Current | Cap | Rule |
 |---|---|---|---|
-| `instructions[]` total | 53677 | 65536 (64 KiB) | hard cap; only essential core mounted |
-| `.agents/memorys/status.md` | 7957 | 8000 | resident digest cap |
+| `instructions[]` total | 53729 | 65536 (64 KiB) | hard cap; only essential core mounted |
+| `.agents/memorys/status.md` | 7972 | 8000 | resident digest cap |
 | `AGENTS.md` | 16365 | 16384 (16 KiB) | compact entry map + generated digest |
-| active `.agents/memorys/decisions.md` | 51502 | 256000 | append ledger tail |
+| active `.agents/memorys/decisions.md` | 51819 | 256000 | append ledger tail |
 | decision chunks | 1 chunks | each <= 256000 B, <= 64 entries | verbatim history under `.agents/memorys/decisions/` |
 | `docs/architecture.md` | 41603 | 65536 | design baseline |
 | other `docs/**/*.md` | - | 131072 (128 KiB); plans 262144 | split oversized docs |
@@ -20,14 +20,14 @@
 | Path | Bytes | State | Owner |
 |---|---|---|---|
 | `AGENTS.md` | 16365 | always-on | maintainer |
-| `.agents/memorys/status.md` | 7957 | always-on | maintainer |
+| `.agents/memorys/status.md` | 7972 | always-on | maintainer |
 | `.agents/memorys/conventions.md` | 14904 | always-on | maintainer |
 | `.agents/rules/common/constraints.md` | 5647 | always-on | maintainer |
 | `.agents/rules/common/security.md` | 1659 | always-on | maintainer |
 | `.agents/rules/common/edit-safety.md` | 3409 | always-on | maintainer |
 | `.agents/rules/common/tool-routing.md` | 1911 | always-on | maintainer |
 | `.agents/rules/common/communication.md` | 854 | always-on | maintainer |
-| `.agents/rules/rust/hooks.md` | 971 | always-on | maintainer |
+| `.agents/rules/rust/hooks.md` | 1008 | always-on | maintainer |
 
 ## Rules inventory (always-on vs on-demand; owner: maintainer)
 
@@ -42,7 +42,7 @@
 | `.agents/rules/common/development-workflow.md` | 4796 | on-demand | maintainer |
 | `.agents/rules/common/docker.md` | 1506 | on-demand | maintainer |
 | `.agents/rules/common/edit-safety.md` | 3409 | always-on | maintainer |
-| `.agents/rules/common/hooks.md` | 1227 | on-demand | maintainer |
+| `.agents/rules/common/hooks.md` | 1402 | on-demand | maintainer |
 | `.agents/rules/common/lesson-memory.md` | 4509 | on-demand | maintainer |
 | `.agents/rules/common/patterns.md` | 1301 | on-demand | maintainer |
 | `.agents/rules/common/performance.md` | 1243 | on-demand | maintainer |
@@ -96,7 +96,7 @@
 | `.agents/rules/python/security.md` | 524 | on-demand | maintainer |
 | `.agents/rules/python/testing.md` | 581 | on-demand | maintainer |
 | `.agents/rules/rust/coding-style.md` | 4397 | on-demand | maintainer |
-| `.agents/rules/rust/hooks.md` | 971 | always-on | maintainer |
+| `.agents/rules/rust/hooks.md` | 1008 | always-on | maintainer |
 | `.agents/rules/rust/patterns.md` | 4138 | on-demand | maintainer |
 | `.agents/rules/rust/security.md` | 4400 | on-demand | maintainer |
 | `.agents/rules/rust/testing.md` | 5046 | on-demand | maintainer |
