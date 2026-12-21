@@ -16,40 +16,39 @@ frozen/probe-purity tiers, core-computed provenance/artifacts, versioned machine
 diagnostics, plugin protocol/pinning, and phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 are
 first-class.
 
-Next-generation implementation **has not started**: it lands on the long-lived branch
-`next` as a direct replacement with no compatibility layer (D61/R1, LR1). The
-current tracked tree carries the old **CMake helper surface** (`cmake/`, old tests/
-examples), maintenance-only until v0.1.0 cutover/archival. Xmake is reference corpus +
-package source only.
+Next-generation implementation **starts on branch `next`** as a direct replacement with
+no compatibility layer (D61/R1, LR1). The old CMake product tree lives only on the old
+line (maintenance-only until the v0.1.0 cutover plus the ruled 90-day window, LR2);
+Xmake is reference corpus + package source only.
 
 ## STRUCTURE
 
 ```
 PolyOrch/
-├── README.md / README_zh.md / LICENSE / .gitattributes / .gitignore / .gitmodules
+├── README.md / README_zh.md / LICENSE / LICENSE-APACHE / LICENSE-MIT / THIRD_PARTY_NOTICES
+├── .gitattributes / .gitignore / .gitmodules / .mcp.json
 ├── AGENTS.md      # agent knowledge base — loaded every turn
 ├── SKILL.md       # generated skills registry
 ├── CONSTRAINTS.md # generated constraints hub (from check.sh --list)
-├── CMakeLists.txt # old-line project version single source (0.9.2)
-├── bootstrap.sh / polyorch.sh   # bootstrap + execution front door (old line)
+├── Cargo.toml / Cargo.lock / rust-toolchain.toml / rustfmt.toml / clippy.toml
+├── bootstrap.sh / polyorch.sh   # contributor bootstrap + governance front door
 ├── package.json / package-lock.json
-├── .mcp.json      # generated project MCP config
 ├── .github/       # CI workflows
 ├── .opencode/     # opencode config + generated agents/, lsp scripts
 ├── .omo/          # omo config; plans/session state git-excluded
-├── cmake/         # old-line CMake helper surface (maintenance-only)
+├── crates/        # Rust workspace crates (config/core/lock/script/adapters/providers/cli)
+├── schemas/       # versioned machine-contract schemas + diagnostic registry
+├── vendor/        # vendored pinned third-party sources (quickjs/)
 ├── docs/          # README, frozen whitepaper.md, target architecture.md, tutorials.md
 │   ├── derived/   # working product surface (adapters/cli/environment/outline/etc.)
 │   ├── modules/   # target internals reference (contract/workflow/errors/tests/surfaces)
 │   ├── reference/ # externally sourced profiles + xmake-skills/ vendored corpus
 │   ├── governance/# generated CONTEXT-BUDGET + reuse-first projection
 │   └── plans/     # governance plan + next-gen-orchestrator (WHITEPAPER/ARCHITECTURE/DESIGN/PLAN)
-├── examples/      # old-line example families (maintenance-only)
-├── pkg-deps/      # old-line package-source fixtures
-├── scripts/       # front-door/gate/helper scripts + scripts/agents/ governance + lib/ + hooks/
+├── scripts/       # gate/CI scripts + scripts/agents/ governance + lib/ + hooks/
 ├── tools/         # tool submodules
 │   └── AgentsKit/ # agent governance toolkit submodule (Gitee)
-├── tests/         # old-line cases/fixtures/gates/run.sh/CMakeLists.txt (maintenance-only)
+├── tests/         # contract/fixtures/negative/golden + quarantine.toml
 └── .agents/
     ├── AGENTS.md  # governance subtree hub
     ├── memorys/   # status / conventions / decisions (+chunks) / pitfalls / backlog / history-archive
@@ -129,10 +128,10 @@ Runnable checks live in `.agents/memorys/conventions.md`.
 ## COMMANDS
 
 ```bash
-./polyorch.sh -h                 # front door: version/init/agents/mcp/check/ci/gate + forwarded tasks
+./polyorch.sh -h                 # governance front door: agents/mcp/check/ci
 bash scripts/check.sh --strict   # governance gates (single census: bash scripts/check.sh --list)
-bash scripts/gate.sh             # C1-C6 conventions + old-line product suites
-bash tests/run.sh                # old-line offline CMake case suite (maintenance baseline)
+./bootstrap.sh                   # contributor bootstrap (new line, D65)
+cargo test --workspace --locked  # Rust workspace tests
 python3 scripts/agents/agents-cli.py check   # generated-layer drift (repair: sync)
 ```
 

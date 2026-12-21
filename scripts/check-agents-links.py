@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-PATH_PREFIXES = (".agents/", ".opencode/", "scripts/", "docs/", "tests/", "examples/", "cmake/")
+PATH_PREFIXES = (".agents/", ".opencode/", "scripts/", "docs/", "tests/", "crates/", "schemas/", "vendor/", "tools/")
 PATHISH = re.compile(r"^(?:\.agents|\.opencode|scripts|docs|tests|examples|cmake)/[^ <>\*]+$")
 BACKTICK = re.compile(r"`([^`\n]+)`")
 LINK = re.compile(r"\]\(([^)]+)\)")

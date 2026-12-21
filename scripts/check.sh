@@ -30,12 +30,16 @@ LEGS=(
   quotas
   doc-recon
   entry
-  legacy-conventions
-  legacy-gate
+  conventions
+  ci-workflows
+  quarantine
+  gate-evidence
+  tests-layout
+  licenses
+  schema-drafts
   mcp-probe
 )
 OPTIONAL_LEGS=(
-  "legacy-gate|product suite prerequisites missing on this host|maintainer|install ninja, a C++ compiler, and cargo then rerun: bash scripts/gate.sh"
   "mcp-probe|MCP servers not provisioned on this host|maintainer|run: ./polyorch.sh mcp setup"
 )
 
@@ -90,17 +94,6 @@ leg_mcp_probe() {
   leg_run_cmd "MCP server handshakes + browser probe" bash -c 'python3 scripts/agents/mcp_probe.py local-codegraph && python3 scripts/agents/mcp_probe.py local-serena && python3 scripts/agents/mcp_probe.py local-playwright'
 }
 
-leg_legacy_gate() {
-  local missing=""
-  command -v ninja >/dev/null 2>&1 || missing="$missing ninja"
-  { command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1; } || missing="$missing cxx"
-  { command -v cargo >/dev/null 2>&1 || [ -x "$HOME/.cargo/bin/cargo" ]; } || missing="$missing cargo"
-  if [ -n "$missing" ]; then
-    gate_skip "product suite prerequisites missing:$missing" "install the prerequisites and rerun: bash scripts/gate.sh"
-  fi
-  leg_run_cmd "legacy gate.sh full (conventions + suites)" bash scripts/gate.sh
-}
-
 run_leg() {
   local leg="$1"
   case "$leg" in
@@ -128,8 +121,13 @@ run_leg() {
     doc-recon) leg_run_cmd "doc stale-copy recon" bash scripts/gate-doc-recon.sh ;;
     entry) leg_run_cmd "entry front door contract" bash scripts/check-entry.sh ;;
     mcp-probe) leg_mcp_probe ;;
-    legacy-conventions) leg_run_cmd "legacy gate.sh C1-C6 conventions" bash scripts/gate.sh --conventions-only ;;
-    legacy-gate) leg_legacy_gate ;;
+    conventions) leg_run_cmd "C1/C2/C5/C6 conventions" bash -c 'python3 scripts/check-conventions.py --self-test && python3 scripts/check-conventions.py' ;;
+    ci-workflows) leg_run_cmd "CI workflow pins/permissions" bash -c 'python3 scripts/ci/check-ci-workflows.py --self-test && python3 scripts/ci/check-ci-workflows.py' ;;
+    quarantine) leg_run_cmd "quarantine contract" bash -c 'python3 scripts/ci/check-quarantine.py --self-test && python3 scripts/ci/check-quarantine.py' ;;
+    gate-evidence) leg_run_cmd "gate evidence ledger" bash -c 'python3 scripts/ci/check-gate-evidence.py --self-test && python3 scripts/ci/check-gate-evidence.py' ;;
+    tests-layout) leg_run_cmd "tests layout contract" bash -c 'python3 scripts/ci/check-tests-layout.py --self-test && python3 scripts/ci/check-tests-layout.py' ;;
+    licenses) leg_run_cmd "license inventory" bash -c 'python3 scripts/ci/check-licenses.py --self-test && python3 scripts/ci/check-licenses.py' ;;
+    schema-drafts) leg_run_cmd "schema validator" bash -c 'python3 scripts/ci/validate-schemas.py --self-test && python3 scripts/ci/validate-schemas.py' ;;
     *) gate_fail "unknown leg '$leg'" ;;
   esac
 }

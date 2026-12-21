@@ -1,3 +1,0 @@
-[workspace]
-members = ["bin-greet", "st-greet", "sh-greet"]
-resolver = "2"

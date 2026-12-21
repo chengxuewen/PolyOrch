@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""PolyOrch manifest single-source: CMakeLists.txt project version is present and consistent."""
+"""PolyOrch manifest single-source: Cargo workspace version is present and consistent."""
 import pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-text = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-matches = re.findall(r"project\(\s*PolyOrch\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+[^)\s]*)", text)
-if not matches:
-    print("check-manifest: FAIL CMakeLists.txt project(PolyOrch VERSION ...) missing"); sys.exit(1)
-if len(matches) > 1:
-    print("check-manifest: FAIL multiple project(PolyOrch VERSION ...) declarations: %s" % matches); sys.exit(1)
-v = matches[0]
-# The embed sentinel must expose the project version variable, not a literal copy.
-if 'INTERFACE_POLYORCH_VERSION "${PROJECT_VERSION}"' not in text:
-    print("check-manifest: FAIL sentinel does not expose ${PROJECT_VERSION}"); sys.exit(1)
-print("check-manifest: ok (PolyOrch version %s)" % v)
+cargo = ROOT / "Cargo.toml"
+if not cargo.is_file():
+    print("check-manifest: FAIL Cargo.toml missing")
+    sys.exit(1)
+text = cargo.read_text(encoding="utf-8")
+m = re.search(r'^\[workspace\.package\]\s*(.*?)(?=^\[|\Z)', text, re.M | re.S)
+if not m:
+    print("check-manifest: FAIL [workspace.package] missing in Cargo.toml")
+    sys.exit(1)
+vers = re.findall(r'^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+[^"]*)"', m.group(1), re.M)
+if len(vers) != 1:
+    print("check-manifest: FAIL expected one [workspace.package] version, got %s" % vers)
+    sys.exit(1)
+if not (ROOT / "Cargo.lock").is_file():
+    print("check-manifest: FAIL Cargo.lock missing")
+    sys.exit(1)
+print("check-manifest: ok (workspace version %s)" % vers[0])

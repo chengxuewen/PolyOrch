@@ -14,10 +14,10 @@
 
 ## Scope
 
-PolyOrch's target product is the next-generation Rust CLI/TOML orchestrator (D56-D65; implementation
-starts on branch `next`, crates/workspace per `docs/plans/next-gen-orchestrator/PLAN.md`). The current
-branch still carries the old CMake helper surface under `cmake/`, `tests/`, `examples/`, which is
-maintenance-only (D61/R1). Governance lives under `.agents/` and `scripts/agents/`.
+PolyOrch's product is the next-generation Rust CLI/TOML orchestrator (D56-D65; built on branch
+`next`, crates/workspace per `docs/plans/next-gen-orchestrator/PLAN.md`). The old CMake helper
+surface remains only on the old line, maintenance-only for the ruled 90-day post-v0.1.0 window
+(D61/R1, LR2). Governance lives under `.agents/` and `scripts/agents/`.
 
 ## Gate legs (`scripts/check.sh --list`)
 
@@ -29,9 +29,9 @@ maintenance-only (D61/R1). Governance lives under `.agents/` and `scripts/agents
 
 ## Workspace manifests
 
-- `CMakeLists.txt` — `project(PolyOrch VERSION ...)` is the old-line version source until the D61/R1
-  cutover; the manifest gate checks the current version surface. The next-generation line uses the
-  Rust workspace/Cargo version and `.polyorch-version` (exact `X.Y.Z`) per DESIGN §8.
+- `Cargo.toml` — `[workspace.package] version` is the version single source; `Cargo.lock` is
+  committed; `rust-toolchain.toml` pins the stable toolchain/rustfmt/clippy; workspace
+  `rust-version` declares MSRV (D65). `.polyorch-version` exact `X.Y.Z` follows DESIGN §8.
 - `.agents/pixi.toml` — governance toolchain env (`serena`), never the repo-root manifest.
 - **Next-generation implementation constraints (D64):** keep `polyorch.lock` portable
   (per-platform resolution only; no host paths/executable digests/output content digests;

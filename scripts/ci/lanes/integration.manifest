@@ -1,0 +1,5 @@
+# integration lane scaffold (subjects activated by T1A-11/T0B-4)
+python3 scripts/ci/check-tests-layout.py --self-test
+python3 scripts/ci/check-tests-layout.py
+python3 scripts/ci/validate-schemas.py --self-test
+python3 scripts/ci/check-gate-evidence.py --self-test

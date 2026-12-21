@@ -1,3 +1,0 @@
-include("@ROOT@/cmake/PolyOrchRustHelpers.cmake")
-polyorch_rust_build(TARGET t PACKAGE p CRATE c MANIFEST x/Cargo.toml STATIC LIB)
-message(STATUS "NO-GUARD-FIRE")

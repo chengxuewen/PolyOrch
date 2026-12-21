@@ -1,0 +1,5 @@
+# system lane scaffold (bootstrap/release/old-glibc/fresh-CI subjects activated by T0A-3/T1B-1/T1B-2/T1B-4)
+python3 scripts/ci/check-ci-workflows.py --self-test
+python3 scripts/ci/check-ci-workflows.py
+python3 scripts/ci/check-licenses.py --self-test
+python3 scripts/ci/check-licenses.py

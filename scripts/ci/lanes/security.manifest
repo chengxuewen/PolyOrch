@@ -1,0 +1,5 @@
+# security lane scaffold (QuickJS security/etc. subjects activated by T0A-4)
+python3 scripts/ci/check-quarantine.py --self-test
+python3 scripts/ci/check-quarantine.py
+python3 scripts/ci/check-ci-workflows.py --self-test
+python3 scripts/ci/check-ci-workflows.py

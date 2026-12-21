@@ -8,11 +8,13 @@ on:
 permissions:
   contents: read
 
+env:
+  CI: "1"
+  POLYORCH_GATE_REPORT_DIR: gate-artifacts
+
 jobs:
-  governance-gates:
-    runs-on: ubuntu-latest
-    env:
-      POLYORCH_GATE_REPORT_DIR: gate-artifacts
+  fast:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -27,19 +29,54 @@ jobs:
             range="${{ github.event.before }}..${{ github.sha }}"
           fi
           echo "POLYORCH_COMMIT_RANGE=$range" >> "$GITHUB_ENV"
-      - name: provision pinned pixi (governance env)
-        run: bash scripts/pixi-init.sh --manifest-path .agents/pixi.toml
-      - name: strict governance gate (pinned env)
-        env:
-          CI: "1"
-        run: |
-          set -euo pipefail
-          export PATH="$HOME/.pixi/bin:$PATH"
-          pixi run --manifest-path .agents/pixi.toml -- bash scripts/check.sh --strict
+      - name: toolchain
+        run: bash scripts/ci/setup-ci-toolchain.sh
+      - name: run fast lane
+        run: bash scripts/ci/run-lane.sh fast
       - name: upload gate artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: gate-artifacts
+          name: fast-gate-artifacts
           path: gate-artifacts/
           if-no-files-found: warn
+
+  msrv:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: toolchain
+        run: bash scripts/ci/setup-ci-toolchain.sh
+      - name: run msrv lane
+        run: bash scripts/ci/run-lane.sh msrv
+
+  integration:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: toolchain
+        run: bash scripts/ci/setup-ci-toolchain.sh
+      - name: run integration lane
+        run: bash scripts/ci/run-lane.sh integration
+
+  security:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: toolchain
+        run: bash scripts/ci/setup-ci-toolchain.sh
+      - name: run security lane
+        run: bash scripts/ci/run-lane.sh security
+
+  system:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: toolchain
+        run: bash scripts/ci/setup-ci-toolchain.sh
+      - name: run system lane
+        run: bash scripts/ci/run-lane.sh system

@@ -15,20 +15,19 @@ bounded execution, lock/frozen behavior, diagnostics, and provenance.
 
 ## Status
 
-**Target architecture defined (D56-D65); next-generation implementation not started yet.**
+**Next-generation implementation in progress on branch `next` (Phase 0a).**
 The replacement is a Rust workspace CLI (`polyorch`) driven by static TOML
-(`polyorch.toml`), delivered as a direct replacement on a new long-lived branch (working
-name `next`) with no compatibility layer. The source tree on this branch still contains
-the old CMake helper surface, which is **maintenance-only** under D61/R1 until the v0.1.0
-cutover; old-line implementation details remain in git history and the decision ledger.
+(`polyorch.toml`), delivered as a direct replacement with no compatibility layer (D61/R1,
+LR1). The old CMake helper surface remains on the old line, **maintenance-only** for the
+ruled 90-day post-v0.1.0 window (LR2); old-line details remain in git history.
 
 | | |
 |---|---|
 | Target stack (v0.1.0) | Rust CLI + closed static TOML schema; Linux x64 + Pixi; built-in CMake/Cargo/process adapters with capability cards; embedded official Bellard QuickJS `2026-06-04` with minimal JS host API; portable per-platform lock + local-state/provenance; fd-relative fs safety; four orthogonal extension faces + Phase 2a-1 four-face plugin protocol; core-computed provenance/artifacts/diagnostics; phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
 | Decisions | D56-D65 in `.agents/memorys/decisions.md`; architecture baseline in `docs/architecture.md`; detailed contracts in `docs/plans/next-gen-orchestrator/DESIGN.md` |
 | Documentation | Start at [`docs/README.md`](./docs/README.md) |
-| Governance entry | `./polyorch.sh` (`version`, `init`, `agents sync|check|status`, `mcp status|pins|setup|sync|index`, `check [--strict]`, `ci`, `gate`; other tasks forward to `.agents/pixi.toml` under `POLYORCH_TOOLCHAIN=auto|pixi|native`) |
-| Gates | `bash scripts/check.sh --strict` (single leg census: `bash scripts/check.sh --list`); current old-line product suite baseline remains environment-conditioned in `.agents/memorys/status.md` |
+| Governance entry | `./polyorch.sh` (`agents sync|check|status`, `mcp status|pins|setup|sync|index`, `check [--strict]`, `ci`) |
+| Gates | `bash scripts/check.sh --strict` (single leg census: `bash scripts/check.sh --list`); CI lanes `scripts/ci/run-lane.sh <lane>` in `.agents/memorys/status.md` |
 
 Key target decisions:
 
@@ -69,14 +68,13 @@ Key target decisions:
   0a decisions/basis -> 0b freeze gate, Phase 1 into 1a core -> 1b release/adoption, Phase 2
   into 2a-1 protocol/fixtures -> 2a-2 providers/store/parallel/attestations/SARIF+JUnit
   exporters; deliberate v1 boundaries keep cache/CAS/Bundle/TUI/Web/IDE out of v1.
-- **Contributor bootstrap (D65, planned on `next`).** Single repo-root `bootstrap.sh` for
-  v1 Linux x64: side-effect-free `-h`/`--help`, A+ C compiler probe + consent-based
-  distro-package auto-install (`--install-compiler`/`--no-install-compiler`),
-  invocation-scoped `--mirror cn`, `--release`, and existing `CC`/virtual-env reuse;
-  committed `rust-toolchain.toml`/`Cargo.lock`; no default Zig/Pixi/Nix downloader
-  (optional Dev Container docs are the zero-host-change path). Released-binary users
-  need no Rust/C compiler/bootstrap; `polyorch init`/`doctor` remain product commands.
-  On this old branch `./bootstrap.sh` is governance/pixi only and is not carried.
+- **Contributor bootstrap (D65).** Single repo-root `bootstrap.sh` for v1 Linux x64:
+  side-effect-free `-h`/`--help`, A+ C compiler probe + consent-based distro-package
+  auto-install (`--install-compiler`/`--no-install-compiler`), invocation-scoped
+  `--mirror cn`, `--release`, and existing `CC`/virtual-env reuse; committed
+  `rust-toolchain.toml`/`Cargo.lock`; no default Zig/Pixi/Nix downloader (optional Dev
+  Container docs are the zero-host-change path). Released-binary users need no Rust/C
+  compiler/bootstrap; `polyorch init`/`doctor` remain product commands.
 
 ## Repository Layout
 
@@ -92,14 +90,14 @@ docs/                                 documentation hub — start at docs/README
   governance/                         generated context budget + reuse-first projection
   plans/agent-governance-port/        tracked governance port plan
   plans/next-gen-orchestrator/        whitepaper, architecture, design, plan (D56-D65) for the replacement line
-cmake/                                old-line CMake helper surface (maintenance-only; retired with D16/D61 cutover)
-tests/                                old-line CMake fixture suites (maintenance-only)
-examples/                             old-line example families (maintenance-only)
-pkg-deps/                             package-source fixtures (old-line maintenance)
-scripts/                              activation trio, polyorch.sh front door, gates, governance scripts
+crates/                               Rust workspace crates (config/core/lock/script/adapters/providers/cli)
+schemas/                              versioned machine-contract schemas + diagnostic registry
+vendor/                               vendored pinned third-party sources (quickjs/)
+tests/                                contract/fixtures/negative/golden + quarantine.toml
+scripts/                              gate/CI scripts, governance scripts, hooks
 .agents/                              governance source: rules, memorys, skills, roles, teams, templates
 .opencode/                            opencode configuration
-CMakeLists.txt                        old-line project version source (until cutover)
+Cargo.toml / Cargo.lock / rust-toolchain.toml   workspace manifest, lock, toolchain pin
 AGENTS.md / SKILL.md / CONSTRAINTS.md generated/agent knowledge hubs
 ```
 
@@ -115,8 +113,8 @@ AGENTS.md / SKILL.md / CONSTRAINTS.md generated/agent knowledge hubs
 
 ## License
 
-Apache-2.0 — see [`LICENSE`](./LICENSE). The next-generation replacement line plans dual
-MIT OR Apache-2.0 licensing for the new Rust workspace (D56/D61).
+MIT OR Apache-2.0 — see [`LICENSE-MIT`](./LICENSE-MIT) and
+[`LICENSE-APACHE`](./LICENSE-APACHE). The old line remains Apache-2.0 (`LICENSE`).
 
 The 58 `xmake-*` / `xrepo-*` skills under `docs/reference/xmake-skills/` (retired from the
 skill loader 2026-10-08; reference corpus) are third-party content under the same license,

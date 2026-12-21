@@ -1,0 +1,3 @@
+# msrv lane: declared MSRV toolchain cargo check --locked
+bash scripts/ci/run-msrv.sh --self-test
+bash scripts/ci/run-msrv.sh

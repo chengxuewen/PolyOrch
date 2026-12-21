@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/polyorch-cli",
+  "crates/polyorch-core",
+  "crates/polyorch-config",
+  "crates/polyorch-lock",
+  "crates/polyorch-script",
+  "crates/polyorch-adapters",
+  "crates/polyorch-providers",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+repository = "https://github.com/polyorch/polyorch"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+sha2 = "0.10"
+libc = "0.2"

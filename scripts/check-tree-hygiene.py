@@ -10,12 +10,13 @@ import argparse, pathlib, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROOT_ALLOWED = {
     ".agents", ".gitattributes", ".github", ".gitignore", ".gitmodules", ".mcp.json", ".omo",
-    ".opencode", "AGENTS.md", "CMakeLists.txt", "CONSTRAINTS.md", "LICENSE", "README.md",
-    "README_zh.md", "SKILL.md", "bootstrap.sh", "cmake", "docs", "examples",
-    "package-lock.json", "package.json", "pkg-deps", "polyorch.sh", "scripts", "tests",
-    "tools",
+    ".opencode", "AGENTS.md", "CONSTRAINTS.md", "Cargo.lock", "Cargo.toml", "LICENSE",
+    "LICENSE-APACHE", "LICENSE-MIT", "README.md", "README_zh.md", "SKILL.md",
+    "THIRD_PARTY_NOTICES", "bootstrap.sh", "clippy.toml", "crates", "docs", "package-lock.json",
+    "package.json", "polyorch.sh", "rust-toolchain.toml", "rustfmt.toml", "schemas", "scripts", "tests",
+    "tools", "vendor",
 }
-TESTS_ALLOWED = {"CMakeLists.txt", "cases", "fixtures", "gates", "matrix.sh", "run.sh"}
+TESTS_ALLOWED = {"contract", "fixtures", "golden", "negative", "quarantine.toml"}
 
 
 def git_paths(root):
@@ -42,8 +43,8 @@ def scan(paths):
 
 
 def self_test():
-    clean = ["CMakeLists.txt", ".gitmodules", "tools/AgentsKit", "scripts/check.sh",
-             "tests/CMakeLists.txt", "tests/cases/t-x.cmake", "tests/fixtures/a.txt"]
+    clean = ["Cargo.toml", ".gitmodules", "tools/AgentsKit", "scripts/check.sh",
+             "tests/fixtures/a.txt", "crates/core/src/lib.rs"]
     if scan(clean):
         print("check-tree-hygiene self-test FAIL: clean list rejected: %s" % scan(clean))
         return 1

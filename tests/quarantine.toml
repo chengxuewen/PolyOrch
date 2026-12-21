@@ -1,0 +1,3 @@
+# Tracked quarantine list. Each entry is [[quarantine]] with required
+# test, ruling, owner, expiry (YYYY-MM-DD). A quarantined test can never
+# satisfy a required gate. Checked by scripts/ci/check-quarantine.py.

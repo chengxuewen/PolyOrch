@@ -85,9 +85,9 @@ def self_test():
         (rules / "README.md").write_text(
             "```text\ncommon/a.md\n```\nmentions a.md and rust/\n", encoding="utf-8")
         (root / "AGENTS.md").write_text(
-            "## STRUCTURE\n\n```text\nrepo/\n├── .agents/\n└── cmake/\n```\n\n## NEXT\n",
+            "## STRUCTURE\n\n```text\nrepo/\n├── .agents/\n└── crates/\n```\n\n## NEXT\n",
             encoding="utf-8")
-        tracked = [".agents/rules/README.md", "cmake/CMakeLists.txt", "newtop/file.txt"]
+        tracked = [".agents/rules/README.md", "crates/core/src/lib.rs", "newtop/file.txt"]
         bad = scan(root, tracked)
         if not any("STRUCTURE" in x for x in bad) or not any("omits rule file" in x for x in bad):
             print("check-inventory self-test FAIL: planted drift not caught: %s" % bad)
@@ -96,7 +96,7 @@ def self_test():
             "```text\ncommon/a.md\ncommon/b.md\n```\non-demand/d.md d.md rust/\n",
             encoding="utf-8")
         (root / "AGENTS.md").write_text(
-            "## STRUCTURE\n\n```text\nrepo/\n├── .agents/\n├── cmake/\n└── newtop/\n```\n\n## NEXT\n",
+            "## STRUCTURE\n\n```text\nrepo/\n├── .agents/\n├── crates/\n└── newtop/\n```\n\n## NEXT\n",
             encoding="utf-8")
         good = scan(root, tracked)
         if good:

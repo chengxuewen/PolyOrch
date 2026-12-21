@@ -1,0 +1,15 @@
+# fast lane: required on every PR/gate commit
+bash scripts/check.sh --strict
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+python3 scripts/ci/validate-schemas.py --self-test
+python3 scripts/ci/validate-schemas.py
+python3 scripts/ci/check-gate-evidence.py --self-test
+python3 scripts/ci/check-gate-evidence.py
+python3 scripts/ci/check-quarantine.py --self-test
+python3 scripts/ci/check-quarantine.py
+python3 scripts/ci/check-ci-workflows.py --self-test
+python3 scripts/ci/check-ci-workflows.py
+python3 scripts/ci/check-licenses.py --self-test
+python3 scripts/ci/check-licenses.py
