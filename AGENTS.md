@@ -184,7 +184,7 @@ them here. `bash scripts/check.sh --list` is the single leg census.
 <!-- BEGIN:agents-memory -->
 ## MEMORY DIGEST (generated summary; full text on demand)
 
-- D61: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
-- Corpus: 65 D entries (D1-D61); 1 verbatim chunks (D1-D51) + active tail D52-D61; full history via `.agents/memorys/decisions/INDEX.md`.
+- D62: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 66 D entries (D1-D62); 1 verbatim chunks (D1-D51) + active tail D52-D62; full history via `.agents/memorys/decisions/INDEX.md`.
 - Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
 <!-- END:agents-memory -->

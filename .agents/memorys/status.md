@@ -24,7 +24,7 @@
 **Design landed; implementation in force.** Whitepaper v1.0, 12 verified project profiles,
 the architecture baseline (`docs/architecture.md`), and the module reference (`docs/modules/`)
 are in place. The CMake helper surface (`cmake/`, `scripts/`, `tests/`, `examples/`) is the product.
-The agent-governance port P1-P3 governance core landed on `feat/agent-governance-port` (D52-D54; see `docs/plans/agent-governance-port/PLAN.md`). The next-generation replacement plan/architecture/design are recorded under `docs/plans/next-gen-orchestrator/` (D56-D61; proposal, not implemented).
+The agent-governance port P1-P3 governance core landed on `feat/agent-governance-port` (D52-D54; see `docs/plans/agent-governance-port/PLAN.md`). The next-generation replacement plan/architecture/design are recorded under `docs/plans/next-gen-orchestrator/` (D56-D62; proposal, not implemented).
 
 ## Modules
 
@@ -65,7 +65,7 @@ The agent-governance port P1-P3 governance core landed on `feat/agent-governance
 - [x] **O4**: closed 2026-11-04 by dual-track tool supply (Conan in dedicated Pixi env; vcpkg-tool via third-party face); see `history-archive.md:297-300`.
 - [ ] **O5**: verify `xmake-vscode` project-local binary knob; pick D7's mechanism.
 - [ ] **Review whitepaper unsupported claims** (Guild / CLion DAP assertion).
-- [ ] **Next-generation PolyOrch (D56-D61)**: plan/architecture/design/whitepaper at `docs/plans/next-gen-orchestrator/`; Phase 0/1 implementation not started (new branch, direct replacement, no compat layer).
+- [ ] **Next-generation PolyOrch (D56-D62)**: plan/architecture/design/whitepaper at `docs/plans/next-gen-orchestrator/`; Phase 0/1 implementation not started (new branch, direct replacement, no compat layer; D62 sets embedded QuickJS JS script stack, copy/link ops, Linux prerequisites).
 - [x] **OpenSpec coverage**: six `openspec-*` skills removed under D55 (CLI absent; no OpenSpec adoption).
 
 ## History

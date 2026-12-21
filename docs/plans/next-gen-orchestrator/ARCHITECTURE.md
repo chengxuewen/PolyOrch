@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Target architecture for the replacement implementation; proposal, not implemented |
-| Date | 2026-12-18 |
-| Decision basis | D56, D57, D58, D60, D61; adjudications recorded in [WHITEPAPER.md](./WHITEPAPER.md) |
+| Date | 2026-12-18 (D62 revision 2026-12-21) |
+| Decision basis | D56, D57, D58, D60, D61, D62; adjudications recorded in [WHITEPAPER.md](./WHITEPAPER.md) |
 | Companions | [PLAN.md](./PLAN.md) (delivery plan), [DESIGN.md](./DESIGN.md) (detailed contracts), [WHITEPAPER.md](./WHITEPAPER.md) (history and adjudication record) |
 
 > This document describes the next-generation replacement architecture. It does not replace
@@ -49,7 +49,7 @@ artifact traceability; no rebuilding infrastructure before real scale.
 | PolyOrch core (single Rust binary)                                  |
 | manifest/schema - workspace model - target graph - action planner   |
 | scheduler - platform matrix - lock/frozen - events/diagnostics -    |
-| gates - provenance                                                  |
+| gates - provenance - atomic ops (copy/link) - embedded QuickJS JS   |
 +----+------------------+------------------+------------------+-------+
      | first-party Rust traits; third-party = external process JSON-RPC 2.0/stdio
      v                  v                  v                  v
@@ -91,9 +91,25 @@ artifact traceability; no rebuilding infrastructure before real scale.
   `POLYORCH_<AREA>_<SLUG>` strings governed by `schemas/diagnostics.json` with a CI
   registry gate; four machine contracts carry independent integer schema versions and
   evolve additively within a major version (D61/R5).
-- Record provenance (including script digests, secret names only) and expose
-  graph/plan/explain/doctor/artifacts views; `plan`/`--dry-run` shows resolved plans
-  without executing.
+- Record provenance (including script digests/engine version, platform prerequisites,
+  secret names only) and expose graph/plan/explain/doctor/artifacts views;
+  `plan`/`--dry-run` shows resolved plans without executing; `why`/`explain` cover graph/
+  planning/blocking reasons, not task-result cache misses in v1 (D62/S2/S6).
+- Execute built-in atomic tasks `copy`/`link` and embedded QuickJS JS script tasks via a
+  single operation registry (TOML task, leaf CLI, JS host binding); packaging/archives
+  remain native-tool/graph-task responsibilities; JS script runner is a self-spawned
+  same-binary isolated subprocess with workspace-confined host bindings and resource
+  limits (D62/S1/S6). No external Python/Node/Lua orchestration runtime is bundled or
+  required.
+- Keep explicit EnvironmentProvider toolchain resolution and host-first discovery; Phase 2
+  managed tool store is narrow (`pixi`, optional `uv`) with explicit install/digest and
+  frozen verify-only; no implicit adapter default discovery, `mode` selector, external
+  tool-manager delegation, or toolchain bundling in v1 (D61/R2, D62/S2/S5).
+- Validate optional structured platform prerequisites (libc family, glibc/libstdc++
+  minimums, optional kernel/distro/macOS/MSVC constraints) before execution/import in
+  Phase 2c/3; platform IDs remain canonical `os-arch`; Linux binary checks use glibc tuple
+  comparison, libstdc++ symbol versions, static/musl rules, and explicit diagnostics
+  (D62/S4).
 - Branch/line governance (D61/R1): replacement work lives on a long-lived branch (working
   name `next`); old CMake line stays maintenance-only until v0.1.0 cutover/archival.
 
@@ -104,18 +120,23 @@ artifact traceability; no rebuilding infrastructure before real scale.
    Coupled suites (Cargo, dotnet/NuGet, pnpm/npm workspaces, Flutter/pub, Gradle/Maven,
    Python PEP 517 frontends) own their native dependency resolution and lockfiles inside
    the adapter; they are not forced through an external `DependencyProvider`.
-2. **Toolchain/EnvironmentProvider**: supplies tools, toolchains, and script interpreters
-   (Pixi in v1; explicit `system` fallback marks `hermetic: false`; conda/SDKs later).
-   PATH/environment injection is explicit and recorded (D51 injection-contract lesson).
-   Provider tool binaries (`pixi`, `uv`, `cmake`, `cargo`, `docker`, `podman`) are never
-   bundled; v1 discovers host PATH and records path/version, Phase 2 adds an explicit
-   `polyorch tool install <name>@<version>` managed store with a narrow built-in pinned
-   catalog (`pixi`, optional `uv` only; version/platform -> official URL + SHA-256,
-   mirror must match digest, no online `latest`, no implicit downloads; atomic locked
-   cache; `tool list|verify|remove`). Lock records `source(managed|host)/path/digest`
-   including host executable digest; `--frozen` verifies digest and requires locked
-   tool/environment state already present and hermetic; compilers/container engines/
-   plugin binaries are not installed by the managed store.
+2. **Toolchain/EnvironmentProvider**: supplies build tools, toolchains, project
+   interpreters, and environment packages (Pixi in v1; explicit `system` fallback marks
+   `hermetic: false`; conda/SDKs later). PolyOrch orchestration scripts use the embedded
+   QuickJS engine, not a provider-resolved interpreter (D62/S1); Python/Lua project
+   runtimes may still be provided for native adapter builds/packaging. PATH/environment
+   injection is explicit and recorded (D51 injection-contract lesson). Provider tool
+   binaries (`pixi`, `uv`, `cmake`, `cargo`, `docker`, `podman`) are never bundled; v1
+   discovers host PATH and records path/version, Phase 2 adds an explicit `polyorch tool
+   install <name>@<version>` managed store with a narrow built-in pinned catalog (`pixi`,
+   optional `uv` only; version/platform -> official URL + SHA-256, mirror must match
+   digest, no online `latest`, no implicit downloads; atomic locked cache; `tool
+   list|verify|remove`). Lock records `source(managed|host)/path/digest` including host
+   executable digest; `--frozen` verifies digest and requires locked tool/environment state
+   already present and hermetic; compilers/container engines/plugin binaries are not
+   installed by the managed store. No `mode = auto|managed|system|path`, no implicit
+   adapter-default discovery, no core delegation to rustup/mise/proto, and no toolchain
+   Bundle in v1 (D62/S2/S5).
 3. **DependencyProvider**: supplies orthogonal external dependencies (vcpkg, Conan,
    rosdep, system; optional Xrepo later) without copying dependency configuration into
    `polyorch.toml`. Native manifests/locks remain authoritative.
@@ -145,12 +166,18 @@ target/edge/task/artifact/environment objects.
 target-to-native-project mapping, adapter choice, typed `needs` references, platform
 matrix, named `env`/`deps`/`exec` provider bindings (directly on targets/tasks or via
 `[defaults]`), and task wiring/gates. No implicit filename/platform-to-provider matching;
-unresolved or ambiguous bindings fail validation. Canonical platform IDs (for example
-`linux-x64`) are mapped by adapters to Rust triples, Pixi subdirs, and native platform
-names. Compiler flags, dependency versions, link options, and test/build semantics stay
-in native manifests. Configuration is static TOML with deterministic matrix/template
-expansion and exported JSON Schema; dynamic discovery comes from adapter `probe`/`graph`
-JSON, cached and auditable. Exact schema/ref grammar is in [DESIGN.md](./DESIGN.md) §3.
+unresolved or ambiguous bindings fail validation. Native manifests remain authoritative
+for project-internal dependencies/locks; cross-target edges are explicit typed `needs` and
+adapter probe/graph facts do not auto-infer cross-target edges (D62/S6). Canonical
+platform IDs (for example `linux-x64`) map to Rust triples, Pixi subdirs, and native
+platform names; optional structured prerequisites (libc/glibc/libstdc++/kernel/distro/
+macOS/MSVC minimums) sit beside the ID, never inside it (D62/S4). Compiler flags,
+dependency versions, link options, and test/build semantics stay in native manifests.
+Configuration is static TOML with deterministic matrix/template expansion and exported JSON
+Schema; no `[workspace] members`, singular `[target.*]`, untyped mixed `deps`, target
+`outputs`, or condition/interpolation evaluator is added in v1 (D62/S6). Dynamic discovery
+comes from adapter `probe`/`graph` JSON, cached and auditable. Exact schema/ref grammar is
+in [DESIGN.md](./DESIGN.md) §3.
 
 ### 3.2 Tasks and occasional extensions
 
@@ -162,33 +189,48 @@ global hooks:
   escape), symbolic links not followed by default and out-of-workspace links rejected,
   destination conflict fails unless `replace = true` (atomic replace), executable bits
   preserved while setuid/setgid are stripped, outputs must stay under declared paths;
+- `link` (D62/S1): built-in filesystem symlink/hardlink task (not compiler/linker);
+  workspace-confined source/destination/target, hardlinks same-filesystem only, atomic
+  replace option, permission/cross-device failures stable and never silently downgraded
+  to copy;
 - `exec`: either a command argument array (no implicit shell/`$` expansion) or a
-  workspace-relative script file plus `runtime` name; `cwd` stays inside the workspace;
-  default environment is provider-injected minimal platform variables plus literal
-  `env`; host variables only via `pass_env`, secrets only via `secrets` (missing fails;
-  names recorded, values redacted everywhere); precedence `task.env` > `secrets`/
-  `pass_env` > provider env > platform defaults; multi-line shell text is not embedded in
-  TOML;
-- `native`: alias/forwarding to an adapter task or native verb.
+  workspace-relative script file plus `runtime = "js"` (embedded QuickJS) and optional
+  literal `args`; `cwd` stays inside the workspace; default environment is
+  provider-injected minimal platform variables plus literal `env`; host variables only
+  via `pass_env`, secrets only via `secrets` (missing fails; names recorded, values
+  redacted everywhere); precedence `task.env` > `secrets`/`pass_env` > provider env >
+  platform defaults; multi-line shell text is not embedded in TOML;
+- `native`: alias/forwarding to an adapter task or native verb;
+- packaging/archive formats and compiler/linker steps are not built-in tasks: adapters
+  (`pack`/`install`) or `exec` command tasks invoke native tools/packagers; JS scripts
+  generate layouts/manifests via workspace-confined host fs bindings.
 
-Release guard: provenance records task kind, script path+digest, environment summary, and
-secret names only; dirty sources or locked/frozen dev overrides never produce release
-markers; custom tasks participate in release only as committed config/lock.
+Single operation registry (D62/S1): each built-in atomic operation (starting with
+`fs.copy`/`fs.link`) has one Rust implementation and schema, exposed uniformly as a TOML
+task, leaf CLI command (`polyorch fs copy`/`polyorch fs link`), and embedded JS host
+binding (`polyorch.fs.*`, generated `.d.ts`); no duplicate PolyOrch-maintained script
+library. JS host bindings are workspace-confined fs/task context only in v1 and expose no
+arbitrary shell/child-process API. Scripts run in a self-spawned same-binary isolated
+runner subprocess with captured logs/exit, cancellation/process-tree cleanup, and
+time/instruction/memory limits; host scripts are not claimed as an OS-level sandbox
+(container execution is a Phase 2 ExecutionProvider).
 
-Script runtime policy (D58): interpreters are environment parts, never bundled with
-PolyOrch and never repository-vendored as a general mechanism. Tasks declare a runtime
-name; the active EnvironmentProvider resolves exact path/version (Pixi in v1). Explicit
-`provider = "system"` is allowed but marked `non-hermetic`; Docker/Podman may supply the
-interpreter from a digest-pinned image later. `polyorch.lock` records interpreter version,
-provider identity, and environment snapshot/digest; `--frozen` rejects implicit downloads
-and fallback. Missing interpreters fail hard (optional tasks may SKIP only by explicit
-capability rule). Python 3 is the default repository glue-script language (stdlib first;
-third-party deps through the project environment or PEP 723 inline metadata with
-`uv lock --script`). Lua is allowed only when the project's own ecosystem already uses
-Lua, with interpreter supplied by its environment provider. Shell is limited to
-platform-specific or container tasks. v1 and v2 have no embedded orchestration/config
-scripting language; Starlark is deferred to backlog as a candidate (not scheduled), and
-Pkl/CUE/Jsonnet/Nix are not adopted.
+Release guard: provenance records task kind, script path+digest, embedded QuickJS/PolyOrch
+version, artifact platform prerequisites, environment summary, and secret names only;
+dirty sources or locked/frozen dev overrides never produce release markers; custom tasks
+participate in release only as committed config/lock.
+
+Script runtime policy (D62/S1, supersedes the script-runtime parts of D58): the single v1
+orchestration script stack is embedded QuickJS (vendored C/FFI, statically linked into the
+PolyOrch binary, pinned version; C compiler required only to build PolyOrch, not to run
+releases). No external Python/Node/Lua runtime is bundled or required for PolyOrch
+orchestration scripts; Boa is rejected as an experimental engine; Starlark remains
+config-macro backlog only; Pkl/CUE/Jsonnet/Nix are not adopted. Native ecosystem scripts
+(`build.rs`, CMake, package.json scripts, project Python tools) remain owned/executed by
+native tools, not PolyOrch's script layer. `--frozen` needs no script interpreter
+download. Missing native toolchains still fail hard; capability gaps may SKIP only by
+explicit rules. Shell commands are limited to platform-specific/container `exec` command
+tasks, not multi-line TOML shell or an embedded JS host binding.
 
 ### 3.3 Config sketch
 
@@ -244,39 +286,68 @@ needs = ["target:web#build"]
 
 [tasks.gen_bindings]
 kind = "exec"
-script = "tools/gen_bindings.py"
-runtime = "python"
+script = "tools/gen_bindings.js"
+runtime = "js"
 env = "dev"
 inputs = ["idl/"]
 outputs = ["generated/"]
 needs = ["target:cpp_core#build"]
+
+[tasks.link_lib]
+kind = "link"
+mode = "symlink"
+from = "build/libcpp_core.so.1"
+to = "out/lib/libcpp_core.so"
+needs = ["target:cpp_core#build"]
+platforms = ["linux-x64"]
 ```
 
-Illustrative across phases; v1 implements Cargo/CMake/process adapters and Pixi/`system`
-env plus host exec.
+Illustrative across phases; v1 implements Cargo/CMake/process adapters, Pixi/`system` env,
+host exec, built-in copy/link operations, and embedded QuickJS JS scripts.
 
 ## 4. Environment, Platform, and Lock Model
 
 ### 4.1 Platforms
 
-Canonical platform IDs combine OS/architecture/libc/ABI and map to Rust triples, Pixi
-subdirs, and native platform names (table in DESIGN §3.1). Targets declare `platforms`
-and `requires_host` (for example iOS/macOS builds require a macOS host). Matrix expansion
-is static. Runtime capability checks produce explicit SKIP (exit 3) or failure with
-diagnostics. v1 ships and validates `linux-x64` only; macOS, Windows, and other
-architectures are added only with real CI matrix verification.
+Canonical platform IDs are short `os-arch` names (`linux-x64`, `linux-arm64`,
+`macos-x64`, `macos-arm64`, `windows-x64`, `android-arm64`, `ios-arm64`) mapped at adapter/
+provider boundaries to Rust triples, Pixi subdirs, and native platform names (table in
+DESIGN §3.1). libc/ABI/runtime minimums are optional **structured prerequisites** beside
+the ID, not part of the ID: `libc: glibc|musl|static`, `glibc_min`, `libstdcxx_min`,
+optional `linux_kernel_min`, optional `distro_constraint` (default None), later
+`macos_min_version`/`msvc_runtime_min`; distribution names never enter platform IDs
+(D62/S4). Targets declare `platforms` and `requires_host` (for example iOS/macOS builds
+require a macOS host); matrix expansion is static; runtime capability checks produce
+explicit SKIP (exit 3) or failure with diagnostics. v1 ships and validates `linux-x64`
+only; macOS, Windows, and other architectures are added only with real CI matrix
+verification (D61/R6 order; no loongarch64/riscv64 claims without CI).
+
+Linux binary compatibility: dynamic glibc artifacts require host glibc and compare
+`(host major, minor) >= required` (PEP 600 semantics); C++ dynamic artifacts check host
+`libstdc++.so.6` for required highest `GLIBCXX_*`/`CXXABI_*` symbol versions instead of
+guessing from GCC version; static artifacts skip libc checks; dynamic musl requires musl;
+optional kernel/distro constraints are checked via host probe/os-release. Prerequisites
+may be explicitly declared or derived by ELF inspection (`PT_INTERP`, `DT_NEEDED`,
+`.gnu.version_r`); explicit values may raise but not lower derived requirements. Failures
+occur before execution/import with a stable PLATFORM-domain diagnostic (Phase 2c/3
+enforcement; release/artifact metadata records the measured build baseline; no glibc
+bundling).
 
 ### 4.2 Environments
 
-Environment providers resolve toolchains/interpreters; dependency providers resolve
-external packages; execution providers wrap the command process. Providers are composed
-orthogonally: a Pixi environment can execute on the host or inside a locked container,
-and C/C++ dependencies from vcpkg/Conan can be consumed under that environment without
-mutating each other's files. In v1, EnvironmentProvider is Pixi only (plus explicit
-`system` fallback if selected); vcpkg/Conan/Docker/Podman are v2 built-in providers on the
-same contracts unless scope is reopened by explicit ruling. Provider tools are host-first:
-v1 discovers PATH and records path/version; a managed store (`polyorch tool install`,
-explicit only, pinned version+checksum) is a Phase 2 option; nothing is bundled.
+Environment providers resolve build toolchains/project interpreters and environment
+packages; dependency providers resolve external packages; execution providers wrap the
+command process. Providers are composed orthogonally: a Pixi environment can execute on
+the host or inside a locked container, and C/C++ dependencies from vcpkg/Conan can be
+consumed under that environment without mutating each other's files. In v1,
+EnvironmentProvider is Pixi only (plus explicit `system` fallback if selected);
+vcpkg/Conan/Docker/Podman are v2 built-in providers on the same contracts unless scope is
+reopened by explicit ruling. Provider tools are host-first: v1 discovers PATH and records
+path/version; Phase 2 managed store is narrow (`pixi`, optional `uv`; explicit
+`polyorch tool install <name>@<version>`, pinned version+checksum, verify-only frozen); no
+`mode` selector, implicit adapter-default discovery, external tool-manager delegation, or
+toolchain Bundle is added (D61/R2, D62/S5). PolyOrch orchestration scripts use embedded
+QuickJS, not an external provider-resolved script interpreter (D62/S1).
 
 ### 4.3 Lock and locked/frozen semantics
 
@@ -300,12 +371,15 @@ or non-hermetic state fail hard. Dev overrides are rejected under both `--locked
 
 ### 4.4 Provenance
 
-Every artifact record contains: PolyOrch version/protocol version, source commit and dirty
-state (dev vs release marker), target/adapter identity, task kind, script path/digest,
-resolved command and cwd, toolchain and interpreter version/path/provider, environment
-snapshot digest, input/output digests, secret names only (never values), and test/gate
-outcome. Artifact content digests live here/`artifacts --json`, not in the lock. Release
-artifacts must not originate from dirty sources or local dev overrides.
+Every artifact record contains: PolyOrch version (including embedded QuickJS engine
+version)/protocol version, source commit and dirty state (dev vs release marker),
+target/adapter identity, task kind, script path/digest, resolved command and cwd,
+toolchain and interpreter version/path/provider, structured platform prerequisites
+(libc/glibc/libstdc++/optional kernel/distro/macOS/MSVC), environment snapshot digest,
+input/output digests, secret names only (never values), and test/gate outcome. Artifact
+content digests and prerequisite metadata live here/`artifacts --json` (and future Bundle
+manifests), not in the lock. Release artifacts must not originate from dirty sources or
+local dev overrides.
 
 ## 5. Operation Flow
 
@@ -348,20 +422,33 @@ requests are forbidden in protocol v1; message size/timeouts/process crash/EOF h
 bounded backpressure, `shutdown`→`exit`, and JSON-RPC-standard plus application error
 code ranges are specified in DESIGN §6. DAP, LSP, BSP, BEP, and MCP inform patterns only.
 The CLI supports stable JSON (single document for queries, NDJSON events for execution),
-diagnostics, logs to files, fixed exit codes 0/1/2/3, `schema --json`, and a thin MCP
-adapter over the same API. VS Code/TUI/Web are thin clients; VS Code integration does not
-implement DAP.
+diagnostics, logs to files, fixed exit codes 0/1/2/3, `schema --json`, leaf `fs` ops
+(`polyorch fs copy`/`polyorch fs link`), and a thin MCP adapter over the same API. v1
+delivers only CLI/JSON/events; TUI is a Phase 2 thin client after contract stability (no
+parallel/cache/Bundle views before those features exist), MCP is prioritized over a
+dedicated IDE plugin, IDE stays a thin CLI/JSON adapter (no DAP), and Web is deferred
+(future `polyorch serve` defaults to loopback/read-only with token/auth for writes).
+Clients never manage core subprocesses or credentials (D62/S3).
 
 ## 7. Security and Trust Boundaries
 
 - No implicit code execution during resolution/installation in `--frozen` mode; tasks and
   adapters are code-execution boundaries and are shown by `plan`/`--dry-run`.
+- Embedded JS scripts run in a self-spawned same-binary isolated runner subprocess with
+  resource/time/instruction/memory limits and process-tree cancellation; their host API is
+  workspace-confined fs/task context only (no arbitrary shell/child-process binding in
+  v1); host scripts are not claimed as an OS-level sandbox, while Phase 2 Docker/Podman
+  ExecutionProvider can supply isolation. Script engine/version/license/SBOM updates are
+  part of PolyOrch release security maintenance (D62/S1).
 - External scripts/providers operate inside resolved environments; host env and secrets
   are opt-in allowlists (`pass_env`/`secrets`), values are redacted everywhere, copies
-  stay inside the workspace with safe symlink/overwrite rules.
-- PATH/environment injection is explicit and logged; no silent fallback to ambient tools.
+  and links stay inside the workspace with safe symlink/hardlink/overwrite rules.
+- PATH/environment injection is explicit and logged; no silent fallback to ambient tools;
+  cross-target graph edges are explicit typed refs, not inferred from manifests (D62/S6).
 - Tool provider executables (`pixi`, `uv`, `cmake`, `cargo`, `docker`, `podman`) are
   discovered/pinned or reported missing; they are not bundled into the PolyOrch binary.
+  Platform prerequisite checks (glibc/libstdc++/libc/kernel/distro/MSVC/macOS) run before
+  execution/import and do not claim security authenticity (D62/S4).
 - v1 release SHA-256 is integrity only and explicitly not publisher authentication; dev
   override files/CLI/env are rejected under `--locked`/`--frozen`. Phase 2 enables GitHub
   Immutable Releases + Artifact Attestations (OIDC/Sigstore SLSA Build L2; optional wrapper
@@ -374,7 +461,7 @@ implement DAP.
 
 ## 8. Related Documents
 
-- [WHITEPAPER.md](./WHITEPAPER.md): history, rationales, adjudication records D56-D61.
+- [WHITEPAPER.md](./WHITEPAPER.md): history, rationales, adjudication records D56-D62.
 - [DESIGN.md](./DESIGN.md): schemas, contracts, protocol, CLI, tests, release design, and
   C2 evidence notes.
 - [PLAN.md](./PLAN.md): phases, work breakdown, acceptance criteria, risks, open items.
@@ -382,10 +469,11 @@ implement DAP.
 ## 9. Evidence Notes (C2)
 
 External facts summarized above (platform/toolchain behavior, provider versions, protocol
-precedents, task/script practices, checksum/attestation limits, managed-tool/release
-channel patterns, diagnostics/schema evolution, parallel/output practices,
-branch/rewrite discussions) are sourced in [DESIGN.md](./DESIGN.md) §11 and the whitepaper
-adjudication record; those citations are dated 2026-12-18. Ecosystem-specific claims for
-adapters not yet implemented (Flutter, Android/iOS/Xcode, Colcon, LuaRocks, Docker/Podman
-details) remain design assumptions/TBD until each adapter/provider phase verifies primary
-sources.
+precedents, task/script practices including embedded QuickJS and alternative script
+engines, cache/Bundle/client patterns, Linux binary compatibility prerequisites,
+dependency authority, checksum/attestation limits, managed-tool/release channel patterns,
+diagnostics/schema evolution, parallel/output practices, branch/rewrite discussions) are
+sourced in [DESIGN.md](./DESIGN.md) §11 and the whitepaper adjudication record; citations
+are dated 2026-12-18 and 2026-12-21. Ecosystem-specific claims for adapters not yet
+implemented (Flutter, Android/iOS/Xcode, Colcon, LuaRocks, Docker/Podman details) remain
+design assumptions/TBD until each adapter/provider phase verifies primary sources.

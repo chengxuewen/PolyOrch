@@ -9,12 +9,12 @@
 
 | Field | Value |
 |---|---|
-| Document version | v0.3 (English formal edition, post-adjudication) |
-| Date | 2026-12-18 |
+| Document version | v0.4 (English formal edition, post-adjudication) |
+| Date | 2026-12-18 (D62 addendum 2026-12-21) |
 | Status | Planning record; user-adjudicated one by one; no next-generation code landed |
 | Subject | PolyOrch brand history, project evolution, decision history, session discussion, next-generation workspace orchestrator architecture |
-| Historical basis | `docs/whitepaper.md` (frozen v1.0), `docs/architecture.md` (v0.1, 2026-09-20, D16 lens), `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D61), README, git log, ModuKit references in the discussion draft |
-| Evidence note | Repository documents and commit history are first-hand. Community practice in this plan comes from live web search on 2026-12-18; full-page versus search-snippet caliber is recorded in the source notes of the adjudication walk. Architecture proposals have not been prototyped |
+| Historical basis | `docs/whitepaper.md` (frozen v1.0), `docs/architecture.md` (v0.1, 2026-09-20, D16 lens), `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D62), README, git log, ModuKit references in the discussion draft |
+| Evidence note | Repository documents and commit history are first-hand. Community practice in this plan comes from live web search on 2026-12-18 and 2026-12-21; full-page versus search-snippet caliber is recorded in the source notes of the adjudication walk. Architecture proposals have not been prototyped |
 | Companion documents | [ARCHITECTURE.md](./ARCHITECTURE.md) (target architecture), [DESIGN.md](./DESIGN.md) (contracts and schemas), [PLAN.md](./PLAN.md) (phased implementation plan and open items) |
 
 ## 1. Revision Note and Summary
@@ -486,8 +486,8 @@ needs = ["target:web#build"]
 
 [tasks.gen_bindings]
 kind = "exec"
-script = "tools/gen_bindings.py"
-runtime = "python"
+script = "tools/gen_bindings.js"
+runtime = "js"
 env = "dev"
 inputs = ["idl/"]
 outputs = ["generated/"]
@@ -495,17 +495,20 @@ needs = ["target:cpp_core#build"]
 ```
 
 This sketch is illustrative across phases; v1 implements Cargo/CMake/process adapters,
-Pixi/`system` environment and host execution. Rules: TOML statically declares targets and
-named provider bindings (explicit on target/task or via `[defaults]`), canonical platform
-IDs, and typed `needs` refs (`target:`/`target:#verb`/`task:`/`artifact:`); built-in
-matrix/template expansion with restricted interpolation; export `polyorch.schema.json`;
-dynamic discovery is adapter-probe JSON, cached and auditable; v1/v2 have no embedded
-config scripting; `polyorch.lock` records resolution/plan (adapter/provider versions,
-graph digest, native lock paths/digests, environment snapshot, tool paths/versions,
-artifact plan) and no artifact content digests or second package lock; canonical digests
-use RFC 8785 JCS semantics; comparison is reformat-invariant. Under Adjudication 4, no
-compiler flags, dependency versions, or test parameters may move into this file. Exact
-schemas, bindings/ref grammar, task security rules and locked/frozen semantics are in
+Pixi/`system` environment, host execution, built-in copy/link operations, and embedded
+QuickJS JS task scripts (D62/S1). Rules: TOML statically declares targets and named
+provider bindings (explicit on target/task or via `[defaults]`), canonical platform IDs
+plus optional structured prerequisites beside the ID (D62/S4), and typed `needs` refs
+(`target:`/`target:#verb`/`task:`/`artifact:`); deterministic matrix/template expansion
+with no condition/interpolation evaluator and no auto-inferred cross-target edges
+(D62/S6); export `polyorch.schema.json`; dynamic discovery is adapter-probe JSON, cached
+and auditable; config remains data (embedded JS is for explicit task scripts, not config
+evaluation); `polyorch.lock` records resolution/plan (adapter/provider versions, graph
+digest, native lock paths/digests, environment snapshot, tool paths/versions, artifact
+plan) and no artifact content digests or second package lock; canonical digests use RFC
+8785 JCS semantics; comparison is reformat-invariant. Under Adjudication 4, no compiler
+flags, dependency versions, or test parameters may move into this file. Exact schemas,
+bindings/ref grammar, task security rules and locked/frozen semantics are in
 [DESIGN.md](./DESIGN.md).
 
 ### 9.5 Adapters, providers, and extension architecture
@@ -608,21 +611,29 @@ Pixi lock digest), and artifact plan. It must not copy every package version int
 second package lock. Providers without a native lock must emit a verifiable snapshot
 digest or be marked `non-hermetic` so `--frozen` stays honest.
 
-**Platform model.** Canonical platform axis combines OS/architecture/libc/target triple;
-targets declare `platforms` and `requires_host` (for example iOS/macOS build needs a
+**Platform model.** Canonical platform IDs are `os-arch` short names; libc/ABI/runtime
+minimums are optional structured prerequisites beside the ID (D62/S4), not part of it.
+Targets declare `platforms` and `requires_host` (for example iOS/macOS build needs a
 macOS host). Matrix expansion is static; runtime capability checks produce explicit skip
-or failure, never a silent green.
+or failure, never a silent green. Phase 2c/3 validates structured prerequisites
+(glibc/libstdc++/libc/kernel/distro/macOS/MSVC) before execution/import with stable
+PLATFORM diagnostics; release metadata records measured glibc/libstdc++ baselines with
+old-glibc smoke tests (no glibc bundling; no unverified arch claims).
 
 **Config and escalation.** Native tasks are preferred (`cargo test`, `dotnet test`,
 package scripts, CMake targets, `colcon test`). When a native task does not exist,
-`polyorch.toml` declares a reference to a repository script with `inputs`, `outputs`,
-`platforms`, and `needs`; multi-line shell logic must not be embedded in TOML. v1 and v2
-have no embedded orchestration/config scripting language. Python 3 is the default
-language for repository glue scripts; Lua is used only when a project's own ecosystem
-already uses Lua, with its interpreter supplied by that project's environment provider.
-Starlark is deferred to backlog as a candidate, not a scheduled v1/v2 deliverable, and is
-reconsidered only if a real repeated config-macro need appears; Pkl/CUE/Jsonnet/Nix are
-not adopted. Dynamic discovery remains in adapter `probe/graph` JSON.
+`polyorch.toml` declares an explicit task with `inputs`, `outputs`, `platforms`, and
+`needs`; multi-line shell logic must not be embedded in TOML. Config stays static data
+(no conditions/interpolation; no manifest auto-inferred cross-target edges; D62/S6). v1
+uses a single embedded QuickJS JS script stack (`runtime = "js"`; D62/S1) with a
+same-binary isolated runner, workspace-confined host fs bindings, and built-in `copy`/
+`link` operations exposed uniformly as TOML tasks, leaf CLI commands, and generated JS
+host bindings; no external Python/Node/Lua orchestration runtime or duplicate script
+libraries; JS host bindings expose no arbitrary shell/child-process API in v1; packaging
+and compiler link steps stay with native tools/adapters. Starlark remains backlog-only for
+future config macros and is reconsidered only if a real repeated config-macro need appears;
+Pkl/CUE/Jsonnet/Nix are not adopted. Boa is rejected. Dynamic discovery remains in
+adapter `probe/graph` JSON.
 
 ### 9.8 Script runtime dependency policy (D58, adopted 2026-12-18)
 
@@ -653,6 +664,15 @@ distribution:
   PEP 723 inline metadata with a lockfile (`uv lock --script`), never global installs.
 - Only tasks that use scripts need an interpreter; a workspace without scripts needs no
   Python/Lua runtime. The PolyOrch core remains a single Rust binary.
+
+**Superseded in part by D62/S1 (2026-12-21):** the external env-provided interpreter
+model above no longer applies to PolyOrch orchestration scripts. The user objected that
+external interpreters can be broken by the host environment and are unavailable offline
+or on immediate install; the adopted replacement is an embedded, pinned, statically
+linked QuickJS engine as the single v1 JS script stack (with isolated same-binary runner,
+operation registry, and workspace-confined JS host bindings). Native build toolchains and
+project dependencies are still environment-provided; no external script interpreter is
+bundled or required for orchestration scripts. Boa is rejected; Starlark remains backlog.
 
 ## 10. Distribution, Integration, and Dual-Track Co-Development
 
@@ -707,28 +727,33 @@ layer.
   TOML manifest/schema with connection facts only; target graph, plan/doctor/list/describe
   JSON; built-in Cargo, CMake, and process adapters (CMake covers C/C++ discovery and
   compile database); built-in Pixi environment provider; minimal task model (`native`
-  alias, `copy`, `exec` with command array or Python script, env-resolved runtime,
-  PEP 723/uv-locked script deps); `polyorch.lock` and `--frozen`; prebuilt Linux x64
-  binary on GitHub Releases with SHA-256 checksums, `.polyorch-version`, wrapper, and
-  first tag `v0.1.0`; minimal provenance (source/dirty marker, env snapshot, artifact
-  digests); representative fixture. Per Adjudications 5 and 8, first release targets
-  Linux x64 only and Pixi only; other languages, providers, platforms, plugin protocol,
-  UI, cache, affected analysis, remote execution, and SBOM wait.
+  alias, built-in `copy`/filesystem `link`, `exec` command array or embedded QuickJS JS
+  script via single operation registry with leaf CLI/JS host bindings and isolated
+  runner; D62/S1); `polyorch.lock` and `--frozen`; prebuilt Linux x64 binary on GitHub
+  Releases with SHA-256 checksums, `.polyorch-version`, wrapper, measured Linux
+  compatibility baseline metadata, and first tag `v0.1.0`; minimal provenance
+  (source/dirty marker, env snapshot, artifact digests, structured platform
+  prerequisites); representative fixture. Per Adjudications 5/8 and D62, first release
+  targets Linux x64 only and Pixi only; other languages, providers, platforms, plugin
+  protocol, UI, cache, Bundle/CAS, affected analysis, remote execution, and SBOM wait.
 - **Phase 2: multi-language, multi-environment, external protocol, platforms.** External
   process JSON-RPC 2.0 stdio protocol with version negotiation/capability discovery/
   cancellation/event streams/contract fixtures; Docker/Podman execution provider; vcpkg
   and Conan dependency providers on the same built-in extension architecture; conda
-  provider; artifact inventory/provenance expansion; VS Code/TUI thin clients and MCP API
-  adapter; cross-repo CI dual-track templates; signing/attestation and package channels;
-  Python/Node/dotnet/Gradle/Flutter/Colcon adapters prioritized by real fixtures; macOS/
-  Windows/Linux-arm64 CI matrix expansion only after verification (O6 hold: Windows out of
-  v0.1).
+  provider; artifact inventory/provenance expansion and structured platform prerequisite
+  probe/validation in Phase 2c; MCP API adapter first and TUI thin client after machine
+  contract stability (Web deferred; clients never own subprocesses/credentials); cross-repo
+  CI dual-track templates; signing/attestation and package channels; Python/Node/dotnet/
+  Gradle/Flutter/Colcon adapters prioritized by real fixtures; Linux-arm64/macOS/Windows
+  CI matrix expansion only after verification (O6 hold: Windows out of v0.1).
 - **Phase 3: ecosystem and scale (on real demand).** WASM light plugins; cache, affected
-  analysis, remote execution only on demand; offline mirrors, SBOM, release provenance;
-  plugin discovery only on demand; Starlark/Pkl/CUE evaluation only if backlog trigger
-  (no embedded scripting scheduled); evaluate Bazel/Buck2 selectively at scale, never
-  wholesale replacement; keep consumer chains stable; migrate remaining embedded-CMake
-  consumers to CLI-based workflow only after the new core is proven. Note: Adjudication 3
+  analysis, remote execution only on demand; Bundle/CAS and future CacheBackend/BundleStore
+  extension faces only on measured cross-machine/offline demand with separate manifest/
+  trust/license/prerequisite/GC design (never in `polyorch.lock`); offline mirrors, SBOM,
+  release provenance; plugin discovery only on demand; Starlark/Pkl/CUE evaluation only
+  if backlog trigger; evaluate Bazel/Buck2 selectively at scale, never wholesale
+  replacement; keep consumer chains stable; migrate remaining embedded-CMake consumers to
+  CLI-based workflow only after the new core is proven. Note: Adjudication 3
   rejects a compatibility layer for the old CMake surface as a first-class product; any
   adapter work is new-contract work, not legacy-compat glue.
 
@@ -796,10 +821,12 @@ Phase 3 work plus a 100/1k/10k-target benchmark harness before performance targe
 - **Open timing question from Adjudication 9:** vcpkg/Conan/Docker are on the same
   built-in extension architecture; their delivery is v2 unless explicitly pulled into v1
   (which would reopen the Adjudications 5/8 scope).
-- **Starlark/scripting:** D58 defers Starlark to backlog as a candidate and keeps v1/v2
-  scripting-free; Python 3 is the default glue language and interpreters are env-provided,
-  never bundled. If repeated config-macro demand appears later, re-evaluate with a new
-  ruling (see [PLAN.md](./PLAN.md) open items).
+- **Starlark/scripting:** D62/S1 supersedes the script-runtime parts of D58: v1 uses an
+  embedded pinned QuickJS JS script stack (single operation registry with built-in
+  `copy`/`link`, leaf CLI, generated JS host API; isolated same-binary runner with limits;
+  no external Python/Node/Lua orchestration runtime, no Boa). Starlark remains backlog-only
+  for future config macros; repeated macro demand triggers a new ruling (see
+  [PLAN.md](./PLAN.md) open items).
 - **Panel-review resolutions (D60):** locked/frozen split, lock content/JCS canonicalization,
   explicit bindings/platform table/typed refs, task security/environment/secrets rules,
   provider-tool discovery, release/version/wrapper rules, protocol freeze gate, and
@@ -811,6 +838,14 @@ Phase 3 work plus a 100/1k/10k-target benchmark harness before performance targe
   additive schema evolution, Phase 2 ordered waves and measured Phase 3 triggers are
   recorded in §13.3; concrete branch name/catalog contents/benchmark numbers remain tracked
   in [PLAN.md](./PLAN.md) §9.
+- **Second-round resolutions (D62):** embedded QuickJS single JS script stack + single
+  built-in operation registry (copy/link + leaf CLI + JS host API, isolated runner);
+  Bundle/CAS/cache still Phase 3 triggers; CLI/JSON/events first with TUI/MCP/IDE order;
+  canonical platform IDs + structured prerequisites and Linux binary compatibility model;
+  explicit toolchain binding/host-first/narrow managed store; explicit typed `needs` and
+  static TOML schema with no auto-inferred cross-target edges or TOML condition
+  interpolation. Details in §13.4 and [DESIGN.md](./DESIGN.md) §3/§4/§9; remaining open
+  details tracked in [PLAN.md](./PLAN.md) §9.
 
 ## 13. Adjudication Record (2026-12-18, user-adjudicated one by one)
 
@@ -871,6 +906,21 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 | R5 | Diagnostics & schema evolution | A | Immutable `POLYORCH_<AREA>_<SLUG>` codes + `schemas/diagnostics.json` registry gate; message mutable/code stable; four independent integer schema versions; same-major additive-only/unknown-tolerant; breaking major + migration/dual-emit; explicit migrate |
 | R6 | Phase 2 priority & Phase 3 triggers | A | Phase 2 waves 2a core/trust, 2b fixtures-ordered adapters, 2c CI-verified platforms; Phase 3 triggers measured (cache/affected/remote/WASM/mirrors/SBOM/Starlark/Bazel eval); 100/1k/10k-target benchmark harness before performance targets |
 
+### 13.4 Second-round adjudications (D62, 2026-12-21, user-adjudicated one by one)
+
+Reviewed another-AI consolidated outline against D56-D61; S1 was revised during the walk
+after the user rejected external interpreters for instability/environment dependence/
+offline-distribution concerns.
+
+| # | Decision | Ruling | Key note |
+|---|---|---|---|
+| S1 | Script stack and atomic operations | A (revised: embedded QuickJS) | Single JS stack: vendored/static QuickJS in PolyOrch binary, same-binary isolated runner + limits; JS/ES modules (`runtime = "js"`); no external Python/Node/Lua orchestration runtime, no Boa; built-in `copy` + filesystem `link`; one Rust operation registry exposed as TOML task, leaf CLI (`polyorch fs copy` / `polyorch fs link`), generated JS host bindings (`polyorch.fs.*` + `.d.ts`); no duplicate script libraries; host API workspace-confined fs/task context only, no arbitrary shell/child-process binding; packaging/compiler link delegated to native tools/graph tasks; script engine version/script digest/env/input/output in provenance; `--frozen` needs no interpreter download |
+| S2 | Bundle/CAS/cache scope | A | No task cache/CAS/Bundle/CacheBackend/BundleStore in v1; Bundle+CAS Phase 3 candidates with measured triggers + new ruling; lock never stores output digests; separate schema/trust/attestation/platform-prereq/license/GC design; no R2/R3 bypass |
+| S3 | TUI/Web/IDE/MCP clients | A | v1 CLI + single-JSON queries + NDJSON events/diagnostics/exit codes only; TUI Phase 2 thin client after contract stability (only existing features), MCP before dedicated IDE plugin, IDE thin CLI/JSON adapter (no DAP), Web deferred (future loopback/read-only + token for writes); clients never own subprocesses/credentials; no LSP/debugger/full Docker UI |
+| S4 | Platform IDs + structured prerequisites | A + Linux binary compatibility model | Keep canonical `os-arch` IDs; no arch-first rename; no loongarch/riscv64 before CI evidence; optional additive prerequisites (`libc: glibc|musl|static`, `glibc_min`, `libstdcxx_min`, optional kernel/distro/macOS/MSVC) outside ID; distro names never in platform IDs; Phase 2c/3 host/ELF validation before execution/import; glibc `(major,minor)` PEP 600 comparison, libstdc++ symbol-version check, static/musl rules, stable PLATFORM diagnostics; release baseline metadata + old-glibc smoke test; no glibc bundling |
+| S5 | Toolchain resolution/managed tools | A | Explicit `[env.*]` binding + host-first discovery; Phase 2 narrow managed store `pixi`/optional `uv` only; no `mode` selector, implicit adapter-default discovery, external manager delegation, managed compilers/engines/plugins, or toolchain Bundle; lock source/path/digest, frozen verify-only |
+| S6 | Dependency authority/config schema | A | Native manifests own project-internal deps/locks only; cross-target edges explicit typed `needs`; no manifest auto-inference of cross-target edges; reject `[workspace] members`, singular `[target.*]`, untyped mixed `deps`, target `outputs`, TOML condition/interpolation; static TOML + deterministic matrix/template; `why`/`explain` not cache-miss before cache exists |
+
 ## 14. Appendix: Key Historical Decisions
 
 | Decision | Content |
@@ -907,6 +957,7 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 | D59 | Revised next-generation plan/architecture/design docs; updated docs hub/current architecture pointer; closed stale O4 status item |
 | D60 | Expert-panel review adjudications: locked/frozen modes, lock content/JCS, explicit bindings/platforms/refs, task security, tool bootstrap, release/version/wrapper, protocol freeze gate, sequential scheduler/CLI contract |
 | D61 | Remaining open-item adjudications: branch topology, managed tool store, attestation-first release/channel policy, parallel scheduler contract, diagnostic registry/schema evolution, Phase 2 waves and Phase 3 measured triggers |
+| D62 | Second-round adjudications: embedded QuickJS single JS script stack + copy/link operation registry; Bundle/CAS/cache Phase 3; CLI-first client order; platform prerequisites + Linux binary compatibility model; explicit toolchain binding/narrow managed store; explicit typed needs/static config authority |
 | ModuKit D64-D67 | PolyOrch as ModuKit orchestration layer; pixi/mise split; CMake root assembly; gitlink sole version authority; doctrine boundary |
 
 ### 14.1 Fast reference of session recommendations
@@ -915,13 +966,16 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 |---|---|
 | Position | Multi-language, multi-platform workspace orchestrator/control plane; does not replace native build systems |
 | Implementation language | Rust |
-| Primary config | TOML + deterministic matrix/template + JSON schema; explicit bindings/platform table/typed refs; v1/v2 no embedded config scripting; Starlark backlog candidate only (D58/D60) |
-| Scripts | Python 3 default repo glue scripts, env-resolved interpreter (PEP 723/uv lock for deps); Lua only when project ecosystem already uses it; no bundled runtime; clean env + allowlists |
+| Primary config | Static TOML + deterministic matrix/template + JSON schema; explicit bindings/platform table/typed `needs`; native manifests own internal deps only; no cross-target auto-inference, `members`/untyped deps/target outputs/conditions (D60/D62/S6) |
+| Scripts | Single embedded QuickJS JS stack (vendored/static, same-binary isolated runner + limits; `runtime = "js"`); built-in `copy`/fs `link` ops shared through one Rust registry exposed as TOML tasks/leaf CLI/JS host bindings; no external Python/Node/Lua orchestration runtime or duplicate script libraries; no arbitrary shell host binding; Starlark backlog only (D62/S1) |
 | Dynamic extension | Built-in Rust traits for four faces; external adapter/provider JSON-RPC process (protocol frozen as Phase 2 gate); WASM later; no Lua/Python as primary config |
 | Lock/frozen | `polyorch.lock` resolution/plan only, RFC 8785 JCS digests; `--locked` immutable lock + locked provisioning; `--frozen` locked + offline/no-write + hermetic; artifact digests in provenance |
 | Scheduler/CLI | v1 sequential deterministic topological execution; Phase 2 opt-in `--jobs N` bounded deterministic (conflict/exclusive/fail-fast/keep-going/output isolation/job hint); single-JSON queries, NDJSON execution events, immutable diagnostic codes/registry, four schema versions additive-only, exit codes 0-3; plan/dry-run |
 | Distribution/trust | v1 Releases + SHA-256 integrity only; Phase 2 GitHub Immutable Releases + Artifact Attestations (wrapper optional verify), channels one-at-a-time on demand; managed tool store only `pixi`/optional `uv` via pinned catalog |
-| Expansion | Phase 2 waves 2a core/trust → 2b adapters by fixture order → 2c platforms by CI; Phase 3 items only on measured triggers; benchmark 100/1k/10k targets before SLOs; branch `next` + old line maintenance-only |
+| Expansion | Phase 2 waves 2a core/trust → 2b adapters by fixture order → 2c platforms by CI + structured prerequisite probe/validation; Phase 3 items only on measured triggers (cache/affected/remote/WASM/mirrors/Bundle+CAS/SBOM/Starlark/Bazel); benchmark 100/1k/10k targets before SLOs; branch `next` + old line maintenance-only |
+| Linux compatibility | Canonical `os-arch` IDs + optional structured prerequisites beside ID (libc/glibc/libstdc++/kernel/distro/macOS/MSVC); glibc `(major,minor)` PEP 600 check, `GLIBCXX_*` symbol-version check, static/musl rules, pre-run diagnostics; release baseline metadata + old-glibc smoke; no glibc bundling; no unverified arch claims (D62/S4) |
+| Clients | v1 CLI + single-JSON queries + NDJSON events/exit codes only; TUI Phase 2 thin client after contract stability; MCP before IDE plugin; Web deferred with loopback/read-only/token-for-writes rule; clients never own subprocesses/credentials (D62/S3) |
+| Cache/Bundle | No v1 CAS/Bundle/cache/CacheBackend/BundleStore; future Bundle+CAS requires separate manifest/CAS/GC/trust/license/prerequisite design and trigger ruling; lock never stores output digests (D62/S2) |
 | Plugin architecture | Built-in Rust traits; external JSON-RPC 2.0 over stdio; no dynamic-library ABI plugin in v1 |
 | xmake/xrepo | Borrow DSL, rule/task/plugin, multi-package-manager integration; optional adapter/provider only |
 | Distribution | Prebuilt CLI binary + checksums/signature + GitHub Releases, then Pixi/conda/Homebrew/Scoop/Docker; cargo/npm/PyPI supplements |
@@ -934,7 +988,7 @@ deferred to backlog rather than scheduled for v2. Details are in section 9.8.
 - PolyOrch `docs/whitepaper.md` (frozen v1.0 record)
 - PolyOrch `docs/architecture.md` (v0.1 baseline with D16 lens)
 - PolyOrch `docs/derived/{adapters,cli,environment,naming,competitive-analysis,outline}.md`
-- PolyOrch `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D61)
+- PolyOrch `.agents/memorys/decisions.md` and `decisions/D0001-D0051.md` (D1-D62)
 - PolyOrch `.agents/memorys/status.md`
 - PolyOrch git log (245 commits at the v0.3 whitepaper write-back, HEAD `539fc91`, 0.9.2; later doc commits follow)
 - [ARCHITECTURE.md](./ARCHITECTURE.md), [DESIGN.md](./DESIGN.md), [PLAN.md](./PLAN.md) (companion next-generation docs)

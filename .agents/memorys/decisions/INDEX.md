@@ -79,3 +79,4 @@
 | D59 | next-generation plan, architecture, and design docs revised (2026-12-18) | [active](../decisions.md) |
 | D60 | expert-panel review adjudications executed (2026-12-18, user-adjudicated one by one) | [active](../decisions.md) |
 | D61 | remaining next-generation open-item adjudications executed (2026-12-18, user-adjudicated one by one) | [active](../decisions.md) |
+| D62 | next-generation second-round adjudications (2026-12-21, user-adjudicated one by one) | [active](../decisions.md) |

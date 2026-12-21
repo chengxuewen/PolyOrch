@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Tracked implementation plan for the replacement line; proposal, not started |
-| Date | 2026-12-18 |
-| Decision basis | D56 (ten adjudications), D57 (ecosystem integration model), D58 (script/runtime policy), D60 (expert-panel review adjudications), D61 (remaining open-item adjudications) |
+| Date | 2026-12-18 (D62 revision 2026-12-21) |
+| Decision basis | D56 (ten adjudications), D57 (ecosystem integration model), D58 (script/runtime policy), D60 (expert-panel review adjudications), D61 (remaining open-item adjudications), D62 (second-round adjudications) |
 | Companion docs | [ARCHITECTURE.md](./ARCHITECTURE.md), [DESIGN.md](./DESIGN.md), [WHITEPAPER.md](./WHITEPAPER.md) |
 
 ## 1. Goal and Boundary
@@ -22,8 +22,10 @@ do not reimplement engines.
 Explicit non-goals for v1: compatibility with old `cmake/` embedding APIs; external plugin
 protocol; vcpkg/Conan/Docker/Podman/conda providers; adapters beyond Cargo, CMake, process;
 macOS/Windows/other architectures; TUI/Web/VS Code UI; task result caching, affected
-analysis, remote execution, SBOM, signing; embedded orchestration/config scripting
-(Starlark stays backlog; Pkl/CUE/Jsonnet/Nix not adopted); Lua runtime embedding.
+analysis, remote execution, CAS/Bundle distribution, SBOM, signing; external
+Python/Node/Lua orchestration script runtimes; Starlark config macros (backlog);
+Pkl/CUE/Jsonnet/Nix. Embedded QuickJS JS scripts ARE in v1 (D62/S1): `runtime = "js"` is
+the single core script stack; native build tools/packagers remain environment-provided.
 
 ## 2. Decision Baseline (Applied)
 
@@ -39,7 +41,7 @@ analysis, remote execution, SBOM, signing; embedded orchestration/config scripti
 | Platform/provider | A: Linux x64 + Pixi only in v1 | Others via explicit later scope ruling |
 | Extension faces | A/D57: four faces; coupled suites vs orthogonal providers | BuildAdapter, Toolchain/EnvironmentProvider, DependencyProvider, ExecutionProvider; first-party Rust traits, third-party JSON-RPC; xmake/xrepo lens only; Colcon wrapped |
 | License | B: MIT OR Apache-2.0 | New branch adds `LICENSE-APACHE`, `LICENSE-MIT`, `Cargo.toml` SPDX expression |
-| Script/runtime | A/D58: env-provider resolution, no bundled runtime; Python default glue; Starlark backlog | Explicit system fallback non-hermetic; Docker/Podman image later; task model copy/exec/script |
+| Script/runtime | D62/S1 (supersedes D58 script-runtime parts): embedded QuickJS single JS stack; single operation registry; no external Python/Node/Lua orchestration runtime; Starlark backlog | Self-contained release binary (vendored C/FFI build-time); JS/ES module tasks via `runtime = "js"`; built-in copy/link exposed to TOML/leaf CLI/JS host; isolated same-binary runner with limits |
 
 ### 2.1 Expert-panel adjudications (D60, user-adjudicated one by one)
 
@@ -65,6 +67,17 @@ analysis, remote execution, SBOM, signing; embedded orchestration/config scripti
 | R5 | Diagnostics & schema evolution | A | Immutable string codes `POLYORCH_<AREA>_<SLUG>` fixed areas; registry `schemas/diagnostics.json` + generated docs + CI gate; message mutable/code stable; four independent integer schema versions (toml `schema`, lock `schemaVersion`, query/event/diagnostic `schemaVersion`); same major additive-only (consumers ignore unknown), breaking requires major/version bump + migration/dual-emit; explicit `polyorch migrate`, no auto-edit |
 | R6 | Phase 2 priority & Phase 3 triggers | A | Phase 2: 2a protocol/vcpkg/Conan/Docker/Podman/tool store/`--jobs`/attestations + first channel; 2b adapters by real fixture order Python→Node→dotnet→Gradle→Flutter→SwiftPM→Colcon (LuaRocks only real rockspec, xrepo only real demand); 2c platforms Linux arm64→macOS→Windows only with CI runner verification; Phase 3 each item requires measured trigger + ruling (cache/affected/remote/WASM/offline mirrors/SBOM/Starlark/Bazel eval); benchmark 100/1000/10000 targets before setting performance targets |
 
+### 2.3 Second-round adjudications (D62, user-adjudicated one by one)
+
+| # | Decision | Ruling | Consequence |
+|---|---|---|---|
+| S1 | Script stack and atomic operations | A (revised to embedded QuickJS) | Single JS script stack: pinned vendored QuickJS statically linked in PolyOrch, same-binary isolated runner/limits, JS/ES modules (`runtime = "js"`); no external Python/Node/Lua orchestration runtime, no Boa; built-in `copy` + new filesystem `link` ops with one Rust registry exposed as TOML tasks, leaf CLI (`polyorch fs copy` / `polyorch fs link`), and generated JS host bindings (`polyorch.fs.*` + `.d.ts`); no duplicate maintained script libraries; host API workspace-confined fs/task context only, no arbitrary shell/child-process binding; packaging/compiler link delegated to native tools/adapter tasks; script engine version/script digest/env/input/output in provenance; `--frozen` needs no interpreter download |
+| S2 | Bundle/CAS/cache scope | A | v1 has no task cache, CAS, Bundle export/import, CacheBackend/BundleStore; Bundle+CAS are Phase 3 candidates with measured triggers + new ruling; lock still never stores output content digests; future Bundle needs separate schema/trust/attestation/platform-prerequisite/licensing/GC design; no bypass of R3/R2 boundaries |
+| S3 | TUI/Web/IDE/MCP clients | A | v1 CLI + single-JSON queries + NDJSON events/diagnostics/exit codes only; TUI is Phase 2 thin client after contract stability (no views for nonexistent features), MCP before dedicated IDE plugin, IDE thin CLI/JSON adapter (no DAP), Web deferred; future serve loopback/read-only with token/auth for writes; clients never own subprocesses/credentials; no LSP/debugger/full Docker UI |
+| S4 | Platform IDs and structured prerequisites | A + Linux binary compatibility model | Keep canonical `os-arch` IDs; no arch-first rename; no loongarch/riscv64 before CI evidence; optional additive prerequisites (`libc: glibc|musl|static`, `glibc_min`, `libstdcxx_min`, optional kernel/distro/macOS/MSVC) beside ID; distro names never in platform IDs; Phase 2c/3 host/ELF validation before execution/import; glibc `(major,minor)` PEP 600 comparison, libstdc++ symbol-version check, static/musl rules, explicit PLATFORM diagnostics; release metadata records measured baseline + old-glibc smoke test; no glibc bundling |
+| S5 | Toolchain resolution/managed tools | A | Keep explicit `[env.*]` binding + host-first discovery; Phase 2 narrow managed store `pixi`/optional `uv` only; no `mode = auto|managed|system|path`, no implicit adapter-default discovery, no core delegation to rustup/mise/proto, no managed compilers/engines/plugins, no toolchain Bundle; lock source/path/digest, frozen verify-only |
+| S6 | Dependency authority/config schema | A | Native manifests own project-internal deps/locks only; cross-target edges explicit typed `needs`; no manifest auto-inference of cross-target edges; reject `[workspace] members`, singular `[target.*]`, untyped mixed `deps`, target-level `outputs`, TOML condition/variable interpolation; stay static TOML + deterministic matrix/template; `why`/`explain` don't promise cache-miss before cache exists |
+
 ## 3. Delivery Dependency Graph
 
 ```text
@@ -73,9 +86,10 @@ Phase 0: foundation + license + workspace skeleton + schema contract
     +--> Core model/config/graph/planner/lock/events/diagnostics
     |        |
     |        +--> Built-in adapters: cargo, cmake, process
-    |        +--> Pixi EnvironmentProvider + interpreter resolution + frozen guard
-    |        +--> Task model: native alias, copy, exec/script (Python/PEP 723)
-    |        +--> CLI JSON surface + schema export + provenance
+    |        +--> Pixi EnvironmentProvider + toolchain resolution + frozen guard
+    |        +--> Task model: native alias, copy, link, exec/JS (embedded QuickJS runner)
+    |        +--> Operation registry: TOML tasks + leaf CLI + JS host bindings/.d.ts
+    |        +--> CLI JSON surface + schema export + provenance + Linux baseline metadata
     |                 |
     |                 +--> Fixture + contract + negative tests
     |                 +--> Linux x64 release pipeline v0.1.0 + wrapper
@@ -99,19 +113,22 @@ Deliverables:
   layer).
 - First tag policy `v0.1.0`; changelog/release notes stub; CI Linux x64 starting lanes
   (fmt, clippy, test, schema check) and commit-shape/tree hygiene integration.
-- Create Rust workspace skeleton from [DESIGN.md](./DESIGN.md) §1; freeze draft JSON
-  schemas for `polyorch.toml`, `polyorch.lock`, event/diagnostic envelopes and diagnostic
-  registry/schema-version rules (R5).
+- Create Rust workspace skeleton from [DESIGN.md](./DESIGN.md) §1 (including vendored
+  QuickJS dependency/C build lane); freeze draft JSON schemas for `polyorch.toml`
+  (including copy/link tasks and optional structured platform prerequisites),
+  `polyorch.lock`, event/diagnostic envelopes and diagnostic registry/schema-version rules
+  (R5, D62/S1/S4).
 - Write CLI contract tests for JSON output/exit codes; benchmark harness skeleton for
   synthetic 100/1,000/10,000 targets (measure graph/plan time/memory; targets set after
   baseline, R6).
 - Clean historical doc claims (O2/O5 in current status) and record baseline facts.
 
 Acceptance:
-- Workspace builds/tests on Linux x64 with `cargo test` (no runtime tools needed for
-  unit tests); license files present; schema/diagnostic registry files valid JSON; branch
-  policy/cutover/maintenance policy recorded; no old CMake compatibility API exported
-  from new crates; old-product docs clearly separated on old line.
+- Workspace builds/tests on Linux x64 with `cargo test` (including embedded QuickJS C
+  build; no external Python/Node/Lua runtime needed for unit tests); license files
+  present; schema/diagnostic registry files valid JSON; branch policy/cutover/maintenance
+  policy recorded; no old CMake compatibility API exported from new crates; old-product
+  docs clearly separated on old line.
 - Existing governance gates still pass after doc/code changes.
 
 ## 5. Phase 1: Minimal Vertical Slice (v0.1.0, Linux x64 + Pixi)
@@ -132,32 +149,54 @@ Workstreams:
    - `cargo`: `cargo metadata`, lockfile identity, build/test/pack invocation, target and
      artifact reporting; owns Cargo dependency resolution; native `-j` preserved.
    - `process`: explicit external process adapter for fixture/glue targets.
-3. **Pixi EnvironmentProvider + tool discovery**: probe `pixi.toml`/`pixi.lock`, resolve
-   toolchains/interpreters, return explicit environment delta; no PATH preparation; record
-   snapshot digest; v1 tool discovery from host PATH records path/version (host-provided);
-   explicit `system` fallback marked `non-hermetic`; managed `polyorch tool install` is
-   Phase 2 (never implicit download).
+3. **Pixi EnvironmentProvider + tool discovery (D62/S5)**: probe `pixi.toml`/`pixi.lock`,
+   resolve build toolchains/project interpreters, return explicit environment delta; no
+   PATH preparation; record snapshot digest; v1 tool discovery from host PATH records
+   path/version (host-provided); explicit `system` fallback marked `non-hermetic`;
+   managed `polyorch tool install` is Phase 2 (never implicit download). Explicit bindings
+   only: no `mode` selector, implicit adapter-default discovery, or core delegation to
+   rustup/mise/proto. PolyOrch orchestration scripts use embedded QuickJS, not a
+   provider-resolved interpreter (D62/S1).
 4. **Lock/locked/frozen engine**: lock per DESIGN §4 (no artifact content digests; RFC
    8785 JCS canonical digests; deterministic serialization). Default may write lock/
    materialize env; `--locked` never modifies lock but allows locked provisioning (including
    explicit `polyorch env install --locked`); `--frozen` = locked + no network/downloads/
    installs/env writes + hermetic only; missing tools/env/non-hermetic hard fail; dev
    overrides rejected under locked/frozen.
-5. **Tasks and scripts**: `native` alias, `copy` (workspace-confined paths, symlink/conflict/
-   permission rules), `exec` (command array no shell/`$` expansion or script file + runtime
-   from env; `cwd` in workspace; literal env + `pass_env`/`secrets` allowlists, fixed
-   precedence, redaction); typed needs/inputs/outputs/platforms; no implicit hooks; Python 3
-   default glue script; PEP 723/`uv lock --script` for script deps; Lua only ecosystem use.
+5. **Tasks, built-in operations, and embedded JS scripts (D62/S1)**:
+   - built-in `copy` (existing confinement/atomic-replace/permission rules) and new
+     filesystem `link` (`symlink`/`hardlink`, workspace-confined, same-device hardlink,
+     explicit platform/permission diagnostics, never silent copy downgrade);
+   - single Rust operation registry for built-in ops, exposed identically as TOML tasks,
+     leaf CLI (`polyorch fs copy`/`polyorch fs link`), and generated JS host bindings
+     (`polyorch.fs.copy`/`polyorch.fs.link` + `.d.ts`); parity tests across entry points;
+     no duplicate PolyOrch-maintained script libraries;
+   - `exec` command array (no shell/`$` expansion) or JS/ES module script (`runtime = "js"`,
+     optional literal `args`) executed by embedded QuickJS (pinned vendored C/FFI,
+     statically linked into PolyOrch) inside a self-spawned same-binary isolated runner
+     subprocess with captured logs/exit, cancellation/process-tree cleanup, and
+     time/instruction/memory limits;
+   - JS host API v1 is workspace-confined fs/task context only; no arbitrary shell/child-
+     process binding; native tools/packagers run as adapter actions or `exec` command tasks;
+     packaging formats/compiler link steps are not built-in;
+   - `cwd` in workspace; literal env + `pass_env`/`secrets` allowlists, fixed precedence,
+     redaction; typed needs/inputs/outputs/platforms; no implicit hooks; no external
+     Python/Node/Lua orchestration runtime; Starlark stays backlog; native toolchains
+     still provided by Pixi/system. `--frozen` needs no script interpreter download;
+     host scripts are not claimed as OS-sandboxed (Docker/Podman later).
 6. **CLI/machine contract**: query commands single JSON document
    `{schemaVersion, command, data, diagnostics}`; execution commands NDJSON events with
    schemaVersion/seq/type/taskId and final runFinished exitCode; diagnostic object/categories;
    exit codes 0/1/2/3 (3 = explicit SKIP); deterministic topological+lexicographic order;
    `plan` and `--dry-run` show resolved commands/cwd/redacted env inputs/outputs without
-   executing; explicit dev source flags (`--source`, `POLYORCH_DEV_SOURCE`).
+   executing; explicit dev source flags (`--source`, `POLYORCH_DEV_SOURCE`). Add leaf
+   `polyorch fs copy`/`polyorch fs link` commands from the shared operation registry.
    v1 scheduler runs one action node at a time deterministically (native tool parallelism
-   preserved); `--jobs` >1 rejected until Phase 2.
+   preserved); `--jobs` >1 rejected until Phase 2. No TUI/Web/IDE in v1; `why`/`explain`
+   cover graph/dependency/plan/blocking only, not cache misses (D62/S2/S3/S6).
 7. **Provenance**: source commit/dirty marker, target/adapter, task kind, script path+
-   digest, command/cwd, toolchain/interpreter version/path/provider, environment snapshot
+   digest, embedded QuickJS/PolyOrch version, command/cwd, toolchain/interpreter
+   version/path/provider, artifact structured platform prerequisites, environment snapshot
    digest, input/output digests, secret names only, dev/release marker; dirty sources and
    dev overrides cannot be labeled release.
 8. **Release pipeline**: GitHub Releases Linux x64 archive + `.sha256`; `.polyorch-version`
@@ -165,29 +204,38 @@ Workstreams:
    version/platform with lock, works offline from cache, rejects downloads under frozen and
    dev overrides under locked/frozen; `.polyorch.local.toml` gitignored override mechanism;
    `polyorch` semver requirement and `schema` exact-match validation; v1 checksums are
-   integrity only (not publisher authentication); release only from clean tagged commit.
+   integrity only (not publisher authentication); release only from clean tagged commit;
+   release binary statically links vendored QuickJS (no external script interpreter needed)
+   and records CI-measured Linux compatibility baseline (glibc/libstdc++ minimums) with an
+   old-glibc baseline smoke test (D62/S1/S4); no glibc bundling.
 9. **Diagnostics/schema evolution (R5)**: implement `schemas/diagnostics.json` registry
    with fixed areas and immutable `POLYORCH_<AREA>_<SLUG>` codes; generated docs/object;
    CI gate (emitted codes registered, every registered code tested/explained, no ad-hoc
    strings); four independent integer schema versions in envelopes; additive-only same-
    major golden compatibility tests and unknown-field tolerance tests; explicit migrate
-   command reserved.
-10. **Tests/fixtures**: integration fixture Cargo + CMake/C++ + Python script + Pixi; JSON
-    schema/event golden snapshots; negative tests for locked/frozen drift, non-hermetic
-    under frozen, missing tool/interpreter, wrong platform/host, dirty provenance, copy
-    escape/symlink/overwrite, env-secret redaction, invalid config/refs/cycles, version
-    range/schema mismatch; fake internal seam contract tests; release wrapper smoke from
-    clean download.
+   command reserved; include PLATFORM-domain prerequisite diagnostics (D62/S4).
+10. **Tests/fixtures**: integration fixture Cargo + CMake/C++ + embedded JS script + Pixi;
+    JSON schema/event golden snapshots; operation parity tests TOML/leaf CLI/JS host for
+    copy/link including path/symlink/hardlink/cross-device/permission/replace cases; JS
+    runner isolation, limits, cancellation, log capture, no-shell-host negative tests;
+    Linux platform prerequisite comparison/ELF derivation tests where implemented; negative
+    tests for locked/frozen drift, non-hermetic under frozen, missing tool/interpreter,
+    wrong platform/host, dirty provenance, env-secret redaction, invalid config/refs/cycles,
+    version range/schema mismatch; fake internal seam contract tests; release wrapper smoke
+    from clean download.
 
 Acceptance for v0.1.0:
 - From a clean checkout, fixture demonstrates explicit bindings/typed refs/canonical
-  platforms, `graph/plan/doctor` single-JSON output, build/test via CMake + Cargo, copy/exec
-  task, lock generated, `env install --locked` provisioning, `--frozen` pass and planted
+  platforms, `graph/plan/doctor` single-JSON output, build/test via CMake + Cargo, built-in
+  copy/link tasks, embedded JS script task using QuickJS host API (same op as leaf CLI),
+  lock generated, `env install --locked` provisioning, `--frozen` pass and planted
   drift/non-hermetic/missing-tool failures, NDJSON event order and exit codes, dry-run
   no-execution/redaction, provenance records, diagnostic registry gate/golden schemas.
 - Release archive runs on Linux x64 without Rust/Python installation for core commands;
-  script task resolves Python from Pixi; no bundled interpreter in archive; checksum/cache/
-  offline wrapper pin verified; dev override rejected under locked/frozen.
+  embedded QuickJS executes JS script tasks immediately/offline (no external interpreter
+  provisioned); no external interpreter bundled in archive; release Linux compatibility
+  prerequisites recorded and baseline smoke checked; checksum/cache/offline wrapper pin
+  verified; dev override rejected under locked/frozen.
 - Benchmark harness runs and records baseline graph/plan time/memory for 100/1,000/10,000
   synthetic targets (no fixed numeric SLO invented before data, R6).
 - All negative tests fail for the intended reason; clippy/fmt/test green; docs updated.
@@ -226,20 +274,28 @@ Phase 2 is split into ordered waves (D61/R6):
   (wrap, map underlay/overlay to environment layers); LuaRocks only when a real rockspec
   project exists. Each adapter needs a real/representative fixture + contract tests before
   entering mainline.
-- **Phase 2c — platforms by CI evidence:** Linux arm64 → macOS (x64/arm64 per available
-  runner) → Windows x64; only claim after CI runner verification; others explicit SKIP
-  exit 3. `requires_host` remains enforced.
-- Cross-cutting: UI prototypes (thin VS Code project graph/TUI clients over JSON/events,
-  no DAP; MCP server adapter over same API), cross-repo CI dual-track templates, dev
-  link/status/unlink workflow, diagnostic registry/schema evolution per DESIGN §7.
+- **Phase 2c — platforms by CI evidence + structured prerequisites:** Linux arm64 →
+  macOS (x64/arm64 per available runner) → Windows x64; only claim after CI runner
+  verification; others explicit SKIP exit 3; `requires_host` remains enforced. Implement
+  optional structured platform prerequisites (libc/glibc/libstdc++/kernel/distro/macOS/
+  MSVC) host probe, ELF inspection where applicable, and pre-execution/import validation
+  (D62/S4); no loongarch64/riscv64 claims without CI evidence.
+- Cross-cutting: MCP server adapter first over the same JSON/events API; TUI thin
+  prototype only after machine contract stability (views limited to existing features;
+  no parallel/cache/Bundle views before features exist); IDE thin CLI/JSON adapter (no
+  DAP); Web deferred (future serve loopback/read-only + token for writes); clients never
+  own subprocesses/credentials; cross-repo CI dual-track templates; dev
+  link/status/unlink workflow; diagnostic registry/schema evolution per DESIGN §7
+  (D62/S2/S3).
 
 Acceptance: each adapter/provider has contract tests and a real fixture; fake protocol
 fixtures negative-tested (cancel still responds, batch/reverse rejected, oversize/timeout/
 crash mapped); parallel scheduler does not change event schema/exit codes and passes
 conflict/exclusive/fail-fast/keep-going/output-isolation tests; managed tool store passes
 digest/mirror/cache/frozen tests; platform matrix verified only for platforms in CI;
+platform prerequisite checks produce stable diagnostics before execution/import;
 lock/frozen and provenance semantics hold across providers; no second package lock; no
-silent environment fallback.
+silent environment fallback; no toolchain bundling/mode/automatic adapter discovery.
 
 ## 7. Phase 3: Ecosystem and Scale (Only on Measured Triggers + Ruling)
 
@@ -253,11 +309,17 @@ Each candidate requires evidence satisfying its trigger and a new explicit rulin
   (explicit inputs/outputs/env/secrets) and single-machine parallelism saturated.
 - **WASM light plugins:** external JSON-RPC protocol has real third-party adapters/
   providers and isolation/distribution/performance pain; no second plugin mechanism before.
+- **Bundle/CAS and CacheBackend/BundleStore extension faces (D62/S2):** only on real
+  cross-machine/offline environment-sharing or compliance demand; requires separate
+  Bundle manifest/CAS/base-delta/dedup/GC design, trust/signature/attestation aligned with
+  R3, platform prerequisites (D62/S4), licensing/redistribution rules, optional OCI
+  transport; never in `polyorch.lock`; no managed toolchain bundling by default; CacheBackend/
+  BundleStore are new future extension faces, not v1 faces.
 - **Offline mirrors/SBOM/provenance expansion:** real enterprise offline/compliance/mirror
   distribution requirement; SBOM may start as incremental provenance/release attachment.
 - **Starlark/Pkl/CUE:** only when ≥2 real repos duplicate the same non-expressible TOML
   macro and script/plugin solutions are clearly insufficient; current default stays
-  TOML-only; Pkl/CUE remain unadopted.
+  TOML-only; embedded JS scripts cover task glue; Pkl/CUE remain unadopted.
 - **Bazel/Buck2 evaluation:** only when measured graph/scheduler bottleneck proves core
   limits; evaluate selectively, never wholesale replacement.
 - Migrate remaining embedded-CMake consumers to CLI-based workflow only after new core is
@@ -273,7 +335,9 @@ Each candidate requires evidence satisfying its trigger and a new explicit rulin
 | Scope creep into build system/package manager | Enforce boundary in schema/contracts; reject build config transcription; phase-gate additions |
 | External protocol complexity / plugin soup | Keep four faces orthogonal; capability-gated minimal methods; canonical fixtures; no plugin-to-plugin calls |
 | Distribution/supply-chain gaps (bus factor 1, no tags today) | Release from clean tags; SHA-256 + version pin/wrapper in Phase 1; signing/channels Phase 2; documented release checklist |
-| Script fragmentation / arbitrary code risk | Explicit task graph, plan/dry-run, no implicit hooks, no inline shell in TOML, inputs/outputs, provenance, opt-in secrets, environment resolution |
+| Script fragmentation / arbitrary code risk | Single embedded QuickJS JS stack (no duplicate script tech/SDK), workspace-confined host fs/no shell host binding, same-binary isolated runner + resource limits, explicit task graph, plan/dry-run, no implicit hooks, no inline shell in TOML, inputs/outputs, provenance, opt-in secrets |
+| Embedded engine supply-chain/update risk | Pin vendored QuickJS version; C compiler only at build time; static link/self-contained release; license/SBOM/security update checks; serialization limits/fuzz tests; keep Starlark backlog only |
+| Linux binary compatibility mismatch | Record measured glibc/libstdc++ baseline in release/artifact metadata; PEP 600 tuple/GLIBCXX symbol-version checks, static/musl rules, optional kernel/distro constraints, old-glibc baseline smoke; stable pre-execution/import diagnostics; no glibc bundling |
 | Missing/stale provider executable (`pixi`, `uv`, `docker`) | Probe + explicit error with fix hint; record version/source; no implicit downloads; `--locked` may provision locked env, `--frozen` requires preinstalled hermetic state |
 | Hidden environment drift (system fallback, PATH) | Explicit provider selection; non-hermetic marking allowed only normal/`--locked`, rejected in `--frozen`; injection-contract PATH (D51 lesson) |
 | Frozen vs fresh CI confusion | Two-mode contract (`--locked` lock-immutable + locked provisioning; `--frozen` locked+offline+no writes+hermetic); tests for planted drift and non-hermetic lock |
@@ -301,8 +365,16 @@ Each candidate requires evidence satisfying its trigger and a new explicit rulin
 - Concrete diagnostic code registry contents/explanation docs and schema migration tool
   details (policy resolved D61/R5; Phase 1 registers initial codes/tests; benchmark
   target numbers pending baseline harness measurements).
+- D62/S1 implementation details pending: exact pinned QuickJS version/upgrade policy,
+  final JS host binding names/signatures/flags, `.d.ts` generation input, resource-limit
+  defaults, `link` task exact field spellings and Windows permission diagnostics.
+- D62/S4 implementation details pending: exact optional structured prerequisite schema
+  field spellings/version parser, ELF scanner implementation (`readelf`/Rust parser),
+  libstdc++ symbol-version probe method, `distro_constraint` simple predicate grammar,
+  measured glibc/libstdc++ baselines for PolyOrch releases; musl/loongarch/riscv additions
+  remain CI-gated.
 - Phase 3 items remain evidence-gated and require a new ruling when their triggers fire
-  (cache/affected/remote/WASM/offline mirrors/SBOM/Starlark/Bazel evaluation).
+  (cache/affected/remote/WASM/offline mirrors/Bundle+CAS/SBOM/Starlark/Bazel evaluation).
 - Historical current-product open items (T-H7 legacy knob removal, python face beta, Rust
   deferred register, O2/O5 whitepaper claim cleanup) remain on the current line; O4 has a
   closure record in `history-archive.md` and status is updated.
@@ -312,14 +384,17 @@ Each candidate requires evidence satisfying its trigger and a new explicit rulin
 - [ ] `cargo fmt --check`, `cargo clippy`, `cargo test` green on Linux x64.
 - [ ] JSON Schema files (config/lock/events/diagnostics) and golden CLI JSON snapshots
   committed; schema validation tests; config binding/platform/ref/cycle validation tests.
-- [ ] Fixture workspace builds/tests through CMake, Cargo, copy/exec task, Pixi env with
-  explicit bindings, canonical platforms, typed needs.
+- [ ] Fixture workspace builds/tests through CMake, Cargo, built-in copy/link, embedded
+  QuickJS JS script task, Pixi env with explicit bindings, canonical platforms, typed
+  needs; operation registry parity across TOML/leaf CLI/JS host; runner isolation/limits/
+  cancellation tests; no external Python/Node/Lua orchestration runtime required.
 - [ ] Lockfile generation (no artifact content digests, JCS canonical digests),
   `env install --locked`, `--locked`/`--frozen` pass and negative tests (drift,
   non-hermetic, missing tool/env, dev override rejected).
-- [ ] Task security tests: copy escape/symlink/overwrite/permissions, env precedence,
-  `pass_env`/`secrets` redaction, no shell expansion; provenance complete and dirty-source
-  release guard tested.
+- [ ] Task security tests: copy/link escape/symlink/hardlink/overwrite/permissions/
+  cross-device failures, env precedence, `pass_env`/`secrets` redaction, no shell
+  expansion, no arbitrary JS host shell/child-process binding; provenance includes script
+  digest/QuickJS version/platform prerequisites; dirty-source release guard tested.
 - [ ] Query single-JSON envelope and execution NDJSON event schema/order/final exitCode
   tests; diagnostics object/categories/registry gate; exit codes 0/1/2/3; dry-run
   no-execution/redaction; schema-version/additive-compat golden tests.
@@ -328,18 +403,22 @@ Each candidate requires evidence satisfying its trigger and a new explicit rulin
   internal seam/fixtures tested; protocol exposed only in Phase 2 after freeze gate.
 - [ ] Release archive + `.sha256` + exact `.polyorch-version` + wrapper cache/checksum/
   offline/dev-override tests; release notes/changelog tagged `v0.1.0`; MIT OR Apache-2.0
-  files present; v1 integrity-only wording documented.
+  files present; v1 integrity-only wording documented; release metadata records measured
+  Linux compatibility baseline (glibc/libstdc++ minimums); old-glibc baseline smoke passes.
 - [ ] Branch topology applied (new branch keeps history/governance, removes old product
   tree, old line maintenance-only, cutover/migration policy documented); benchmark
   harness baseline recorded for 100/1k/10k synthetic targets.
-- [ ] No runtime/interpreter/tool bundled; no old CMake compatibility layer in new crates.
+- [ ] No external interpreter/tool bundled (embedded pinned QuickJS is statically linked
+  and documented); no old CMake compatibility layer in new crates.
 - [ ] Governance gates (`bash scripts/check.sh --strict`) remain green after doc updates.
 
 ## 11. Evidence Notes (C2)
 
 External facts referenced by this plan (CI tools, lock semantics, protocol precedents,
-checksum/attestation limits, task practices, binding/platform approaches, managed-tool/
-release-channel patterns, diagnostics/schema evolution, parallel/output practices) are
-cited with primary-source URLs and the 2026-12-18 check date in [DESIGN.md](./DESIGN.md)
-§11 and the whitepaper adjudication record. Unimplemented ecosystem-specific adapter
-behavior remains TBD until each phase verifies primary sources (C2).
+checksum/attestation limits, task practices, embedded QuickJS/script-engine precedents,
+cache/Bundle/client patterns, Linux binary compatibility and structured prerequisites,
+dependency authority, toolchain/lockfile patterns, managed-tool/release-channel patterns,
+diagnostics/schema evolution, parallel/output practices) are cited with primary-source
+URLs and the 2026-12-18 / 2026-12-21 check dates in [DESIGN.md](./DESIGN.md) §11 and the
+whitepaper adjudication record. Unimplemented ecosystem-specific adapter behavior remains
+TBD until each phase verifies primary sources (C2).

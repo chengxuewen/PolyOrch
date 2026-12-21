@@ -338,3 +338,94 @@ Six remaining open items were walked one by one after the D60 panel review and a
 Write-back: updated ARCHITECTURE.md, DESIGN.md, PLAN.md, WHITEPAPER.md (D61 section
 13.3, appendix row, fast reference, phase text), `.agents/memorys/status.md`, and
 evidence notes in DESIGN §11. Evidence: `bash scripts/check.sh --strict` after write-back.
+
+
+## D62: next-generation second-round adjudications (2026-12-21, user-adjudicated one by one)
+
+After another-AI consolidation was reviewed against D56-D61, six open items were walked
+one by one and applied (S1 was revised during the walk after user objection to external
+interpreters; the final ruling is embedded QuickJS):
+
+1. **S1 script stack and atomic task operations (final ruling: embedded QuickJS JS):**
+   scripts no longer use an environment-provided external interpreter (supersedes the
+   Python 3 external-interpreter parts of D58). PolyOrch embeds a pinned, statically
+   linked QuickJS engine (vendored C/FFI; build-time C compiler only, end-user release
+   binary self-contained) as the single v1 script stack; Boa is rejected (official
+   experimental, incomplete ES coverage, no Node APIs). Script tasks use JS/ES modules
+   (`runtime = "js"`) executed by a same-binary isolated runner subprocess with captured
+   stdout/stderr/exit, cancellation/process-tree cleanup, and time/instruction/memory
+   limits; no external Python/Node/Lua core script runtime; Starlark stays config-macro
+   backlog only. Built-in atomic tasks are `copy` plus new filesystem `link`
+   (symlink/hardlink, workspace-confined, explicit platform/device diagnostics); packaging
+   formats and compiler/linker operations are NOT built in (native adapters/`exec`
+   command arrays or user JS scripts via separate graph tasks). One Rust operation
+   registry is the single implementation exposed as TOML tasks, leaf CLI commands
+   (`polyorch fs copy`, `polyorch fs link`), and generated JS host bindings
+   (`polyorch.fs.*` + `.d.ts`) — no duplicated PolyOrch-maintained script libraries; JS
+   host API in v1 is workspace-confined fs/task context only, with no arbitrary shell/
+   child-process host binding; native tools run as separate graph tasks. Scripts record
+   engine version/PolyOrch version, script path/digest, env snapshot, inputs/outputs and
+   secret names only in provenance; `--frozen` works without downloading a script
+   interpreter.
+2. **S2 Bundle/CAS/cache scope (A):** no CAS, Bundle export/import, task-result cache,
+   CacheBackend, or BundleStore in v1; they are Phase 3 candidates with measured triggers
+   and a new ruling (existing R6 trigger discipline). v1 keeps explicit inputs/outputs
+   and artifact provenance digests only; `polyorch.lock` still never stores build-output
+   content digests. Any future Bundle format needs separate schema/trust/signature/
+   platform-prerequisite/licensing/GC design and must not bypass R3 supply-chain trust or
+   R2 tool boundaries; `pixi`/`uv` narrow managed store and native caches cover v1.
+3. **S3 TUI/Web/IDE/MCP clients (A):** v1 delivers only CLI + single-JSON queries +
+   NDJSON events + diagnostics/exit codes; no TUI/Web/IDE crate in v1. TUI is a Phase 2
+   thin client after the machine contract is stable (features limited to capabilities
+   existing at that time; no parallel/cache/Bundle views before the features exist).
+   MCP server adapter is prioritized over a dedicated IDE plugin; IDE integration stays a
+   thin adapter over CLI/JSON (optional JSON/SARIF diagnostics later); Web is deferred; a
+   future `polyorch serve` must default to loopback/read-only with token/explicit
+   authorization for writes. Clients never manage core subprocesses or credentials, and no
+   DAP/LSP/full Docker-management UI is built.
+4. **S4 platform identifiers and structured prerequisites (A, plus Linux binary
+   compatibility model):** keep canonical `os-arch` platform IDs (`linux-x64`,
+   `linux-arm64`, `macos-x64`, `macos-arm64`, `windows-x64`, `android-arm64`,
+   `ios-arm64` mapping to Rust triples/Pixi subdirs/CMake); do not switch to arch-first
+   names or add loongarch64/riscv64 without CI runner evidence (R6 2c: Linux arm64 ->
+   macOS -> Windows; unsupported SKIP exit 3). Adopt optional additive structured
+   prerequisites (`libc: glibc|musl|static`, `glibc_min`, `libstdcxx_min`,
+   `linux_kernel_min`, `distro_constraint` default None, `macos_min_version`,
+   `msvc_runtime_min`) on platform/artifact/environment metadata, with Phase 2c/3 probe
+   and validation before execution/import; distro names never enter platform IDs.
+   Linux binary compatibility details: dynamic glibc artifacts check `(host major,
+   minor) >= required` (PEP 600 semantics); C++ checks highest required
+   `GLIBCXX_x.y.z`/`CXXABI_*` symbol version instead of GCC version; static/musl artifacts
+   carry `libc = static` or musl rules; optional kernel/distro predicates checked via host
+   probe/os-release; ELF inspection (`PT_INTERP`, `DT_NEEDED`, `.gnu.version_r`) can derive
+   prerequisites, explicit declarations can raise but not lower them; failures are stable
+   PLATFORM-domain diagnostics before launch/import. PolyOrch release/artifact CI records
+   its measured glibc/libstdc++ baseline and smoke-tests on the old-glibc baseline image;
+   do not bundle glibc; artifact ids remain PolyOrch-internal keys while native package
+   names (wheel/npm/deb/rpm/OCI) stay owned by native tools. musl/major platform additions
+   require later additive schema/CI decisions; distro package names are hints only.
+5. **S5 toolchain resolution and managed tools (A):** keep explicit `[env.*]`
+   EnvironmentProvider binding and host-first discovery; v1 Pixi (+ explicit `system`
+   fallback marked `non-hermetic`); Phase 2 managed store remains narrow (`pixi`, optional
+   `uv`, explicit `polyorch tool install <name>@<version>` only, built-in pinned
+   URL+SHA-256 catalog, atomic locked cache, verify-only frozen); no `mode =
+   auto|managed|system|path`, no implicit adapter-default discovery, no core delegation to
+   rustup/mise/proto, no managed compiler/container-engine/plugin catalog, and no
+   toolchains in Bundle. External managers may live inside a project environment or a
+   future provider implementation, never as hidden core resolution; if a preference
+   selector is ever added it must be additive and map to explicit recorded resolution.
+6. **S6 dependency-graph authority and config schema (A):** keep explicit typed `needs`
+   (`target:`, `task:`, `artifact:`) for cross-target edges and explicit env/deps/exec
+   bindings; native manifests remain authoritative only for project-internal
+   dependencies/locks (adapter probe/graph may surface native facts); do NOT auto-infer
+   cross-target edges from native manifests; reject `[workspace] members`, singular
+   `[target.*]`, untyped mixed `deps` lists, target-level `outputs`, and TOML
+   condition/variable interpolation in v1. Configuration stays static TOML + deterministic
+   matrix/template expansion with unknown-key validation; `why`/`explain` cover
+   graph/dependencies/planning/blocking, not `explain_cache_miss` until cache exists
+   (S2=A). Future edge-generation helpers or opt-in inference require a new ruling and
+   must not become the core graph authority by default.
+
+Write-back: updated next-gen ARCHITECTURE.md, DESIGN.md, PLAN.md, WHITEPAPER.md
+(D62 section 13.4, appendix/fast reference/evidence notes), `.agents/memorys/status.md`,
+and generated layers. Evidence: `bash scripts/check.sh --strict` after write-back.
