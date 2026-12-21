@@ -200,6 +200,10 @@ static int run_corpus(const char *dir, int target, int *count_out) {
         char *buf = read_file(path, &len);
         if (!buf)
             continue;
+        if (len == 0) {
+            free(buf);
+            continue;
+        }
         if (target == 0)
             run_parser(buf, len);
         else if (target == 1)
@@ -259,8 +263,9 @@ int main(int argc, char **argv) {
     if (cve_seed && targets[0]) {
         size_t len = 0;
         char *buf = read_file(cve_seed, &len);
-        if (!buf) {
-            fprintf(stderr, "quickjs_fuzz: cannot read CVE seed: %s\n", cve_seed);
+        if (!buf || len == 0) {
+            free(buf);
+            fprintf(stderr, "quickjs_fuzz: cannot read non-empty CVE seed: %s\n", cve_seed);
             return 2;
         }
         run_parser(buf, len);

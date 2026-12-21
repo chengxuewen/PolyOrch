@@ -32,7 +32,7 @@ def placeholder_record():
         "mode": "placeholder",
         "protocol": "pending-T0B-4",
         "targets": [],
-        "note": "benchmark protocol/baseline finalized in T0A-5/T0B-4/T1B-3",
+        "note": "benchmark protocol/baseline finalized in T0B-4/T1B-3",
     }
 
 

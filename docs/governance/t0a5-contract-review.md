@@ -23,7 +23,7 @@ An independent fresh-context review checked task T0A-5 completeness and found:
   `from`, exec command XOR script, group needs-only); artifact/need/lock/events/
   provenance patterns add a `..` negative lookahead; `propertyNames` and recursive lint
   are implemented in `validate-schemas.py` with fail-closed fixtures; new negative
-  fixtures cover these cases (46 total); provenance/registry/design docs were aligned;
+  fixtures cover these cases (64 total); provenance/registry/design docs were aligned;
   §12.6 uses `targets-100|targets-1000|targets-10000`; range and keep-going wording was
   corrected; `.polyorch.local.toml` is documented as a closed `source`-only override.
 
