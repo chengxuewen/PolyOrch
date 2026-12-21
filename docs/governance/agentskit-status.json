@@ -7,24 +7,36 @@
     "8002e14"
   ],
   "pin_in_remote": false,
-  "fetch_check": "pending: pin 8002e14 is local-only (not reachable from origin/main 833fc3b)",
+  "fetch_check": "not remote-fetchable: pin 8002e14 is local-only (origin/main 833fc3b); covered by user-approved carry policy 2026-12-21",
   "license": "UNLICENSED (per D66 survey; pyproject/README confirmation pending owner)",
-  "license_status": "pending-owner",
+  "license_status": "internal-use-confirmed",
   "public_distribution_allowed": false,
   "archiving_allowed": false,
   "pack_copy_allowed": false,
   "carry_policy": {
-    "approved_by_user": false,
-    "record": null,
-    "note": "Pushing local upstream commits requires explicit user authorization; no push performed. Until pushed or a user-approved carry policy exists, this is an open G0a/release blocker (LR3)."
+    "approved_by_user": true,
+    "approved_date": "2026-12-21",
+    "record": "User instruction 2026-12-21: do not push; commit locally only. Local upstream commits a27213d/8002e14 and submodule pin 8002e14 are carried as an explicitly user-approved carry policy (no remote push)."
   },
   "open_items": [
-    "confirm AgentsKit license with owner before public distribution/archiving or pack/template copy",
-    "push local upstream fix commits a27213d and 8002e14 when authorized and sync submodule pin, or record explicit user-approved fetch/carry policy",
+    "public distribution, archiving/exposure and pack/template copies remain blocked until AgentsKit license is confirmed for public distribution (separate owner confirmation)",
     "future opt-in AgentsKit packs need a new ruling and NOTICE/license review",
     "later AgentsKit MCP launcher/catalog and codegraph 1.6.7 evaluation"
   ],
   "owner": "PolyOrch maintainer",
   "checked": "2026-12-21",
-  "pre_existing_rule_overlap": "Pre-D66 .agents/rules language packs share identical content with AgentsKit packs (ported toolchain, D66 #5); excluded from pack-copy scan."
+  "pre_existing_rule_overlap": "Pre-D66 .agents/rules language packs share identical content with AgentsKit packs (ported toolchain, D66 #5); excluded from pack-copy scan.",
+  "internal_use_allowed": true,
+  "user_rulings": [
+    {
+      "date": "2026-12-21",
+      "topic": "pin/fetch policy",
+      "ruling": "do not push; commit locally only; local-only pin carried with user approval"
+    },
+    {
+      "date": "2026-12-21",
+      "topic": "license",
+      "ruling": "internal use confirmed sufficient; public distribution/archiving/exposure and pack/template copies still require separate license confirmation"
+    }
+  ]
 }

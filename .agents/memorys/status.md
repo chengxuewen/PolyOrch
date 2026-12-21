@@ -22,15 +22,15 @@
 
 ## Phase
 
-**Phase 0a foundation landed on `next` (T0A-1..T0A-7); T0A-8 blocked on user ruling.**
+**Phase 0a T0A-1..T0A-8 complete; G0a close in progress (panel review pending).**
 T0A-1 cut over branch/old-tree/gates; T0A-2 workspace/toolchain; T0A-3 bootstrap; T0A-4
 QuickJS vendor/build/security lane; T0A-5 DESIGN §12 contracts + draft seven schema/
 registry files + 46 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
-benchmark scaffold. T0A-8 carrier checks pass, but AgentsKit license (`UNLICENSED`) and
-unpushed local upstream commits `a27213d`/`8002e14` (pin `8002e14` not on `origin/main`)
-need an explicit user decision (push or approved carry policy; license confirmation);
-release/public distribution/archiving/pack copies stay blocked. Next: close G0a after
-user ruling + fresh-context panel review, then Phase 0b freeze (T0B-1..T0B-4).
+benchmark scaffold; T0A-8 carrier checks + user ruling (2026-12-21): no push, local
+AgentsKit commits carried by approved local carry policy; internal use confirmed
+sufficient, while public distribution/archiving/exposure and pack/template copies stay
+blocked pending separate public license confirmation. Next: close G0a after
+fresh-context panel review, then Phase 0b freeze (T0B-1..T0B-4).
 
 ## Modules (Target vs Current)
 
@@ -54,10 +54,9 @@ user ruling + fresh-context panel review, then Phase 0b freeze (T0B-1..T0B-4).
 
 ## Open Items
 
-- [ ] **T0A-8 user ruling (blocker)**: confirm AgentsKit license; push `a27213d`/
-  `8002e14` to configured remote or approve local carry policy; until then
-  `scripts/ci/check-agentskit-boundary.py` reports the unpinned fetch blocker and
-  `--release-gate` blocks public distribution/archiving/pack copies.
+- [ ] **AgentsKit public license (T1B-1 release gate)**: internal use confirmed
+  2026-12-21; public distribution/archiving/exposure and pack/template copies remain
+  blocked until separate public license confirmation (`scripts/ci/check-agentskit-boundary.py --release-gate`).
 - [ ] **G0a close**: fresh-context panel review of T0A-1..T0A-8 + fill §14.4 G0a record;
   then T0B-1..T0B-4 freeze (G0b).
 - [ ] **Phase 1a/1b (after G0b)**: config/graph/lock/fs/JS/adapter/provider/CLI/

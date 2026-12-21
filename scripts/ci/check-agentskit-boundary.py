@@ -40,6 +40,7 @@ def scan(root, release_gate=False):
     if bad:
         return bad
     license_ok = status.get("license_status") == "confirmed"
+    internal_ok = status.get("license_status") in ("confirmed", "internal-use-confirmed")
     if not license_ok:
         if status.get("public_distribution_allowed") is not False:
             bad.append("unresolved license must block public distribution")
@@ -48,9 +49,11 @@ def scan(root, release_gate=False):
         if status.get("pack_copy_allowed") is not False:
             bad.append("unresolved license must block pack/template copies")
         if release_gate:
-            bad.append("release blocked: AgentsKit license unresolved (docs/governance/agentskit-status.json)")
-    elif not license_ok and status.get("pack_copy_allowed"):
-        bad.append("pack/template copies need a new ruling even after license confirmation")
+            bad.append("release blocked: AgentsKit public-distribution license not confirmed (docs/governance/agentskit-status.json)")
+    if not internal_ok and status.get("internal_use_allowed") is True:
+        bad.append("internal_use_allowed=true requires internal-use-confirmed or confirmed license status")
+    if status.get("pack_copy_allowed") is True and not license_ok:
+        bad.append("pack/template copies need a confirmed public license and a new ruling")
     if not status.get("owner"):
         bad.append("agentskit-status.json missing owner")
     if not status.get("open_items"):

@@ -710,8 +710,9 @@ scaffold. Evidence: `bash scripts/check.sh --strict`, `bash scripts/ci/run-lane.
 {fast,msrv,integration,security,system,perf}`, `scripts/ci/test-bootstrap.sh`,
 `scripts/ci/check-quickjs.py`, `scripts/ci/run-quickjs-security.sh`,
 `scripts/ci/quickjs-cve-drill.sh`, `scripts/ci/validate-schemas.py`, and
-`scripts/ci/check-doc-examples.py`. T0A-8 remains blocked on an explicit user decision:
-AgentsKit license confirmation and either pushing local upstream commits `a27213d`/
-`8002e14` or approving a local carry policy (`docs/governance/agentskit-status.json`,
-`scripts/ci/check-agentskit-boundary.py`); no push was performed and release/public
-distribution stays blocked until resolved.
+`scripts/ci/check-doc-examples.py`. On 2026-12-21 the user ruled T0A-8: do not push
+AgentsKit local commits `a27213d`/`8002e14` (commit locally only; carry policy approved)
+and internal use license is sufficient, while public distribution/archiving/exposure and
+pack/template copies remain blocked pending separate public license confirmation
+(recorded in `docs/governance/agentskit-status.json`; `scripts/ci/check-agentskit-boundary.py`
+checks the boundary and `--release-gate` remains blocked).
