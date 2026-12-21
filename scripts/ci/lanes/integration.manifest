@@ -6,3 +6,7 @@ python3 scripts/ci/validate-schemas.py
 python3 scripts/ci/check-doc-examples.py --self-test
 python3 scripts/ci/check-doc-examples.py
 python3 scripts/ci/check-gate-evidence.py --self-test
+python3 scripts/ci/check-protocol-fixtures.py --self-test
+python3 scripts/ci/check-protocol-fixtures.py
+python3 scripts/ci/validate-workspace-fixtures.py --self-test
+python3 scripts/ci/validate-workspace-fixtures.py

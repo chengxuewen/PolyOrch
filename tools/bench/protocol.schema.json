@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://polyorch.dev/schemas/v1/benchmark.schema.json",
+  "title": "PolyOrch benchmark artifact protocol v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "scenario",
+    "mode",
+    "repeats",
+    "measurements",
+    "statistics",
+    "context"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "scenario": {
+      "enum": [
+        "targets-100",
+        "targets-1000",
+        "targets-10000"
+      ]
+    },
+    "mode": {
+      "enum": [
+        "cold",
+        "warm"
+      ]
+    },
+    "repeats": {
+      "type": "integer",
+      "minimum": 5
+    },
+    "measurements": {
+      "type": "array",
+      "minItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "graphMs",
+          "planMs",
+          "peakMemoryBytes"
+        ],
+        "properties": {
+          "graphMs": {
+            "type": "number",
+            "minimum": 0
+          },
+          "planMs": {
+            "type": "number",
+            "minimum": 0
+          },
+          "peakMemoryBytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "statistics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "medianMs",
+        "minMs",
+        "maxMs",
+        "medianPeakMemoryBytes"
+      ],
+      "properties": {
+        "medianMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "minMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "medianPeakMemoryBytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commit",
+        "polyorchVersion",
+        "hardware",
+        "os",
+        "runner",
+        "toolchain"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "polyorchVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hardware": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cpuModel",
+            "logicalCpus",
+            "memoryBytes"
+          ],
+          "properties": {
+            "cpuModel": {
+              "type": "string"
+            },
+            "logicalCpus": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "memoryBytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "os": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "version",
+            "arch",
+            "kernel"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "arch": {
+              "type": "string"
+            },
+            "kernel": {
+              "type": "string"
+            }
+          }
+        },
+        "runner": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "label",
+            "image"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "ci",
+                "local"
+              ]
+            },
+            "label": {
+              "type": "string"
+            },
+            "image": {
+              "type": "string"
+            }
+          }
+        },
+        "toolchain": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rust",
+            "quickjs"
+          ],
+          "properties": {
+            "rust": {
+              "type": "string"
+            },
+            "quickjs": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "placeholderRecord": {
+      "type": "boolean"
+    }
+  }
+}

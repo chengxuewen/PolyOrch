@@ -1,0 +1,53 @@
+# Contract Version and CLI Tables
+
+> Generated from `tests/golden/contract-freeze.json` by `scripts/ci/check-diagnostics.py --write`. Do not hand-edit.
+
+## Contract Versions
+
+| Contract | Version |
+|---|---|
+| `configSchema` | `1` |
+| `lockSchema` | `1` |
+| `machineSchema` | `1` |
+| `provenanceSchema` | `1` |
+| `externalProtocol` | `1.0` |
+| `cli` | `0.1.0` |
+| `quickjs` | `2026-06-04` |
+
+## Selectors
+
+```text
+target:<id>[#build|test|pack|clean|run] | task:<id> | artifact:<target>/<artifact-id> | <bare-id if unique>
+```
+
+## Commands
+
+```text
+execution: build | test | pack | run | clean | env install | init | fs-copy | fs-link
+leafFs: polyorch fs copy | polyorch fs link
+query: graph | list | describe | plan | doctor | env-show | artifacts | explain | dependents | schema
+```
+
+## Flags
+
+| Flag | Phase | Meaning |
+|---|---|---|
+| `--json` | v1 | single JSON query envelope / NDJSON events |
+| `--locked` | v1 | assert portable lock; may materialize locked env |
+| `--frozen` | v1 | locked + no PolyOrch network/download/install/lock-env writes |
+| `--platform` | v1 | select one canonical platform slice |
+| `--manifest` | v1 | explicit polyorch.toml path |
+| `--dry-run` | v1 | read-only plan alias |
+| `--no-color` | v1 | disable ANSI color |
+| `--verbose` | v1 | verbose human diagnostics/log paths |
+| `--source` | v1 | dev override binary path (rejected locked/frozen) |
+| `--jobs` | Phase 2 | parallel scheduler tokens; >1 rejected in v1 |
+| `--keep-going` | Phase 2 | continue independent tasks after failure; rejected in v1 |
+| `--event-schema-version` | Phase 2 | event schema negotiation; rejected in v1 |
+
+## Diagnostic Object
+
+```json
+{"code": "POLYORCH_CONFIG_UNKNOWN_KEY", "detail": {}, "help": "optional remediation", "message": "human-editable message", "related": ["optional related ids"], "severity": "error", "target": "optional target id", "task": "optional task id"}
+```
+

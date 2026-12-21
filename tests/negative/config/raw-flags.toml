@@ -1,0 +1,8 @@
+[workspace]
+name = "bad"
+schema = 1
+polyorch = "0.1"
+[targets.x]
+adapter = "cargo"
+manifest = "Cargo.toml"
+flags = ["-O3"]

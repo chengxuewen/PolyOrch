@@ -1,0 +1,6 @@
+[workspace]
+name = "bad"
+schema = 1
+polyorch = "0.1"
+[metadata]
+x = 1

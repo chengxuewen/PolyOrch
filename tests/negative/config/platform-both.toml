@@ -1,0 +1,11 @@
+[workspace]
+name = "bad"
+schema = 1
+polyorch = "0.1"
+[platform_sets.linux]
+platforms = ["linux-x64"]
+[targets.x]
+adapter = "cargo"
+manifest = "Cargo.toml"
+platforms = ["linux-x64"]
+platform_set = "linux"

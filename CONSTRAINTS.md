@@ -26,8 +26,9 @@ gate-i18n, i18n-selftest, skill-lint, gate-agents, gate-mcp, numbering, context-
 memory-digest, doc-links, check-promises, scripts-lint, generated-tracked, manifest,
 tree-hygiene, commit-shape, gate-selftest, rule-ref-lint, inventory, ruling-evidence,
 agents-links, quotas, doc-recon, entry, conventions, ci-workflows, quarantine,
-gate-evidence, tests-layout, licenses, schema-drafts, doc-examples, quickjs,
-agentskit-boundary, mcp-probe
+gate-evidence, tests-layout, licenses, schema-drafts, schema-golden, diagnostics,
+doc-examples, protocol-fixtures, workspace-fixtures, quickjs, agentskit-boundary,
+mcp-probe
 <!-- END:check-legs -->
 
 > Every leg reports tri-state `ok`/`skip`/`fail`; `bash scripts/check.sh --strict` makes a skip on

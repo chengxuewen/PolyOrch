@@ -1,0 +1,8 @@
+{
+  "unknown-key.toml": "unknown property metadata",
+  "raw-flags.toml": "unknown property flags",
+  "provider-fallback.toml": "expected type ['string']",
+  "absolute-path.toml": "does not match pattern",
+  "task-env-string.toml": "expected exactly one oneOf branch",
+  "platform-both.toml": "forbidden by not constraint"
+}

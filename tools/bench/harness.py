@@ -1,50 +1,60 @@
 #!/usr/bin/env python3
-"""Benchmark harness scaffold (placeholder mode until the protocol is frozen).
-
-Placeholder output carries only scaffold markers; real 100/1k/10k runs and the
-machine-readable baseline artifact arrive with T0A-5/T0B-4/T1B-3.
-"""
+"""Benchmark harness scaffold (placeholder + artifact validation) for T0B-4/T1B-3."""
+import importlib.util
 import json
+import pathlib
 import sys
 import tempfile
-import pathlib
 
-REQUIRED = ("schemaVersion", "mode", "protocol", "targets")
+HERE = pathlib.Path(__file__).resolve().parent
+SCHEMA = HERE / "protocol.schema.json"
+
+
+def load_validator():
+    root = HERE.parent.parent
+    spec = importlib.util.spec_from_file_location("vs", str(root / "scripts/ci/validate-schemas.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def validate_record(record):
-    bad = []
-    if not isinstance(record, dict):
-        return ["record must be an object"]
-    for key in REQUIRED:
-        if key not in record:
-            bad.append("missing %s" % key)
-    if record.get("mode") not in ("placeholder", "eventual"):
-        bad.append("invalid mode")
-    if record.get("mode") == "placeholder" and record.get("schemaVersion") != 0:
-        bad.append("placeholder schemaVersion must be 0")
-    return bad
+    vs = load_validator()
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    return vs.validate(record, schema)
 
 
 def placeholder_record():
     return {
-        "schemaVersion": 0,
-        "mode": "placeholder",
-        "protocol": "pending-T0B-4",
-        "targets": [],
-        "note": "benchmark protocol/baseline finalized in T0B-4/T1B-3",
+        "schemaVersion": 1,
+        "placeholderRecord": True,
+        "scenario": "targets-100",
+        "mode": "cold",
+        "repeats": 5,
+        "measurements": [
+            {"graphMs": 0, "planMs": 0, "peakMemoryBytes": 0} for _ in range(5)
+        ],
+        "statistics": {"medianMs": 0, "minMs": 0, "maxMs": 0, "medianPeakMemoryBytes": 0},
+        "context": {
+            "commit": "placeholder",
+            "polyorchVersion": "0.1.0",
+            "hardware": {"cpuModel": "placeholder", "logicalCpus": 1, "memoryBytes": 0},
+            "os": {"name": "linux", "version": "placeholder", "arch": "x86_64", "kernel": "placeholder"},
+            "runner": {"kind": "local", "label": "placeholder", "image": "placeholder"},
+            "toolchain": {"rust": "1.100.1", "quickjs": "2026-06-04"},
+        },
     }
 
 
 def self_test():
     good = placeholder_record()
     if validate_record(good):
-        print("harness self-test FAIL: placeholder record rejected")
+        print("harness self-test FAIL: placeholder record rejected: %s" % validate_record(good))
         return 1
     bad = dict(good)
-    bad.pop("targets")
+    bad.pop("context")
     if not validate_record(bad):
-        print("harness self-test FAIL: missing-field record accepted")
+        print("harness self-test FAIL: missing-context record accepted")
         return 1
     with tempfile.TemporaryDirectory(prefix="polyorch-bench-") as tmp:
         p = pathlib.Path(tmp) / "r.json"
@@ -52,7 +62,7 @@ def self_test():
         if validate_record(json.loads(p.read_text(encoding="utf-8"))):
             print("harness self-test FAIL: round-trip record rejected")
             return 1
-    print("harness self-test ok: placeholder green, planted missing-field red")
+    print("harness self-test ok: placeholder schema-valid, planted missing-field red")
     return 0
 
 
@@ -61,10 +71,24 @@ def main(argv):
         return self_test()
     if "--placeholder" in argv:
         rec = placeholder_record()
-        assert not validate_record(rec)
+        errs = validate_record(rec)
+        if errs:
+            print("harness: placeholder invalid: %s" % errs, file=sys.stderr)
+            return 1
         print(json.dumps(rec, sort_keys=True))
         return 0
-    print("usage: harness.py [--self-test | --placeholder]", file=sys.stderr)
+    if "--validate" in argv:
+        i = argv.index("--validate")
+        if i + 1 >= len(argv):
+            print("usage: harness.py --validate <artifact.json>", file=sys.stderr)
+            return 2
+        errs = validate_record(json.loads(pathlib.Path(argv[i + 1]).read_text(encoding="utf-8")))
+        if errs:
+            print("\n".join(errs), file=sys.stderr)
+            return 1
+        print("harness: valid benchmark artifact")
+        return 0
+    print("usage: harness.py [--self-test | --placeholder | --validate FILE]", file=sys.stderr)
     return 2
 
 

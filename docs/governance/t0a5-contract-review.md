@@ -23,14 +23,14 @@ An independent fresh-context review checked task T0A-5 completeness and found:
   `from`, exec command XOR script, group needs-only); artifact/need/lock/events/
   provenance patterns add a `..` negative lookahead; `propertyNames` and recursive lint
   are implemented in `validate-schemas.py` with fail-closed fixtures; new negative
-  fixtures cover these cases (64 total); provenance/registry/design docs were aligned;
+  fixtures cover these cases (66 total); provenance/registry/design docs were aligned;
   §12.6 uses `targets-100|targets-1000|targets-10000`; range and keep-going wording was
   corrected; `.polyorch.local.toml` is documented as a closed `source`-only override.
 
 ## Revalidation after fixes
 
 - `python3 scripts/ci/validate-schemas.py --self-test` — pass.
-- `python3 scripts/ci/validate-schemas.py` — ok (6 schema files, 64 fixtures, 7 JSON
+- `python3 scripts/ci/validate-schemas.py` — ok (6 schema files, 66 fixtures, 7 JSON
   files including `diagnostics.json` registry with 98 codes and help text).
 - `python3 scripts/ci/check-doc-examples.py` — ok (tutorial/CLI/DESIGN/ARCHITECTURE
   TOML examples validate; contradictions clean).

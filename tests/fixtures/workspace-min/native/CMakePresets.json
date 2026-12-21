@@ -1,0 +1,11 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "release",
+      "hidden": false,
+      "binaryDir": "${sourceDir}/../../.polyorch/build/cpp_core/release",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}
+    }
+  ]
+}

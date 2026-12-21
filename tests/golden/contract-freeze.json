@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "contractVersions": {
+    "configSchema": 1,
+    "lockSchema": 1,
+    "machineSchema": 1,
+    "provenanceSchema": 1,
+    "externalProtocol": "1.0",
+    "cli": "0.1.0",
+    "quickjs": "2026-06-04"
+  },
+  "selectors": "target:<id>[#build|test|pack|clean|run] | task:<id> | artifact:<target>/<artifact-id> | <bare-id if unique>",
+  "commands": {
+    "query": "graph | list | describe | plan | doctor | env-show | artifacts | explain | dependents | schema",
+    "execution": "build | test | pack | run | clean | env install | init | fs-copy | fs-link",
+    "leafFs": "polyorch fs copy | polyorch fs link"
+  },
+  "flags": [
+    {
+      "flag": "--json",
+      "phase": "v1",
+      "meaning": "single JSON query envelope / NDJSON events"
+    },
+    {
+      "flag": "--locked",
+      "phase": "v1",
+      "meaning": "assert portable lock; may materialize locked env"
+    },
+    {
+      "flag": "--frozen",
+      "phase": "v1",
+      "meaning": "locked + no PolyOrch network/download/install/lock-env writes"
+    },
+    {
+      "flag": "--platform",
+      "phase": "v1",
+      "meaning": "select one canonical platform slice"
+    },
+    {
+      "flag": "--manifest",
+      "phase": "v1",
+      "meaning": "explicit polyorch.toml path"
+    },
+    {
+      "flag": "--dry-run",
+      "phase": "v1",
+      "meaning": "read-only plan alias"
+    },
+    {
+      "flag": "--no-color",
+      "phase": "v1",
+      "meaning": "disable ANSI color"
+    },
+    {
+      "flag": "--verbose",
+      "phase": "v1",
+      "meaning": "verbose human diagnostics/log paths"
+    },
+    {
+      "flag": "--source",
+      "phase": "v1",
+      "meaning": "dev override binary path (rejected locked/frozen)"
+    },
+    {
+      "flag": "--jobs",
+      "phase": "Phase 2",
+      "meaning": "parallel scheduler tokens; >1 rejected in v1"
+    },
+    {
+      "flag": "--keep-going",
+      "phase": "Phase 2",
+      "meaning": "continue independent tasks after failure; rejected in v1"
+    },
+    {
+      "flag": "--event-schema-version",
+      "phase": "Phase 2",
+      "meaning": "event schema negotiation; rejected in v1"
+    }
+  ],
+  "diagnosticObject": {
+    "code": "POLYORCH_CONFIG_UNKNOWN_KEY",
+    "severity": "error",
+    "message": "human-editable message",
+    "help": "optional remediation",
+    "target": "optional target id",
+    "task": "optional task id",
+    "related": [
+      "optional related ids"
+    ],
+    "detail": {}
+  }
+}

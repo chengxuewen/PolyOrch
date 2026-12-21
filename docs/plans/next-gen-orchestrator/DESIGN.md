@@ -1444,14 +1444,14 @@ context `commit`, `polyorchVersion`, `hardware` (`cpuModel`, `logicalCpus`,
 repeat after removing transient `.polyorch/` state; warm means repeats after one
 warmup invocation with state intact. The checked-in baseline carries its SHA-256 and
 invalidation rule (re-baseline when commit, runner/image, toolchain, or measured
-scenario changes); numeric SLO/regression thresholds require the T3-9 ruling. T0B-4
-materializes the machine-readable schema and harness fixture; T1B-3 records the
-baseline artifact.
+scenario changes); numeric SLO/regression thresholds require the T3-9 ruling. T0B-4 materializes the machine-readable schema (`tools/bench/protocol.schema.json`)
+and harness fixture; placeholder mode emits a schema-valid record with
+`placeholderRecord: true` and zeroed measurements; T1B-3 records the baseline artifact.
 
 ### 12.7 Draft validation and closure
 
 `python3 scripts/ci/validate-schemas.py` validates the six schema files plus
-`diagnostics.json` and 64 representative valid/invalid fixtures under
+`diagnostics.json` and 66 representative valid/invalid fixtures under
 `tests/fixtures/schema/`. Phase 0b T0B-1..T0B-4 freeze the schemas/registry/CLI/
 protocol skeleton/benchmark schema; no placeholder fields remain. The §12.1a closure
 ledger in `PLAN.md` records owner/resolved-value/evidence per G0a item and the

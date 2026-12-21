@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "scenario": "targets-100",
+  "mode": "cold",
+  "repeats": 5,
+  "measurements": [
+    {
+      "graphMs": 1.0,
+      "planMs": 2.0,
+      "peakMemoryBytes": 1000
+    },
+    {
+      "graphMs": 1.0,
+      "planMs": 2.0,
+      "peakMemoryBytes": 1000
+    },
+    {
+      "graphMs": 1.0,
+      "planMs": 2.0,
+      "peakMemoryBytes": 1000
+    },
+    {
+      "graphMs": 1.0,
+      "planMs": 2.0,
+      "peakMemoryBytes": 1000
+    },
+    {
+      "graphMs": 1.0,
+      "planMs": 2.0,
+      "peakMemoryBytes": 1000
+    }
+  ],
+  "statistics": {
+    "medianMs": 3.0,
+    "minMs": 3.0,
+    "maxMs": 3.0,
+    "medianPeakMemoryBytes": 1000
+  },
+  "placeholderRecord": false
+}

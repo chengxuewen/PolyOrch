@@ -1,0 +1,495 @@
+{
+  "codes": [
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_ARTIFACT_LOCATOR_INVALID",
+      "severity": "error"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE",
+      "severity": "error"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_CARGO_METADATA_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_CMAKE_BINARY_DIR_IN_SOURCE",
+      "severity": "error"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_CMAKE_BUILD_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_PROBE_NEEDS_CONFIGURE",
+      "severity": "error"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_PROCESS_EXEC_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_AMBIGUOUS_SELECTOR",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_CYCLE",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_DUPLICATE_EDGE",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_DUPLICATE_ID",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_INVALID_PATH",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_INVALID_SYNTAX",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_INVALID_TYPE",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_INVALID_VALUE",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_MISSING_KEY",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_MULTIPLE_PRIMARY_ADAPTER",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_PROVIDER_FALLBACK_FORBIDDEN",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_UNKNOWN_KEY",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_UNKNOWN_PLATFORM",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_UNKNOWN_REF",
+      "severity": "error"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_UNSUPPORTED_SCHEMA",
+      "severity": "error"
+    },
+    {
+      "area": "FROZEN",
+      "code": "POLYORCH_FROZEN_DEV_OVERRIDE_REJECTED",
+      "severity": "error"
+    },
+    {
+      "area": "FROZEN",
+      "code": "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED",
+      "severity": "error"
+    },
+    {
+      "area": "FROZEN",
+      "code": "POLYORCH_FROZEN_NETWORK_FORBIDDEN",
+      "severity": "error"
+    },
+    {
+      "area": "FROZEN",
+      "code": "POLYORCH_FROZEN_PROVIDER_NOT_VERIFIABLE",
+      "severity": "error"
+    },
+    {
+      "area": "FROZEN",
+      "code": "POLYORCH_FROZEN_SYSTEM_SUBSTITUTION_REJECTED",
+      "severity": "error"
+    },
+    {
+      "area": "FROZEN",
+      "code": "POLYORCH_FROZEN_TOOL_MISSING",
+      "severity": "error"
+    },
+    {
+      "area": "INTERNAL",
+      "code": "POLYORCH_INTERNAL_IO_ERROR",
+      "severity": "error"
+    },
+    {
+      "area": "INTERNAL",
+      "code": "POLYORCH_INTERNAL_PANIC",
+      "severity": "error"
+    },
+    {
+      "area": "INTERNAL",
+      "code": "POLYORCH_INTERNAL_UNSUPPORTED",
+      "severity": "error"
+    },
+    {
+      "area": "LOCK",
+      "code": "POLYORCH_LOCK_ADAPTER_CONTRACT_MISMATCH",
+      "severity": "error"
+    },
+    {
+      "area": "LOCK",
+      "code": "POLYORCH_LOCK_HOST_PATH_FORBIDDEN",
+      "severity": "error"
+    },
+    {
+      "area": "LOCK",
+      "code": "POLYORCH_LOCK_INPUT_DIGEST_MISMATCH",
+      "severity": "error"
+    },
+    {
+      "area": "LOCK",
+      "code": "POLYORCH_LOCK_MISMATCH",
+      "severity": "error"
+    },
+    {
+      "area": "LOCK",
+      "code": "POLYORCH_LOCK_MISSING",
+      "severity": "error"
+    },
+    {
+      "area": "LOCK",
+      "code": "POLYORCH_LOCK_OUTPUT_DIGEST_FORBIDDEN",
+      "severity": "error"
+    },
+    {
+      "area": "LOCK",
+      "code": "POLYORCH_LOCK_PROVIDER_MISMATCH",
+      "severity": "error"
+    },
+    {
+      "area": "LOCK",
+      "code": "POLYORCH_LOCK_QUICKJS_SNAPSHOT_MISMATCH",
+      "severity": "error"
+    },
+    {
+      "area": "LOCK",
+      "code": "POLYORCH_LOCK_QUICKJS_VERSION_MISMATCH",
+      "severity": "error"
+    },
+    {
+      "area": "LOCK",
+      "code": "POLYORCH_LOCK_TARGET_GRAPH_MISMATCH",
+      "severity": "error"
+    },
+    {
+      "area": "PLATFORM",
+      "code": "POLYORCH_PLATFORM_NON_ELF_REJECTED",
+      "severity": "error"
+    },
+    {
+      "area": "PLATFORM",
+      "code": "POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED",
+      "severity": "error"
+    },
+    {
+      "area": "PLATFORM",
+      "code": "POLYORCH_PLATFORM_UNSUPPORTED_CAPABILITY",
+      "severity": "error"
+    },
+    {
+      "area": "PROVENANCE",
+      "code": "POLYORCH_PROVENANCE_DIGEST_MISMATCH",
+      "severity": "error"
+    },
+    {
+      "area": "PROVENANCE",
+      "code": "POLYORCH_PROVENANCE_SPOOFED_REPORT",
+      "severity": "warning"
+    },
+    {
+      "area": "PROVENANCE",
+      "code": "POLYORCH_PROVENANCE_WRITE_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_AMBIENT_ENV_FORBIDDEN",
+      "severity": "error"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT",
+      "severity": "error"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_PIXI_LOCK_INVALID",
+      "severity": "error"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_PIXI_MANIFEST_INVALID",
+      "severity": "error"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "RELEASE",
+      "code": "POLYORCH_RELEASE_DEV_OVERRIDE",
+      "severity": "error"
+    },
+    {
+      "area": "RELEASE",
+      "code": "POLYORCH_RELEASE_DIRTY_WORKTREE",
+      "severity": "error"
+    },
+    {
+      "area": "RELEASE",
+      "code": "POLYORCH_RELEASE_LOCK_MISMATCH",
+      "severity": "error"
+    },
+    {
+      "area": "RELEASE",
+      "code": "POLYORCH_RELEASE_NOT_TAGGED",
+      "severity": "error"
+    },
+    {
+      "area": "RELEASE",
+      "code": "POLYORCH_RELEASE_NO_GIT",
+      "severity": "warning"
+    },
+    {
+      "area": "RELEASE",
+      "code": "POLYORCH_RELEASE_SUBMODULE_DIRTY",
+      "severity": "error"
+    },
+    {
+      "area": "RELEASE",
+      "code": "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED",
+      "severity": "error"
+    },
+    {
+      "area": "RELEASE",
+      "code": "POLYORCH_RELEASE_UNTRACKED_FILE",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_CANCELLED",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_COPY_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_FS_ESCAPE",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_FS_MULTI_LINK",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_FS_NON_EMPTY_DIR",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_FS_SPECIAL_FILE",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_GLOB_ESCAPE",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_GLOB_INVALID",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_LINK_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_LOG_LIMIT_EXCEEDED",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_PASS_ENV_MISSING",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_SCRIPT_ERROR",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_SCRIPT_FAILED",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_SCRIPT_LIMIT_EXCEEDED",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_SCRIPT_MODULE_FORBIDDEN",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_SCRIPT_WRITE_FORBIDDEN",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_SECRET_MISSING",
+      "severity": "error"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_SKIPPED",
+      "severity": "warning"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_TIMEOUT",
+      "severity": "error"
+    },
+    {
+      "area": "TOOL",
+      "code": "POLYORCH_TOOL_ARCHIVE_TOO_LARGE",
+      "severity": "error"
+    },
+    {
+      "area": "TOOL",
+      "code": "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY",
+      "severity": "error"
+    },
+    {
+      "area": "TOOL",
+      "code": "POLYORCH_TOOL_DIGEST_MISMATCH",
+      "severity": "error"
+    },
+    {
+      "area": "TOOL",
+      "code": "POLYORCH_TOOL_MISSING",
+      "severity": "error"
+    },
+    {
+      "area": "TOOL",
+      "code": "POLYORCH_TOOL_VERSION_MISMATCH",
+      "severity": "error"
+    },
+    {
+      "area": "USAGE",
+      "code": "POLYORCH_USAGE_CONFLICTING_FLAGS",
+      "severity": "error"
+    },
+    {
+      "area": "USAGE",
+      "code": "POLYORCH_USAGE_INVALID_ARGUMENT",
+      "severity": "error"
+    },
+    {
+      "area": "USAGE",
+      "code": "POLYORCH_USAGE_MANIFEST_NOT_FOUND",
+      "severity": "error"
+    },
+    {
+      "area": "USAGE",
+      "code": "POLYORCH_USAGE_MISSING_OPERAND",
+      "severity": "error"
+    },
+    {
+      "area": "USAGE",
+      "code": "POLYORCH_USAGE_UNKNOWN_COMMAND",
+      "severity": "error"
+    },
+    {
+      "area": "USAGE",
+      "code": "POLYORCH_USAGE_UNKNOWN_SELECTOR",
+      "severity": "error"
+    },
+    {
+      "area": "USAGE",
+      "code": "POLYORCH_USAGE_UNSUPPORTED_FLAG",
+      "severity": "error"
+    }
+  ],
+  "schemaVersion": 1
+}

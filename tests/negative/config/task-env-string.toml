@@ -1,0 +1,9 @@
+[workspace]
+name = "bad"
+schema = 1
+polyorch = "0.1"
+[tasks.x]
+kind = "exec"
+script = "t.js"
+runtime = "js"
+env = "dev"

@@ -5,6 +5,10 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 python3 scripts/ci/validate-schemas.py --self-test
 python3 scripts/ci/validate-schemas.py
+python3 scripts/ci/check-schema-golden.py --self-test
+python3 scripts/ci/check-schema-golden.py
+python3 scripts/ci/check-diagnostics.py --self-test
+python3 scripts/ci/check-diagnostics.py
 python3 scripts/ci/check-gate-evidence.py --self-test
 python3 scripts/ci/check-gate-evidence.py
 python3 scripts/ci/check-quarantine.py --self-test
