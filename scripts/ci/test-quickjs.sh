@@ -22,6 +22,19 @@ for name in ("run.log", "compiler.txt", "report.json"):
     assert (out / name).is_file(), name
 print("test-quickjs: sanitizer artifacts verified")
 PY
+# fail closed on empty seed / empty corpus files
+: > "$T/empty-seed.bin"
+mkdir -p "$T/empty-corpus/parser" "$T/empty-corpus/module_loader" "$T/empty-corpus/host_bridge"
+: > "$T/empty-corpus/parser/empty.js"
+set +e
+"$T/ok/quickjs_fuzz" all 0 tests/fixtures/quickjs-corpus "$T/emptys" "$T/empty-seed.bin" >/dev/null 2>&1
+es_rc=$?
+"$T/ok/quickjs_fuzz" all 0 "$T/empty-corpus" "$T/emptyc" tests/negative/quickjs-cve-2025-46687-seed.bin >/dev/null 2>&1
+ec_rc=$?
+set -e
+[ "$es_rc" -ne 0 ] || { echo "test-quickjs: empty CVE seed accepted" >&2; exit 1; }
+[ "$ec_rc" -ne 0 ] || { echo "test-quickjs: empty corpus accepted" >&2; exit 1; }
+echo "test-quickjs: empty seed/corpus rejected"
 set +e
 POLYORCH_QUICKJS_SECURITY_OUT="$T/fail" POLYORCH_FUZZ_INJECT_FAILURE=1 \
   bash scripts/ci/run-quickjs-security.sh > "$T/fail.log" 2>&1
