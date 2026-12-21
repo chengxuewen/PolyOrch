@@ -7,22 +7,22 @@
 
 | Surface | Current | Cap | Rule |
 |---|---|---|---|
-| `instructions[]` total | 46216 | 65536 (64 KiB) | hard cap; only essential core mounted |
-| `.agents/memorys/status.md` | 7127 | 8000 | resident digest cap |
-| `AGENTS.md` | 13632 | 16384 (16 KiB) | compact entry map + generated digest |
-| active `.agents/memorys/decisions.md` | 31862 | 256000 | append ledger tail |
+| `instructions[]` total | 48912 | 65536 (64 KiB) | hard cap; only essential core mounted |
+| `.agents/memorys/status.md` | 6156 | 8000 | resident digest cap |
+| `AGENTS.md` | 15748 | 16384 (16 KiB) | compact entry map + generated digest |
+| active `.agents/memorys/decisions.md` | 35223 | 256000 | append ledger tail |
 | decision chunks | 1 chunks | each <= 256000 B, <= 64 entries | verbatim history under `.agents/memorys/decisions/` |
-| `docs/architecture.md` | 22299 | 65536 | design baseline |
+| `docs/architecture.md` | 27172 | 65536 | design baseline |
 | other `docs/**/*.md` | - | 131072 (128 KiB); plans 262144 | split oversized docs |
 
 ## Always-on instructions (owner: maintainer)
 
 | Path | Bytes | State | Owner |
 |---|---|---|---|
-| `AGENTS.md` | 13632 | always-on | maintainer |
-| `.agents/memorys/status.md` | 7127 | always-on | maintainer |
+| `AGENTS.md` | 15748 | always-on | maintainer |
+| `.agents/memorys/status.md` | 6156 | always-on | maintainer |
 | `.agents/memorys/conventions.md` | 14516 | always-on | maintainer |
-| `.agents/rules/common/constraints.md` | 2137 | always-on | maintainer |
+| `.agents/rules/common/constraints.md` | 3688 | always-on | maintainer |
 | `.agents/rules/common/security.md` | 1659 | always-on | maintainer |
 | `.agents/rules/common/edit-safety.md` | 3409 | always-on | maintainer |
 | `.agents/rules/common/tool-routing.md` | 1911 | always-on | maintainer |
@@ -38,7 +38,7 @@
 | `.agents/rules/common/code-review.md` | 4266 | on-demand | maintainer |
 | `.agents/rules/common/coding-style.md` | 7470 | on-demand | maintainer |
 | `.agents/rules/common/communication.md` | 854 | always-on | maintainer |
-| `.agents/rules/common/constraints.md` | 2137 | always-on | maintainer |
+| `.agents/rules/common/constraints.md` | 3688 | always-on | maintainer |
 | `.agents/rules/common/development-workflow.md` | 4796 | on-demand | maintainer |
 | `.agents/rules/common/docker.md` | 1506 | on-demand | maintainer |
 | `.agents/rules/common/edit-safety.md` | 3409 | always-on | maintainer |

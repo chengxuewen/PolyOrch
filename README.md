@@ -9,66 +9,99 @@
 > **面向多语言 monorepo 的可扩展构建编排器。**
 
 PolyOrch orchestrates a polyglot monorepo — many languages, many build systems, one
-build graph — through adapters, so every project keeps its native toolchain while the
-repository gains a single entry point for build, run, debug, and introspection.
+orchestration graph — without replacing native build tools or package managers. Native
+manifests remain authoritative; PolyOrch owns connection, ordering, environment resolution,
+bounded execution, lock/frozen behavior, diagnostics, and provenance.
 
 ## Status
 
-**The deliverable is a CMake helper surface plus its test suites** — `cmake/` modules
-(pixi environment, rust, node, python faces), `tests/` (offline units + fixture e2e + generator
-matrix), `examples/`. Documentation remains the specification layer; the whitepaper is a
-frozen v1.0 record (see D16 in `.agents/memorys/decisions.md`).
+**Target architecture defined (D56-D62); next-generation implementation not started yet.**
+The replacement is a Rust workspace CLI (`polyorch`) driven by static TOML
+(`polyorch.toml`), delivered as a direct replacement on a new long-lived branch (working
+name `next`) with no compatibility layer. The source tree on this branch still contains
+the old CMake helper surface, which is **maintenance-only** under D61/R1 until the v0.1.0
+cutover; old-line implementation details remain in git history and the decision ledger.
 
 | | |
 |---|---|
-| Phase | Implementation underway — CMake helper surfaces (pixi environment, rust, node, python faces), fixture test suite, local generator matrix; D16 supersedes the old Lua/Xmake-addon delivery form |
-| Stack | CMake helper surface; Pixi environments; xmake = reference corpus + package-management source (vcpkg · Conan via Xrepo) |
-| Tests | `bash tests/run.sh` (offline) · `POLYORCH_TEST_E2E=1 bash tests/run.sh` · `bash tests/matrix.sh` |
+| Target stack (v0.1.0) | Rust CLI + static TOML schema; Linux x64 + Pixi; built-in Cargo/CMake/process adapters; built-in `copy`/`link` operations and embedded QuickJS JS script runner; four orthogonal extension faces; lock/frozen/provenance/diagnostics |
+| Decisions | D56-D62 in `.agents/memorys/decisions.md`; architecture baseline in `docs/architecture.md`; detailed contracts in `docs/plans/next-gen-orchestrator/DESIGN.md` |
+| Documentation | Start at [`docs/README.md`](./docs/README.md) |
+| Governance entry | `./polyorch.sh` (`version`, `init`, `agents sync|check|status`, `mcp status|pins|setup|sync|index`, `check [--strict]`, `ci`, `gate`; other tasks forward to `.agents/pixi.toml` under `POLYORCH_TOOLCHAIN=auto|pixi|native`) |
+| Gates | `bash scripts/check.sh --strict` (single leg census: `bash scripts/check.sh --list`); current old-line product suite baseline remains environment-conditioned in `.agents/memorys/status.md` |
 
-Daily governance entry: `./polyorch.sh` (`version`, `init`, `agents sync|check|status`,
-`mcp status|pins|setup|sync|index`, `check [--strict]`, `ci`, `gate`; other tasks forward to
-`.agents/pixi.toml` under `POLYORCH_TOOLCHAIN=auto|pixi|native`).
+Key target decisions:
 
-The binding gates are the shell checks in `.agents/memorys/conventions.md` (C0–C6) plus
-the cmake test suites above.
+- **Native tools own builds; PolyOrch owns orchestration.** `polyorch.toml` is static
+  connection/orchestration data only; cross-target edges are explicit typed `needs`
+  (`target:`, `task:`, `artifact:`) with no auto-inferred cross-target graph edges or TOML
+  condition/interpolation language.
+- **Single embedded QuickJS JS script stack.** Vendored, pinned QuickJS is statically
+  linked into the `polyorch` binary and runs JS/ES module tasks in a same-binary isolated
+  runner subprocess with limits/logs/cancellation. No external Python/Node/Lua
+  orchestration runtime; Boa rejected; Starlark backlog-only.
+- **One operation registry for built-in atomics.** `copy` and filesystem `link`
+  (symlink/hardlink, workspace-confined) are implemented once in Rust and exposed as TOML
+  tasks, leaf CLI (`polyorch fs copy`/`fs link`), and generated JS host bindings
+  (`polyorch.fs.*` + `.d.ts`). Packaging formats/compiler-link work remain native-tool or
+  graph-task responsibilities.
+- **Four orthogonal extension faces.** BuildAdapter, Toolchain/EnvironmentProvider,
+  DependencyProvider, ExecutionProvider; first-party Rust traits in v1, external
+  JSON-RPC 2.0/stdio in Phase 2 after protocol freeze. Host-first tool discovery with a
+  narrow Phase 2 managed store (`pixi`/optional `uv`) only.
+- **Platform/Linux compatibility.** Canonical `os-arch` platform IDs plus optional
+  structured prerequisites beside the ID (libc/glibc/libstdc++/kernel/distro/macOS/MSVC);
+  pre-run checks use glibc `(major,minor)` PEP 600 semantics, `GLIBCXX_*` symbol versions,
+  static/musl rules, and stable PLATFORM diagnostics. v1 validates `linux-x64` only; no
+  glibc bundling; no unverified architecture claims.
+- **Deliberate v1 boundaries.** No task-result cache, CAS, Bundle export/import,
+  CacheBackend/BundleStore, or TUI/Web/IDE in v1; these are Phase 2/3 candidates requiring
+  measured triggers/new rulings. `polyorch.lock` stores resolution/plan only (no output
+  digests); `--locked` asserts lock without writing but may provision locked environments;
+  `--frozen` is locked + no network/downloads/installs/writes + hermetic-only.
 
-## Repository layout
+## Repository Layout
 
 ```text
-docs/          the specification — start at docs/README.md
-  tutorials.md       hands-on learning path (getting started, rust builds, bindings, embedding)
-  whitepaper.md      the frozen v1.0 record (historical; not the working authority)
-  derived/           the working product surface: adapters, cli, environment, naming, competitive-analysis, outline
-  architecture.md    design baseline: invariants, layers, data flow, open decisions
-  modules/           internals reference
-  reference/         externally sourced profiles of 12 related projects
-cmake/         the deliverable -- 9 CMake helper modules (pixi / rust / node / python faces + shared .vscode debug + option/platform support)
-tests/         `cmake -P` cases under tests/cases/: run.sh driver, CTest registration, generator matrix
-examples/      pixi / rust / node / python examples -- fused into the host graph or standalone
-.agents/
-  rules/         permanent constraints
-  memorys/       mutable facts (status / conventions / decisions / pitfalls)
-  skills/        agent skills (the 58 vendored Xmake skills live in docs/reference/xmake-skills/)
-.opencode/     opencode configuration
-scripts/       activation trio (pixi.sh/.bat/.ps1) + gates: gate.sh (C1-C6 one-shot), gate-gen.py (refresh), ctest.sh (D20 entry)
-AGENTS.md      the agent knowledge base, loaded on every turn
-SKILL.md       the skills registry
+docs/                                 documentation hub — start at docs/README.md
+  README.md                           documentation index and reading paths
+  whitepaper.md                       frozen v1.0 record (historical; not working authority)
+  architecture.md                     target design baseline (D56-D62) with diagrams
+  tutorials.md                        target workflow guide (not executable yet)
+  derived/                            working product surface: adapters, cli, environment, naming, competitive-analysis, outline
+  modules/                            target internals reference: contract, workflow, errors, tests, surface inventory, third-party face
+  reference/                          externally sourced profiles of related projects (research zone)
+  governance/                         generated context budget + reuse-first projection
+  plans/agent-governance-port/        tracked governance port plan
+  plans/next-gen-orchestrator/        whitepaper, architecture, design, plan for the replacement line
+cmake/                                old-line CMake helper surface (maintenance-only; retired with D16/D61 cutover)
+tests/                                old-line CMake fixture suites (maintenance-only)
+examples/                             old-line example families (maintenance-only)
+pkg-deps/                             package-source fixtures (old-line maintenance)
+scripts/                              activation trio, polyorch.sh front door, gates, governance scripts
+.agents/                              governance source: rules, memorys, skills, roles, teams, templates
+.opencode/                            opencode configuration
+CMakeLists.txt                        old-line project version source (until cutover)
+AGENTS.md / SKILL.md / CONSTRAINTS.md generated/agent knowledge hubs
 ```
 
-## Where to start
+## Where to Start
 
 | You are | Read |
 |---|---|
-| New to the project | [`docs/README.md`](./docs/README.md) — the documentation hub |
-| Evaluating the design | [`docs/whitepaper.md`](./docs/whitepaper.md), then [`docs/architecture.md`](./docs/architecture.md) |
-| An agent working here | [`AGENTS.md`](./AGENTS.md) — the knowledge base |
-| Looking for a skill | [`SKILL.md`](./SKILL.md) — the skills registry |
+| New to the project | [`docs/README.md`](./docs/README.md) — documentation hub |
+| Evaluating the design | [`docs/architecture.md`](./docs/architecture.md), then [`docs/plans/next-gen-orchestrator/DESIGN.md`](./docs/plans/next-gen-orchestrator/DESIGN.md) |
+| Implementing Phase 0/1 | [`docs/plans/next-gen-orchestrator/PLAN.md`](./docs/plans/next-gen-orchestrator/PLAN.md), [`docs/tutorials.md`](./docs/tutorials.md) |
+| An agent working here | [`AGENTS.md`](./AGENTS.md) — knowledge base and binding rules |
+| Looking for a skill | [`SKILL.md`](./SKILL.md) — skills registry |
 
 ## License
 
-Apache-2.0 — see [`LICENSE`](./LICENSE).
+Apache-2.0 — see [`LICENSE`](./LICENSE). The next-generation replacement line plans dual
+MIT OR Apache-2.0 licensing for the new Rust workspace (D56/D61).
 
-The 58 `xmake-*` / `xrepo-*` skills under `docs/reference/xmake-skills/` (retired from the skill loader 2026-10-08; reference corpus) are third-party content
-under the same license, vendored from `xmake-io/xmake-skills`; their provenance,
-pinned commit, and modification statement are recorded in
+The 58 `xmake-*` / `xrepo-*` skills under `docs/reference/xmake-skills/` (retired from the
+skill loader 2026-10-08; reference corpus) are third-party content under the same license,
+vendored from `xmake-io/xmake-skills`; their provenance, pinned commit, and modification
+statement are recorded in
 [`docs/reference/xmake-skills/XMAKE-ATTRIBUTION.md`](./docs/reference/xmake-skills/XMAKE-ATTRIBUTION.md).

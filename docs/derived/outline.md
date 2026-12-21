@@ -1,73 +1,92 @@
 # Project Outline
 
-> **Authoritative for goals, non-goals, and the proposed roadmap.** Synthesized from the v1.0 record (§4.1 and §4.2 for goals and non-goals, §5.1 for the layer breakdown) plus the doc map. The record contains no roadmap: every milestone here is a **proposal**, not agreed scope.
+> **Authoritative for goals, non-goals, and the product roadmap summary.** Based on the
+> next-generation architecture decisions D56-D62; the tracked implementation plan is
+> [`../plans/next-gen-orchestrator/PLAN.md`](../plans/next-gen-orchestrator/PLAN.md).
+> Implementation has not started; roadmaps are not claims of shipped behavior. The frozen
+> v1.0 record's goals/milestones are historical.
 
-## Goals (§4.1)
+## Goals
 
-PolyOrch's design goals revolve around five dimensions:
+1. **One scalable orchestration entry for polyglot monorepos.** A Rust CLI (`polyorch`)
+   and static TOML (`polyorch.toml`) connect heterogeneous native projects without
+   replacing their build systems or package managers.
+2. **Native tools stay authoritative.** CMake, Cargo, dotnet, Gradle, Flutter, Colcon,
+   package managers, and container engines retain compilation, linking, packaging,
+   dependency resolution, and internal build graph ownership; PolyOrch orchestrates
+   connection, order, environment, validation, and provenance.
+3. **Explicit, auditable, reproducible orchestration.** Canonical platform IDs, explicit
+   bindings and typed cross-target `needs`, lock/frozen modes, RFC 8785 JCS canonical
+   digests, immutable diagnostics, structured events, and release integrity are built in.
+4. **Orthogonal extension faces.** BuildAdapter, Toolchain/EnvironmentProvider,
+   DependencyProvider, and ExecutionProvider compose independently; first-party traits in
+   v1 and third-party JSON-RPC 2.0/stdio in Phase 2.
+5. **Self-contained, single-stack scripting.** Embedded QuickJS runs JS script tasks in an
+   isolated same-binary runner; built-in atomic operations (`copy`, `link`) have one Rust
+   implementation exposed to TOML tasks, leaf CLI commands, and generated JS host bindings.
+6. **Explicit environment and Linux compatibility.** Host-first tool discovery with a
+   narrow explicit managed store; structured platform prerequisites and pre-run checks
+   for glibc/libstdc++/libc/kernel/distro/OS requirements.
+7. **Evidence-gated evolution.** Caching, affected analysis, remote execution, CAS/Bundle,
+   TUI/Web, extra languages/platforms, and additional config languages start only with
+   real fixtures, CI runners, or measured triggers and a new ruling (D61/R6, D62/S2-S5).
 
-1. **Unified build orchestration**: Provide a single build entry point for polyglot monorepos, hiding the differences between underlying heterogeneous build systems.
-2. **Adapter architecture**: Support heterogeneous build systems such as CMake, Xmake, Meson, and Colcon, as well as future build tools, through an extensible adapter mechanism.
-3. **Environment and dependency unification**: Integrate Pixi to implement reproducible development environments, unifying dependency sources from package managers such as vcpkg, Conan, and Xrepo.
-4. **Native polyglot compilation**: Use Xmake as the native build engine, supporting mixed compilation and cross-language calls for C++/Rust/Swift/Go and other languages within a single target.
-5. **IDE-friendly experience**: Provide automated debug configuration generation, delivering near-native C++ project breakpoint debugging in mainstream IDEs like VS Code and CLion.
+## Non-Goals
 
-## Non-Goals (§4.2)
+- Replacing native build systems, package managers, linkers, or container engines.
+- Reimplementing native build graphs, compiler flags, dependency resolution, or package
+  formats in PolyOrch core.
+- A compatibility shim over the old CMake helper surface or Xmake/Lua addon form (D16,
+  D56-D61); the old line stays maintenance-only until v0.1.0 cutover/archival.
+- Bundling external Python/Node/Lua orchestration runtimes, compilers, container engines,
+  or managed toolchains in v1; Boa is rejected; Starlark remains backlog-only.
+- Inferring cross-target graph edges from native manifests or adding TOML condition/
+  interpolation languages in v1.
+- v1 task-result caching, CAS/Bundle export/import, TUI/Web/IDE clients, or signing/
+  distribution channels (Phase 2/3 boundaries).
 
-PolyOrch clearly defines the following boundaries of responsibility:
+## Architecture Summary
 
-- **Does not replace each language's native build system**: CMake remains CMake, Cargo remains Cargo; PolyOrch handles orchestration and dispatching, not rewriting build logic.
-- **Does not replace package managers**: vcpkg, Conan, and Xrepo continue handling package management responsibilities; PolyOrch provides a unified entry point.
-- **Does not enforce a unified build language**: Each language project continues using its native build system; PolyOrch bridges them through adapters.
+| Layer / module | Responsibility |
+|---|---|
+| CLI and machine interface | `polyorch` commands, single-JSON queries, NDJSON execution events, diagnostics/exit codes, leaf `fs` operations; clients are thin (MCP before IDE, TUI Phase 2, Web deferred) |
+| Core model / graph / planner | Static TOML schema, explicit bindings/typed `needs`, target/artifact graph, platform matrix, deterministic planner/scheduler |
+| Built-in operations | Single Rust registry for `fs.copy`/`fs.link`, exposed as TOML tasks, leaf CLI, generated JS host bindings; no archive/package implementation |
+| Embedded script runtime | Vendored static QuickJS, JS/ES module tasks (`runtime = "js"`), same-binary isolated runner, limits, workspace-confined host fs/task context |
+| Providers and adapters | BuildAdapter (v1 CMake/Cargo/process; later by fixture order), EnvironmentProvider (Pixi v1 + explicit system; Phase 2 narrow `pixi`/`uv` store), DependencyProvider (Phase 2 vcpkg/Conan), ExecutionProvider (host v1; Phase 2 Docker/Podman) |
+| Lock / platform / provenance | Lock resolution/plan only (no output digests), locked/frozen modes, structured platform prerequisites, Linux compatibility checks, provenance with script/engine/env/input/output metadata |
+| Governance contract | Versioned JSON schemas, immutable diagnostic-code registry `POLYORCH_<AREA>_<SLUG>`, additive same-major schema evolution, release trust/channel boundaries |
 
-## Layer Breakdown (derived from §5.1 four-layer architecture)
+## Roadmap Summary (Tracked in PLAN)
 
-| Module | Responsibility | Layer | Dependencies |
-| :--- | :--- | :--- | :--- |
-| PolyOrch Core | Project discovery and dependency graph construction, adapter dispatch and task orchestration, incremental build and cache management, CLI interface | Orchestration Layer | Adapter Layer (task dispatch) |
-| CLI (`polyorch build/run/clean/debug`, plus `graph` / `list`) | Command entry point triggered by users and IDEs | Orchestration Layer | PolyOrch Core |
-| Adapter Framework | Mechanism for connecting heterogeneous build systems into a unified orchestration graph | Adapter Layer | Orchestration Layer; external build tools |
-| CMake Adapter | Compatible with existing CMake projects: invokes `cmake --build`, consumes `install/` artifacts | Adapter Layer | CMake |
-| Xmake Adapter | Directly drives native Xmake modules, enjoying full caching and incremental builds; the dual role is **resolved** — Xmake is the engine, not an adapter (see [Architecture Design](../architecture.md)) | Adapter Layer | Xmake core engine |
-| Meson Adapter | Invokes `meson setup` + `ninja` | Adapter Layer | Meson / Ninja |
-| Colcon Adapter | Invokes `colcon build`, integrates ROS 2 workspaces and `package.xml` ecosystem | Adapter Layer | colcon |
-| Xmake Core Engine | Native polyglot compilation (C++/Rust/Python/TS/WASM/C#), Xrepo package management (vcpkg/Conan namespaces), built-in build cache/cross-compilation/distributed compilation, Addon extension system | Build Engine Layer | Environment & Dependency Layer |
-| Pixi Environment Management | Toolchain version unification, conda-forge / PyPI, `pixi.lock` reproducibility | Environment & Dependency Layer | None (lowest layer) |
-| Package Manager Access | vcpkg (manifest mode), Conan, Xrepo (built-in) as dependency sources | Environment & Dependency Layer | Individual package managers |
-
-> The dependency column order is derived from §5.2 data flow (CLI → Core → Adapters → Engine → Environment). Exact interfaces between modules are TBD.
+| Phase | Scope | Status |
+|---|---|---|
+| Phase 0 | Branch topology (`next`, old line maintenance-only), dual license, Rust workspace skeleton with vendored QuickJS build lane, draft schemas/diagnostic registry, CLI contract tests, benchmark harness skeleton, cutover/migration policy | Not started |
+| Phase 1 / v0.1.0 | Linux x64 + Pixi; Cargo/CMake/process adapters; `copy`/`link` operations and QuickJS JS scripts; explicit typed graph; lock/locked/frozen; task security; diagnostics/schema versions; sequential scheduler; host PATH discovery; release archive/checksum/wrapper; Linux baseline metadata; provenance | Not started |
+| Phase 2a | External JSON-RPC 2.0/stdio protocol freeze+fixtures; vcpkg/Conan; Docker/Podman; narrow managed store (`pixi`/optional `uv`); `--jobs N` parallel scheduler; attestations + first demanded channel | Not started |
+| Phase 2b | Adapters in real-fixture order: Python PEP 517/uv → Node/pnpm → dotnet/NuGet → Gradle/Android → Flutter/Dart → SwiftPM/xcodebuild → Colcon/ROS 2; LuaRocks only real rockspec; Xrepo only real demand | Not started |
+| Phase 2c | Linux arm64 → macOS → Windows x64 with CI runner evidence; structured prerequisite probe/ELF validation; MCP first, TUI thin client after contract stability, Web deferred | Not started |
+| Phase 3 | Measured-trigger candidates only: task cache, affected analysis, remote execution/cache, WASM plugins, offline mirrors/SBOM, Bundle/CAS + future CacheBackend/BundleStore, Starlark/Pkl/CUE, selective Bazel/Buck2 evaluation; benchmark 100/1k/10k targets before SLOs | Not started |
 
 ## Doc Map
 
-| Doc | Target Audience | Primary Content |
-| :--- | :--- | :--- |
-| [Whitepaper](../whitepaper.md) | Everyone | Authoritative source document v1.0; brand naming, historical decisions, system architecture, and technical positioning |
-| [Documentation Index](../README.md) | Everyone | Index, navigation table, and reading paths |
-| [Architecture Design](../architecture.md) | Architects / Contributors | Design baseline: invariants, the layered view, data flow, the debug surface, the reproducibility boundary, bridge priority, and open decisions |
-| [Module Reference](../modules/00-overview.md) | Contributors | Internals reference: the contract, the dependency workflow, the error model, the testing strategy |
-| [Reference Profiles](../reference/README.md) | Architects / Researchers | Externally sourced profiles of 12 related projects |
-| [Adapters](./adapters.md) | Contributors | Four adapter types and debugging integration |
-| [Environment & Dependencies](./environment.md) | Contributors | Pixi and vcpkg/Conan/Xrepo |
-| [CLI](./cli.md) | Users / Contributors | Command reference and configuration examples |
-| [Naming](./naming.md) | Everyone | Naming origin, rules, and historical decisions |
-| [Competitive Analysis](./competitive-analysis.md) | Architects | Full benchmarking against Bazel and other tools |
-
-## Milestones (proposed)
-
-> The whitepaper **does not contain a roadmap**. All milestones below are **proposals (proposed / TBD)**, derived only from §4.1 Goals and §4.2 Non-Goals, containing no dates. Each item must be confirmed and aligned with the whitepaper before implementation.
-
-- **M1 (proposed): Workspace Skeleton & CLI Foundation** — Corresponds to Goal 1. Establish `polyorch.toml` workspace configuration, project discovery and dependency graph construction, and command entry points like `polyorch build / list / graph`. Subject to non-goal constraints: do not rewrite existing build logic for any language.
-- **M2 (proposed): Xmake Native Engine Integration** — Corresponds to Goals 1, 4. Use Xmake as the core build engine to connect native module building, incremental caching, and polyglot compilation entry points. Prerequisite: none. The Xmake dual-role question is resolved empirically (Xmake is the substrate; CMake is a generated output or a dispatch target). See the [Architecture Design](../architecture.md).
-- **M3 (proposed): Adapter Expansion (CMake / Colcon / Meson)** — Corresponds to Goal 2. Connect three types of heterogeneous build systems into a unified build graph without rewriting existing build logic; priority and scope TBD.
-- **M4 (proposed): Environment & Dependency Unification** — Corresponds to Goal 3. Integrate Pixi (all build commands run through `pixi run`) with vcpkg/Conan/Xrepo dependency access.
-- **M5 (proposed): IDE Debugging Experience** — Corresponds to Goal 5. `polyorch debug` auto-generates debug configurations, supporting breakpoint debugging in VS Code and CLion. Subject to §6.4 constraints.
-- **M6 (proposed): Polyglot Compilation Verification** — Corresponds to Goal 4. Verify polyglot scenarios such as C++ and Rust `cxxbridge` interop; iteration order and acceptance criteria TBD.
+| Doc | Primary content |
+|---|---|
+| [Whitepaper](../whitepaper.md) | Frozen v1.0 record (historical; not the working authority) |
+| [Documentation Index](../README.md) | Navigation and reading paths |
+| [Architecture Design](../architecture.md) | Target architecture baseline, invariants, diagrams, platform/Linux compatibility, phases |
+| [Module Reference](../modules/00-overview.md) | Core crate/module structure and contracts |
+| [Adapters and Providers](./adapters.md) | Four extension faces, v1/Phase 2 adapter and provider scope |
+| [Environment, Platforms, Dependencies](./environment.md) | QuickJS script stack, Pixi/host-first tools, platform prerequisites/Linux compatibility |
+| [CLI and Configuration](./cli.md) | Target command surface, `polyorch.toml` schema/rules/tasks, locked/frozen modes |
+| [Naming](./naming.md) | Brand naming history, PBOS, rejected candidates |
+| [Competitive Analysis](./competitive-analysis.md) | Positioning and comparison summary (sourced, conservative) |
+| [Next-Generation Design](../plans/next-gen-orchestrator/DESIGN.md) | Detailed contracts, schemas, protocol, tests, release design, C2 evidence |
+| [Next-Generation Plan](../plans/next-gen-orchestrator/PLAN.md) | Tracked phases, acceptance, risks, open items |
 
 ## Related Docs
 
-- [Whitepaper](../whitepaper.md) (§4.1, §4.2, §5.1)
-- [Architecture Design](../architecture.md)
-- [Adapters](./adapters.md)
-- [Environment & Dependencies](./environment.md)
-- [CLI](./cli.md)
-- [Documentation Index](../README.md)
+- [`../architecture.md`](../architecture.md)
+- [`../plans/next-gen-orchestrator/PLAN.md`](../plans/next-gen-orchestrator/PLAN.md)
+- [`../plans/next-gen-orchestrator/WHITEPAPER.md`](../plans/next-gen-orchestrator/WHITEPAPER.md)
+- [`../README.md`](../README.md)

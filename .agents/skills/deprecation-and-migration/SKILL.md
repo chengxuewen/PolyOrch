@@ -27,7 +27,8 @@ notes: "deprecate and migrate without breakage"
 ## Process (steps + checkpoints + exit)
 
 1. **List consumers**: grep the repo (and known embedding hosts) for the symbol/flag/skill name.
-   For CMake knobs, check `cmake/`, `tests/cases/`, `examples/`, and `docs/modules/05-surface-inventory.md`.
+   For old-line CMake knobs, check `cmake/`, `tests/cases/`, and `examples/` (the old CMake
+   line is maintenance-only; its historical surface inventory lives in git history).
    Checkpoint: you know who breaks.
 2. **Mark the old surface**: keep a documented alias/option with a deprecation note pointing at
    the replacement; for skills use `status: deprecated` and name the replacement.

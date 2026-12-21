@@ -1,58 +1,61 @@
 # Competitive Analysis
 
-> **Authoritative for the competitive positioning.** The v1.0 record for this topic is whitepaper §7. Preserves the competitor overview, the differentiation positioning, and the comparison summary.
+> **Positioning summary, not a benchmark.** The frozen v1.0 record's competitor table
+> (whitepaper §7) is historical; claims without primary sources stay marked `TBD` (C2).
+> External facts below are limited to documented workflows verified in the D56-D62
+> research (2026-12-21); treat all performance/qualitative comparisons as TBD until
+> measured.
 
-> **D16 lens (decisions.md, 2026-09-22).** The engine and package claims below describe the whitepaper's v1.0 model. Under D16 the shipped form is the CMake helper surface; Xmake is the reference corpus + package-management source, not PolyOrch's build engine -- see the D16 lens in `docs/architecture.md`.
->
-> **External-facts note (C2).** Guild's positioning and every claim about Guild in this document carry no primary source (PIT-2; tracked under O8) -- treat them as TBD.
+## Competitor Practices (Verified Surface)
 
-## Competitor Overview (§7.1)
+| Project | Documented approach (primary source, 2026-12-21) | Implication for PolyOrch |
+|---|---|---|
+| Bazel | BUILD files use Starlark; dependencies are explicitly declared in BUILD files; remote cache/execution are optional layers with explicit action inputs/outputs and digest-addressed CAS (`https://bazel.build/concepts/dependencies`, `https://bazel.build/concepts/build-files`, `https://bazel.build/remote/caching`) | PolyOrch adopts explicit cross-target edges and a strict native-vs-orchestration authority split, but does not become a Bazel-style rule/action engine |
+| Buck2 | Rust core extended by Starlark (deterministic, immutable) rules; hermetic builds and remote execution/caching (`https://buck2.build/docs`, `https://buck2.build/docs/concepts/architecture`) | Validates Rust + explicit contracts + isolation; PolyOrch keeps native build tools and uses JSON-RPC/stdio for third-party extensions rather than a rules language |
+| Nx | Plugins infer tasks/project graph from tool configs and source imports; explicit configuration overrides inferred tasks; caching/remote cache and TUI are layered features (`https://nx.dev/docs/concepts/inferred-tasks`, `https://nx.dev/docs/features/multi-language-support`, `https://nx.dev/docs/kb/terminal-ui`) | Shows convenience of inference for JS-centric monorepos; PolyOrch keeps explicit typed edges for cross-language determinism and treats TUI as a later thin client |
+| Turborepo | Static `turbo.json` config; task outputs/inputs drive local and optional remote caching; TUI is optional `--ui=tui` (`https://turborepo.dev/docs/reference/configuration`, `https://turborepo.dev/docs/core-concepts/remote-caching`) | Validates static config + opt-in cache/TUI boundaries; PolyOrch defers cache/Bundle to measured Phase 3 triggers |
+| Nix / OCI artifact registries | Content-addressed store, binary caches/substituters, signed non-content-addressed paths, store GC (`https://nix.dev/manual/nix/2.26/glossary`, `https://nix.dev/tutorials/nixos/binary-cache-setup`); OCI/ORAS artifact distribution uses immutable digests and mutable tags (`https://oras.land/docs/concepts/artifact`) | Confirms Bundle/CAS distribution is a separate mature infrastructure that needs manifest/trust/license/GC design; not part of PolyOrch v1 |
+| colcon | ROS 2 meta-build tool with package discovery/build dispatch and extension points (`https://colcon.readthedocs.io/en/main/developer/design.html`) | PolyOrch wraps colcon as a later BuildAdapter rather than reimplementing ROS workspace semantics |
 
-| Project | Positioning | Core Language | Configuration | Core Mechanism | Difference from PolyOrch |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Bazel** | Large-scale polyglot build system | Java | Starlark | Hermetic build + remote execution | PolyOrch is lighter and doesn't enforce a unified build language |
-| **Buck2** | Meta's Bazel replacement | Rust | Starlark | High performance + remote execution | PolyOrch provides a more friendly IDE debugging experience |
-| **Pants** | Monorepo build system | Python | BUILD files | Dependency inference + fine-grained caching | PolyOrch supports more languages with a more flexible adapter architecture |
-| **moon** | Polyglot build orchestrator | Rust | YAML/TOML | Project graph + content-addressed caching | PolyOrch natively integrates vcpkg/Conan/Pixi |
-| **Aster** | Polyglot monorepo orchestrator | Rust | `aster.toml` | Project discovery + dependency graph | PolyOrch uses Xmake as its build engine, not a pure dispatcher |
-| **Guild** | Rust-native monorepo orchestrator (source: TBD -- unverified, O8/PIT-2) | Rust | `guild.toml` | Task dependency graph + parallel execution | PolyOrch supports CMake/Colcon adapters |
-| **colcon** | ROS 2 meta-build tool | Python | `package.xml` | Workspace dispatch + extension points | PolyOrch is not bound to the ROS ecosystem; it targets general polyglot monorepos |
+Historical rows for Aster, moon, Pants, and Guild in the frozen v1.0 record are not
+re-verified here; their positioning claims remain `TBD` and must not be treated as
+authoritative.
 
-## Differentiation (§7.2)
+## PolyOrch Differentiation (D56-D62)
 
-PolyOrch's core differences from existing tools are:
-
-**1. Xmake as a build engine, not a pure dispatcher**
-
-Aster, moon, Pants, and Guild are fundamentally **dispatchers**: they invoke each language's native build tools but don't provide a build engine themselves. PolyOrch, on the other hand, uses **Xmake as its native build engine**. Xmake handles both native module building and package management as well as dispatching to adapters.
-
-**2. Adapter architecture flexibility**
-
-Unlike Bazel, which requires all projects to use a unified `BUILD` file, PolyOrch bridges existing build systems through adapters. CMake projects continue using CMake, Colcon workspaces continue using Colcon, and PolyOrch handles unified orchestration.
-
-**3. Deep integration of environment and dependencies**
-
-PolyOrch natively integrates Pixi environment management and vcpkg/Conan package management, something Aster, moon, Pants, Guild, and other tools lack. Pixi ensures consistent toolchain versions across platforms, while Xrepo unifies C++ dependency handling from vcpkg and Conan.
-
-**4. Native polyglot compilation support**
-
-Xmake has unique advantages in cross-language polyglot compilation. Around 10 lines of configuration can achieve C++ and Rust `cxxbridge` interop, automatic header generation for Swift and C++, and C# and C/C++ P/Invoke interop.
-
-## Comparison Summary (§7.3)
-
-| Dimension | PolyOrch | Bazel | Pants | moon | Aster | colcon |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Polyglot compilation** | Native | Native | Partial | Partial | Dispatch | Extension |
-| **CMake compatibility** | Adapter | rules_foreign_cc | None | None | None | Native |
-| **Colcon integration** | Adapter | None | None | None | None | Native |
-| **vcpkg/Conan** | Native | Toolchain files | None | None | None | Weak |
-| **Pixi environment** | Native | None | None | proto | None | None |
-| **IDE debugging** | Auto-generated | Requires config | Requires config | Requires config | Requires config | Requires config |
-| **Learning curve** | Low | High | Medium | Medium | Low | Low |
+1. **Native tools stay authoritative with explicit orchestration.** PolyOrch connects
+   existing CMake/Cargo/ecosystem projects without rewriting build logic, copying native
+   manifests, or replacing package managers. Cross-target edges are explicit typed `needs`
+   (`target:`, `task:`, `artifact:`), while native tools own their internal dependency
+   graphs and locks.
+2. **Four orthogonal extension faces.** BuildAdapter, Toolchain/EnvironmentProvider,
+   DependencyProvider, and ExecutionProvider are composed independently (for example a
+   Pixi environment can run on host or in a locked container, while vcpkg/Conan supply
+   orthogonally). Third-party extensions use JSON-RPC 2.0/stdio after a Phase 2 protocol
+   freeze gate; no dynamic-library ABI or plugin soup.
+3. **Self-contained single-binary script stack.** Embedded QuickJS (pinned, vendored,
+   static) gives immediate offline script execution with an isolated same-binary runner,
+   workspace-confined host fs API, and no external Python/Node/Lua orchestration runtime.
+   Built-in `copy`/`link` operations have one Rust implementation exposed as TOML tasks,
+   leaf CLI, and generated JS host bindings.
+4. **Configuration is data; platform compatibility is structured.** Static TOML with
+   canonical `os-arch` IDs and optional structured prerequisites beside the ID
+   (libc/glibc/libstdc++/kernel/distro/macOS/MSVC), pre-run checks (PEP 600 glibc tuple,
+   `GLIBCXX_*` symbol versions, static/musl rules), and no TOML condition/interpolation
+   language. Diagnostics are immutable `POLYORCH_<AREA>_<SLUG>` codes with a registry.
+5. **Reproducibility and release honesty.** Lock records resolution/plan only (no output
+   content digests); `--locked` asserts lock without writing but may provision locked
+   environments; `--frozen` adds offline/no-write/hermetic-only; v1 SHA-256 is explicitly
+   integrity-only, with GitHub attestations/signing/channels gated to Phase 2/3.
+6. **Evidence before scale.** Task cache, affected analysis, remote execution, CAS/Bundle
+   export/import, WASM plugins, offline mirrors, SBOM, and extra config languages are
+   Phase 3 candidates requiring measured triggers and a new ruling; no daemon/cache/remote
+   before evidence.
 
 ## Related Docs
 
-- [Whitepaper](../whitepaper.md) (§7; see also §8.1 industry reference projects)
-- [Architecture Design](../architecture.md)
-- [Naming](./naming.md) (colcon naming logic comparison)
-- [Project Outline](./outline.md)
+- [`../architecture.md`](../architecture.md)
+- [`./outline.md`](./outline.md)
+- [`./naming.md`](./naming.md)
+- [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §11 (C2 evidence notes)
+- [`../whitepaper.md`](../whitepaper.md) (frozen v1.0 historical record)

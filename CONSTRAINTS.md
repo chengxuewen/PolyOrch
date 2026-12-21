@@ -14,8 +14,10 @@
 
 ## Scope
 
-PolyOrch is the CMake helper surface for polyglot monorepo build orchestration. Product code lives
-under `cmake/`, `tests/`, `examples/`; governance lives under `.agents/` and `scripts/agents/`.
+PolyOrch's target product is the next-generation Rust CLI/TOML orchestrator (D56-D62; implementation
+starts on branch `next`, crates/workspace per `docs/plans/next-gen-orchestrator/PLAN.md`). The current
+branch still carries the old CMake helper surface under `cmake/`, `tests/`, `examples/`, which is
+maintenance-only (D61/R1). Governance lives under `.agents/` and `scripts/agents/`.
 
 ## Gate legs (`scripts/check.sh --list`)
 
@@ -31,6 +33,7 @@ agents-links, quotas, doc-recon, entry, legacy-conventions, legacy-gate, mcp-pro
 
 ## Workspace manifests
 
-- `CMakeLists.txt` — `project(PolyOrch VERSION ...)` is the single version source; the manifest
-  gate (adapted for PolyOrch) checks the version surface.
+- `CMakeLists.txt` — `project(PolyOrch VERSION ...)` is the old-line version source until the D61/R1
+  cutover; the manifest gate checks the current version surface. The next-generation line uses the
+  Rust workspace/Cargo version and `.polyorch-version` (exact `X.Y.Z`) per DESIGN §8.
 - `.agents/pixi.toml` — governance toolchain env (`serena`), never the repo-root manifest.

@@ -1,101 +1,109 @@
-# Adapters
+# Adapters and Providers
 
-> **Authoritative for the adapter surface.** The v1.0 record for this topic is whitepaper §6.2 and §6.4. Describes the four adapter types (CMake / Xmake / Meson / Colcon) -- their target systems, integration methods, artifact consumption, incremental build capability, and current status -- plus IDE and debugging integration. See the terminology note below for how these map onto the design baseline's *bridges*.
+> **Authoritative for the adapter and provider product surface.** Describes the
+> next-generation extension model (D56-D62); implementation has not started. The frozen
+> v1.0 whitepaper's adapter table is historical record; the old CMake helper surface on
+> this branch is maintenance-only (D61/R1). Detailed contracts are in
+> [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §5.
 
-## Adapter Overview (§6.2)
+## Product Principle
 
-PolyOrch's core differentiator is its **adapter architecture**. Adapters are responsible for connecting heterogeneous build systems into a unified orchestration framework:
+PolyOrch connects heterogeneous native projects through **four orthogonal extension
+faces** (D57, D60; unchanged by D62). Native build tools and manifests remain the single
+authority for their projects; PolyOrch never reimplements compilers, package managers, or
+container engines. Each target has one primary `BuildAdapter`; cross-language composition
+uses explicit artifact edges and typed `needs` references.
 
-| Adapter | Target System | Integration Method |
-| :--- | :--- | :--- |
-| **CMake Adapter** | Existing CMake projects | Invokes `cmake --build`, consumes `install/` artifacts |
-| **Xmake Adapter** | Native Xmake modules | Direct drive, enjoying full caching and incremental builds |
-| **Meson Adapter** | Meson projects | Invokes `meson setup` + `ninja` |
-| **Colcon Adapter** | ROS 2 workspaces | Invokes `colcon build`, integrates the `package.xml` ecosystem |
+```text
+BuildAdapter        how to build/test/pack a native project
+EnvProvider         where toolchains/environments come from
+DepProvider         external dependencies beyond the adapter's native ecosystem
+ExecProvider        where commands run (host vs container)
+```
 
-The adapter mechanism allows PolyOrch to bring polyglot projects into a single build graph without rewriting existing build logic.
+First-party implementations are compiled Rust traits inside the core; third-party
+extensions use external processes via JSON-RPC 2.0 over stdio in Phase 2 (protocol freeze
+gate, explicit cancellation, no batch, no reverse requests; no dynamic-library ABI in v1).
+No CacheBackend or BundleStore extension face exists in v1 (D62/S2); those are Phase 3
+trigger-gated candidates.
 
-> **D16 lens (decisions.md, 2026-09-22).** This document derives the whitepaper's *adapter
-> surface*; the *delivery model* belongs to `docs/architecture.md` -- under D16 the delivery is
-> the CMake helper surface and Xmake's standing roles are reference corpus + package-management
-> source. Where lines below say "Xmake is the engine", they state the whitepaper's v1.0 model;
-> read them as the prototype-era dual-role resolution that D16 then reframed.
->
-> **Terminology.** The whitepaper calls these *adapters*. The design baseline reframes the same role for v0.1 as **bridges** and ships four of them — cargo, cmake, pixi, npm — deferring meson and ros/colcon; see `docs/architecture.md` ⑤ and `decisions.md` D8. The Xmake row above is the **engine**, not a bridge: its dual role is resolved, with Xmake as the substrate.
+## BuildAdapter
 
-## Adapter Details
+Operations (capability-gated): `probe`, `graph`, `plan`, `build`, `test`, `pack`, `clean`,
+`artifacts`. Adapter probing returns native facts only; cross-target edges come from
+explicit typed `needs` (`target:`, `target:<id>#<verb>`, `task:`, `artifact:<target>/<id>`),
+not implicit manifest inference (D62/S6). Adapters never write into bridged source
+directories (zero intrusion).
 
-### CMake Adapter
+| Phase | Adapter | Notes |
+|---|---|---|
+| v1 | `cmake` | CMakePresets + CMake File API/`compile_commands.json` discovery; C/C++ target metadata; build/test/install invocation; artifact reporting; native parallelism preserved |
+| v1 | `cargo` | `cargo metadata`, lockfile identity, build/test/pack invocation; owns Cargo dependency resolution and `Cargo.lock` |
+| v1 | `process` | Explicit external-process description for fixture/glue targets |
+| Phase 2b | `python` (PEP 517/uv) -> `node`/pnpm -> `dotnet`/NuGet -> `gradle`/Android -> `flutter`/Dart -> `swiftpm`/xcodebuild -> `colcon`/ROS 2 | Order by real fixture; every adapter needs a representative fixture + contract tests before entering mainline |
+| Demand | `luarocks` | Only when a real rockspec project exists |
+| Not core | Xmake/Xrepo | Reference corpus and optional package-management source only; not an engine or built-in adapter |
 
-| Dimension | Content | Source |
-| :--- | :--- | :--- |
-| Target system | Existing CMake projects | §6.2 |
-| Integration method | Invokes `cmake --build` | §6.2, §5.3 |
-| Artifacts consumed | `install/` artifacts | §6.2; §5.3 states "consumes its build artifacts" |
-| Incremental build capability | Not specified individually by the whitepaper; the Core layer uniformly handles "incremental build and cache management" | §5.1 |
-| Current status | Compatible with existing projects | §5.1 architecture diagram |
+Coupled suites (Cargo, dotnet/NuGet, pnpm/npm workspaces, Flutter/pub, Gradle/Maven,
+Python PEP 517 frontends) own their internal dependency resolution and lockfiles inside the
+adapter; they are not forced through an orthogonal `DependencyProvider`. Language labels
+are target metadata for UI/filtering only, not extension points.
 
-### Xmake Adapter
+## Toolchain / EnvironmentProvider
 
-| Dimension | Content | Source |
-| :--- | :--- | :--- |
-| Target system | Native Xmake modules | §6.2 |
-| Integration method | Direct drive | §6.2, §5.3 |
-| Artifacts consumed | Does not consume external artifacts; Xmake also serves as the native build engine — a dual role that is now **resolved** (v1.0 model: Xmake is the engine; under D16 every project's native build system is its own engine -- see the D16 lens at the head of this file and `docs/architecture.md`) | §5.1, §9.2 |
-| Incremental build capability | Enjoying full caching and incremental builds | §6.2 |
-| Current status | Core build engine | §5.1 architecture diagram, §9.2 `xmake = { enabled = true, core = true }` |
+Supplies build tools, toolchains, project interpreters, and environment packages. v1 uses
+Pixi (`pixi.toml`/`pixi.lock` remain authoritative) plus an explicit `system` fallback
+marked `non-hermetic`; tools are discovered host-first (PATH path/version recorded).
 
-### Meson Adapter
+- Explicit `[env.*]` bindings on targets/tasks or via `[defaults]` only; no implicit
+  filename/platform matching.
+- Phase 2 managed store is narrow: `pixi` and optional `uv` only; built-in pinned
+  version/platform -> official URL + SHA-256 catalog; explicit
+  `polyorch tool install <name>@<version>` only; mirror must match digest; atomic locked
+  cache; `tool list|verify|remove`; never implicit/locked/frozen downloads; `--frozen`
+  verifies and never installs.
+- No `mode = auto|managed|system|path`, no implicit adapter-default discovery, no core
+  delegation to rustup/mise/proto, no managed compilers/container engines/plugin binaries,
+  and no toolchain bundling (D62/S5).
+- PolyOrch orchestration scripts use the embedded QuickJS engine, not a provider-resolved
+  interpreter (D62/S1); project Python/Node/Lua runtimes remain available to native
+  adapters through their normal environment manifests.
 
-| Dimension | Content | Source |
-| :--- | :--- | :--- |
-| Target system | Meson projects | §6.2 |
-| Integration method | Invokes `meson setup` + `ninja` | §6.2, §5.3 |
-| Artifacts consumed | The whitepaper does not specify Meson's artifact consumption path, TBD | §6.2 |
-| Incremental build capability | Not specified by the whitepaper, TBD | §6.2 |
-| Current status | Future extension | §5.1 architecture diagram |
+## DependencyProvider
 
-### Colcon Adapter
+Supplies orthogonal external dependencies without copying dependency configuration into
+`polyorch.toml`; native manifests/locks remain authoritative. v1 has no external
+DependencyProvider. Phase 2a adds vcpkg and Conan (manifest mode/baseline and
+`conan.lock`/profiles authoritative; independent namespaces; no second package lock;
+conflicts/diagnostics reported). Xrepo is optional only on real demand; rosdep/system
+providers are later candidates.
 
-| Dimension | Content | Source |
-| :--- | :--- | :--- |
-| Target system | ROS 2 workspaces | §6.2 |
-| Integration method | Invokes `colcon build` | §6.2, §5.3 |
-| Artifacts consumed | Integrates the `package.xml` ecosystem; specific artifact paths not specified by the whitepaper, TBD | §6.2 |
-| Incremental build capability | Not specified by the whitepaper, TBD | §6.2 |
-| Current status | ROS 2 ecosystem | §5.1 architecture diagram |
+## ExecutionProvider
 
-## Fields the Adapter Interface Must Define
+Controls where commands run. v1 is `host`. Phase 2a adds Docker and Podman with digest
+locking, explicit UID/mount/network/platform settings, stdout/stderr isolation, and
+rootless/platform diagnostics where available. Container image packaging is a separate
+target/artifact task, not the same capability as executing commands inside a container.
 
-> The whitepaper does **not define** any concrete interface shape (no trait, struct, or function signature is given). The fields below are the minimum information set **strictly inferred** from the whitepaper's configuration examples (§9.2), adapter table (§6.2), and data flow (§5.2). Concrete types and shapes are TBD.
+## Packaging and Built-in Operations Boundary
 
-- **Adapter identifier**: The configuration key name in `[adapters]` (`cmake` / `xmake` / `colcon` / `meson`), used to enable or disable the corresponding adapter in configuration (§9.2).
-- **Target system identification basis**: The adapter must be able to route based on project type, i.e., determine which adapter to use based on project files (`CMakeLists.txt`, `xmake.lua`, `Cargo.toml`, `package.json`, etc.) (§5.2 steps 2-3).
-- **Invocation command**: The actual command for the target build system (`cmake --build`, `meson setup` + `ninja`, `colcon build`; Xmake uses direct drive) (§6.2).
-- **Artifact consumption path**: Where to obtain build artifacts after adapter execution (CMake consumes `install/` artifacts; others see the table above, TBD) (§6.2, §5.3).
-- **Incremental build capability**: Whether it has built-in caching and incremental capabilities (only Xmake explicitly "enjoys full caching and incremental builds"; the Core layer uniformly handles incremental build and cache management) (§6.2, §5.1).
-- **Enabled state**: `enabled = true | false` (§9.2).
-- **Role flag**: `core = true`, currently used only for Xmake, marking its core build engine role (§9.2).
-- **Additional parameters**: Such as Colcon's `workspace = "ros2_ws"`, specifying the external workspace path (§9.2).
+Compiler/linker steps, archive formats (tar/zip/wheel/deb/rpm/OCI), and package-manager
+semantics stay with native tools or explicit graph tasks. PolyOrch provides only built-in
+deterministic filesystem atomics `copy` and `link`, exposed through one Rust operation
+registry as TOML tasks, leaf CLI commands (`polyorch fs copy`/`fs link`), and embedded JS
+host bindings (`polyorch.fs.*`). Packaging is performed by adapter `pack`/install verbs or
+`exec` command tasks calling native tools; JS scripts generate layouts/manifests.
 
-> How the above fields are organized into an interface (object, function, or configuration structure) is not specified by the whitepaper and is TBD. The Xmake adapter's exact responsibilities are settled by the resolved dual role — Xmake is the engine, not an adapter; see [Architecture Design](../architecture.md).
+## References
 
-## IDE & Debugging (§6.4)
+- [`../architecture.md`](../architecture.md) — architecture baseline and diagrams
+- [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §5-§6 — adapter/provider contracts and external protocol
+- [`../plans/next-gen-orchestrator/PLAN.md`](../plans/next-gen-orchestrator/PLAN.md) — phase ordering and acceptance
+- [`./environment.md`](./environment.md) — environment, platform, Linux compatibility details
 
-**VS Code**: The `xmake-vscode` plugin automatically generates debug configurations, so users don't need to manually create `launch.json`.
+## External Source Notes (C2)
 
-**CLion / IntelliJ**: **unverified, do not rely on it.** The whitepaper asserts that the `xmake-idea` plugin provides native debugging via DAP from CLion 2026.1, but no primary source has been found for the claim — see `docs/architecture.md` O2 and `status.md`.
-
-**Unified debugging**: PolyOrch's `polyorch debug <target>` command automatically performs the following steps:
-
-1. Build the target in `RelWithDebInfo` or `Debug` mode
-2. Generate the corresponding IDE debug configuration
-3. Launch the debugger with `program` pointing to the uniform debuggable binary at `build/<plat>/<arch>/<mode>/<name>` (see `docs/architecture.md` ③)
-4. Map debug paths back to source via `sourceFileMap` or symlinks
-
-## Related Docs
-
-- [Whitepaper](../whitepaper.md) (§5.3, §6.2, §6.4)
-- [Architecture Design](../architecture.md)
-- [CLI](./cli.md)
-- [Project Outline](./outline.md)
+- JSON-RPC 2.0 — https://www.jsonrpc.org/specification; LSP cancellation pattern — https://microsoft.github.io/language-server-protocol/specifications/specification-current (2026-12-18/21)
+- Bazel toolchains/platforms/dependencies — https://bazel.build/extending/toolchains, https://bazel.build/concepts/platforms, https://bazel.build/concepts/dependencies (2026-12-21)
+- colcon design/extension points — https://colcon.readthedocs.io/en/main/developer/design.html (2026-12-21)
+- vcpkg manifest/versioning — https://vcpkg.io/en/docs/concepts/manifest-mode, https://vcpkg.io/en/docs/users/versioning; Conan lockfiles/profiles — https://docs.conan.io/2/tutorial/versioning/lockfiles.html, https://docs.conan.io/2/reference/config_files/profiles.html (2026-12-18)

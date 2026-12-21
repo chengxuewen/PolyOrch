@@ -17,12 +17,24 @@
 
 - **Out-of-tree builds:** configure/build suites out of tree (never write `CMakeCache.txt` or
   `CMakeFiles/` into the source tree).
-- **Version single source:** `project(PolyOrch VERSION ...)` in `CMakeLists.txt`; update the
-  sentinel/version tests in the same change.
+- **Version single source:** on the old CMake line, `project(PolyOrch VERSION ...)` in `CMakeLists.txt`
+  and its sentinel/version tests move together; on the next-generation line, the Rust workspace
+  version and `.polyorch-version` follow `docs/plans/next-gen-orchestrator/DESIGN.md` §8.
 - **Language artifacts:** English for all artifacts (C4); canonical Chinese brand strings and
-  marked trigger phrases are the only exceptions.
+  marked trigger phrases are the only exceptions (plus `README_zh.md`).
 - **Generated layer:** `.agents/` is the source; generated hubs and MCP/openCode layers are checked
   by `python3 scripts/agents/agents-cli.py check` (C7).
+- **Next-generation architecture (D56-D62) is binding on new work:** static `polyorch.toml` with
+  explicit typed `needs` only (no auto cross-target manifest inference, no `[workspace] members`
+  / singular `[target.*]` / untyped deps / target outputs / TOML conditions in v1); explicit
+  `[env.*]` bindings and host-first tools (Phase 2 narrow managed store `pixi`/optional `uv` only;
+  no implicit adapter discovery/mode/external-manager delegation/toolchain Bundle); single embedded
+  QuickJS JS script stack with single Rust operation registry for `copy`/`link` (no external
+  Python/Node/Lua orchestration runtime, no duplicate script libraries, no arbitrary JS shell/
+  child-process host binding); packaging/compiler link remain native-tool/graph-task work; no v1
+  task cache/CAS/Bundle/CacheBackend/BundleStore/TUI/Web/IDE; Linux x64 + Pixi v1 with structured
+  platform prerequisites on the D62/S4 compatibility model; diagnostic codes/schema versions follow
+  D61/R5. Changes require explicit new rulings and updated docs/tests.
 
 ## Lockfiles and reproducibility
 
@@ -32,5 +44,9 @@
 
 ## Scope boundary
 
-PolyOrch is the CMake helper surface for polyglot monorepo build orchestration. Product code lives
-under `cmake/`, `tests/`, `examples/`; governance lives under `.agents/` and `scripts/agents/`.
+PolyOrch's target product is the next-generation Rust CLI/TOML orchestrator (D56-D62): implementation
+lives in a Rust workspace under `crates/` (plus `schemas/`, `tests/`, `tools/` per DESIGN §1) on the
+replacement branch `next`. The current branch still carries the old CMake helper surface under
+`cmake/`, `tests/`, `examples/`, which is maintenance-only (D61/R1) until the v0.1.0 cutover. Governance
+lives under `.agents/` and `scripts/agents/`; old-line details are historical and not a compatibility
+contract for new crates.

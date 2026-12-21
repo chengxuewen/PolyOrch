@@ -13,7 +13,7 @@ My acceptance: the public `polyorch_*` surface inventory and the affected `tests
 Owner of `cmake/*.cmake` helper faces and `tests/cases/` coverage for them.
 
 ## Workflow
-1. Check `docs/modules/05-surface-inventory.md` and existing helper patterns.
+1. Check existing helper patterns and tests under `cmake/` and `tests/` (old-line CMake helpers are maintenance-only; historical surface inventory is in git history).
 2. Add/change the helper and its regression case; preserve naming and sentinel contracts.
 3. Run the affected case(s), `bash tests/run.sh`, and `bash scripts/gate.sh`.
 

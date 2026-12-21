@@ -429,3 +429,49 @@ interpreters; the final ruling is embedded QuickJS):
 Write-back: updated next-gen ARCHITECTURE.md, DESIGN.md, PLAN.md, WHITEPAPER.md
 (D62 section 13.4, appendix/fast reference/evidence notes), `.agents/memorys/status.md`,
 and generated layers. Evidence: `bash scripts/check.sh --strict` after write-back.
+
+
+## D63: project documentation revised to the D56-D62 architecture baseline (2026-12-21)
+
+Following the D56-D62 rulings, the project-level documentation baseline was revised so
+that the working architecture, design, product surface, constraints, descriptions, and
+plans all describe the next-generation target instead of the old v1.0/Xmake/CMake-first
+narrative:
+
+- `docs/architecture.md` replaced with the D56-D62 target baseline (invariants, system
+  overview diagram, static TOML/typed `needs`, embedded QuickJS script stack + single
+  operation registry with `copy`/`link`, four orthogonal extension faces, environment/
+  platform/Linux binary compatibility model, lock/frozen/provenance, CLI/events/diagnostic
+  registry/schema versions, security/trust, phases, superseded whitepaper statements).
+- `docs/derived/` rewritten for the working product surface: `adapters.md` (four faces,
+  adapter/provider phases), `cli.md` (target commands/config/tasks/locked/frozen),
+  `environment.md` (embedded QuickJS, Pixi/host-first narrow managed store, canonical
+  platform IDs + structured prerequisites/Linux compatibility, DependencyProvider),
+  `outline.md` (goals/non-goals, architecture summary, tracked roadmap summary), and
+  `competitive-analysis.md` (sourced conservative comparison; unverified historical claims
+  marked TBD); `naming.md` remains valid brand-history record.
+- `docs/modules/` rewritten as the target module reference (00-overview crate/workspace
+  layout, 01-contract authority/tasks/script/providers/platform/lock contracts,
+  02-dependency-workflow release/dev/branch workflow, 03-error-model exit codes/diagnostic
+  registry/failure policy, 04-testing-strategy planned test layers, 05-surface-inventory
+  planned CLI/config/lock/JS surface, 06-thirdparty-face DependencyProvider/ExecutionProvider
+  and JSON-RPC/stdio extension design). Old-line CMake function inventory is historical and
+  retained in git history/old line, not a compatibility contract.
+- `docs/tutorials.md` rewritten as the target Phase 1 workflow guide (explicitly not
+  executable yet); `docs/README.md` doc map/reading paths updated; root `README.md` and
+  `README_zh.md` rewritten to target status/architecture/layout/entry points.
+- `AGENTS.md` manual knowledge base updated (target overview, structure, lookups,
+  conventions, anti-patterns, commands, two-line notes), `.agents/templates/CONSTRAINTS.md`
+  and `.agents/rules/common/constraints.md` updated for target scope/constraints/version
+  sources (generated `CONSTRAINTS.md` re-synced), `.agents/memorys/status.md` updated
+  (target phase/modules/open items/D62 details). Stale `docs/modules/05-surface-inventory.md`
+  references in `deprecation-and-migration` skill and `cmake-surface` role updated to
+  old-line maintenance note.
+- `docs/whitepaper.md` remains the untouched frozen v1.0 record; `docs/reference/` remains
+  externally sourced research; D56-D62 detailed next-gen docs remain under
+  `docs/plans/next-gen-orchestrator/` and were updated in commit `4d75a92`.
+
+No source code, tests, build manifests, or dependency files changed; this is a
+documentation/constraints/status alignment only. Evidence: `bash scripts/check.sh --strict`
+(ok=25, skip=0, optional_skip=1 `legacy-gate` due to missing ninja/cxx/cargo on host,
+fail=0) and `python3 scripts/agents/agents-cli.py check` after sync.
