@@ -1,76 +1,100 @@
 # CLI and Configuration
 
 > **Authoritative for the CLI/configuration product surface** of the next-generation
-> replacement (D56-D62). The Rust CLI is not implemented yet; Phase 1 (v0.1.0) delivers
-> the surface below for Linux x64 + Pixi. The frozen v1.0 record's CLI examples remain
+> replacement (D56-D64). The Rust CLI is not implemented yet; Phase 1a/1b delivers the
+> surface below for Linux x64 + Pixi. The frozen v1.0 record's CLI examples remain
 > historical; the old CMake helper surface on this branch is maintenance-only (D61/R1).
 
 ## Command Surface (Target v1)
 
 ```text
-polyorch graph --json
-polyorch list --json
-polyorch describe <target> --json
-polyorch plan <task> [--json]          # dry-run by definition; never executes
-polyorch build <target> [--dry-run]
-polyorch test <target> [--dry-run]
-polyorch pack [--dry-run]
-polyorch run [--dry-run]
-polyorch doctor
-polyorch env show <target>
-polyorch env install --locked          # explicit locked provisioning helper
-polyorch artifacts --json
-polyorch explain <target>
-polyorch schema --json
-polyorch fs copy ...                   # leaf built-in operation (same Rust impl as task/JS host)
-polyorch fs link ...                   # symlink/hardlink leaf operation
+Query:     polyorch graph | list | describe <selector> | plan <selector> | doctor |
+           env show <target|env-id> | artifacts | explain <selector> |
+           dependents <selector> | schema
+Execution: polyorch build <target-selector> | test <target-selector> |
+           pack <target-selector> | run <target-or-task-selector> |
+           clean <target-selector> | env install [--locked|--frozen] [env-id...] |
+           init | fs copy ... | fs link ...
 ```
 
-Flags: `--json`, `--locked`, `--frozen`, `--platform`, `--manifest <path>`, `--dry-run`,
-`--no-color`, dev override flags (`--source <path>`, env `POLYORCH_DEV_SOURCE`).
+Selectors: `target:<id>`, `target:<id>#<verb>` (build/test/pack/clean/run; bare target
+defaults to build), `task:<id>`, `artifact:<target>/<artifact-id>`. A bare `<id>` is
+accepted only when unique across targets/tasks. `build/test/pack/clean` take target
+selectors; `run` executes a target's adapter `run` verb or a standalone task; `pack`/`run`
+require a selector. `plan` accepts target or task selectors; `--dry-run` is the execution-
+command alias of `plan` (read-only probes only; never executes; explicit configure is a
+separate action). `why` is removed (or a deprecated alias of `explain`); `explain`/
+`dependents` cover graph/dependency/planning/blocking/reverse graph, not cache misses.
 
-Machine output: query commands emit one JSON document
-`{schemaVersion, command, data, diagnostics}`; execution commands emit NDJSON events
-(`runStarted`, `taskStarted`, `taskLog`, `taskDiagnostic`, `taskArtifact`, `taskFinished`,
-`runFinished`) with monotonic `seq` and `taskId`; stdout is reserved for structured output/
-events and logs go to files. Exit codes: `0` success; `1` build/task failure; `2`
-usage/config/schema/lock/frozen/tool/platform validation failure; `3` explicit capability
-SKIP.
+Workspace discovery searches upward for `polyorch.toml` unless `--manifest <path>` (the
+path to `polyorch.toml`) is given. Flags: `--json`, `--locked`, `--frozen` (mutually
+exclusive; frozen implies locked), `--platform <canonical-id>` (single slice; default
+host), `--dry-run`, `--no-color`, `--verbose` (log level/path documented), dev override
+`--source <path>` / `POLYORCH_DEV_SOURCE`. Phase 2 flags (`--jobs N`, `--keep-going`,
+`--event-schema-version`) are phase-marked and rejected in v1 when unsupported (`--jobs`
+>1 rejected exit 2).
 
-v1 clients are CLI/JSON/events only: no TUI/Web/IDE crate in v1 (D62/S3). TUI is a Phase 2
-thin client after the machine contract is stable; MCP server adapter precedes a dedicated
-IDE plugin; Web is deferred (future loopback/read-only serve with token/auth for writes);
-no DAP/LSP/debugger/full Docker-management UI. `why`/`explain` cover graph/dependency/plan/
-blocking reasons, not cache-miss explanation before cache exists (D62/S2/S6).
+Machine output: query commands and leaf `fs` with `--json` always emit one JSON document
+`{schemaVersion, command, data, diagnostics}` (even on failure: `data: null` + diagnostics
++ matching exit code). Execution commands with `--json` always emit NDJSON ending in
+`runFinished` (pre-run validation/config/lock failures emit no task events but a terminal
+`runFinished` with diagnostics/exitCode). Event types (`runStarted`, `taskStarted`,
+`taskLog`, `taskDiagnostic`, `taskArtifact`, `taskFinished`, `runFinished`) carry fixed
+payload fields/status enums from `events.schema.json`; stdout is reserved for structured
+output/events; full logs/events/provenance write to private `.polyorch/runs/<run-id>/`
+(0700 dirs, 0600 files); stdout forwarding is bounded, coalescing only `taskLog` under
+backpressure while lifecycle/diagnostics never drop. Messages/help text are editable;
+diagnostic `code` is immutable.
 
-## `polyorch.toml` Schema v1 (Draft)
+**Exit/status matrix:** `0` success (partial SKIP after at least one executed task still
+`0` with `success_with_skips`); `1` build/test/task failure, timeout, cancellation,
+internal panic mapped with INTERNAL diagnostic, `--keep-going` any failure; `2` usage/
+config/schema/lock/frozen/tool-missing/platform prerequisite unmet/invalid plugin;
+`3` valid canonical platform/target unsupported by current PolyOrch capability with no
+task executed. Unknown platform id = 2; `runFinished.exitCode` matches process exit;
+failure/validation beats skip.
 
-Top-level tables: `[workspace]`, `[defaults]` (optional), `[targets.<id>]`, `[env.<id>]`,
-`[deps.<id>]`, `[exec.<id>]`, `[matrix.<id>]`, `[tasks.<id>]`. Unknown keys, absolute
-paths, build flags/dependency versions/commands in non-task tables, multiple primary
-adapters, duplicate ids, unknown references, and cycles fail validation with stable
-diagnostics.
+v1 clients are CLI/JSON/events only. MCP server adapter follows in Phase 2a-2 after
+contract stability, then TUI thin client, then IDE thin CLI/JSON adapter (no DAP); Web is
+deferred (future loopback read-only serve + token for writes); no LSP/debugger/full
+Docker UI. Clients never own subprocesses/credentials.
 
-Rules (D60/A3, D62/S5/S6):
+## `polyorch.toml` Schema v1 (Draft, closed per D64 #4)
 
-- Static TOML + deterministic matrix/template expansion only; no `[workspace] members`,
-  singular `[target.*]`, untyped mixed `deps` lists, target-level `outputs`, or TOML
-  condition/variable interpolation in v1.
-- Targets resolve `env` and `exec` explicitly from their own fields or `[defaults]`;
-  `deps` is optional and applies only when declared. No implicit filename/platform
-  matching.
-- Cross-target dependencies use typed `needs`: `target:<id>`, `target:<id>#<verb>`,
-  `task:<id>`, `artifact:<target>/<artifact-id>`. Adapters probe native facts but never
-  auto-infer cross-target edges into the core graph.
-- Native manifests own project-internal dependencies/locks; compiler flags, dependency
-  versions, link options, and build semantics stay in native manifests.
-- Optional structured platform prerequisites sit beside canonical platform IDs, never in
-  the ID (see [`./environment.md`](./environment.md)).
-- Workspace carries `schema` (integer) and `polyorch` semver requirement; `schema` mismatch
-  fails; migrations are explicit `polyorch migrate` (future, never auto-edit).
+Top-level tables: `[workspace]`, `[defaults]`, `[targets.<id>]`, `[env.<id>]`,
+`[deps.<id>]`, `[exec.<id>]`, `[platform_sets.<id>]`, `[tasks.<id>]`, `[plugins.<id>]`.
+Unknown keys, absolute/escaping paths, build flags/dependency versions/commands outside
+allowed task/process descriptors, multiple primary adapters, duplicate ids, unknown refs,
+duplicate normalized edges, cycles, ambiguous bare ids, and free-form metadata fail
+validation with stable diagnostics.
 
-Illustrative example (spans phases; v1 implements Cargo/CMake/process adapters, Pixi/
-`system`, copy/link, embedded QuickJS JS exec):
+Rules (D64 #1-#5/#12):
+
+- Static TOML only; `[platform_sets.<id>] platforms = [...]` is a named canonical-platform
+  list referenced via `platform_set = "<id>"` (or inline `platforms = [...]`); no
+  `[workspace] members`, singular `[target.*]`, untyped mixed `deps`, target outputs,
+  free-form `metadata`, provider fallback lists, or condition/variable interpolation.
+- Bindings are single-provider per binding: `[env.<id>] provider = "pixi"` with typed
+  `manifest` (default `pixi.toml`), `lockfile` (default `pixi.lock`), `environment`
+  (default `default`), or explicit `provider = "system"`; `[exec.<id>] provider = "host"`;
+  `[deps.<id>] provider = "vcpkg"` Phase 2a-2. Multiple named bindings are selectable per
+  target/task; `system` never silently substitutes locked Pixi.
+- Targets resolve `env` and `exec` explicitly from own fields or `[defaults]`; `deps`
+  optional. `requires_host` supported. Typed adapter selectors only (CMake preset/native
+  target; Cargo package/profile/features native names); raw build flags/link options/
+  dependency versions forbidden.
+- Typed `needs`: `target:<id>` (default build), `target:<id>#<verb>`, `task:<id>`,
+  `artifact:<target>/<artifact-id>` (canonical artifact ref format; `<artifact-id>` key
+  grammar fixed in schema). Explicit edges only; adapters never auto-infer cross-target.
+- Native manifests own internal dependencies/locks; compiler flags, dependency versions,
+  link options, build semantics stay native.
+- `schema` integer exact-match; `polyorch` semver requirement; migrations explicit
+  `polyorch migrate` (future, never auto-edit); plugin table `[plugins.<id>]` (kind/
+  command array/env/pass_env/secrets) validated by typed plugin schema.
+- `init` generates a v1-valid template; `doctor` checks Pixi/CMake/Cargo versions, lock,
+  platform, plugins, run/cache dir permissions and prints fix hints.
+
+Illustrative v1-valid example (future-phase providers/plugins marked separately):
 
 ```toml
 [workspace]
@@ -81,44 +105,37 @@ polyorch = ">=0.1,<0.2"
 [defaults]
 env = "dev"
 exec = "host"
+platform_set = "linux"
+
+[platform_sets.linux]
+platforms = ["linux-x64"]
 
 [targets.cpp_core]
 adapter = "cmake"
 manifest = "native/CMakePresets.json"
 preset = "release"
-deps = "cpp"
-platforms = ["linux-x64"]
-
-[targets.py_client]
-adapter = "python"
-manifest = "python/pyproject.toml"
-needs = ["target:cpp_core"]
-platforms = ["linux-x64"]
 
 [targets.host]
 adapter = "cargo"
 manifest = "crates/host/Cargo.toml"
+package = "host"
+profile = "release"
 needs = ["target:cpp_core"]
 
 [env.dev]
-providers = ["pixi"]
-
-[deps.cpp]
-providers = ["vcpkg"]             # v2 scope unless reopened
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
 
 [exec.host]
 provider = "host"
-
-[matrix.default]
-platforms = ["linux-x64"]
 
 [tasks.copy_assets]
 kind = "copy"
 from = ["web/dist/"]
 to = "out/www/"
 exclude = ["**/*.map"]
-needs = ["target:host#build"]
-platforms = ["linux-x64"]
 
 [tasks.link_lib]
 kind = "link"
@@ -126,65 +143,85 @@ mode = "symlink"
 from = "build/libengine.so.1"
 to = "out/lib/libengine.so"
 needs = ["target:cpp_core#build"]
-platforms = ["linux-x64"]
 
 [tasks.gen_bindings]
 kind = "exec"
 script = "tools/gen_bindings.js"
 runtime = "js"
-env = "dev"
-cwd = "."
+args = ["--format", "json"]
 inputs = ["idl/**/*.idl"]
 outputs = ["generated/"]
+limits = { time = "60s", memory = "256MiB", stack = "1MiB" }
 needs = ["target:cpp_core#build"]
-platforms = ["linux-x64"]
-
-[tasks.check_manifest]
-kind = "exec"
-command = ["cargo", "run", "--bin", "check-manifest"]
-cwd = "tools/check"
-env = "dev"
 
 [tasks.release_check]
+kind = "group"
 needs = ["target:host#test", "task:gen_bindings", "task:copy_assets", "task:link_lib"]
 ```
 
 ### Tasks and Operations
 
-- `native`: alias/forwarding to an adapter verb; no duplicated build semantics.
-- `copy`: workspace-confined file/dir copy (globs/exclude, symlink rules, atomic
-  `replace`, permissions, declared outputs).
-- `link`: filesystem symlink/hardlink staging (not compiler/linker); workspace-confined,
-  same-filesystem hardlinks, atomic replace, explicit permission/cross-device diagnostics,
-  never silently copied.
-- `exec`: command argument array (no shell/`$` expansion, optional ExecProvider) or
-  workspace scripts with `runtime = "js"` (embedded QuickJS, optional literal `args`).
-  No multi-line shell text in TOML; platform shell commands are explicit command/script
-  tasks with platform filters.
-- Built-in operations share one Rust operation registry exposed as TOML tasks, leaf CLI
-  commands (`polyorch fs copy`/`fs link`), and JS host bindings (`polyorch.fs.*`, `.d.ts`).
-  No archive/package format is built-in; adapters/`exec` invoke native packagers.
-- Environment/security (D60/A4): default minimal provider env + literal `env`; host vars
-  only via `pass_env`; secrets only via `secrets` (missing fails; values redacted; names
-  recorded); precedence `task.env` > `secrets`/`pass_env` > provider env > platform
-  defaults; no implicit global hooks; inputs/outputs declared for audit/provenance (no v1
-  task-result caching).
+- `native`: adapter forwarder with `target` + `verb`; no duplicated build semantics.
+- `group`: `needs` only aggregation/gate task (used by `release_check`).
+- `copy`: `from`/`to`/`exclude`/`replace`; `to` is the declared output; workspace-relative
+  fd-relative confinement (`openat2`/dirfd fallback), reject special/multi-link sources,
+  symlink rules inside workspace, glob dialect fixed (`*`,`**`,`?`,`[chars]`, `/`
+  separated, case-sensitive Linux v1, sorted, no brace/extglob), non-empty directory
+  merge/replace fails, `replace` atomic only for file/symlink/empty dir.
+- `link`: filesystem symlink/hardlink (`mode`, `from`, `to`, `replace`); workspace-
+  confined; hardlink same-filesystem regular file; never silently downgraded to copy.
+- `exec`: command array (no shell/`$`/glob expansion) OR workspace JS/ES module
+  (`script` + `runtime = "js"`, embedded official QuickJS `2026-06-04`, optional literal
+  `args`); no archive/packaging built-in; native tools/packagers run via adapter or exec.
+- Built-in operations: one Rust registry exposes `copy`/`link` as TOML task, leaf CLI
+  (`polyorch fs copy|link`), and JS host (`polyorch.fs.*` + generated `.d.ts`); host fs
+  primitives share core fd-relative layer/workspace read/declared-output writes.
+- JS script host contract (D64 #7): workspace-only relative ES modules (no bare/
+  node_modules/absolute/escape), no `std`/`os`/bytecode, no shell/child-process/network;
+  read-only task context; deterministic TZ/clock/seeded PRNG; default limits 60 s/256 MiB/
+  1 MiB stack/16 MiB log-event buffer; sync fs API; redacted logs/error mapping; runner is
+  resource/fault isolation not security sandbox.
+- Environment/security (D64 #10): default clean provider env + literal `env`; host vars
+  only `pass_env` (missing fails), secrets only `secrets` (missing fails); precedence
+  `task.env` > `secrets` > `pass_env` > provider env > platform defaults; streaming
+  literal redaction before persistence/emission with `<redacted:NAME>`; documented
+  non-guarantees for encoded/binary/task-written artifacts; secret names only in
+  provenance; no implicit hooks.
 
-## Locked and Frozen Modes
+## Locked and Frozen Modes (D64 #1/#2)
 
-- **default:** may resolve providers, write the lock atomically, and materialize
-  environments through providers.
-- **`--locked`:** lock must match manifest/inputs/native locks/resolution; never writes the
-  lock; may materialize missing locked environments/download locked packages; explicit
-  `system`/non-hermetic is allowed but recorded `hermetic: false`; no implicit tool
-  downloads.
-- **`--frozen`:** locked behavior plus no network/downloads/installs/environment writes and
-  hermetic-only state; locked tools/environments must already exist; dev overrides
-  rejected; embedded QuickJS needs no interpreter download.
+`polyorch.lock` is a **portable per-platform resolution lock**: schemaVersion,
+informational `generatedBy` (excluded from identity), explicit input digests, platform
+slices (target graph digest, adapter contract ids, provider lock identities, logical tool
+identities, environment snapshot/`locked`, concrete QuickJS version+snapshot, artifact
+plan), no output content digests, no host paths/executable digests (those live in
+`.polyorch/local-state.json`/provenance). Reformat-invariant JCS comparison; host A lock
+validates on host B different path; CLI/adapter patch upgrades do not churn identity.
 
-`polyorch.lock` records resolution/plan only and never artifact content digests. See
-[`../architecture.md`](../architecture.md) §6 and
-[`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §4.
+- **default:** read-only probes, may resolve/materialize envs and write lock atomically.
+- **`--locked`:** lock must match; never modifies lock; may materialize locked missing
+  environments (`materializeLocked`; Pixi `pixi install --locked`) and download locked
+  packages; no implicit tool-binary download; explicit `system` only if already selected
+  (recorded non-hermetic).
+- **`--frozen`:** locked + PolyOrch performs no network/download/install/environment/lock
+  writes; tools/environments must already exist and verify (`verifyLocked`; managed digest
+  / host version+local digest); non-hermetic/system rejected; dev overrides rejected;
+  embedded QuickJS needs no download; allowed writes are task outputs, logs/events,
+  provenance/local state under `.polyorch/`. Host execution is not claimed OS-hermetic;
+  native tools may still access host/network unless projects enforce offline; adapters
+  pass offline flags (Cargo `--locked --offline`), never map PolyOrch `--frozen` to Pixi's
+  weaker `--frozen`.
+- **`hermetic`** reserved for future sandboxed execution; host v1 never claims it.
+- `plan`/`--dry-run` use only read-only probes; CMake configure explicit.
+
+Leaf commands: `polyorch fs copy --from <path>... --to <path> [--exclude <glob>...]
+[--replace] [--json]`; `polyorch fs link --mode symlink|hardlink --from <path> --to
+<path> [--replace] [--json]`; share operation schema/locking, single JSON envelope,
+validation failures exit 2 / runtime I/O exit 1.
+
+See [`../architecture.md`](../architecture.md) §6/§7 and
+[`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md)
+§3-§4/§7 for full contracts.
 
 ## Related Docs
 
@@ -192,11 +229,13 @@ needs = ["target:host#test", "task:gen_bindings", "task:copy_assets", "task:link
 - [`./adapters.md`](./adapters.md)
 - [`./environment.md`](./environment.md)
 - [`./outline.md`](./outline.md)
-- [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §3, §7
+- [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §3, §4, §7
+- [`../plans/next-gen-orchestrator/PLAN.md`](../plans/next-gen-orchestrator/PLAN.md)
 
 ## External Source Notes (C2)
 
 - RFC 8785 JSON Canonicalization Scheme — https://www.rfc-editor.org/rfc/rfc8785.html
 - JSON-RPC 2.0 — https://www.jsonrpc.org/specification
-- QuickJS (embedded JS engine) — https://bellard.org/quickjs/ (2026-12-21)
-- Platform prerequisite practice (PEP 600 glibc tags; Pixi virtual packages) — https://peps.python.org/pep-0600/, https://pixi.prefix.dev/latest/workspace/system_requirements (2026-12-21)
+- QuickJS (official Bellard 2026-06-04, MIT) — https://bellard.org/quickjs/
+- Platform prerequisite practice (PEP 600 glibc tags; Pixi virtual packages) — https://peps.python.org/pep-0600/, https://pixi.prefix.dev/latest/workspace/system_requirements
+- LSP/MCP/BSP/JSON-RPC protocol precedents — https://microsoft.github.io/language-server-protocol/specifications/specification-current, https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio, https://build-server-protocol.github.io/docs/specification

@@ -921,6 +921,33 @@ offline-distribution concerns.
 | S5 | Toolchain resolution/managed tools | A | Explicit `[env.*]` binding + host-first discovery; Phase 2 narrow managed store `pixi`/optional `uv` only; no `mode` selector, implicit adapter-default discovery, external manager delegation, managed compilers/engines/plugins, or toolchain Bundle; lock source/path/digest, frozen verify-only |
 | S6 | Dependency authority/config schema | A | Native manifests own project-internal deps/locks only; cross-target edges explicit typed `needs`; no manifest auto-inference of cross-target edges; reject `[workspace] members`, singular `[target.*]`, untyped mixed `deps`, target `outputs`, TOML condition/interpolation; static TOML + deterministic matrix/template; `why`/`explain` not cache-miss before cache exists |
 
+## 13.5 Third-round expert-panel review adjudications (D64, 2026-12-21, user-adjudicated one by one)
+
+A five-role expert panel (contract correctness, runtime/scheduler/Linux compatibility,
+extension faces/supply chain, community practice/long-term, security/DX/feasibility)
+audited the D56-D62 architecture baseline across 48 dimensions with live web research on
+2026-12-21 and merged findings into 13 adjudication points, all ruled A:
+
+| # | Decision | Ruling | Key consequence |
+|---|---|---|---|
+| 1 | Lockfile portability and identity | A | Committed lock is portable per-platform resolution only (logical tool/provider/env identities, concrete QuickJS version, explicit input digests, informational CLI/adapter versions excluded from identity); host paths/digests in local state/provenance; host A lock validates on host B |
+| 2 | Frozen/hermetic and probe purity | A | Three honest tiers (locked resolution / PolyOrch no network-install-lock-env write / sandboxed hermetic later); plan/dry-run read-only probes only, configure explicit; Pixi/Cargo/CMake mappings explicit; --frozen allows outputs/logs/provenance; system only if explicitly locked |
+| 3 | Artifact handoff and provider composition | A | One canonical artifact ref grammar and verb set; explicit producer locator + consumer binding; typed provider contribution protocol with conflict diagnostics; copy/link host-side, containers see mount |
+| 4 | Config schema v1 completion | A | Closed schema: no free-form metadata, single provider per binding, named platform_sets replace matrix magic, add requires_host/timeout/exclusive/limits/group/native/process/typed selectors; all examples valid |
+| 5 | v1 adapter/provider contracts | A | Normative capability cards + trait semantics (readonly/configure probe, cancel, events, limits, secrets, contributions, bounded jobs); CMake out-of-tree enforced; Cargo package/profile/features native selectors + JSON messages + mode flags; process manifest reuses task schema; Pixi manifest/lock/environment fields |
+| 6 | QuickJS source, pin, security, notices | A | Pin official Bellard QuickJS 2026-06-04 snapshot with digest/license/patches; disable bytecode and std/os; own update/CVE/fuzz+ASan policy; third-party notices in releases; runner is resource/fault isolation not security sandbox |
+| 7 | JS host API and runtime contract | A | Minimal complete polyorch.fs (copy/link shared registry + read/write/mkdir/readDir/stat/remove/rename; workspace read, writes only declared outputs), read-only task context, logs/failure mapping, workspace-only relative ES modules, deterministic clock/random/TZ, default limits, generated .d.ts |
+| 8 | Filesystem safety and archive extraction | A | fd-relative confinement (openat2/dirfd fallback), reject special/multi-link files, symlink/glob/metadata rules, atomic replace only file/symlink/empty dir (non-empty fails), secure allowlist archive extraction into private 0700 temp + atomic move, cache permissions/reverify |
+| 9 | Scheduler and execution lifecycle | A | Deterministic plan and per-task event order only; persistent token pool + GNU jobserver + bounded-adapter capability else exclusive; output/resource conflict serialization; timeout/cancel TERM-grace/KILL + process group/subreaper (+optional cgroup); fixed 0-3 exit/status matrix; workspace single-writer lock; private run dirs; bounded backpressure preserving lifecycle events |
+| 10 | Provenance, artifacts, secrets, release guard | A | Dedicated provenance/artifact schema/version written by core in private run dir; canonical tree SHA-256 (sorted paths/types/exec bit/content/symlink target, no timestamps/owner); core recomputes adapter/plugin metadata; secrets precedence + missing pass_env fails + honest streaming literal redaction; release guard exact git porcelain-v2 start/end clean check/tracked config-lock-scripts/no dev override/lock match; unsigned local provenance |
+| 11 | CLI, machine contract, schema/diagnostics inventory | A | Four contracts/version fields and schema files (config schema, lock schemaVersion, machine interface query/event/diagnostic schemaVersion, provenance/artifact schemaVersion); unified selector grammar and commands/flags incl. clean/env install/leaf fs; query single JSON always, execution NDJSON ending runFinished; diagnostic object/registry aligned with help; strict config vs additive machine tolerance matrix |
+| 12 | External plugins and JSON-RPC protocol | A | [plugins.<id>] table (kind/command/clean env/secrets), no PATH/download, lock/provenance identity+local digest verification, trust=code execution, core recomputes metadata; full four-face methods/notifications/errors/cancel/lifecycle/version/limits spec; four-face fake fixtures + negative tests gate exposure |
+| 13 | Phase sequencing, scope, measurement, governance | A | Phase 0 split 0a decisions/basis -> 0b freeze gate; Phase 1 split 1a core slice -> 1b release/adoption; add init/doctor/log controls/dependents query/cache-key descriptor; fresh-CI pinned setup-pixi docs; unconditional old-glibc pinned-image smoke; Phase 2 split 2a-1 protocol -> 2a-2 providers/store/parallel/attestations/SARIF+JUnit exporters, MCP then TUI then IDE; Phase 3 opt-in export/metric definitions + benchmark protocol; docs single-source + CONTRIBUTING/SECURITY/DCO/license transition/credential backup |
+
+Write-back: updated `docs/plans/next-gen-orchestrator/{DESIGN,PLAN,ARCHITECTURE}.md`,
+`docs/architecture.md`, `docs/derived/`, `docs/modules/`, `docs/tutorials.md`,
+root README/AGENTS/constraints/status, and `.agents/memorys/decisions.md` (D64).
+
 ## 14. Appendix: Key Historical Decisions
 
 | Decision | Content |

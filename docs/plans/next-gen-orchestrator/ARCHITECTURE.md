@@ -7,10 +7,10 @@
 | Decision basis | D56, D57, D58, D60, D61, D62; adjudications recorded in [WHITEPAPER.md](./WHITEPAPER.md) |
 | Companions | [PLAN.md](./PLAN.md) (delivery plan), [DESIGN.md](./DESIGN.md) (detailed contracts), [WHITEPAPER.md](./WHITEPAPER.md) (history and adjudication record) |
 
-> This document describes the next-generation replacement architecture. It does not replace
-> the current `docs/architecture.md` baseline for the shipped CMake helper surface; that
-> baseline remains authoritative for the code currently on disk until the new implementation
-> lands on its own development branch (Adjudication 3).
+> This document describes the next-generation replacement architecture. The root
+> `docs/architecture.md` is the target architecture baseline for the replacement line
+> (D63/D64) and the current source tree is old-line maintenance-only until the branch
+> `next` cutover (D61/R1); neither document describes shipped new-line code yet.
 
 ## 1. Position and Principles
 
@@ -76,79 +76,105 @@ artifact traceability; no rebuilding infrastructure before real scale.
 - Parse `polyorch.toml` and validate against the versioned JSON schema.
 - Merge adapter-probed native facts into a language-neutral workspace model.
 - Build the target graph (components/edges/artifacts) and per-invocation action graph.
-- Resolve environment/dependency providers, check the lockfile, and enforce `--locked`
-  (lock immutable; locked provisioning allowed) and `--frozen` (locked plus no network,
-  downloads, installation, or environment writes; hermetic only).
+- Resolve environment/dependency providers, check the portable per-platform lockfile
+  (D64 #1), and enforce `--locked` (lock immutable; locked provisioning allowed) and
+  `--frozen` (locked plus PolyOrch performs no network/downloads/installations/lock or
+  environment writes; all selected providers locked/verified; task outputs/logs/provenance
+  writes allowed; `hermetic` reserved for future sandboxed execution, D64 #2).
 - Plan, print, and execute commands through execution providers. v1 runs action nodes in
   deterministic topological order (one node at a time) while native tools keep their own
-  internal parallelism; Phase 2 adds opt-in `--jobs N` multi-node parallelism with
-  deterministic queueing, output-conflict serialization/exclusive tasks, fail-fast/
-  keep-going cancellation and per-task isolated output, without changing event/JSON
-  contracts (D61/R4).
+  internal parallelism; `plan`/`--dry-run` use only read-only probes and explicit configure
+  is separate (D64 #2). Phase 2 adds opt-in `--jobs N` (default 1) with persistent token
+  pool + GNU Make FIFO jobserver + bounded-adapter capability (else exclusive/serialized),
+  output/resource-lock serialization, `exclusive`, fail-fast/`--keep-going`, timeout/
+  cancellation (process group + subreaper + optional cgroup), fixed 0-3 exit/status matrix,
+  workspace single-writer lock and private per-run dirs; cross-task event order is not
+  promised deterministic (D64 #9).
 - Stream structured events, diagnostics, and artifact records with stable JSON schemas;
   exit codes are fixed (`0` success, `1` task/build failure, `2` config/lock/tool
   validation, `3` explicit capability SKIP). Diagnostic codes are immutable
   `POLYORCH_<AREA>_<SLUG>` strings governed by `schemas/diagnostics.json` with a CI
   registry gate; four machine contracts carry independent integer schema versions and
   evolve additively within a major version (D61/R5).
-- Record provenance (including script digests/engine version, platform prerequisites,
-  secret names only) and expose graph/plan/explain/doctor/artifacts views;
-  `plan`/`--dry-run` shows resolved plans without executing; `why`/`explain` cover graph/
-  planning/blocking reasons, not task-result cache misses in v1 (D62/S2/S6).
-- Execute built-in atomic tasks `copy`/`link` and embedded QuickJS JS script tasks via a
-  single operation registry (TOML task, leaf CLI, JS host binding); packaging/archives
-  remain native-tool/graph-task responsibilities; JS script runner is a self-spawned
-  same-binary isolated subprocess with workspace-confined host bindings and resource
-  limits (D62/S1/S6). No external Python/Node/Lua orchestration runtime is bundled or
-  required.
+- Record provenance/artifacts in a dedicated versioned schema with canonical tree SHA-256
+  computed by the core (sorted paths/types/exec bit/content/symlink target, no timestamps/
+  owner), secret names only and honest best-effort streaming literal redaction; release
+  guard requires exact git porcelain-v2 cleanliness at start/end, tracked config/lock/
+  scripts, no dev overrides and matching lock; local provenance is not signed (D64 #10).
+  `plan`/`--dry-run` never executes; `explain`/`dependents` cover graph/planning/blocking/
+  reverse-dependency views, not cache misses in v1 (D62/S2/S6, D64 #13).
+- Execute built-in atomic tasks `copy`/`link` and embedded official Bellard QuickJS
+  2026-06-04 JS script tasks via a single operation registry (TOML task, leaf CLI, JS host
+  binding/`.d.ts`); packaging/archives remain native-tool/graph-task responsibilities;
+  copy/link/host fs primitives use an fd-relative confinement layer (openat2/dirfd
+  fallback; reject special/multi-link files; atomic replace only file/symlink/empty dir;
+  non-empty dir fails); JS host API (`polyorch.fs` read workspace/write declared outputs +
+  read-only task context) exposes no shell/std/os/bytecode, relative workspace-only ES
+  modules, fixed clock/random/TZ, default limits (60 s/256 MiB/1 MiB stack/16 MiB buffer),
+  generated `.d.ts`; runner is resource/fault isolation, not a security sandbox; notices/
+  updates/fuzz+ASan policy owned (D64 #6/#7/#8). No external Python/Node/Lua runtime.
 - Keep explicit EnvironmentProvider toolchain resolution and host-first discovery; Phase 2
   managed tool store is narrow (`pixi`, optional `uv`) with explicit install/digest and
   frozen verify-only; no implicit adapter default discovery, `mode` selector, external
   tool-manager delegation, or toolchain bundling in v1 (D61/R2, D62/S2/S5).
 - Validate optional structured platform prerequisites (libc family, glibc/libstdc++
-  minimums, optional kernel/distro/macOS/MSVC constraints) before execution/import in
-  Phase 2c/3; platform IDs remain canonical `os-arch`; Linux binary checks use glibc tuple
-  comparison, libstdc++ symbol versions, static/musl rules, and explicit diagnostics
-  (D62/S4).
-- Branch/line governance (D61/R1): replacement work lives on a long-lived branch (working
-  name `next`); old CMake line stays maintenance-only until v0.1.0 cutover/archival.
+  symbol-version floors, optional kernel/distro/macOS/MSVC constraints) before execution/
+  import in Phase 2c/3; platform IDs remain canonical `os-arch`; Linux checks use glibc
+  tuple comparison, GLIBCXX/CXXABI symbol families, static/musl rules and explicit
+  diagnostics; unknown platform id = 2, valid-unsupported capability no task run = 3,
+  prerequisite unmet = 2 (D62/S4, D64 #9).
+- Branch/line governance (D61/R1, D64 #13): replacement work lives on a long-lived branch
+  (working name `next`); old CMake line maintenance-only until v0.1.0 cutover/archival;
+  Phase 0 splits 0a decisions/basis -> 0b schema-freeze gate; Phase 1 splits 1a core slice
+  -> 1b release/adoption; Phase 2 splits 2a-1 protocol/fixtures -> 2a-2 providers/store/
+  parallel/attestations/exporters; Phase 3 triggers have documented opt-in metrics and
+  benchmark protocol.
 
 ### 2.2 Extension faces (four, orthogonal)
 
 1. **BuildAdapter**: discovers targets and tasks from native manifests and invokes native
-   build tools (`probe`, `graph`, `plan`, `build`, `test`, `pack`, `clean`, `artifacts`).
-   Coupled suites (Cargo, dotnet/NuGet, pnpm/npm workspaces, Flutter/pub, Gradle/Maven,
-   Python PEP 517 frontends) own their native dependency resolution and lockfiles inside
-   the adapter; they are not forced through an external `DependencyProvider`.
+   build tools with a normative capability card (`readonly_probe`, `probe_requires_
+   configure`, `supports_job_hint`, cancel/events/contribution/output declarations) and
+   `probe_readonly`/`probe_configure`/`graph`/`plan`/`build`/`test`/`pack`/`clean`/`run`/
+   `artifacts`. CMake enforces out-of-tree build root, native preset/target selector and
+   explicit File API configure; Cargo supports package/profile/features native selectors,
+   locked/offline flags, JSON message diagnostics/artifacts; process manifests reuse task
+   schema. Coupled suites own internal dependencies/locks; not forced through external
+   `DependencyProvider` (D64 #5).
 2. **Toolchain/EnvironmentProvider**: supplies build tools, toolchains, project
-   interpreters, and environment packages (Pixi in v1; explicit `system` fallback marks
-   `hermetic: false`; conda/SDKs later). PolyOrch orchestration scripts use the embedded
-   QuickJS engine, not a provider-resolved interpreter (D62/S1); Python/Lua project
-   runtimes may still be provided for native adapter builds/packaging. PATH/environment
-   injection is explicit and recorded (D51 injection-contract lesson). Provider tool
-   binaries (`pixi`, `uv`, `cmake`, `cargo`, `docker`, `podman`) are never bundled; v1
-   discovers host PATH and records path/version, Phase 2 adds an explicit `polyorch tool
-   install <name>@<version>` managed store with a narrow built-in pinned catalog (`pixi`,
-   optional `uv` only; version/platform -> official URL + SHA-256, mirror must match
-   digest, no online `latest`, no implicit downloads; atomic locked cache; `tool
-   list|verify|remove`). Lock records `source(managed|host)/path/digest` including host
-   executable digest; `--frozen` verifies digest and requires locked tool/environment state
-   already present and hermetic; compilers/container engines/plugin binaries are not
-   installed by the managed store. No `mode = auto|managed|system|path`, no implicit
-   adapter-default discovery, no core delegation to rustup/mise/proto, and no toolchain
-   Bundle in v1 (D62/S2/S5).
-3. **DependencyProvider**: supplies orthogonal external dependencies (vcpkg, Conan,
-   rosdep, system; optional Xrepo later) without copying dependency configuration into
-   `polyorch.toml`. Native manifests/locks remain authoritative.
-4. **ExecutionProvider**: controls where commands run (host, Docker/Podman later; remote
-   later). Container image packaging is a separate target/artifact, not the same capability
-   as executing commands inside a container.
+   interpreters, environment packages. v1 binding `[env.<id>] provider = "pixi"` with
+   typed `manifest`/`lockfile`/`environment` fields, or explicit `system` (`locked: false`,
+   non-hermetic, rejected under frozen); no provider lists or silent fallback. Pixi
+   materializeLocked under `--locked` (`pixi install --locked`), verifyLocked only under
+   `--frozen` (never Pixi `--frozen` as freshness check replacement) (D64 #5/#2). PolyOrch
+   orchestration scripts use embedded QuickJS, not provider-resolved interpreter. Provider
+   tool binaries (`pixi`, `uv`, `cmake`, `cargo`, `docker`, `podman`) are never bundled;
+   v1 host PATH discovery records path/version; Phase 2 adds narrow managed store (`pixi`,
+   optional `uv` only; explicit install, pinned catalog URL+SHA-256, atomic locked cache,
+   verify-only frozen). Portable lock stores logical tool identity; host path/digest in
+   local state/provenance (D64 #1). Plugin binaries are not managed. No mode selector,
+   implicit adapter dispatch, rustup/mise/proto delegation or toolchain Bundle (D62/S5).
+3. **DependencyProvider**: supplies orthogonal external dependencies (vcpkg/Conan
+   Phase 2a-2; optional Xrepo real demand). Providers return typed namespaced contributions
+   (env deltas/toolchain file/prefix/lock identity) consumed by adapter capabilities with
+   deterministic conflict diagnostics; native manifests/locks remain authoritative (D64
+   #3). Artifacts are handed off via canonical `artifact:<target>/<artifact-id>` locator
+   and explicit consumer binding; no implicit path guessing/interpolation (D64 #3).
+4. **ExecutionProvider**: controls where commands run (host v1; Docker/Podman Phase 2a-2
+   with digest/image/UID/mount/network/platform). Container image packaging is a separate
+   artifact task; built-in copy/link/host fs primitives always execute on host workspace,
+   container commands see the workspace via mount (D64 #3).
 
 First-party implementations are compiled Rust traits inside the core. Third-party
-extensions are external processes speaking JSON-RPC 2.0 over stdio (newline-delimited
-JSON; details in [DESIGN.md](./DESIGN.md)). Xmake/Xrepo contribute design lessons (rule/task/
-package/repository separation, multi-source integration) only; Lua/Xmake/Xrepo are not
-embedded into the core. Language is target metadata, not an extension point.
+extensions are external processes speaking the normative four-face JSON-RPC 2.0 over
+stdio protocol (newline-delimited, initialize/initialized/shutdown/exit, capability
+negotiation, methods for adapter/env/dep/exec, `$/event` notifications with requestId,
+`$/cancelRequest` response/race rules, no batch/reverse requests, fixed error/diagnostic
+mapping, limits; D64 #12), configured only via `[plugins.<id>]` with explicit command/clean
+env/secrets allowlist, lock/provenance identity + local digest verification, trust equal
+to project code (no host sandbox), core revalidates metadata/recomputes digests; protocol
+frozen only after four-face fake fixtures/negative tests pass. Xmake/Xrepo contribute
+design lessons only; not embedded. Language is target metadata, not an extension point.
 
 ### 2.3 Composition model
 
@@ -234,63 +260,57 @@ tasks, not multi-line TOML shell or an embedded JS host binding.
 
 ### 3.3 Config sketch
 
-Illustrative only; the full schema is in [DESIGN.md](./DESIGN.md):
+Illustrative only; the full closed schema is in [DESIGN.md](./DESIGN.md) §3. v1 uses
+`[platform_sets.<id>]`, single-provider bindings, typed task kinds, no free-form `metadata`
+or matrix/template language (D64 #4).
 
 ```toml
 [workspace]
 name = "acme"
 schema = 1
+polyorch = ">=0.1,<0.2"
 
 [defaults]
 env = "dev"
 exec = "host"
+platform_set = "linux"
+
+[platform_sets.linux]
+platforms = ["linux-x64"]
 
 [targets.cpp_core]
 adapter = "cmake"
 manifest = "native/CMakePresets.json"
 preset = "release"
-deps = "cpp"
-platforms = ["linux-x64"]
-
-[targets.py_client]
-adapter = "python"
-manifest = "python/pyproject.toml"
-needs = ["target:cpp_core"]
 
 [targets.host]
 adapter = "cargo"
 manifest = "crates/host/Cargo.toml"
+package = "host"
+profile = "release"
 needs = ["target:cpp_core"]
 
-[targets.web]
-adapter = "node"
-manifest = "web/package.json"
-
 [env.dev]
-providers = ["pixi"]
-
-[deps.cpp]
-providers = ["vcpkg"]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
 
 [exec.host]
 provider = "host"
-
-[matrix.default]
-platforms = ["linux-x64"]
 
 [tasks.copy_web_assets]
 kind = "copy"
 from = ["web/dist/"]
 to = "out/www/"
-needs = ["target:web#build"]
 
 [tasks.gen_bindings]
 kind = "exec"
 script = "tools/gen_bindings.js"
 runtime = "js"
-env = "dev"
 inputs = ["idl/"]
 outputs = ["generated/"]
+limits = { time = "60s", memory = "256MiB", stack = "1MiB" }
 needs = ["target:cpp_core#build"]
 
 [tasks.link_lib]
@@ -299,11 +319,14 @@ mode = "symlink"
 from = "build/libcpp_core.so.1"
 to = "out/lib/libcpp_core.so"
 needs = ["target:cpp_core#build"]
-platforms = ["linux-x64"]
+
+[tasks.release_check]
+kind = "group"
+needs = ["target:host#test", "task:gen_bindings"]
 ```
 
-Illustrative across phases; v1 implements Cargo/CMake/process adapters, Pixi/`system` env,
-host exec, built-in copy/link operations, and embedded QuickJS JS scripts.
+Future-phase targets/providers/plugins (`python`, `node`, `vcpkg`, `[plugins.*]`) are
+marked illustrative and rejected until their phase lands; all v1 examples validate.
 
 ## 4. Environment, Platform, and Lock Model
 
@@ -349,37 +372,47 @@ path/version; Phase 2 managed store is narrow (`pixi`, optional `uv`; explicit
 toolchain Bundle is added (D61/R2, D62/S5). PolyOrch orchestration scripts use embedded
 QuickJS, not an external provider-resolved script interpreter (D62/S1).
 
-### 4.3 Lock and locked/frozen semantics
+### 4.3 Lock and locked/frozen semantics (D64 #1/#2)
 
-`polyorch.lock` records resolution and plan only: schema/version, selected
-adapter/provider versions and protocol versions, platform matrix expansion, canonical
-target graph digest, paths/content hashes of native lockfiles, environment snapshots
-(provider lock hash, toolchain/interpreter versions, image digest when applicable), tool
-paths/versions, and artifact **plan** (IDs/kinds/selectors, never artifact content
-digests). It must not duplicate every package version into a second package lock or hold
-build output hashes. Providers without a native lock must emit a verifiable snapshot
-digest or be marked `non-hermetic`. Canonical hashing uses RFC 8785 JCS semantics; lock
-comparison is canonical/reformat-invariant.
+`polyorch.lock` records portable resolution only per platform: schemaVersion,
+informational `generatedBy` (CLI/adapter package versions excluded from identity),
+explicit input digests (`polyorch.toml`, task scripts, adapter native manifest/lock
+identities), platform-keyed slices with target graph digest, adapter contract ids,
+provider lock identities/lock digests, logical tool identities (`name/version/source`;
+managed digest pinned by catalog), environment snapshot/`locked` status, concrete QuickJS
+version `2026-06-04` + snapshot digest, artifact plan (no output content digests). Host
+paths/executable digests live in `.polyorch/local-state.json`/provenance; host A lock
+validates on host B path; CLI/adapter patch upgrades do not churn identity; resolution/
+semantic changes bump schemaVersion. JCS canonical comparison is reformat-invariant.
 
-Modes: default resolves and may settle the lock and materialize environments;
-`--locked` asserts the lock is unchanged (no lock writes) but may materialize missing
-environments/download locked packages through providers; explicit `system`/non-hermetic
-is allowed and marked `hermetic: false`. `--frozen` means locked + no network/downloads/
-installation/environment writes + hermetic-only; missing tools/interpreters/environments
-or non-hermetic state fail hard. Dev overrides are rejected under both `--locked` and
-`--frozen`.
+Three tiers: locked resolution; PolyOrch-managed no-network/no-install/no-lock-write;
+future sandboxed hermetic only. `--locked` never writes lock, may materialize locked
+environment through provider (`materializeLocked`; Pixi `--locked`); no implicit tool
+downloads; provider selection cannot silently change (`system` only if already selected,
+recorded non-hermetic). `--frozen` implies locked plus no PolyOrch network/download/
+install/environment/lock writes; `verifyLocked` only; system/non-hermetic rejected; dev
+overrides rejected; outputs/logs/provenance writes allowed; host execution is not claimed
+OS-hermetic (Cargo `--locked --offline`, CMake explicit configure/no auto-fetch caveat,
+never map to Pixi `--frozen`). `plan`/`--dry-run` use only read-only probes; configure is
+explicit (D64 #2).
 
-### 4.4 Provenance
+### 4.4 Provenance (D64 #10)
 
-Every artifact record contains: PolyOrch version (including embedded QuickJS engine
-version)/protocol version, source commit and dirty state (dev vs release marker),
-target/adapter identity, task kind, script path/digest, resolved command and cwd,
-toolchain and interpreter version/path/provider, structured platform prerequisites
-(libc/glibc/libstdc++/optional kernel/distro/macOS/MSVC), environment snapshot digest,
-input/output digests, secret names only (never values), and test/gate outcome. Artifact
-content digests and prerequisite metadata live here/`artifacts --json` (and future Bundle
-manifests), not in the lock. Release artifacts must not originate from dirty sources or
-local dev overrides.
+Dedicated `provenance.schema.json` with own schemaVersion, written by core in private
+per-run dir (`.polyorch/runs/<run-id>/`, 0700; files 0600). Canonical tree SHA-256:
+workspace-relative UTF-8 byte-sorted entries, type file/dir/symlink, executable bit only,
+file content digest, symlink target bytes; no timestamps/owner/xattr/ACL; special/
+multi-link files rejected. Core computes inputs/outputs digests before/after tasks and
+recomputes adapter/plugin-reported metadata (untrusted). Records PolyOrch/QuickJS version,
+schema/protocol versions, commit/dirty/dev|release|unverified marker, target/task/adapter/
+plugin, command/cwd, toolchain/interpreter, structured platform prerequisites, environment
+snapshot digest, script path/digest, input/output digests, gate/test results, secret names
+only, classification core/plugin. Secrets redacted best-effort streaming literal in
+textual logs/events/diagnostics before persistence; encoded/binary/artifact leaks not
+guaranteed (documented). Release guard exact git porcelain-v2 clean check start/end plus
+tracked config/lock/scripts/no dev overrides/lock match; local provenance not signed;
+signature attestations Phase 2a-2. Artifact content digests/prerequisites live here/
+`artifacts --json`, never in lock.
 
 ## 5. Operation Flow
 
@@ -408,56 +441,74 @@ polyorch.toml (connections)           native manifests/locks (truth)
       lock identity written only in default mode
 ```
 
-## 6. External Protocol and Machine Interface
+## 6. External Protocol and Machine Interface (D64 #11/#12)
 
-Phase 1 keeps only an internal adapter/provider seam plus fake-adapter contract fixtures;
-external process protocol is a Phase 2 deliverable gated by a frozen protocol spec and
-passing contract tests. External adapters/providers use JSON-RPC 2.0 over stdio,
-newline-delimited messages (UTF-8; stdout protocol-only, logs stderr; batch rejected).
-`initialize` negotiates protocol version/capabilities; incompatible versions error and
-terminate. `probe`/`graph`/`plan`/`run`/`artifacts` plus doctor/clean/explain are
-capability-gated; events carry monotonic sequence and task id; cancellation is an explicit
-PolyOrch `$/cancelRequest` notification (cancelled requests must still respond); reverse
-requests are forbidden in protocol v1; message size/timeouts/process crash/EOF handling,
-bounded backpressure, `shutdown`→`exit`, and JSON-RPC-standard plus application error
-code ranges are specified in DESIGN §6. DAP, LSP, BSP, BEP, and MCP inform patterns only.
-The CLI supports stable JSON (single document for queries, NDJSON events for execution),
-diagnostics, logs to files, fixed exit codes 0/1/2/3, `schema --json`, leaf `fs` ops
-(`polyorch fs copy`/`polyorch fs link`), and a thin MCP adapter over the same API. v1
-delivers only CLI/JSON/events; TUI is a Phase 2 thin client after contract stability (no
-parallel/cache/Bundle views before those features exist), MCP is prioritized over a
-dedicated IDE plugin, IDE stays a thin CLI/JSON adapter (no DAP), and Web is deferred
-(future `polyorch serve` defaults to loopback/read-only with token/auth for writes).
-Clients never manage core subprocesses or credentials (D62/S3).
+Phase 1 keeps internal Rust seam + fake in-process fixtures; external process protocol is
+a Phase 2a-1 deliverable gated by the normative spec in DESIGN §6 and passing four-face
+fake external plugin/negative fixtures. External plugins use JSON-RPC 2.0 over stdio,
+newline-delimited UTF-8, stdout protocol-only, stderr logs, batch rejected, reverse
+requests forbidden (notifications allowed), initialize/initialized/shutdown/exit with
+supported protocol versions/capability card negotiation, four-face methods
+(`adapter/*`, `env/*`, `dep/*`, `exec/*`), `$/event` notifications with requestId mapped
+to authoritative events/global seq, `$/cancelRequest` (cancelled request still responds
+once; races/late cancel rules; kills child tree), fixed application error codes +
+`error.data` diagnostic/pluginCode mapping, message size default 16 MiB/timeouts/
+backpressure/crash/EOF handling. Plugins configured only via `[plugins.<id>]` (explicit
+command array no shell/PATH/download, clean env, explicit pass_env/secrets); lock/
+provenance logical identity + local executable digest verification; trust equal to
+project code (no host sandbox); plugin metadata untrusted and core recomputes digests/
+owns authoritative events/diagnostics/exit. The CLI machine surface has four versioned
+contracts (config `schema`, lock `schemaVersion`, machine interface query/event/diagnostic
+`schemaVersion`, provenance/artifact `schemaVersion`), fixed schema files, unified
+selectors/commands/flags (incl. `init`, `doctor`, `dependents`, `clean`, `env install`,
+leaf `fs`, `--verbose`), query single JSON even on failure, execution NDJSON always ending
+`runFinished`, diagnostics object/registry with `help`, and 0-3 exit/status matrix
+(DESIGN §7). DAP/LSP/BSP/BEP/MCP inform patterns only; MCP adapter comes after Phase 2a-2
+contract stability, TUI next, IDE thin adapter, Web deferred.
 
-## 7. Security and Trust Boundaries
+## 7. Security and Trust Boundaries (D64)
 
-- No implicit code execution during resolution/installation in `--frozen` mode; tasks and
-  adapters are code-execution boundaries and are shown by `plan`/`--dry-run`.
-- Embedded JS scripts run in a self-spawned same-binary isolated runner subprocess with
-  resource/time/instruction/memory limits and process-tree cancellation; their host API is
-  workspace-confined fs/task context only (no arbitrary shell/child-process binding in
-  v1); host scripts are not claimed as an OS-level sandbox, while Phase 2 Docker/Podman
-  ExecutionProvider can supply isolation. Script engine/version/license/SBOM updates are
-  part of PolyOrch release security maintenance (D62/S1).
-- External scripts/providers operate inside resolved environments; host env and secrets
-  are opt-in allowlists (`pass_env`/`secrets`), values are redacted everywhere, copies
-  and links stay inside the workspace with safe symlink/hardlink/overwrite rules.
-- PATH/environment injection is explicit and logged; no silent fallback to ambient tools;
-  cross-target graph edges are explicit typed refs, not inferred from manifests (D62/S6).
-- Tool provider executables (`pixi`, `uv`, `cmake`, `cargo`, `docker`, `podman`) are
-  discovered/pinned or reported missing; they are not bundled into the PolyOrch binary.
-  Platform prerequisite checks (glibc/libstdc++/libc/kernel/distro/MSVC/macOS) run before
-  execution/import and do not claim security authenticity (D62/S4).
-- v1 release SHA-256 is integrity only and explicitly not publisher authentication; dev
-  override files/CLI/env are rejected under `--locked`/`--frozen`. Phase 2 enables GitHub
-  Immutable Releases + Artifact Attestations (OIDC/Sigstore SLSA Build L2; optional wrapper
-  verification/offline bundle instructions) and adds channels one at a time on real
-  demand after v1 Releases (Docker digest image, Homebrew own tap, Scoop/winget,
-  Pixi/conda-forge, apt/deb, cargo/npm/PyPI wrappers), each with documented maintainer/
-  credential ownership, least privilege, clean-tag automation and rollback. cosign/
-  minisign self-managed keys, SBOM, and offline mirrors are trigger-based later items
-  (D61/R3/R6).
+- No implicit code execution during resolution/installation under `--frozen`; tasks,
+  adapters, external plugins are code-execution boundaries shown by `plan`/`--dry-run`
+  (which only use read-only probes; configure is explicit).
+- Embedded JS scripts run in self-spawned same-binary QuickJS 2026-06-04 runner subprocess
+  with limits/time/instruction-tick/memory/stack/cancellation and workspace-only module
+  loader; host API is workspace read + declared-output writes + read-only task context;
+  no shell/child-process/network bindings, no std/os modules, no bytecode; deterministic
+  default clock/random/TZ; runner is resource/fault isolation, not an OS sandbox; secrets
+  via explicit allowlist with honest best-effort streaming textual literal redaction
+  (encoded/binary/task-written artifacts not guaranteed); rotate on suspected leak.
+- Filesystem ops (copy/link/host fs primitives/archive extraction) use fd-relative
+  confinement (openat2/dirfd fallback), reject special/multi-link files, symlink/glob/
+  metadata rules, atomic replace only file/symlink/empty dir, non-empty dir fails; tool
+  store/wrapper extract allowlist regular files/dirs only into private 0700 temp then
+  atomic move, cache 0700, verify digests before use; workspace single-writer lock
+  protects concurrent mutating invocations; per-run state private 0600 logs.
+- PATH/environment injection explicit and logged; no silent fallback; provider selection
+  explicit (no system substitution locked/frozen); cross-target edges explicit typed refs
+  with fixed verb/artifact grammar; provider contributions conflict-diagnosed; artifact
+  handoff explicit binding (no interpolation).
+- External plugins: explicit `[plugins.<id>]` command/clean env/pass_env/secrets allowlist;
+  no implicit PATH/download; lock/provenance logical id + local executable digest
+  verification; trust equal to project scripts (full user privileges, network/files not
+  restricted in v1); core revalidates metadata/recomputes digests/owns authoritative
+  events, diagnostics, exit; protocol error data maps to registry codes with pluginCode
+  preserved; four-face fixtures gate exposure.
+- Tool provider executables (`pixi`, `uv`, `cmake`, `cargo`, `docker`, `podman`) never
+  bundled; host-first discovery recorded; managed store narrow Phase 2a-2 (pixi/optional
+  uv, explicit, pinned catalog, frozen verify-only); plugin binaries excluded from managed
+  store. Platform prerequisite checks (glibc tuple, GLIBCXX/CXXABI families, static/musl,
+  kernel/distro, ELF e_machine/class) before execution/import are diagnostics, not
+  authenticity.
+- v1 release SHA-256 integrity-only not publisher authentication; QuickJS vendored MIT
+  license/notices in releases, pinned snapshot, update/CVE/fuzz/ASan policy owned; old-
+  glibc smoke unconditional pinned image; dev override files/CLI/env rejected under
+  locked/frozen and release guard checks exact git porcelain-v2 cleanliness/tracked
+  config-lock-scripts/lock match; dirty/unverified cannot release; local provenance not
+  signed. Phase 2a-2 enables GitHub Immutable Releases + Artifact Attestations (OIDC/
+  Sigstore SLSA Build L2, offline verify, wrapper optional verify/print), cosign/minisign
+  only non-GitHub/offline need; channels one at a time on demand with documented owner/
+  credentials/rollback; SBOM/mirrors Phase 3 trigger.
 
 ## 8. Related Documents
 

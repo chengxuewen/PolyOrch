@@ -13,15 +13,15 @@ PolyOrch 面向多语言 monorepo：多种语言、多套构建系统、一张�
 
 ## 状态
 
-**目标架构已确定（D56-D62）；下一代实现尚未开始。** 替代方案是静态 TOML（`polyorch.toml`）驱动的
+**目标架构已确定（D56-D64）；下一代实现尚未开始。** 替代方案是静态 TOML（`polyorch.toml`）驱动的
 Rust workspace CLI（`polyorch`），在同一仓库的长期分支（工作名 `next`）上直接替换，不做兼容层。
 当前分支源码树仍包含旧的 CMake 辅助面，按 D61/R1 处于**仅维护**状态，直到 v0.1.0 切换/归档；
 旧线实现细节保留在 git 历史与决策记录中。
 
 | | |
 |---|---|
-| 目标技术栈（v0.1.0） | Rust CLI + 静态 TOML schema；Linux x64 + Pixi；内置 Cargo/CMake/process 适配器；内置 `copy`/`link` 原子任务与内嵌 QuickJS JS 脚本 runner；四个正交扩展面；lock/frozen/provenance/诊断 |
-| 决策记录 | `.agents/memorys/decisions.md` 的 D56-D62；架构基线 `docs/architecture.md`；详细契约 `docs/plans/next-gen-orchestrator/DESIGN.md` |
+| 目标技术栈（v0.1.0） | Rust CLI + 闭合静态 TOML schema；Linux x64 + Pixi；内置 CMake/Cargo/process 适配器与能力卡；内嵌官方 Bellard QuickJS `2026-06-04` 与最小 JS 宿主 API；可移植 per-platform lock + 本机状态/provenance；fd 相对限制文件安全层；四个正交扩展面 + Phase 2a-1 四面插件协议；核心自算 provenance/产物/诊断；阶段门 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
+| 决策记录 | `.agents/memorys/decisions.md` 的 D56-D64；架构基线 `docs/architecture.md`；详细契约 `docs/plans/next-gen-orchestrator/DESIGN.md` |
 | 文档入口 | 从 [`docs/README.md`](./docs/README.md) 开始（英文为主，`README_zh.md` 为中文镜像） |
 | 日常治理入口 | `./polyorch.sh`（`version`、`init`、`agents sync|check|status`、`mcp status|pins|setup|sync|index`、`check [--strict]`、`ci`、`gate`；其余任务在 `POLYORCH_TOOLCHAIN=auto|pixi|native` 下转发到 `.agents/pixi.toml`） |
 | 门禁 | `bash scripts/check.sh --strict`（单一 census：`bash scripts/check.sh --list`）；当前旧线产品套件基线仍按环境条件记录在 `.agents/memorys/status.md` |
@@ -31,9 +31,11 @@ Rust workspace CLI（`polyorch`），在同一仓库的长期分支（工作名 
 - **原生工具负责构建，PolyOrch 负责编排。** `polyorch.toml` 只含静态连接/编排事实；跨 target 边用显式
   typed `needs`（`target:`、`task:`、`artifact:`），v1 不从原生 manifest 自动推断跨 target 边，也不引入
   TOML 条件/插值语言。
-- **单一内嵌 QuickJS JS 脚本栈。** 固定版本 vendored QuickJS 静态链接进 `polyorch` 二进制，JS/ES
-  模块任务（`runtime = "js"`）在同二进制隔离 runner 子进程中执行，带资源限制/日志/取消；不依赖外部
-  Python/Node/Lua 编排运行时；拒绝 Boa；Starlark 仅保留为配置宏 backlog。
+- **单一内嵌 QuickJS JS 脚本栈。** 固定官方 Bellard QuickJS `2026-06-04` 快照静态链接进
+  `polyorch`，JS/ES 模块任务在隔离 runner 中运行，带默认时限/内存/栈/中断配额/日志缓冲、确定性
+  profile、仅工作区相对模块、只读任务上下文与声明输出区写入；禁用字节码/std/os；自管更新/CVE/
+  模糊与内存检查/许可声明。不依赖外部 Python/Node/Lua 运行时；runner 是资源/故障隔离，不是
+  OS 安全沙箱；拒绝 Boa；Starlark 仅 backlog。
 - **内置原子操作单一注册表。** `copy` 与文件系统 `link`（symlink/hardlink、工作区受限）只有一份 Rust
   实现，统一暴露为 TOML 任务、leaf CLI（`polyorch fs copy`/`fs link`）和生成的 JS 宿主绑定
   （`polyorch.fs.*` + `.d.ts`）。打包格式/编译链接仍归原生工具或图任务。
@@ -44,10 +46,14 @@ Rust workspace CLI（`polyorch`），在同一仓库的长期分支（工作名 
   （libc/glibc/libstdc++/kernel/distro/macOS/MSVC）；执行/导入前按 PEP 600 glibc `(major,minor)`、
   `GLIBCXX_*` 符号版本、static/musl 规则校验并报稳定 PLATFORM 诊断；v1 仅验证 `linux-x64`；不打包
   glibc、不虚报未验证架构。
-- **明确的 v1 边界。** 任务缓存、CAS、Bundle 导出/导入、CacheBackend/BundleStore、TUI/Web/IDE 不进入
-  v1，属于需实测触发/新裁决的 Phase 2/3 候选。`polyorch.lock` 只记录 resolution/plan（不含产物内容
-  摘要）；`--locked` 不改 lock 但可物化锁定环境；`--frozen` 再加无网络/无下载/无安装/无写入且仅
-  hermetic。
+- **诚实保证与可移植性。** `polyorch.lock` 只含可移植 per-platform resolution（host 路径/摘要进本机
+  状态/provenance）；`--locked` 不改 lock 但可物化锁定环境；`--frozen` 再加 PolyOrch 无网络/无下载/
+  无安装/无 lock 与环境写入且 provider 必须已锁定/验证（允许任务输出/日志/provenance；host 不宣称
+  OS hermetic；system 不暗中替换）；`plan`/`--dry-run` 仅只读探测（configure 显式）。
+- **闭合 schema、插件与分阶段交付。** 闭合静态 TOML v1（单 provider 绑定、`platform_sets`、受控选择
+  项、无自由 metadata）；统一选择器与四份版本化机器契约；`init`/`doctor`/`dependents`/`clean`；Phase 0
+  拆 0a 定稿→0b 冻结门，Phase 1 拆 1a 核心→1b 发布/可用性，Phase 2 拆 2a-1 协议/夹具→2a-2 provider/
+  托管库/并行/证明/SARIF+JUnit 导出；缓存/CAS/Bundle/TUI/Web/IDE 仍不在 v1。
 
 ## 仓库结构
 

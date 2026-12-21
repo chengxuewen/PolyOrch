@@ -81,3 +81,4 @@
 | D61 | remaining next-generation open-item adjudications executed (2026-12-18, user-adjudicated one by one) | [active](../decisions.md) |
 | D62 | next-generation second-round adjudications (2026-12-21, user-adjudicated one by one) | [active](../decisions.md) |
 | D63 | project documentation revised to the D56-D62 architecture baseline (2026-12-21) | [active](../decisions.md) |
+| D64 | third-round expert-panel review and 13 adjudications (2026-12-21, user-adjudicated one by one) | [active](../decisions.md) |

@@ -475,3 +475,102 @@ No source code, tests, build manifests, or dependency files changed; this is a
 documentation/constraints/status alignment only. Evidence: `bash scripts/check.sh --strict`
 (ok=25, skip=0, optional_skip=1 `legacy-gate` due to missing ninja/cxx/cargo on host,
 fail=0) and `python3 scripts/agents/agents-cli.py check` after sync.
+
+
+## D64: third-round expert-panel review and 13 adjudications (2026-12-21, user-adjudicated one by one)
+
+A five-role parallel expert panel (contract correctness, runtime/scheduler/Linux
+compatibility, extension faces/supply chain, community practice/long-term, security/DX/
+feasibility) reviewed the D56-D62 baseline across 48 dimensions with live web research on
+2026-12-21 (search-returned page excerpts; role 4 read quickjs-ng SECURITY.md full file;
+role 3 checked Bellard license page) and merged findings into 13 adjudications, all ruled A:
+
+1. **Lockfile portability/identity (A):** committed lock is portable per-platform
+   resolution only (schemaVersion, informational generatedBy excluded from identity,
+   explicit input digests, per-platform target graph/adapter contract/provider lock/
+   logical tool/env snapshot incl. concrete QuickJS version+snapshot/artifact plan); host
+   paths/executable digests in local state/provenance; manifest inputs/comparison fields
+   explicit; host A lock validates on host B; patch upgrades no churn.
+2. **Frozen/hermetic/probe purity (A):** three honest tiers (locked resolution / PolyOrch
+   no network-download-install-lock/env writes / sandboxed hermetic later); plan/dry-run
+   read-only probes only, configure explicit; native offline flag mappings (Cargo/Pixi/
+   CMake; never Pixi --frozen as freshness substitute); --frozen allows task outputs/logs/
+   provenance; system only if explicitly locked, never silent substitution; host never
+   claims hermetic.
+3. **Artifact handoff/provider composition (A):** one canonical artifact ref grammar
+   `artifact:<target>/<artifact-id>` and fixed verb set/default build; producer locator +
+   explicit consumer binding; typed provider contribution protocol (env deltas/toolchain
+   file/prefix/lock identity) with conflict diagnostics; built-in copy/link host-side,
+   containers see mounted workspace.
+4. **Config schema v1 completion (A):** closed schema: no free-form metadata (typed
+   non-build fields only); single provider per binding, multiple named bindings; named
+   `[platform_sets.<id>]` (no matrix/template/conditions); add requires_host/timeout/
+   exclusive/limits/group/native/process fields + adapter-validated native selectors;
+   all examples validate.
+5. **v1 adapter/provider contracts (A):** normative capability cards/trait semantics
+   (readonly vs configure probe, cancel/events/limits/secrets, contributions, bounded
+   jobs/output declarations); CMake out-of-tree enforcement/source-tree binaryDir reject/
+   File API lifecycle/native selectors/artifact locators/pack staging; Cargo package/
+   profile/features native selectors/`--locked`/`--offline` mapping/stable JSON messages/
+   test outcome; process manifest reuses task schema; Pixi typed manifest/lockfile/
+   environment binding/mode mapping.
+6. **QuickJS source/pin/security/notices (A):** pin official Bellard QuickJS 2026-06-04
+   snapshot (digest/LICENSE/patches); disable bytecode and std/os; own update/CVE/fuzz+
+   ASan/UBSan policy; third-party notices shipped/checked; runner is resource/fault
+   isolation not security sandbox; quickjs-ng only explicit future re-vendor ruling.
+7. **JS host API/runtime contract (A):** minimal complete `polyorch.fs` (copy/link shared
+   registry + readFile/writeFile only declared outputs/mkdir/readDir/stat/remove/rename)
+   on core fd-relative layer; read-only task context; logs/error mapping; workspace-only
+   relative ES modules; deterministic UTC/locale/clock/PRNG; default limits 60 s/256 MiB/
+   1 MiB stack/interrupt ticks/16 MiB buffer overridable via timeout/limits; generated
+   `.d.ts`; sync host API; no shell/network/std/os/bytecode.
+8. **Filesystem safety/archives (A):** fd-relative confinement (openat2 RESOLVE_BENEATH/
+   NO_SYMLINKS/NO_MAGICLINKS + dirfd fallback), reject special/multi-link files, symlink/
+   glob/metadata rules, no directory merge, atomic replace only file/symlink/empty dir
+   (non-empty fails), secure allowlist archive extraction (regular files/dirs only) into
+   private 0700 temp + atomic move, cache perms/reverify/stale-lock rules.
+9. **Scheduler/execution lifecycle (A):** deterministic plan + per-task event order only
+   (parallel cross-task order not fixed); persistent token pool + GNU Make FIFO jobserver
+   + bounded-adapter capability else exclusive (no floor snapshot); output/resource
+   conflict serialization/unknown outputs exclusive/exclusive adapters+tasks; timeout/
+   cancel TERM grace/KILL + process group/subreaper/optional cgroup; fixed 0-3 exit/status
+   matrix incl partial SKIP/platform boundaries; workspace single-writer lock fail exit2;
+   private run dirs 0700/logs 0600; bounded stdout backpressure coalesces only taskLog,
+   lifecycle/diagnostic never dropped.
+10. **Provenance/artifacts/secrets/release guard (A):** dedicated provenance/artifact
+    schema+version core-written private run dir; canonical tree SHA-256 (sorted paths/
+    type/exec bit/content/symlink target, no timestamps/owner; reject special/multi-link);
+    core recomputes adapter/plugin metadata; secrets precedence + missing pass_env fails +
+    best-effort streaming literal redaction with documented encoded/binary/artifact limits;
+    release guard exact git porcelain-v2 clean start/end + tracked config/lock/scripts +
+    no dev overrides + lock match; no git dev/unverified; local provenance unsigned.
+11. **CLI/machine/schema/diagnostics (A):** four contracts/version fields and seven schema
+    files; unified selector grammar + complete commands/flags incl clean/env install/fs/
+    init/doctor/dependents/verbose; query single JSON always incl failure; execution NDJSON
+    always ending runFinished incl pre-run failure; fixed event payload/status enums;
+    diagnostic object/registry aligned with help/remediation; strict config unknown keys
+    vs additive machine tolerance/unknown-ignore matrix; schema --json export all.
+12. **External plugins/JSON-RPC protocol (A):** `[plugins.<id>]` kind/command array/clean
+    env/pass_env/secrets allowlist, no shell/PATH/download; lock/provenance logical identity
+    + local executable digest verification; trust equal project code (no host sandbox);
+    core revalidates metadata/recomputes digests/owns authoritative events/diagnostics/
+    exit; normative four-face methods (adapter/env/dep/exec), $/event notifications with
+    requestId, $/cancelRequest still-responds/race rules, initialize/initialized/shutdown/
+    exit version/capability negotiation, fixed app error-code table + error.data mapping,
+    16 MiB line/timeout/backpressure/crash/EOF limits, no batch/reverse requests; four-face
+    fake external plugins + negative fixtures required before freeze/exposure.
+13. **Phase sequencing/scope/measurement/governance (A):** Phase 0 split 0a decisions/basis
+    -> 0b schema/protocol freeze gate; Phase 1 split 1a core vertical slice -> 1b release/
+    adoption (init/doctor/log controls/dependents query/cache-key descriptor/fresh-CI
+    pinned setup-pixi docs/unconditional old-glibc pinned-image smoke/benchmark baseline
+    protocol/docs cleanup); Phase 2 split 2a-1 protocol/fixtures -> 2a-2 providers/store/
+    parallel/attestations/SARIF+JUnit exporters + conda, MCP after contract stability then
+    TUI then IDE, Web deferred; Phase 3 opt-in exported metrics formulas (no silent
+    telemetry) + thresholds/implementation new ruling; CONTRIBUTING/SECURITY/DCO/license
+    transition/credential backup.
+
+Write-back: updated PLAN/DESIGN/ARCHITECTURE/WHITEPAPER next-gen docs, root
+`docs/architecture.md`, `docs/derived/*`, `docs/modules/*`, `docs/tutorials.md`, root
+README/README_zh/AGENTS, constraints template + rules, status, naming/competitive notes,
+and generated layers. Evidence: governance gates after write-back (`bash scripts/check.sh
+--strict`) and agents-cli check.

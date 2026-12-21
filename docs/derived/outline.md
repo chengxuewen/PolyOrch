@@ -1,88 +1,97 @@
 # Project Outline
 
-> **Authoritative for goals, non-goals, and the product roadmap summary.** Based on the
-> next-generation architecture decisions D56-D62; the tracked implementation plan is
-> [`../plans/next-gen-orchestrator/PLAN.md`](../plans/next-gen-orchestrator/PLAN.md).
+> **Authoritative for goals, non-goals, and roadmap summary.** Based on D56-D64; tracked
+> implementation plan is [`../plans/next-gen-orchestrator/PLAN.md`](../plans/next-gen-orchestrator/PLAN.md).
 > Implementation has not started; roadmaps are not claims of shipped behavior. The frozen
 > v1.0 record's goals/milestones are historical.
 
 ## Goals
 
-1. **One scalable orchestration entry for polyglot monorepos.** A Rust CLI (`polyorch`)
-   and static TOML (`polyorch.toml`) connect heterogeneous native projects without
-   replacing their build systems or package managers.
+1. **One scalable orchestration entry for polyglot monorepos.** Rust CLI (`polyorch`) and
+   static TOML (`polyorch.toml`) connect native projects without replacing their build
+   systems/package managers.
 2. **Native tools stay authoritative.** CMake, Cargo, dotnet, Gradle, Flutter, Colcon,
-   package managers, and container engines retain compilation, linking, packaging,
-   dependency resolution, and internal build graph ownership; PolyOrch orchestrates
-   connection, order, environment, validation, and provenance.
-3. **Explicit, auditable, reproducible orchestration.** Canonical platform IDs, explicit
-   bindings and typed cross-target `needs`, lock/frozen modes, RFC 8785 JCS canonical
-   digests, immutable diagnostics, structured events, and release integrity are built in.
-4. **Orthogonal extension faces.** BuildAdapter, Toolchain/EnvironmentProvider,
-   DependencyProvider, and ExecutionProvider compose independently; first-party traits in
-   v1 and third-party JSON-RPC 2.0/stdio in Phase 2.
-5. **Self-contained, single-stack scripting.** Embedded QuickJS runs JS script tasks in an
-   isolated same-binary runner; built-in atomic operations (`copy`, `link`) have one Rust
-   implementation exposed to TOML tasks, leaf CLI commands, and generated JS host bindings.
-6. **Explicit environment and Linux compatibility.** Host-first tool discovery with a
-   narrow explicit managed store; structured platform prerequisites and pre-run checks
-   for glibc/libstdc++/libc/kernel/distro/OS requirements.
+   package managers, container engines retain compilation/linking/packaging/dependency
+   resolution/internal graphs; PolyOrch owns connection, ordering, environment, validation,
+   provenance.
+3. **Explicit, auditable, reproducible orchestration.** Canonical platform IDs +
+   `requires_host` + structured prerequisites, explicit typed `needs` and artifact locator
+   handoff, portable per-platform lock, locked/frozen honest tiers, core-computed canonical
+   tree digests, immutable diagnostics, versioned machine contracts, release integrity.
+4. **Orthogonal extension faces with explicit external protocol.** BuildAdapter,
+   Toolchain/EnvironmentProvider, DependencyProvider, ExecutionProvider; v1 first-party
+   Rust capabilities/cards; Phase 2a-1 normative four-face JSON-RPC/stdio + fake fixtures;
+   explicit `[plugins.<id>]` config/pinning/trust.
+5. **Self-contained single-stack scripting.** Embedded official Bellard QuickJS
+   `2026-06-04` snapshot in an isolated runner with limits/determinism; built-in `copy`/
+   `link` + minimal host fs primitives share one Rust fd-relative implementation exposed
+   to TOML/leaf CLI/JS host + generated `.d.ts`.
+6. **Explicit environment and Linux compatibility.** Host-first tools with narrow Phase
+   2a-2 managed store (`pixi`/optional `uv`); Pixi typed binding fields/mode mapping;
+   structured platform prerequisites and Linux binary compatibility checks (glibc tuple,
+   GLIBCXX/CXXABI families, static/musl, kernel/distro, ELF class/machine).
 7. **Evidence-gated evolution.** Caching, affected analysis, remote execution, CAS/Bundle,
-   TUI/Web, extra languages/platforms, and additional config languages start only with
-   real fixtures, CI runners, or measured triggers and a new ruling (D61/R6, D62/S2-S5).
+   TUI/Web, extra languages/platforms, other config languages start only with real
+   fixtures/CI runners/measured triggers + new ruling; Phase 3 measurement formulas use
+   opt-in exported events/provenance (no silent telemetry) and fixed benchmark protocol.
 
 ## Non-Goals
 
-- Replacing native build systems, package managers, linkers, or container engines.
-- Reimplementing native build graphs, compiler flags, dependency resolution, or package
-  formats in PolyOrch core.
-- A compatibility shim over the old CMake helper surface or Xmake/Lua addon form (D16,
-  D56-D61); the old line stays maintenance-only until v0.1.0 cutover/archival.
+- Replacing native build systems, package managers, linkers, container engines.
+- Reimplementing native build graphs, compiler flags, dependency resolution, package formats.
+- Compatibility shim over old CMake helper surface or Xmake/Lua addon form; old line stays
+  maintenance-only until v0.1.0 cutover/archival.
 - Bundling external Python/Node/Lua orchestration runtimes, compilers, container engines,
-  or managed toolchains in v1; Boa is rejected; Starlark remains backlog-only.
+  managed toolchains/plugins; Boa rejected; Starlark backlog-only.
 - Inferring cross-target graph edges from native manifests or adding TOML condition/
-  interpolation languages in v1.
-- v1 task-result caching, CAS/Bundle export/import, TUI/Web/IDE clients, or signing/
-  distribution channels (Phase 2/3 boundaries).
+  interpolation languages, free-form metadata, provider fallback lists.
+- v1 task-result caching, CAS/Bundle export/import, TUI/Web/IDE clients, signing channels
+  (Phase 2/3 boundaries); `hermetic` claims on unsandboxed host execution; plugin
+  sandboxing or OS-level host network isolation in v1.
 
 ## Architecture Summary
 
 | Layer / module | Responsibility |
 |---|---|
-| CLI and machine interface | `polyorch` commands, single-JSON queries, NDJSON execution events, diagnostics/exit codes, leaf `fs` operations; clients are thin (MCP before IDE, TUI Phase 2, Web deferred) |
-| Core model / graph / planner | Static TOML schema, explicit bindings/typed `needs`, target/artifact graph, platform matrix, deterministic planner/scheduler |
-| Built-in operations | Single Rust registry for `fs.copy`/`fs.link`, exposed as TOML tasks, leaf CLI, generated JS host bindings; no archive/package implementation |
-| Embedded script runtime | Vendored static QuickJS, JS/ES module tasks (`runtime = "js"`), same-binary isolated runner, limits, workspace-confined host fs/task context |
-| Providers and adapters | BuildAdapter (v1 CMake/Cargo/process; later by fixture order), EnvironmentProvider (Pixi v1 + explicit system; Phase 2 narrow `pixi`/`uv` store), DependencyProvider (Phase 2 vcpkg/Conan), ExecutionProvider (host v1; Phase 2 Docker/Podman) |
-| Lock / platform / provenance | Lock resolution/plan only (no output digests), locked/frozen modes, structured platform prerequisites, Linux compatibility checks, provenance with script/engine/env/input/output metadata |
-| Governance contract | Versioned JSON schemas, immutable diagnostic-code registry `POLYORCH_<AREA>_<SLUG>`, additive same-major schema evolution, release trust/channel boundaries |
+| CLI and machine interface | Unified selectors, complete commands (graph/list/describe/plan/doctor/env show/artifacts/explain/dependents/schema, build/test/pack/run/clean/env install/init/fs), four versioned contracts/schema files, single-JSON query even on failure, NDJSON events ending runFinished, diagnostics+help, 0–3 exit/status matrix |
+| Core model / graph / planner | Closed schema v1, single-provider bindings/platform_sets/plugins table, explicit typed needs/canonical artifact refs, explicit locator handoff, deterministic planner/scheduler |
+| Built-in operations / filesystem | Single Rust registry `fs.copy`/`fs.link` + host fs primitives on fd-relative layer (openat2/dirfd fallback), reject special/multi-link, defined glob/symlink/atomic rules, secure archive extraction, workspace write lock, private run dirs |
+| Embedded script runtime | Official QuickJS 2026-06-04 pinned/vendored/static; bytecode/std/os disabled; resource limits (60 s/256 MiB/1 MiB/16 MiB); deterministic clock/random/TZ; workspace-only modules; read-only context/declared-output writes; `.d.ts`; fuzz/ASan/update/notices policy |
+| Providers and adapters | BuildAdapter CMake/Cargo/process with capability cards/readonly-configure probe/native selectors; EnvProvider Pixi typed fields + explicit system; DepProvider Phase 2a-2 vcpkg/Conan via contribution protocol; ExecProvider host v1/Docker-Podman Phase 2a-2; built-in copy/link host-side |
+| Lock / platform / provenance | Portable per-platform resolution lock (JCS, logical tool identity, concrete QuickJS, host observations local-state/provenance), locked/frozen honest tiers/readonly probes, structured prerequisites/Linux checks, core-computed canonical tree SHA-256 provenance/artifacts, streaming literal redaction, exact release guard |
+| External plugins | `[plugins.<id>]` explicit command/clean env/secrets, lock/local digest pinning, trust=project code/core revalidates metadata; four-face JSON-RPC 2.0/stdio spec + four-face fake fixtures/negative tests before exposure |
+| Governance contract | Four versioned contracts/schema files + diagnostics registry/help/CI gate; strict config vs additive machine tolerance; docs single-source cleanup, CONTRIBUTING/SECURITY/DCO/license transition/credential backup |
 
 ## Roadmap Summary (Tracked in PLAN)
 
 | Phase | Scope | Status |
 |---|---|---|
-| Phase 0 | Branch topology (`next`, old line maintenance-only), dual license, Rust workspace skeleton with vendored QuickJS build lane, draft schemas/diagnostic registry, CLI contract tests, benchmark harness skeleton, cutover/migration policy | Not started |
-| Phase 1 / v0.1.0 | Linux x64 + Pixi; Cargo/CMake/process adapters; `copy`/`link` operations and QuickJS JS scripts; explicit typed graph; lock/locked/frozen; task security; diagnostics/schema versions; sequential scheduler; host PATH discovery; release archive/checksum/wrapper; Linux baseline metadata; provenance | Not started |
-| Phase 2a | External JSON-RPC 2.0/stdio protocol freeze+fixtures; vcpkg/Conan; Docker/Podman; narrow managed store (`pixi`/optional `uv`); `--jobs N` parallel scheduler; attestations + first demanded channel | Not started |
-| Phase 2b | Adapters in real-fixture order: Python PEP 517/uv → Node/pnpm → dotnet/NuGet → Gradle/Android → Flutter/Dart → SwiftPM/xcodebuild → Colcon/ROS 2; LuaRocks only real rockspec; Xrepo only real demand | Not started |
-| Phase 2c | Linux arm64 → macOS → Windows x64 with CI runner evidence; structured prerequisite probe/ELF validation; MCP first, TUI thin client after contract stability, Web deferred | Not started |
-| Phase 3 | Measured-trigger candidates only: task cache, affected analysis, remote execution/cache, WASM plugins, offline mirrors/SBOM, Bundle/CAS + future CacheBackend/BundleStore, Starlark/Pkl/CUE, selective Bazel/Buck2 evaluation; benchmark 100/1k/10k targets before SLOs | Not started |
+| Phase 0a | Branch topology/dual license/Rust skeleton + vendored QuickJS 2026-06-04; resolve D64 field/spelling/default/registry/table decisions; v1-valid fixture/examples/schema drafts; docs contradiction cleanup; benchmark protocol/CI skeleton | Not started |
+| Phase 0b | Freeze gate: schemas/registry/CLI/event/query/provenance/protocol skeleton after lint/golden/example validation/four-face fixture skeletons | Not started |
+| Phase 1a | Core vertical slice: config/graph/needs/artifact handoff/platform sets; CMake/Cargo/process + capability cards; Pixi/system; portable lock/locked/frozen/probe purity; copy/link + JS host API/QuickJS/limits/determinism/d.ts; CLI/query/events/diagnostics/exit incl init/doctor/dependents/verbose/leaf fs; provenance/digests/redaction/release guard; scheduler timeout/cancel/workspace lock/run dirs/backpressure; cache-key descriptor; tests/fixture | Not started |
+| Phase 1b | Release pipeline/wrapper/checksums/notices; unconditional old-glibc pinned-image smoke; benchmark baseline 100/1k/10k protocol; v1-valid tutorials; fresh-CI pinned setup-pixi docs; migration guide/cutover; docs/governance cleanup; v0.1.0 | Not started |
+| Phase 2a-1 | Normative four-face JSON-RPC/stdio spec + fake external plugin fixtures/negative tests; plugin config/pinning/trust; close protocol open item | Not started |
+| Phase 2a-2 | vcpkg/Conan; Docker/Podman; narrow managed store pixi/optional uv; parallel `--jobs` jobserver/bounded adapter/exclusive/resource locks; Immutable Releases + Artifact Attestations + first demanded channel; conda provider; optional Xrepo; additive SARIF/JUnit exporters; MCP server adapter after contract stability | Not started |
+| Phase 2b | Adapters by real fixture order Python(PEP 517/uv) -> Node/pnpm -> dotnet/NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2; LuaRocks real rockspec; Xrepo real demand; TUI thin prototype after contract stability | Not started |
+| Phase 2c | Linux arm64 -> macOS -> Windows x64 with named CI runner ownership/evidence; structured prerequisite probe/ELF validation; IDE thin CLI/JSON adapter; Web deferred | Not started |
+| Phase 3 | Opt-in exported metrics meeting documented trigger formulas + new ruling: task cache, affected analysis, remote execution/cache, WASM plugins, offline mirrors/SBOM, Bundle/CAS + future CacheBackend/BundleStore, Starlark/Pkl/CUE, selective Bazel/Buck2 evaluation; benchmark baseline protocol fixed, thresholds after data | Not started |
 
 ## Doc Map
 
 | Doc | Primary content |
 |---|---|
-| [Whitepaper](../whitepaper.md) | Frozen v1.0 record (historical; not the working authority) |
+| [Whitepaper](../whitepaper.md) | Frozen v1.0 record (historical; not working authority) |
 | [Documentation Index](../README.md) | Navigation and reading paths |
 | [Architecture Design](../architecture.md) | Target architecture baseline, invariants, diagrams, platform/Linux compatibility, phases |
 | [Module Reference](../modules/00-overview.md) | Core crate/module structure and contracts |
-| [Adapters and Providers](./adapters.md) | Four extension faces, v1/Phase 2 adapter and provider scope |
-| [Environment, Platforms, Dependencies](./environment.md) | QuickJS script stack, Pixi/host-first tools, platform prerequisites/Linux compatibility |
-| [CLI and Configuration](./cli.md) | Target command surface, `polyorch.toml` schema/rules/tasks, locked/frozen modes |
+| [Adapters and Providers](./adapters.md) | Four extension faces, plugin protocol summary, v1/Phase 2 scope |
+| [Environment, Platforms, Dependencies](./environment.md) | QuickJS runtime, Pixi/host-first tools, platform prerequisites/Linux compatibility |
+| [CLI and Configuration](./cli.md) | Target command surface, closed `polyorch.toml` schema/rules/tasks, locked/frozen |
 | [Naming](./naming.md) | Brand naming history, PBOS, rejected candidates |
 | [Competitive Analysis](./competitive-analysis.md) | Positioning and comparison summary (sourced, conservative) |
-| [Next-Generation Design](../plans/next-gen-orchestrator/DESIGN.md) | Detailed contracts, schemas, protocol, tests, release design, C2 evidence |
-| [Next-Generation Plan](../plans/next-gen-orchestrator/PLAN.md) | Tracked phases, acceptance, risks, open items |
+| [Next-Generation Design](../plans/next-gen-orchestrator/DESIGN.md) | Detailed contracts, schemas, protocol, CLI, tests, release, C2 evidence |
+| [Next-Generation Plan](../plans/next-gen-orchestrator/PLAN.md) | Tracked phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3, acceptance, open items |
+| [Next-Generation Whitepaper](../plans/next-gen-orchestrator/WHITEPAPER.md) | History, rationale, D56-D64 adjudication records |
 
 ## Related Docs
 

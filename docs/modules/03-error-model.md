@@ -1,60 +1,71 @@
 # Error Model
 
 > Part of the [module reference](./00-overview.md). Target error/diagnostic policy for the
-> next-generation implementation (D56-D62), not implemented yet.
+> next-generation implementation (D56-D64); not implemented yet.
 
-## Exit Codes
+## Exit and Status Matrix (D64 #9/#11)
 
-| Code | Meaning |
+| Exit | Meaning |
 |---|---|
-| `0` | Success |
-| `1` | Build/test/task execution failure (including failed gates; internal panic/crash maps here with an INTERNAL diagnostic) |
-| `2` | Usage / config / schema / lock / frozen / tool-missing / platform prerequisite validation failure (before task execution) |
-| `3` | Explicit capability SKIP / unsupported with no task executed (never silent green) |
+| `0` | Success; explicit SKIP after at least one executed task remains `0` with `runFinished.status = success_with_skips` and skip diagnostics |
+| `1` | Build/test/task failure, timeout (`status timed_out`), user cancel (`status cancelled`), internal panic mapped with INTERNAL diagnostic; `--keep-going` any failure still 1 |
+| `2` | Usage / config / schema / lock / frozen / tool-missing / invalid plugin / platform prerequisite validation failure (including unmet glibc/libstdc++/libc prerequisite); unknown platform id/name |
+| `3` | Only when requested target/valid canonical platform is unsupported by current PolyOrch capability and **no task executed** (never silent green) |
 
-`runFinished.exitCode` in NDJSON events matches the process exit code. Query commands
-return diagnostics in the single JSON envelope; execution NDJSON events carry
-`taskDiagnostic` and final `runFinished`.
+`runFinished.exitCode` in NDJSON matches process exit code. Failure/validation takes
+priority over skip. Query commands with `--json` always emit a single JSON envelope
+`{schemaVersion, command, data, diagnostics}` (failures `data: null` + diagnostics +
+matching exit). Execution commands with `--json` always emit NDJSON ending in
+`runFinished` (pre-run validation/config/lock failures emit no task events but a terminal
+`runFinished` with diagnostics/exitCode). Human mode diagnostics go to stderr.
 
-## Diagnostics Registry
+## Diagnostics Registry and Object
 
-- Diagnostic codes are immutable ASCII strings `POLYORCH_<AREA>_<SLUG>` with fixed AREA
-  set: CONFIG, LOCK, FROZEN, TOOL, PLATFORM, ADAPTER, PROVIDER, TASK, PROVENANCE, RELEASE,
-  USAGE, INTERNAL.
+- Codes are immutable ASCII strings `POLYORCH_<AREA>_<SLUG>` with fixed AREA set: CONFIG,
+  LOCK, FROZEN, TOOL, PLATFORM, ADAPTER, PROVIDER, TASK, PROVENANCE, RELEASE, USAGE,
+  INTERNAL.
 - Single registry `schemas/diagnostics.json` records `{code, severity, area, summary,
-  explanation, replacement?}`; docs and diagnostic objects are generated/validated from
-  it. CI gate requires every emitted/registered code consistency, a test/explanation for
-  every registered code, and forbids ad-hoc string codes.
-- Diagnostic object: `{code, severity: error|warning|note|help, message, target?, task?,
-  related?, detail?}`. Messages are human-editable; codes are the machine contract; codes
-  are never renamed/reused; deprecated codes stay registered with replacement metadata.
-- Secret values never appear in logs/events/diagnostics/provenance; secret names may
-  appear. Platform prerequisite failures report required vs found values and remediation
-  hints; package-manager package names are hints only, never parse/check keys.
+  explanation, help?, replacement?}`; schema file `schemas/diagnostics.schema.json` defines
+  the object/registry. Generated docs/objects and CI gate enforce every emitted code
+  registered, every registered code tested/explained, no ad-hoc string codes.
+- Emitted diagnostic object: `{code, severity: error|warning|note|help, message, help?,
+  target?, task?, related?, detail?}`. `message` and `help` are human-editable; `code` is
+  the machine contract; codes never renamed/reused; deprecated codes stay registered with
+  replacement metadata. Query/event/human output reuse the same object; plugin errors map
+  via fixed `error.data` with `pluginCode` preserved and registry-owned diagnostic code.
+- Secrets never appear in logs/events/diagnostics/provenance; secret names may appear.
+  Platform prerequisite failures report required vs found values and remediation hints;
+  package-manager names are hints only.
 
 ## Failure Policy
 
 | Failure | Policy |
 |---|---|
-| Optional capability absent (for example an unimplemented provider/verb) | Explicit SKIP (exit 3) or explicit failure only where required; never silent green |
-| Toolchain provenance suspicious / wrong tool | Fail hard with stable TOOL/PROVIDER diagnostic; no silent fallback to ambient tools |
-| Missing locked tool/environment under `--frozen` | Hard failure before task execution; no downloads/installs/writes |
-| Non-hermetic state under `--frozen` | Hard failure; explicit `system` fallback is allowed only in default/`--locked` and recorded `hermetic: false` |
-| Lock drift / manifest-input mismatch under `--locked` | Hard failure (exit 2); never rewrites lock |
-| Config unknown key/unknown ref/cycle/unsafe path | Validation failure before execution (CONFIG diagnostics) |
-| Workspace path escape / unsafe copy/link | Validation/operation failure; symlink/hardlink confinement enforced; permission/cross-device failures never silently degrade |
-| JS script nonzero exit / limit exceeded / cancellation | Task failure (exit 1) or cancellation path; process tree killed; captured logs/events |
-| Platform prerequisite mismatch | Hard failure before execution/import (PLATFORM diagnostic) for mandatory prerequisites |
-| Release from dirty tree/dev override | Refused; release artifacts require clean committed config/lock |
-| Secret missing in `secrets` allowlist | Hard failure; values redacted everywhere |
-| Internal panic/crash | Maps to exit 1 with INTERNAL diagnostic; task tree cleanup; no silent pass |
+| Optional capability absent (unimplemented provider/verb) | Explicit SKIP exit 3 only when no task executed, or explicit failure where required; never silent green |
+| Toolchain provenance suspicious / wrong tool | Fail hard stable TOOL/PROVIDER diagnostic; no silent ambient fallback |
+| Provider/tool substitution locked/frozen | Reject with stable diagnostic; `system` only if explicitly locked/config-selected; never silent fallback |
+| Missing locked tool/environment under `--frozen` | Hard failure exit 2 before task execution; no downloads/installs/environment/lock writes; allowed task outputs/logs/provenance |
+| Non-hermetic/system provider under `--frozen` | Hard failure; explicit system fallback allowed only default/`--locked`, recorded `locked: false`/non-hermetic |
+| Lock drift / manifest-input mismatch under `--locked` | Hard failure exit 2; never rewrites lock |
+| Config unknown key/unknown ref/cycle/unsafe path/free-form metadata | Validation failure exit 2 before execution (CONFIG diagnostics) |
+| Workspace path escape / unsafe copy/link/archive | Validation/operation failure; fd-relative confinement, special/multi-link rejection, permission/cross-device diagnostics, never silent degrade; leaf fs validation exit 2, runtime I/O exit 1 |
+| JS script nonzero/throw / limit exceeded / cancellation | Task failure exit 1 (or `status timed_out/cancelled`); process tree killed; capture logs/events; redaction |
+| Platform prerequisite mismatch | Hard failure exit 2 before execution/import (PLATFORM diagnostic); valid unsupported capability no task executed exit 3; unknown platform exit 2 |
+| Release from dirty tree/dev override/untracked/submodule/untracked lock mismatch | Refused; release guard exact git porcelain-v2 clean start/end, tracked config/lock/scripts, no dev override, matching lock |
+| Secret missing in `secrets` or missing `pass_env` variable | Hard failure; values redacted best-effort streaming literal in textual surfaces; encoded/binary/task artifacts not guaranteed (documented; rotate on suspected leak) |
+| Internal panic/crash | Exit 1 with INTERNAL diagnostic; task tree cleanup; no silent pass |
+| Plugin protocol violation/crash/timeout/cancel | Fixed application error/diagnostic; cancelled request still responds once; process tree cleanup; plugin cannot emit authoritative runFinished/exit code |
 
-Schema/contract evolution follows D61/R5: additive same-major changes only; breaking
-changes require major/schemaVersion bump and migration notes; `polyorch migrate` explicit,
-never silent edits.
+Schema/contract evolution follows D64 #11: four versioned contracts (config `schema`,
+lock `schemaVersion`, machine interface query/event/diagnostic `schemaVersion`,
+provenance/artifact `schemaVersion`); config strict unknown keys, additive optional fields
+only with raised PolyOrch requirement; machine readers ignore unknown fields/events/enum
+values; breaking changes bump version + migration notes/dual-emit; `polyorch migrate`
+explicit, never silent edits.
 
 ## Related Documents
 
 - [`./01-contract.md`](./01-contract.md)
 - [`./04-testing-strategy.md`](./04-testing-strategy.md)
+- [`../architecture.md`](../architecture.md) §7
 - [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §7

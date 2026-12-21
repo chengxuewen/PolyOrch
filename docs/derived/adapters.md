@@ -1,18 +1,19 @@
 # Adapters and Providers
 
 > **Authoritative for the adapter and provider product surface.** Describes the
-> next-generation extension model (D56-D62); implementation has not started. The frozen
-> v1.0 whitepaper's adapter table is historical record; the old CMake helper surface on
-> this branch is maintenance-only (D61/R1). Detailed contracts are in
-> [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §5.
+> next-generation extension model (D56-D64); implementation has not started. The frozen
+> v1.0 whitepaper's adapter table is historical; the old CMake helper surface on this
+> branch is maintenance-only (D61/R1). Detailed contracts are in
+> [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §5-§6.
 
 ## Product Principle
 
 PolyOrch connects heterogeneous native projects through **four orthogonal extension
-faces** (D57, D60; unchanged by D62). Native build tools and manifests remain the single
-authority for their projects; PolyOrch never reimplements compilers, package managers, or
-container engines. Each target has one primary `BuildAdapter`; cross-language composition
-uses explicit artifact edges and typed `needs` references.
+faces** (D57, D60; refined by D64 #3/#5/#12). Native build tools and manifests remain the
+single authority for their projects; PolyOrch never reimplements compilers, package
+managers, or container engines. Each target has one primary `BuildAdapter`; cross-language
+composition uses explicit artifact edges/typed `needs` and explicit artifact locator
+bindings.
 
 ```text
 BuildAdapter        how to build/test/pack a native project
@@ -21,89 +22,132 @@ DepProvider         external dependencies beyond the adapter's native ecosystem
 ExecProvider        where commands run (host vs container)
 ```
 
-First-party implementations are compiled Rust traits inside the core; third-party
-extensions use external processes via JSON-RPC 2.0 over stdio in Phase 2 (protocol freeze
-gate, explicit cancellation, no batch, no reverse requests; no dynamic-library ABI in v1).
-No CacheBackend or BundleStore extension face exists in v1 (D62/S2); those are Phase 3
-trigger-gated candidates.
+Every face exposes a normative capability card (readonly vs configure probe, verbs,
+`supports_job_hint`, cancellation/events/limits/secrets, contribution/output declarations,
+network requirement, contract version). First-party implementations are compiled Rust
+traits inside the core; third-party implementations are external processes speaking the
+normative four-face JSON-RPC 2.0/stdio protocol (Phase 2a-1 gate, specified in DESIGN §6;
+`[plugins.<id>]` explicit command/clean env/secrets, lock/provenance logical identity +
+local executable digest verification, trust equal to project code, no host sandbox, core
+revalidates metadata/recomputes digests/owns authoritative events/diagnostics/exit). No
+CacheBackend or BundleStore face in v1/Phase 2; Bundle/CAS Phase 3 trigger-gated.
 
 ## BuildAdapter
 
-Operations (capability-gated): `probe`, `graph`, `plan`, `build`, `test`, `pack`, `clean`,
-`artifacts`. Adapter probing returns native facts only; cross-target edges come from
-explicit typed `needs` (`target:`, `target:<id>#<verb>`, `task:`, `artifact:<target>/<id>`),
-not implicit manifest inference (D62/S6). Adapters never write into bridged source
-directories (zero intrusion).
+Operations (capability-gated): `probe_readonly`, `probe_configure` (explicit only,
+never in `plan`/`--dry-run`/`--frozen`), `graph`, `plan`, `build`, `test`, `pack`, `clean`,
+`run` (if supported), `artifacts`. Probing returns native facts only; cross-target edges
+come from explicit typed `needs` (`target:`, `target:<id>#<verb>`, `task:`,
+`artifact:<target>/<artifact-id>`), not manifest inference (D62/S6). Adapters never write
+into bridged source directories.
 
 | Phase | Adapter | Notes |
 |---|---|---|
-| v1 | `cmake` | CMakePresets + CMake File API/`compile_commands.json` discovery; C/C++ target metadata; build/test/install invocation; artifact reporting; native parallelism preserved |
-| v1 | `cargo` | `cargo metadata`, lockfile identity, build/test/pack invocation; owns Cargo dependency resolution and `Cargo.lock` |
-| v1 | `process` | Explicit external-process description for fixture/glue targets |
-| Phase 2b | `python` (PEP 517/uv) -> `node`/pnpm -> `dotnet`/NuGet -> `gradle`/Android -> `flutter`/Dart -> `swiftpm`/xcodebuild -> `colcon`/ROS 2 | Order by real fixture; every adapter needs a representative fixture + contract tests before entering mainline |
+| v1 | `cmake` | CMakePresets + File API (configure explicit; readonly probe reads presets/pre-generated replies) + `compile_commands.json`; adapter-owned out-of-tree build root under declared output/state; rejects source-tree `binaryDir`; native `preset`/`native_target` selectors; build/test/clean via native CMake; pack = native install to declared staging; artifact locators reported; native parallelism/jobserver preserved |
+| v1 | `cargo` | `cargo metadata --format-version 1` with `--locked`/`--offline` mapping; native `package`/`profile`/`features` selectors validated from metadata (no raw rustc flags); `--message-format=json` stable diagnostics/artifacts mapping; test outcome exit/log (no nightly test JSON dependence); owns Cargo.lock/deps |
+| v1 | `process` | Manifest reuses task schema subset (per-verb tables with exec command/script, env/pass_env/secrets, inputs/outputs/artifacts); same validation/security; no second config language |
+| Phase 2b | `python` (PEP 517/uv) -> `node`/pnpm -> `dotnet`/NuGet -> `gradle`/Android -> `flutter`/Dart -> `swiftpm`/xcodebuild -> `colcon`/ROS 2 | Order by real fixture; every adapter needs representative fixture + contract tests before mainline |
 | Demand | `luarocks` | Only when a real rockspec project exists |
-| Not core | Xmake/Xrepo | Reference corpus and optional package-management source only; not an engine or built-in adapter |
+| Not core | Xmake/Xrepo | Reference corpus and optional package-management source only |
 
 Coupled suites (Cargo, dotnet/NuGet, pnpm/npm workspaces, Flutter/pub, Gradle/Maven,
-Python PEP 517 frontends) own their internal dependency resolution and lockfiles inside the
-adapter; they are not forced through an orthogonal `DependencyProvider`. Language labels
-are target metadata for UI/filtering only, not extension points.
+Python PEP 517 frontends) own internal dependency resolution/native locks inside adapter;
+not forced through an orthogonal `DependencyProvider`. Language labels are typed
+non-build metadata only.
 
 ## Toolchain / EnvironmentProvider
 
-Supplies build tools, toolchains, project interpreters, and environment packages. v1 uses
-Pixi (`pixi.toml`/`pixi.lock` remain authoritative) plus an explicit `system` fallback
-marked `non-hermetic`; tools are discovered host-first (PATH path/version recorded).
+Supplies build tools, toolchains, project interpreters, environment packages. v1:
+`[env.<id>] provider = "pixi"` with typed `manifest` (default `pixi.toml`), `lockfile`
+(default `pixi.lock`), `environment` (Pixi environment name, default `default`), or
+explicit `provider = "system"` (`locked: false`, non-hermetic, rejected under frozen).
+No provider lists or silent fallback. Native pixi manifests/locks remain authority and are
+never rewritten. `--locked` may call `materializeLocked` (`pixi install --locked`);
+`--frozen` only `verifyLocked`/already-present activation (never Pixi's weaker `--frozen`
+as substitute for PolyOrch freshness check).
 
-- Explicit `[env.*]` bindings on targets/tasks or via `[defaults]` only; no implicit
-  filename/platform matching.
-- Phase 2 managed store is narrow: `pixi` and optional `uv` only; built-in pinned
-  version/platform -> official URL + SHA-256 catalog; explicit
-  `polyorch tool install <name>@<version>` only; mirror must match digest; atomic locked
-  cache; `tool list|verify|remove`; never implicit/locked/frozen downloads; `--frozen`
-  verifies and never installs.
+- Host-first discovery records path/version; explicit `system` fallback non-hermetic;
+  host tool path/digest lives in local state/provenance, portable lock keeps logical
+  identity (D64 #1).
+- Phase 2a-2 narrow managed store: `pixi` and optional `uv` only; built-in pinned catalog
+  version/platform -> official URL + SHA-256; explicit `polyorch tool install
+  <name>@<version>` only; mirror must match digest; private 0700 cache/secure allowlist
+  extraction/atomic move/file lock; `tool list|verify|remove`; never implicit/locked/frozen
+  downloads; cached executable reverified before use.
 - No `mode = auto|managed|system|path`, no implicit adapter-default discovery, no core
   delegation to rustup/mise/proto, no managed compilers/container engines/plugin binaries,
-  and no toolchain bundling (D62/S5).
-- PolyOrch orchestration scripts use the embedded QuickJS engine, not a provider-resolved
-  interpreter (D62/S1); project Python/Node/Lua runtimes remain available to native
-  adapters through their normal environment manifests.
+  no toolchain bundling.
+- PolyOrch orchestration scripts use embedded official QuickJS `2026-06-04`, not a
+  provider-resolved interpreter; project Python/Node/Lua runtimes remain available to
+  native adapters through normal environment manifests.
 
 ## DependencyProvider
 
 Supplies orthogonal external dependencies without copying dependency configuration into
 `polyorch.toml`; native manifests/locks remain authoritative. v1 has no external
-DependencyProvider. Phase 2a adds vcpkg and Conan (manifest mode/baseline and
+DependencyProvider. Phase 2a-2 adds vcpkg and Conan (manifest mode/baseline and
 `conan.lock`/profiles authoritative; independent namespaces; no second package lock;
-conflicts/diagnostics reported). Xrepo is optional only on real demand; rosdep/system
-providers are later candidates.
+conflicts/diagnostics reported). Providers return typed namespaced contributions (env
+deltas, toolchain file paths, package search prefixes, lock snapshot identity) consumed by
+adapter capability declarations; multiple contributions to same key match or produce
+stable conflict diagnostic (never silent overwrite). vcpkg/Conan contribute through
+standard CMake toolchain/prefix/preset channels (e.g. `CMAKE_TOOLCHAIN_FILE`,
+`CMAKE_PREFIX_PATH`), no raw flags in `polyorch.toml`. Xrepo optional real demand;
+rosdep/system later candidates.
 
 ## ExecutionProvider
 
-Controls where commands run. v1 is `host`. Phase 2a adds Docker and Podman with digest
-locking, explicit UID/mount/network/platform settings, stdout/stderr isolation, and
+Controls where commands run. v1 `host`. Phase 2a-2 adds Docker/Podman with digest-pinned
+image identity, explicit UID/mount/network/platform settings, stdout/stderr isolation,
 rootless/platform diagnostics where available. Container image packaging is a separate
-target/artifact task, not the same capability as executing commands inside a container.
+target/artifact task, not the same capability. Built-in `copy`/`link`/host fs primitives
+always execute host-side (workspace staging/atomic/permissions); container commands see
+the workspace via mount at same relative paths; UID/owner mismatch gives stable diagnostic,
+no silent fallback.
 
-## Packaging and Built-in Operations Boundary
+## Packaging, Artifacts, and Built-in Operations Boundary
 
-Compiler/linker steps, archive formats (tar/zip/wheel/deb/rpm/OCI), and package-manager
-semantics stay with native tools or explicit graph tasks. PolyOrch provides only built-in
-deterministic filesystem atomics `copy` and `link`, exposed through one Rust operation
-registry as TOML tasks, leaf CLI commands (`polyorch fs copy`/`fs link`), and embedded JS
-host bindings (`polyorch.fs.*`). Packaging is performed by adapter `pack`/install verbs or
-`exec` command tasks calling native tools; JS scripts generate layouts/manifests.
+Compiler/linker steps, archive formats (tar/zip/wheel/deb/rpm/OCI), package-manager
+semantics stay native tools or explicit graph tasks. PolyOrch provides built-in
+deterministic filesystem atomics `copy` and `link` (single Rust registry, TOML/leaf CLI/JS
+host `polyorch.fs.*` + generated `.d.ts`) plus minimal JS host fs primitives sharing the
+fd-relative confinement layer (workspace read, writes only declared outputs). Artifacts
+use canonical ref `artifact:<target>/<artifact-id>` with workspace-relative locator;
+consumer declares explicit binding; no implicit path guessing or TOML interpolation;
+core computes/verifies canonical tree SHA-256 digests in provenance, never lock.
+
+## Plugin Configuration and Protocol Summary
+
+- `[plugins.<id>]`: `kind` (`adapter`|`environment`|`dependency`|`execution`), explicit
+  `command` argument array (no shell/no implicit PATH/no download), optional
+  `env`/`pass_env`/`secrets` allowlist. Lock/provenance record logical identity and local
+  executable digest; `--locked`/`--frozen` verify without downloading; release guard covers
+  plugin executable. Plugin binaries are not in managed store.
+- External protocol (Phase 2a-1): UTF-8 newline-delimited JSON-RPC 2.0 over stdio, stdout
+  protocol-only, stderr logs; batch rejected; reverse requests forbidden (notifications
+  allowed); `initialize`/`initialized`/`shutdown`/`exit` with protocol version negotiation
+  and capability card; methods `adapter/*`, `env/*`, `dep/*`, `exec/*`; `$/event`
+  notifications correlated by requestId mapped to authoritative events; `$/cancelRequest`
+  (must still respond once; races/late cancel rules; kills child tree); fixed application
+  error codes + `error.data` diagnostic/pluginCode mapping; default 16 MiB line/timeout/
+  backpressure/crash/EOF rules. Four-face fake plugins + negative fixtures required before
+  external exposure.
 
 ## References
 
 - [`../architecture.md`](../architecture.md) — architecture baseline and diagrams
-- [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §5-§6 — adapter/provider contracts and external protocol
-- [`../plans/next-gen-orchestrator/PLAN.md`](../plans/next-gen-orchestrator/PLAN.md) — phase ordering and acceptance
-- [`./environment.md`](./environment.md) — environment, platform, Linux compatibility details
+- [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §5-§6 — adapter/provider/plugin contracts and external protocol
+- [`../plans/next-gen-orchestrator/PLAN.md`](../plans/next-gen-orchestrator/PLAN.md) — phase ordering 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3
+- [`./environment.md`](./environment.md) — environment, platforms, Linux compatibility
+- [`../modules/06-thirdparty-face.md`](../modules/06-thirdparty-face.md) — plugin/provider face details
 
 ## External Source Notes (C2)
 
 - JSON-RPC 2.0 — https://www.jsonrpc.org/specification; LSP cancellation pattern — https://microsoft.github.io/language-server-protocol/specifications/specification-current (2026-12-18/21)
+- MCP stdio/versioning — https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio (2026-12-21)
+- BSP specification — https://build-server-protocol.github.io/docs/specification (2026-12-21)
 - Bazel toolchains/platforms/dependencies — https://bazel.build/extending/toolchains, https://bazel.build/concepts/platforms, https://bazel.build/concepts/dependencies (2026-12-21)
-- colcon design/extension points — https://colcon.readthedocs.io/en/main/developer/design.html (2026-12-21)
-- vcpkg manifest/versioning — https://vcpkg.io/en/docs/concepts/manifest-mode, https://vcpkg.io/en/docs/users/versioning; Conan lockfiles/profiles — https://docs.conan.io/2/tutorial/versioning/lockfiles.html, https://docs.conan.io/2/reference/config_files/profiles.html (2026-12-18)
+- vcpkg CMake integration/chainload — https://learn.microsoft.com/en-us/vcpkg/users/buildsystems/cmake-integration, https://learn.microsoft.com/en-us/vcpkg/users/triplets (2026-12-21)
+- Conan CMake — https://docs.conan.io/2/integrations/cmake.html, https://docs.conan.io/2/reference/tools/cmake/cmakedeps.html (2026-12-21)
+- Cargo workspaces/features/external JSON — https://doc.rust-lang.org/cargo/reference/workspaces.html, https://doc.rust-lang.org/cargo/reference/features.html, https://doc.rust-lang.org/stable/cargo/reference/external-tools.html (2026-12-21)
+- CMake out-of-source/presets — https://cmake.org/cmake/help/book/mastering-cmake/chapter/Getting%20Started.html, https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html (2026-12-21)

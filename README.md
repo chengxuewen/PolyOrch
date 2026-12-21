@@ -15,7 +15,7 @@ bounded execution, lock/frozen behavior, diagnostics, and provenance.
 
 ## Status
 
-**Target architecture defined (D56-D62); next-generation implementation not started yet.**
+**Target architecture defined (D56-D64); next-generation implementation not started yet.**
 The replacement is a Rust workspace CLI (`polyorch`) driven by static TOML
 (`polyorch.toml`), delivered as a direct replacement on a new long-lived branch (working
 name `next`) with no compatibility layer. The source tree on this branch still contains
@@ -24,8 +24,8 @@ cutover; old-line implementation details remain in git history and the decision 
 
 | | |
 |---|---|
-| Target stack (v0.1.0) | Rust CLI + static TOML schema; Linux x64 + Pixi; built-in Cargo/CMake/process adapters; built-in `copy`/`link` operations and embedded QuickJS JS script runner; four orthogonal extension faces; lock/frozen/provenance/diagnostics |
-| Decisions | D56-D62 in `.agents/memorys/decisions.md`; architecture baseline in `docs/architecture.md`; detailed contracts in `docs/plans/next-gen-orchestrator/DESIGN.md` |
+| Target stack (v0.1.0) | Rust CLI + closed static TOML schema; Linux x64 + Pixi; built-in CMake/Cargo/process adapters with capability cards; embedded official Bellard QuickJS `2026-06-04` with minimal JS host API; portable per-platform lock + local-state/provenance; fd-relative fs safety; four orthogonal extension faces + Phase 2a-1 four-face plugin protocol; core-computed provenance/artifacts/diagnostics; phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
+| Decisions | D56-D64 in `.agents/memorys/decisions.md`; architecture baseline in `docs/architecture.md`; detailed contracts in `docs/plans/next-gen-orchestrator/DESIGN.md` |
 | Documentation | Start at [`docs/README.md`](./docs/README.md) |
 | Governance entry | `./polyorch.sh` (`version`, `init`, `agents sync|check|status`, `mcp status|pins|setup|sync|index`, `check [--strict]`, `ci`, `gate`; other tasks forward to `.agents/pixi.toml` under `POLYORCH_TOOLCHAIN=auto|pixi|native`) |
 | Gates | `bash scripts/check.sh --strict` (single leg census: `bash scripts/check.sh --list`); current old-line product suite baseline remains environment-conditioned in `.agents/memorys/status.md` |
@@ -36,10 +36,13 @@ Key target decisions:
   connection/orchestration data only; cross-target edges are explicit typed `needs`
   (`target:`, `task:`, `artifact:`) with no auto-inferred cross-target graph edges or TOML
   condition/interpolation language.
-- **Single embedded QuickJS JS script stack.** Vendored, pinned QuickJS is statically
-  linked into the `polyorch` binary and runs JS/ES module tasks in a same-binary isolated
-  runner subprocess with limits/logs/cancellation. No external Python/Node/Lua
-  orchestration runtime; Boa rejected; Starlark backlog-only.
+- **Single embedded QuickJS JS script stack.** Vendor-pinned official Bellard QuickJS
+  `2026-06-04` snapshot is statically linked into `polyorch` and runs JS/ES module tasks in
+  a same-binary isolated runner with default limits (time/memory/stack/ticks/log buffer),
+  deterministic profile, workspace-only modules and read-only task context + declared-
+  output writes; bytecode/std/os disabled; update/CVE/fuzz/ASan/license notices owned. No
+  external Python/Node/Lua orchestration runtime; runner is resource/fault isolation, not
+  an OS security sandbox; Boa rejected; Starlark backlog-only.
 - **One operation registry for built-in atomics.** `copy` and filesystem `link`
   (symlink/hardlink, workspace-confined) are implemented once in Rust and exposed as TOML
   tasks, leaf CLI (`polyorch fs copy`/`fs link`), and generated JS host bindings
@@ -54,11 +57,18 @@ Key target decisions:
   pre-run checks use glibc `(major,minor)` PEP 600 semantics, `GLIBCXX_*` symbol versions,
   static/musl rules, and stable PLATFORM diagnostics. v1 validates `linux-x64` only; no
   glibc bundling; no unverified architecture claims.
-- **Deliberate v1 boundaries.** No task-result cache, CAS, Bundle export/import,
-  CacheBackend/BundleStore, or TUI/Web/IDE in v1; these are Phase 2/3 candidates requiring
-  measured triggers/new rulings. `polyorch.lock` stores resolution/plan only (no output
-  digests); `--locked` asserts lock without writing but may provision locked environments;
-  `--frozen` is locked + no network/downloads/installs/writes + hermetic-only.
+- **Honest guarantees and portability.** `polyorch.lock` is portable per-platform resolution
+  only (host paths/digests in local state/provenance); `--locked` asserts lock without
+  writing but may provision locked envs; `--frozen` adds no PolyOrch network/download/
+  install/lock-env writes and requires locked/verified providers (allowed task outputs/logs/
+  provenance; host execution not claimed OS-hermetic; system never silently substituted);
+  `plan`/`--dry-run` use only read-only probes (explicit configure separate).
+- **Closed schema, plugins, staged delivery.** Closed static TOML v1 (single-provider
+  bindings, `platform_sets`, typed selectors, no free-form metadata); unified selectors and
+  four versioned machine contracts; `init`/`doctor`/`dependents`/`clean`; Phase 0 split into
+  0a decisions/basis -> 0b freeze gate, Phase 1 into 1a core -> 1b release/adoption, Phase 2
+  into 2a-1 protocol/fixtures -> 2a-2 providers/store/parallel/attestations/SARIF+JUnit
+  exporters; deliberate v1 boundaries keep cache/CAS/Bundle/TUI/Web/IDE out of v1.
 
 ## Repository Layout
 
@@ -73,7 +83,7 @@ docs/                                 documentation hub — start at docs/README
   reference/                          externally sourced profiles of related projects (research zone)
   governance/                         generated context budget + reuse-first projection
   plans/agent-governance-port/        tracked governance port plan
-  plans/next-gen-orchestrator/        whitepaper, architecture, design, plan for the replacement line
+  plans/next-gen-orchestrator/        whitepaper, architecture, design, plan (D56-D64) for the replacement line
 cmake/                                old-line CMake helper surface (maintenance-only; retired with D16/D61 cutover)
 tests/                                old-line CMake fixture suites (maintenance-only)
 examples/                             old-line example families (maintenance-only)

@@ -24,6 +24,13 @@ Combined, **PolyOrch** is pronounced **POL-ee-ork**, accurately conveying the co
 
 This layering follows the naming conventions of mainstream projects like CMake / cmake and OpenCV / opencv.
 
+
+
+> **Target-line note (D64):** The next-generation line is a standalone Rust workspace CLI
+> named `polyorch`; rows below for PyPI/npm crates.io package names, Python/Node import
+> names, and historical distribution forms are brand-history context unless re-confirmed
+> for the new line. `PolyOrch` / `polyorch` / PBOS remain the binding brand rules (C1).
+
 ## Formal Abbreviation (§2.3)
 
 **Formal abbreviation**: **PBOS** = Polyglot Build Orchestration System

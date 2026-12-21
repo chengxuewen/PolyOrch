@@ -4,7 +4,9 @@
 > (whitepaper §7) is historical; claims without primary sources stay marked `TBD` (C2).
 > External facts below are limited to documented workflows verified in the D56-D62
 > research (2026-12-21); treat all performance/qualitative comparisons as TBD until
-> measured.
+> measured. D64 added explicit reverse-dependency query/init/doctor, standard CI
+exporters (Phase 2a-2), and plugin protocol/pinning aligned with LSP/BSP/MCP/JSON-RPC
+precedents; performance claims remain unmeasured (C2).
 
 ## Competitor Practices (Verified Surface)
 

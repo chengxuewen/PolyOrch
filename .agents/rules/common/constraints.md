@@ -50,3 +50,15 @@ replacement branch `next`. The current branch still carries the old CMake helper
 `cmake/`, `tests/`, `examples/`, which is maintenance-only (D61/R1) until the v0.1.0 cutover. Governance
 lives under `.agents/` and `scripts/agents/`; old-line details are historical and not a compatibility
 contract for new crates.
+- **D64 implementation invariants:** lock is portable per-platform resolution (host
+  observations local-state/provenance; no output digests/CLI-adapter package versions in
+  identity); `plan`/`--dry-run` readonly probes only, configure explicit, `--frozen`
+  PolyOrch no network/download/install/lock-env writes with outputs/logs/provenance
+  allowed and no host hermetic claim; single-provider bindings/`platform_sets`/closed
+  config/no free-form metadata; fd-relative fs confinement + fd-safe copy/link + allowlist
+  archive extraction + private cache/run dirs + workspace write lock; pinned official
+  QuickJS 2026-06-04 (no std/os/bytecode, deterministic profile, limits, `.d.ts`,
+  update/fuzz/notices); core-computed canonical tree SHA-256 provenance/artifacts and
+  best-effort streaming literal secret redaction; exact git porcelain-v2 release guard;
+  plugins only via `[plugins.<id>]` explicit command/clean env/secrets + lock/local digest
+  verification + four-face JSON-RPC fixtures; phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3.

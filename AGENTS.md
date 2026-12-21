@@ -6,18 +6,21 @@
 
 PolyOrch — a scalable build orchestrator for polyglot monorepos, providing adapter-based
 integration for heterogeneous build systems, environments, and package managers.
-The target architecture (D56-D62) is a standalone **Rust workspace CLI** (`polyorch`)
-driven by static TOML (`polyorch.toml`): native tools/manifests stay authoritative;
-built-in `copy`/`link` operations and an embedded QuickJS JS script runner live in one
-Rust binary; four orthogonal extension faces (BuildAdapter, Toolchain/EnvironmentProvider,
-DependencyProvider, ExecutionProvider) compose independently; explicit typed `needs`
-define cross-target edges; lock/frozen/provenance/diagnostics are first-class.
+Target architecture (D56-D64): a standalone **Rust workspace CLI** (`polyorch`) driven by
+closed static TOML (`polyorch.toml`): native tools/manifests stay authoritative; built-in
+`copy`/`link` + minimal host fs primitives over an fd-relative confinement layer and an
+embedded official Bellard QuickJS `2026-06-04` script runner live in one Rust binary; four
+orthogonal extension faces compose independently; explicit typed `needs`/canonical artifact
+handoff define cross-target edges; portable per-platform lock/local-state, honest locked/
+frozen/probe-purity tiers, core-computed provenance/artifacts, versioned machine contracts/
+diagnostics, plugin protocol/pinning, and phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 are
+first-class.
 
-The next-generation implementation **has not started**: it lands on a new long-lived branch
+Next-generation implementation **has not started**: it lands on a new long-lived branch
 (working name `next`) as a direct replacement with no compatibility layer (D61/R1). The
-current tracked tree still carries the old **CMake helper surface** (`cmake/`, old tests/
-examples), which is **maintenance-only** until v0.1.0 cutover/archival. Xmake is reference
-corpus + package-management source only (not an engine/adapter).
+current tracked tree carries the old **CMake helper surface** (`cmake/`, old tests/
+examples), maintenance-only until v0.1.0 cutover/archival. Xmake is reference corpus +
+package source only.
 
 ## STRUCTURE
 
@@ -73,50 +76,51 @@ PolyOrch/
 
 ## CONVENTIONS
 
-Deviations that actually bind here. Runnable checks live in `.agents/memorys/conventions.md`.
+Runnable checks live in `.agents/memorys/conventions.md`.
 
-- **All artifacts are English** — docs, comments, memory, skill files, config comments, commits.
-  Chinese is permitted only in AI chat, plan documents under `.omo/` (git-excluded), and
-  `README_zh.md`. See C4.
-- **Canonical strings — byte-exact, never retranslate:**
-  - `A scalable build orchestrator for polyglot monorepos.`
-  - `Adapter-based integration for heterogeneous build systems, environments, and package managers.`
-  - `面向多语言 monorepo 的可扩展构建编排器。`
-- **`PolyOrch`** (camel, Poly + Orch) for brand/titles; **`polyorch`** (lowercase) for CLI,
-  package, and import names. Acronym **PBOS**.
-- **Authority is federated.** `docs/whitepaper.md` is the frozen v1.0 record, not the
-  arbiter; `docs/derived/` is the working product surface; `docs/architecture.md` +
-  `docs/modules/` are the target design baseline; `docs/plans/` holds tracked plans. External
-  facts need primary sources (`(source: <primary source>, <date>)`) or `TBD` (C2).
-- **Target boundaries (D56-D62):** static TOML + explicit typed `needs` only (no auto
-  cross-target manifest inference; no `[workspace] members`, singular `[target.*]`,
-  untyped `deps`, target outputs, or TOML conditions/interpolation in v1); explicit
-  `env`/`deps`/`exec` bindings (host-first; Phase 2 managed store only `pixi`/optional
-  `uv`); one embedded QuickJS JS script stack and one Rust operation registry for
-  built-in `copy`/`link` (no external Python/Node/Lua orchestration runtime, no duplicate
-  script libraries, no arbitrary JS shell/child-process host binding); no task cache/CAS/
-  Bundle/TUI/Web/IDE in v1; Linux x64 + Pixi v1, CI evidence before other platforms.
-- **Unknowns are marked `TBD`** rather than guessed.
-- **Relative links only** between docs (`./x.md`).
+- **All artifacts are English** — docs, comments, memory, skill files, config comments,
+  commits. Chinese only in AI chat, `.omo/` plan docs (git-excluded), `README_zh.md` (C4).
+- **Canonical strings — byte-exact:** `A scalable build orchestrator for polyglot
+  monorepos.` / `Adapter-based integration for heterogeneous build systems, environments,
+  and package managers.` / `面向多语言 monorepo 的可扩展构建编排器。`
+- **`PolyOrch`** (camel) for brand/titles; **`polyorch`** (lowercase) for CLI/package/
+  import; acronym **PBOS**.
+- **Authority is federated (C2):** frozen `docs/whitepaper.md` is historical; `docs/derived/`
+  is product surface; `docs/architecture.md` + `docs/modules/` are target design baseline;
+  `docs/plans/` holds tracked plans; external facts need primary sources or `TBD`.
+- **Target boundaries (D56-D64):** closed static TOML + explicit typed `needs`/artifact
+  refs/handoff only (no free-form metadata, provider fallback lists, matrix/condition/
+  interpolation, auto cross-target inference, `[workspace] members`, singular `[target.*]`,
+  untyped `deps`, target outputs); single-provider `env`/`deps`/`exec` bindings with
+  `[platform_sets.*]` and `[plugins.<id>]`; host-first tools + Phase 2a-2 narrow managed
+  store `pixi`/optional `uv`; pinned official QuickJS 2026-06-04 + minimal `polyorch.fs`
+  host API (workspace read/write only declared outputs; no std/os/bytecode/shell/child-
+  process/network) + single Rust `copy`/`link` registry; portable per-platform lock +
+  local-state/provenance; readonly probe purity; honest locked/frozen tiers (no host
+  hermetic claim); core-computed canonical tree digests/provenance/release guard; QuickJS
+  update/fuzz/license notices owned; plugins explicit command/clean env/secrets + lock/
+  local digest + four-face JSON-RPC fixtures; no task cache/CAS/Bundle/TUI/Web/IDE in v1;
+  Linux x64 + Pixi v1, CI evidence before other platforms.
+- **Unknowns are `TBD`** rather than guessed. **Relative links only** between docs (`./x.md`).
 
 ## ANTI-PATTERNS (THIS PROJECT)
 
-- **Do not invent facts.** No version numbers, dates, benchmarks, API/trait names, or features
-  absent from decisions/design; every external claim carries a primary source or `TBD`.
-- **Do not reintroduce MediaServo / mediasoup / WebRTC content.** It was deliberately removed
-  (see D1). `.agents/rules/*` must stay domain-neutral and `.agents/skills/*` must stay free of
-  that removed domain — a gate checks both. The 58 vendored `xmake-*`/`xrepo-*` skills live
-  outside the scanned surface under `docs/reference/xmake-skills/` (D31), provenance in
-  `XMAKE-ATTRIBUTION.md`.
-- **Do not write forbidden literals into a directory a gate scans.** A check that scans a file
-  which lists its own forbidden patterns self-matches. See PIT-1.
-- **Do not treat roadmap summaries as shipped.** D56-D62 docs describe a target; Phase 0/1
-  implementation has not started; old CMake line is maintenance-only.
+- **Do not invent facts.** No unverified versions/dates/benchmarks/APIs/features; external
+  claims need primary source or `TBD` (C2).
+- **Do not reintroduce MediaServo / mediasoup / WebRTC content** (D1). Rules/skills remain
+  domain-neutral; 58 vendored `xmake-*`/`xrepo-*` skills live outside scanned surface under
+  `docs/reference/xmake-skills/` (D31, provenance `XMAKE-ATTRIBUTION.md`).
+- **Do not write forbidden literals into a directory a gate scans** (PIT-1).
+- **Do not treat roadmap summaries as shipped.** New-line implementation has not started;
+  old CMake line maintenance-only.
 - **Do not add forbidden v1 architecture:** no external orchestration interpreter/Boa, no
-  duplicate copy/link implementations, no auto-inferred cross-target edges, no TOML
-  condition language, no implicit adapter tool discovery/mode, no v1 cache/CAS/Bundle/TUI,
-  no old CMake compatibility API in new crates.
-- **Do not edit before confirmation.** The Execution Gate in
+  duplicate copy/link implementations, no inferred cross-target edges, no TOML condition/
+  expression language or free-form metadata, no implicit adapter discovery/mode/provider
+  fallback, no v1 cache/CAS/Bundle/TUI, no old CMake compatibility API in new crates, no
+  host `hermetic` claim/`--frozen` OS-network overclaim, no host paths/digests/output
+  digests in lock, no configure execution in plan/dry-run; plugin contract/fixtures and
+  0a/0b freeze gate required before external exposure.
+- **Do not edit before confirmation.** Execution Gate in
   `.agents/rules/common/development-workflow.md` is binding.
 
 ## COMMANDS
@@ -135,30 +139,26 @@ Rust workspace commands (cargo fmt/clippy/test, schema/diagnostic gates) arrive 
 
 ## NOTES
 
-- **macOS case-insensitive filesystem gotcha:** `.agents/rules/common/agents.md` is loaded by
-  opencode as `AGENTS.md` for that directory. Renaming or moving it silently changes the
-  instructions agents receive.
-- **The git state has been misdescribed before — verify it, do not trust memory.** The repository
-  has an initial commit (`53daae9`, 2026-09-20), so `HEAD` exists and `git restore`/`git checkout`
-  work normally. Check `git log` and `git status` before any git recovery action.
-- **Two lines share this repository.** Old CMake line: maintenance-only (D16/D61) on the
-  original branch; new line: branch `next` after Phase 0 adopts the D56-D62 Rust/TOML
-  architecture, removes the old product tree, and eventually promotes at v0.1.0 with a manual
-  migration guide and archived old line (D61/R1). No compatibility layer.
-- **Script runtime (D62/S1):** embedded QuickJS is the single v1 JS script stack, statically
-  linked with isolated runner/limits; no external Python/Node/Lua orchestration runtime; Boa
-  rejected; Starlark backlog only. Native tools/toolchains remain environment-provided
-  (Pixi v1 + explicit `system` fallback, host-first discovery; Phase 2 narrow managed store
-  `pixi`/optional `uv` only).
-- **`.agents/rules/` and `.agents/skills/` are ported toolchain, not project opinions.** Only
-  `rules/common`, `rules/*` language sets, and the ported generic skills survived the port;
-  14 domain skills and 2 disguised-domain rules (`platform.md`, `docker.md`) were removed.
-  The set later grew `doc-audit` (ported, see `decisions.md` D9) plus project-authored skills;
-  `SKILL.md` 2a is the authoritative registry.
-  Separately, 58 `xmake-*` / `xrepo-*` skills are a vendored third-party set pinned to an
-  upstream commit — see `docs/reference/xmake-skills/XMAKE-ATTRIBUTION.md`. They are not part
-  of the port, and since 2026-10-08 (D31) they are not loader-active either: reference corpus
-  only.
+- **macOS case-insensitive gotcha:** `.agents/rules/common/agents.md` loads as `AGENTS.md`
+  for that directory; renaming/moving silently changes agent instructions.
+- **Verify git state, not memory:** repo has initial commit; check `git log`/`git status`
+  before recovery. Two lines share this repo: old CMake line maintenance-only (D16/D61);
+  new line on branch `next` (direct replacement, no compat layer, v0.1.0 cutover with
+  manual migration guide/archive).
+- **Script/runtime (D62/S1, D64 #6/#7):** official Bellard QuickJS `2026-06-04` snapshot
+  is the only v1 JS stack (static linked, isolated runner, limits 60 s/256 MiB/1 MiB/16 MiB,
+  deterministic profile, workspace-only relative modules, read-only task context +
+  declared-output writes, `polyorch.fs` + `.d.ts`, no std/os/bytecode/shell/child-process/
+  network); runner is resource/fault isolation not OS sandbox; Boa rejected; Starlark
+  backlog. Native tools/toolchains environment-provided (Pixi typed binding + explicit
+  system; Phase 2a-2 managed store pixi/uv).
+- **Phase gates (D64 #13):** 0a decisions/basis -> 0b schema/protocol freeze gate; 1a core
+  slice -> 1b release/adoption (init/doctor/dependents/logs/cache-key descriptor/old-glibc
+  smoke/benchmark baseline); 2a-1 protocol+four-face fixtures -> 2a-2 providers/store/
+  parallel/attestations/SARIF+JUnit exporters; MCP then TUI then IDE; Phase 3 opt-in
+  exported metrics + ruling.
+- **`.agents/rules/` + `.agents/skills/` are ported toolchain, not project opinions**; see
+  `SKILL.md` 2a registry; vendored xmake skills reference-only since D31.
 
 <!-- BEGIN:agents-skills -->
 ## SKILL DIRECTORY (38 skills; triggers in .agents/skills/TRIGGERS.md)
@@ -208,7 +208,7 @@ Rust workspace commands (cargo fmt/clippy/test, schema/diagnostic gates) arrive 
 <!-- BEGIN:agents-memory -->
 ## MEMORY DIGEST (generated summary; full text on demand)
 
-- D63: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
-- Corpus: 67 D entries (D1-D63); 1 verbatim chunks (D1-D51) + active tail D52-D63; full history via `.agents/memorys/decisions/INDEX.md`.
+- D64: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 68 D entries (D1-D64); 1 verbatim chunks (D1-D51) + active tail D52-D64; full history via `.agents/memorys/decisions/INDEX.md`.
 - Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
 <!-- END:agents-memory -->
