@@ -28,12 +28,11 @@ honest frozen tiers, artifact handoff, closed config schema, adapter/provider ca
 QuickJS 2026-06-04/security/notices, JS host API, fs/archive safety, scheduler/lifecycle,
 provenance/redaction/release guard, machine contracts/CLI/schemas/diagnostics, plugin
 JSON-RPC protocol/fixtures, and phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3. D65 added the
-single root `bootstrap.sh` contributor contract (v1 Linux x64; `-h`/`--help` side-effect-
-free, A+ compiler probe/consent install/`--install-compiler`/`--no-install-compiler`,
-invocation-scoped `--mirror cn`, `--release`, `CC`/virtual-env reuse; committed
-`rust-toolchain.toml`/`Cargo.lock`/MSRV; pinned rustup-init version+SHA-256; no default
-Zig/Pixi/Nix; separate from `polyorch init`/`doctor` and runtime `--frozen`/D62-S5). Old
-CMake line remains maintenance-only; Phase 0a/0b not started.
+single root `bootstrap.sh` contributor contract (v1 Linux x64; `-h`/`--help`, A+ compiler
+probe/consent install, `--mirror cn`, `--release`, `CC`/virtual-env reuse;
+`rust-toolchain.toml`/`Cargo.lock`/MSRV; pinned rustup-init; no default Zig/Pixi/Nix;
+separate from `polyorch init`/`doctor` and runtime `--frozen`). Old CMake line remains
+maintenance-only; Phase 0a/0b not started.
 
 ## Modules (Target vs Current)
 
@@ -60,6 +59,12 @@ CMake line remains maintenance-only; Phase 0a/0b not started.
   docs cleanup, benchmark protocol/CI skeleton) → 0b schema/protocol freeze gate; 1a core
   vertical slice → 1b release/adoption; 2a-1 four-face protocol fixtures → 2a-2 providers/
   store/parallel/attestations/SARIF+JUnit exporters; 2b adapters; 2c platforms.
+- [ ] **AgentsKit governance refactor (D66)**: plan + 9 adjudications in
+  `docs/plans/agentskit-governance-refactor/PLAN.md`; implementation not started (Tasks
+  1-5: upstream rules-gate fix/submodule pin, schema 3/2 config migration, team
+  frontmatter + tracked `.opencode/agents`, thin `agents-cli` sync/check/staged,
+  docs/status). Open: AgentsKit license confirmation before public distribution/pack
+  copy; future opt-in packs.
 - [ ] **Branch/cutover policy (0a/1b)**: finalize working branch name `next`, old/new
   governance+CI workflow separation, old-line maintenance window end date, and user
   migration guide final content (R1 policy resolved).

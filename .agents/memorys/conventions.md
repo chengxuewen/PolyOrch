@@ -126,6 +126,15 @@ ALLOWED = "面向多语言 monorepo 的可扩展构建编排器。"
 # briefs like .omo); SKIP excludes both.
 SKIP = {".git", "node_modules", ".omo", ".superpowers", "target", ".pixi", "book-to-skill",
         ".codegraph", ".refinfo", ".npm-prefix", "__pycache__"}
+# Nested git repositories (git submodules) are third-party checkouts: never edit or gate
+# their content here; skip every file under a directory containing .git.
+def in_nested_repo(p):
+    cur = pathlib.Path(".")
+    for part in p.parts[:-1]:
+        cur = cur / part
+        if (cur / ".git").exists():
+            return True
+    return False
 # trigger-phrase allowance: a line whose CJK is inside double quotes (phrase lists) counts
 # as functional data
 def triggers_only(line):
@@ -139,6 +148,8 @@ for p in pathlib.Path(".").rglob("*"):
     if not p.is_file() or p.name in skip_files:
         continue
     if any(part in SKIP for part in p.parts):
+        continue
+    if in_nested_repo(p):
         continue
     data = p.read_bytes()
     if b"\x00" in data[:8192]:

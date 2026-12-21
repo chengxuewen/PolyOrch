@@ -634,3 +634,59 @@ Write-back: updated DESIGN/PLAN/WHITEPAPER/ARCHITECTURE and root architecture ba
 `docs/derived/*`, `docs/modules/*`, `docs/tutorials.md`, README/README_zh/AGENTS,
 constraints template + rules, status, and generated layers. Evidence: governance gates
 after write-back (`bash scripts/check.sh --strict`) and agents-cli check.
+
+## D66: AgentsKit governance refactor plan and nine adjudications (2026-12-21, user-adjudicated one by one)
+
+After adding `tools/AgentsKit` as a submodule (pinned `833fc3b`), the user asked for a
+full analysis and a plan to refactor PolyOrch's agent governance with AgentsKit. A
+read-only survey found the current PolyOrch surface: 38 skills, 84 rule Markdown files,
+6 roles, 3 teams, 26 `scripts/check.sh` legs, legacy `.agents/agents/targets.json`
+schema 0, legacy schema 1 `.agents/mcp.json`, and custom `scripts/agents/` generators.
+AgentsKit v0.1.0 provides schema 3 targets, schema 2 MCP selection/rendering, OpenCode
+role-card rendering, baseline skills/rules/memory/drift gates and conflict-safe pack
+installation, but not root `AGENTS.md` marker rendering, `check --staged`/`--worktrees`,
+or `upgrade`; its license is `UNLICENSED`/pending owner confirmation. A read-only
+`agents-kit check --json` reported 756 errors / 1 warning, of which 736 came from the
+ignored `.agents/.pixi` and `.agents/.lsp-prefix` trees and 7 from `book-to-skill`
+placeholder links.
+
+Nine items were presented one at a time and all ruled A:
+
+1. **Boundary:** AgentsKit owns the generic engine (schema 3 targets, schema 2 MCP,
+   MCP/OpenCode generated layers, baseline gates); keep a thin PolyOrch extension in
+   `scripts/agents/` for `AGENTS.md`/`SKILL.md`/`CONSTRAINTS.md`, memory digest, context
+   budget, numbering, quotas, inventory, rule-ref, doc/staged gates, and MCP
+   provisioning/probing.
+2. **Canonical config:** hand-migrate to `.agents/targets.json` schema 3 and
+   `.agents/mcp.json` schema 2; delete `.agents/agents/targets.json`; remove obsolete
+   `opencode_extra_mcp`/custom target fields; keep `websearch` as a disabled custom
+   remote server entry; preserve non-MCP `.opencode/opencode.json` keys.
+3. **MCP runtime:** keep PolyOrch `mcp_cli.py setup`/`mcp-launch.sh`/`mcp-serve.mjs`/
+   `mcp_probe.py`/`mcp-servers.json`; use schema 2 explicit `bash` command overrides;
+   do not run `agents-kit init`; evaluate AgentsKit's generic launcher later.
+4. **Roles/teams:** keep the 6 PolyOrch roles and 3 teams; add AgentsKit YAML
+   frontmatter to teams; let AgentsKit render and track `.opencode/agents/`; retain
+   project-specific `agent-lint.py` checks.
+5. **Skills/rules:** keep existing 38 skills and 84 rules authoritative; do no bulk
+   `packs install` in this refactor; future kit-only additions need a separate ruling
+   and NOTICE/license review.
+6. **Entrypoint/hooks:** keep `scripts/agents/agents-cli.py` as a thin orchestrator
+   (AgentsKit sync/check followed by PolyOrch hub/strong checks); retain
+   pre-commit staged-snapshot semantics while invoking AgentsKit from the real checkout;
+   retire `mcp-links.py` after parity.
+7. **False positives:** fix AgentsKit upstream `RulesGate` to skip hidden/vendor/
+   nested-repo directories with tests, fix the 7 `book-to-skill` placeholder links, and
+   bump the submodule pin.
+8. **License boundary:** use AgentsKit only as an internal submodule tool; copy no
+   `packs/`/`templates/` content into PolyOrch; record license confirmation as an open
+   item before public distribution or future pack copies.
+9. **Plan record:** create tracked `docs/plans/agentskit-governance-refactor/PLAN.md`,
+   record D66, update `docs/README.md`, `status.md`, and generated layers.
+
+Open items: AgentsKit license confirmation before public redistribution/pack copy;
+upstream AgentsKit rules-gate fix and submodule pin update; future opt-in AgentsKit
+packs; later evaluation of AgentsKit MCP launcher/catalog and codegraph `1.6.7`.
+Implementation has not started. Evidence: read-only `agents-kit status --json`,
+`adopt --check`, and `check --json` outputs; existing `bash scripts/check.sh --strict`
+baseline. Write-back: new plan, D66, `docs/README.md`, `status.md`, generated decision
+index and memory digest.

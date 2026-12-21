@@ -22,6 +22,18 @@ def triggers_only(line, path):
     stripped = re.sub(r'"[^"]*"', '', line)
     return not CJK.search(stripped)
 
+def in_nested_repo(p, rootp):
+    try:
+        rel = p.relative_to(rootp)
+    except ValueError:
+        return False
+    cur = rootp
+    for part in rel.parts[:-1]:
+        cur = cur / part
+        if (cur / ".git").exists():
+            return True
+    return False
+
 def scan(root):
     bad = []
     rootp = pathlib.Path(root)
@@ -31,6 +43,8 @@ def scan(root):
         if not p.is_file() or p.name in ALLOW_FILES:
             continue
         if any(part in SKIP for part in p.parts):
+            continue
+        if in_nested_repo(p, rootp):
             continue
         data = p.read_bytes()
         if b"\x00" in data[:8192]:
@@ -72,7 +86,14 @@ if "--self-test" in sys.argv:
         if scan(t):
             print("gate-i18n self-test: canonical string not exempt")
             sys.exit(1)
-        print("gate-i18n self-test ok: red caught; marker/trigger/canonical green")
+        sub = t / "tools/dep"
+        sub.mkdir(parents=True)
+        (sub / ".git").write_text("gitdir: ../.git/modules/dep\n", encoding="utf-8")
+        (sub / "README.zh-CN.md").write_text("\u4e2d\u6587\n", encoding="utf-8")
+        if scan(t):
+            print("gate-i18n self-test: nested repo content not exempt")
+            sys.exit(1)
+        print("gate-i18n self-test ok: red caught; marker/trigger/canonical/nested-repo green")
         sys.exit(0)
 
 bad = scan(".")

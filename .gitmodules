@@ -1,0 +1,3 @@
+[submodule "tools/AgentsKit"]
+	path = tools/AgentsKit
+	url = https://gitee.com/chengxuewen/AgentsKit.git

@@ -36,6 +36,7 @@
 | [Next-Generation Architecture](./plans/next-gen-orchestrator/ARCHITECTURE.md) | Target architecture: four extension faces, coupling rules, lock/provenance, platform and script policy |
 | [Next-Generation Design](./plans/next-gen-orchestrator/DESIGN.md) | Detailed contracts: TOML/lock schemas, adapter/provider traits, JSON-RPC protocol, CLI, release and test design, C2 evidence notes |
 | [Next-Generation Plan](./plans/next-gen-orchestrator/PLAN.md) | Tracked phased implementation plan (Phase 0-3), acceptance criteria, risks, and open items |
+| [AgentsKit Governance Refactor Plan](./plans/agentskit-governance-refactor/PLAN.md) | Tracked plan for adopting AgentsKit: nine adjudications, target layout, migration tasks, verification, and rollback |
 
 **Authority note**: authority is federated -- each document answers for its own subject,
 and `whitepaper.md` is the frozen v1.0 record rather than the arbiter of product facts.

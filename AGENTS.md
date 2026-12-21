@@ -26,7 +26,7 @@ package source only.
 
 ```
 PolyOrch/
-├── README.md / README_zh.md / LICENSE / .gitattributes / .gitignore
+├── README.md / README_zh.md / LICENSE / .gitattributes / .gitignore / .gitmodules
 ├── AGENTS.md      # agent knowledge base — loaded every turn
 ├── SKILL.md       # generated skills registry
 ├── CONSTRAINTS.md # generated constraints hub (from check.sh --list)
@@ -47,6 +47,8 @@ PolyOrch/
 ├── examples/      # old-line example families (maintenance-only)
 ├── pkg-deps/      # old-line package-source fixtures
 ├── scripts/       # front-door/gate/helper scripts + scripts/agents/ governance + lib/ + hooks/
+├── tools/         # tool submodules
+│   └── AgentsKit/ # agent governance toolkit submodule (Gitee)
 ├── tests/         # old-line cases/fixtures/gates/run.sh/CMakeLists.txt (maintenance-only)
 └── .agents/
     ├── AGENTS.md  # governance subtree hub
@@ -214,7 +216,7 @@ Rust workspace commands (cargo fmt/clippy/test, schema/diagnostic gates) arrive 
 <!-- BEGIN:agents-memory -->
 ## MEMORY DIGEST (generated summary; full text on demand)
 
-- D65: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
-- Corpus: 69 D entries (D1-D65); 1 verbatim chunks (D1-D51) + active tail D52-D65; full history via `.agents/memorys/decisions/INDEX.md`.
+- D66: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 70 D entries (D1-D66); 1 verbatim chunks (D1-D51) + active tail D52-D66; full history via `.agents/memorys/decisions/INDEX.md`.
 - Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
 <!-- END:agents-memory -->
