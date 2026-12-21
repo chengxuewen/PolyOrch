@@ -22,7 +22,7 @@
 
 ## Phase
 
-**Phase 0a T0A-1..T0A-8 complete; G0a close in progress (panel review pending).**
+**Phase 0a complete; G0a passed 2026-12-21 (portal review remediated).**
 T0A-1 cut over branch/old-tree/gates; T0A-2 workspace/toolchain; T0A-3 bootstrap; T0A-4
 QuickJS vendor/build/security lane; T0A-5 DESIGN §12 contracts + draft seven schema/
 registry files + 64 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
@@ -57,8 +57,12 @@ fresh-context panel review, then Phase 0b freeze (T0B-1..T0B-4).
 - [ ] **AgentsKit public license (T1B-1 release gate)**: internal use confirmed
   2026-12-21; public distribution/archiving/exposure and pack/template copies remain
   blocked until separate public license confirmation (`scripts/ci/check-agentskit-boundary.py --release-gate`).
-- [ ] **G0a close**: fresh-context panel review of T0A-1..T0A-8 + fill §14.4 G0a record;
-  then T0B-1..T0B-4 freeze (G0b).
+- [ ] **Phase 0b (G0b)**: T0B-1 seven schema/registry freeze + golden validators;
+  T0B-2 diagnostic/CLI/version freeze; T0B-3 four-face protocol/config fixture
+  skeleton; T0B-4 representative fixtures + benchmark protocol/schema.
+- [x] **G0a passed 2026-12-21**: panel round-1 findings remediated; round-2 re-review no
+  open Blocking; §14.4 record + docs/governance/g0a-review.md; local lanes evidence
+  (no remote CI-green claim under local-only AgentsKit pin).
 - [ ] **Phase 1a/1b (after G0b)**: config/graph/lock/fs/JS/adapter/provider/CLI/
   provenance/scheduler vertical slice; release/wrapper/notices/old-glibc/benchmark/
   onboarding/governance docs; v0.1.0.
