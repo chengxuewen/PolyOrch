@@ -23,35 +23,6 @@
     ".agents/rules/common/communication.md",
     ".agents/rules/rust/hooks.md"
   ],
-  "mcp": {
-    "local-codegraph": {
-      "type": "local",
-      "enabled": true,
-      "command": [
-        "bash",
-        "scripts/agents/mcp-launch.sh",
-        "local-codegraph"
-      ]
-    },
-    "local-playwright": {
-      "type": "local",
-      "enabled": true,
-      "command": [
-        "bash",
-        "scripts/agents/mcp-launch.sh",
-        "local-playwright"
-      ]
-    },
-    "local-serena": {
-      "type": "local",
-      "enabled": true,
-      "command": [
-        "bash",
-        "scripts/agents/mcp-launch.sh",
-        "local-serena"
-      ]
-    }
-  },
   "lsp": {
     "rust-analyzer": {
       "command": [
@@ -201,6 +172,35 @@
       "template": "Run /lesson-review on this session. Bank durable lessons, list what stays unrecorded.",
       "agent": "general",
       "subagent": true
+    }
+  },
+  "mcp": {
+    "local-codegraph": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "bash",
+        "scripts/agents/mcp-launch.sh",
+        "local-codegraph"
+      ]
+    },
+    "local-playwright": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "bash",
+        "scripts/agents/mcp-launch.sh",
+        "local-playwright"
+      ]
+    },
+    "local-serena": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "bash",
+        "scripts/agents/mcp-launch.sh",
+        "local-serena"
+      ]
     }
   }
 }

@@ -13,12 +13,12 @@ hubs. Edit `.agents/`; never hand-edit a generated layer.
 ```text
 .agents/
 ├── AGENTS.md                   # this governance hub
-├── mcp.json                    # canonical local MCP registry
+├── targets.json                # host targets (AgentsKit schema 3)
+├── mcp.json                    # canonical local MCP selection (schema 2)
 ├── mcp.local.json.example      # local-only overlay template (mcp.local.json gitignored)
 ├── pixi.toml / pixi.lock       # governance toolchain env (serena; explicit --manifest-path)
-├── agents/targets.json         # host targets + generated policy (single source)
-├── agents/*.md                 # derived roles (6)
-├── teams/*.md                  # orchestration-intent teams (3)
+├── agents/*.md                 # role sources (6) -> generated .opencode/agents/*.md
+├── teams/*.md                  # orchestration-intent teams (3, YAML frontmatter)
 ├── templates/                  # generated hub templates
 ├── memorys/                    # status/conventions/decisions(+chunks)/pitfalls/backlog/history-archive
 ├── rules/common, rules/on-demand, rules/<language>/  # mounted core + on-demand + language packs
@@ -43,7 +43,7 @@ hubs. Edit `.agents/`; never hand-edit a generated layer.
 
 - `instructions[]` files load every turn; keep total <= 64 KiB via `scripts/gate-context-budget.sh`.
 - Never hand-edit generated layers (`AGENTS.md` regions, `CONSTRAINTS.md`, `SKILL.md`, `.mcp.json`,
-  `.opencode/opencode.json` `mcp{}`); edit `.agents/` then run `agents-cli.py sync` (C7).
+  `.opencode/opencode.json` `mcp{}`, `.opencode/agents/*.md`); edit `.agents/` then run `agents-cli.py sync` (C7).
 - Memory IDs `C{n}` / `D{n}` / `PIT-{n}` are local; donor ids are historical references only.
 - Functional CJK trigger phrases are allowed only with the C4 marker/quote allowance enforced by
   `scripts/gate-i18n.sh`.

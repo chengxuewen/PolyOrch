@@ -1,3 +1,11 @@
+---
+name: agent-infrastructure
+description: "Agent-infrastructure orchestration team for generator, gate and governance changes. Use for .agents/ and scripts/agents/ changes."
+mode: primary
+lead: agent-infra
+members: [agent-infra, code-reviewer, evidence-critic]
+skills: [test-driven-development, code-review-and-quality, think-before-act]
+---
 # Agent-infrastructure team (orchestration intent, host-neutral)
 
 A team is an orchestration intent, not a host file format. The main session is the lead.

@@ -34,9 +34,9 @@ PolyOrch/
 ├── bootstrap.sh / polyorch.sh   # bootstrap + execution front door (old line)
 ├── package.json / package-lock.json
 ├── .mcp.json      # generated project MCP config
-├── .github/       # workflows (ci.yml, nightly.yml)
-├── .opencode/     # opencode config, agent-model-tiers.md, lsp-launch.sh, init-lsp-wrap.mjs
-├── .omo/          # omo.jsonc (git-excluded plans/session state elsewhere under .omo/*)
+├── .github/       # CI workflows
+├── .opencode/     # opencode config + generated agents/, lsp scripts
+├── .omo/          # omo config; plans/session state git-excluded
 ├── cmake/         # old-line CMake helper surface (maintenance-only)
 ├── docs/          # README, frozen whitepaper.md, target architecture.md, tutorials.md
 │   ├── derived/   # working product surface (adapters/cli/environment/outline/etc.)
@@ -55,8 +55,9 @@ PolyOrch/
     ├── memorys/   # status / conventions / decisions (+chunks) / pitfalls / backlog / history-archive
     ├── rules/     # common + on-demand + 13 language/domain packs (see rules/README.md)
     ├── skills/    # 38 project skills + TRIGGERS.md (generated registry below)
-    ├── agents/    # 6 roles + targets.json
-    ├── teams/     # 3 team files
+    ├── targets.json # host targets (schema 3)
+    ├── agents/    # 6 role sources -> .opencode/agents/
+    ├── teams/     # 3 teams (frontmatter)
     ├── templates/ # generated hub templates
     ├── mcp.json / mcp.local.json.example
     └── pixi.toml / pixi.lock  # governance toolchain env

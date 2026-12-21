@@ -134,7 +134,6 @@ CMakeFiles/
 .agents/mcp.local.json
 .agents/tmp/
 scripts/agents/.npm-prefix/
-/.opencode/agents/
 .agents/.pixi/
 .serena/
 .agents/.lsp-prefix/

@@ -1,3 +1,11 @@
+---
+name: routing
+description: "Task routing map by artifact surface and blast radius. Use to choose the owning PolyOrch role or team and its gates."
+mode: primary
+lead: agent-infra
+members: [agent-infra, build-ci, cmake-surface, release-captain]
+skills: [skill-router, think-before-act]
+---
 # Task routing map (orchestration intent, host-neutral)
 
 The main session is the lead. Route by artifact surface and blast radius:

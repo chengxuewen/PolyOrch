@@ -1,3 +1,11 @@
+---
+name: delivery-review
+description: "Independent five-axis delivery review team. Use after code changes to produce a verdict with per-finding evidence."
+mode: primary
+lead: code-reviewer
+members: [code-reviewer, evidence-critic]
+skills: [code-review-and-quality, think-before-act]
+---
 # Delivery-review team (orchestration intent, host-neutral)
 
 A team is an orchestration intent, not a host file format. The main session is the lead.

@@ -40,6 +40,13 @@ def _frontmatter(text):
     return fm
 
 
+def _list_value(value):
+    value = (value or "").strip()
+    if value.startswith("[") and value.endswith("]"):
+        value = value[1:-1]
+    return [part.strip().strip('"').strip("'") for part in value.split(",") if part.strip()]
+
+
 def main():
     findings = 0
     roles = _roles()
@@ -57,7 +64,12 @@ def main():
     if os.path.isdir(TEAMS):
         for team in sorted(f for f in os.listdir(TEAMS) if f.endswith(".md")):
             text = open(os.path.join(TEAMS, team), encoding="utf-8").read()
-            for member in re.findall(r"^- `([a-z0-9-]+)`", text, re.M):
+            fm = _frontmatter(text)
+            members = set(_list_value(fm.get("members", "")))
+            if fm.get("lead"):
+                members.add(fm["lead"].strip())
+            members.update(re.findall(r"^- `([a-z0-9-]+)`", text, re.M))
+            for member in sorted(members):
                 if member not in roles:
                     print("agent-lint: team %s names absent role `%s`" % (team, member)); findings += 1
 
