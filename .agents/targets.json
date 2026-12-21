@@ -1,0 +1,42 @@
+{
+  "schema": 3,
+  "kit_version": "0.1.0",
+  "source": ".agents",
+  "locale": "en",
+  "packs": [],
+  "hosts": [
+    {
+      "label": "opencode",
+      "kind": "opencode",
+      "enabled": true,
+      "file": ".opencode/opencode.json",
+      "surfaces": [
+        "instructions",
+        "mcp",
+        "agents"
+      ],
+      "agents_source": ".agents/agents",
+      "agents_target": ".opencode/agents",
+      "skills": [
+        ".agents/skills"
+      ]
+    },
+    {
+      "label": "project",
+      "kind": "mcp",
+      "enabled": true,
+      "file": ".mcp.json",
+      "surfaces": [
+        "mcp"
+      ],
+      "mcp_launcher": "scripts/agents/mcp-launch.sh"
+    }
+  ],
+  "forbidden_paths": [
+    "CODEBUDDY.md",
+    ".codebuddy/mcp.json",
+    ".troe/skills",
+    ".cursor/skills",
+    ".claude/skills"
+  ]
+}

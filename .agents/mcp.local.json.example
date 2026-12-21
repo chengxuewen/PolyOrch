@@ -1,8 +1,10 @@
 {
-  "mcpServers": {
-    "local-example": {
+  "schema": 2,
+  "notes": "Runtime-only local overrides (copy to .agents/mcp.local.json; never commit). Read only by the MCP launcher; never rendered into .mcp.json or .opencode/opencode.json.",
+  "servers": {
+    "local-codegraph": {
       "env": {
-        "EXAMPLE_TOKEN": "${EXAMPLE_TOKEN}"
+        "EXAMPLE_TOKEN": "replace-locally"
       }
     }
   }

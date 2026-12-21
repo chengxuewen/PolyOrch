@@ -1,19 +1,38 @@
 {
-  "mcpServers": {
+  "schema": 2,
+  "launcher": "scripts/agents/mcp-launch.sh",
+  "servers": {
     "local-codegraph": {
-      "type": "stdio",
+      "enabled": true,
       "command": "bash",
-      "args": ["scripts/agents/mcp-launch.sh", "local-codegraph"]
+      "args": [
+        "scripts/agents/mcp-launch.sh",
+        "local-codegraph"
+      ]
     },
     "local-playwright": {
-      "type": "stdio",
+      "enabled": true,
       "command": "bash",
-      "args": ["scripts/agents/mcp-launch.sh", "local-playwright"]
+      "args": [
+        "scripts/agents/mcp-launch.sh",
+        "local-playwright"
+      ]
     },
     "local-serena": {
-      "type": "stdio",
+      "enabled": true,
       "command": "bash",
-      "args": ["scripts/agents/mcp-launch.sh", "local-serena"]
+      "args": [
+        "scripts/agents/mcp-launch.sh",
+        "local-serena"
+      ]
+    },
+    "local-mcap": {
+      "enabled": false
+    },
+    "websearch": {
+      "enabled": false,
+      "type": "remote",
+      "url": "https://websearch.opencode.ai"
     }
   }
 }

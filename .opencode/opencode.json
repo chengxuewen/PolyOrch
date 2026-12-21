@@ -50,11 +50,6 @@
         "scripts/agents/mcp-launch.sh",
         "local-serena"
       ]
-    },
-    "websearch": {
-      "type": "remote",
-      "url": "https://websearch.opencode.ai",
-      "enabled": false
     }
   },
   "lsp": {

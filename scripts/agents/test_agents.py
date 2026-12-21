@@ -38,7 +38,9 @@ def _copy_tree(src, dst):
     if os.path.isdir(dst):
         shutil.rmtree(dst)
     shutil.copytree(src, dst, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("__pycache__", ".npm-prefix"))
+                    ignore=shutil.ignore_patterns("__pycache__", ".npm-prefix",
+                                                  ".pixi", ".lsp-prefix", "tmp",
+                                                  "mcp.local.json"))
 
 
 class GeneratorTest(unittest.TestCase):
@@ -90,6 +92,43 @@ class GeneratorTest(unittest.TestCase):
         return {rel: self._read(rel) for rel in GENERATED}
 
     # 1. fresh clone + drift cycle ----------------------------------------
+    def test_canonical_targets_and_mcp_schema(self):
+        targets = json.loads(self._read(".agents/targets.json"))
+        self.assertEqual(targets.get("schema"), 3)
+        self.assertEqual(targets.get("source"), ".agents")
+        self.assertEqual(targets.get("locale"), "en")
+        self.assertEqual(targets.get("packs"), [])
+        self.assertNotIn("targets", targets)
+        self.assertNotIn("opencode_extra_mcp", targets)
+        hosts = {host["kind"]: host for host in targets["hosts"]}
+        self.assertEqual(hosts["opencode"]["label"], "opencode")
+        self.assertEqual(hosts["opencode"]["file"], ".opencode/opencode.json")
+        self.assertEqual(hosts["opencode"]["surfaces"], ["instructions", "mcp", "agents"])
+        self.assertEqual(hosts["opencode"]["agents_target"], ".opencode/agents")
+        self.assertEqual(hosts["mcp"]["label"], "project")
+        self.assertEqual(hosts["mcp"]["file"], ".mcp.json")
+        self.assertEqual(hosts["mcp"]["surfaces"], ["mcp"])
+        self.assertIn(".troe/skills", targets["forbidden_paths"])
+        self.assertFalse(os.path.exists(self._path(".agents/agents/targets.json")),
+                         "legacy targets file must be deleted")
+
+        mcp = json.loads(self._read(".agents/mcp.json"))
+        self.assertEqual(mcp.get("schema"), 2)
+        self.assertNotIn("mcpServers", mcp)
+        self.assertEqual(mcp.get("launcher"), "scripts/agents/mcp-launch.sh")
+        servers = mcp["servers"]
+        for name in ("local-codegraph", "local-playwright", "local-serena"):
+            self.assertEqual(servers[name].get("enabled"), True, name)
+            self.assertEqual(servers[name].get("command"), "bash", name)
+            self.assertEqual(servers[name].get("args"),
+                             ["scripts/agents/mcp-launch.sh", name], name)
+        self.assertEqual(servers["local-mcap"], {"enabled": False})
+        self.assertEqual(servers["websearch"], {
+            "enabled": False,
+            "type": "remote",
+            "url": "https://websearch.opencode.ai",
+        })
+
     def test_fresh_clone_check_without_sync(self):
         out = self._cli("check")
         self.assertEqual(out.returncode, 0, "fresh clone must check green:\n" + out.stdout)
@@ -189,8 +228,8 @@ class GeneratorTest(unittest.TestCase):
             mcp = json.load(fh)["mcp"]
         self.assertNotIn("ghost-server", mcp, "full rewrite must drop the ghost")
         self.assertEqual(self._cli("check").returncode, 0)
-        # websearch allowlist survives, disabled
-        self.assertEqual(mcp.get("websearch", {}).get("enabled"), False)
+        # disabled entries are omitted from generated output
+        self.assertNotIn("websearch", mcp)
 
     # 5. strict frontmatter (PIT-11) --------------------------------------
     # A strict YAML reader (the host) drops a skill whose double-quoted value carries an
@@ -258,7 +297,8 @@ class GeneratorTest(unittest.TestCase):
     def test_local_overlay_is_ignored(self):
         before = self._snapshot()
         self._write(".agents/mcp.local.json", json.dumps({
-            "mcpServers": {
+            "schema": 2,
+            "servers": {
                 "local-secret": {"command": "secret-tool", "args": ["--token", "s3cr3t"]}
             }
         }, indent=2))
@@ -283,11 +323,10 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
 
     def test_manifest_and_gitignore_truthful(self):
-        cfg = json.loads(self._read(".agents/agents/targets.json"))
-        self.assertNotIn("hand_maintained_hubs", cfg)
-        self.assertIn(".mcp.json", cfg["generated_files"])
-        self.assertIn("AGENTS.md", cfg["generated_regions"])
-        self.assertIn(".opencode/opencode.json", cfg["generated_regions"])
+        cfg = json.loads(self._read(".agents/targets.json"))
+        self.assertEqual(cfg.get("schema"), 3)
+        self.assertNotIn("targets", cfg)
+        self.assertFalse(os.path.exists(self._path(".agents/agents/targets.json")))
         gi = self._read(".gitignore")
         self.assertNotIn("\n/.mcp.json\n", "\n" + gi)
         self.assertIn(".agents/mcp.local.json", gi)

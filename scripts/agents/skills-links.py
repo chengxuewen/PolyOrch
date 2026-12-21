@@ -36,7 +36,7 @@ def _slash_skill_refs(text):
 
 
 def _skills_root(cfg):
-    return ac.repo_path(cfg["skills_root"])
+    return ac.repo_path(".agents/skills")
 
 
 def _skill_names(root):

@@ -5,13 +5,28 @@ import json
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TARGETS = os.path.join(ROOT, ".agents", "agents", "targets.json")
+TARGETS = os.path.join(ROOT, ".agents", "targets.json")
+MCP = os.path.join(ROOT, ".agents", "mcp.json")
 CANON = os.path.join(ROOT, ".agents")
 
 
 def load_targets():
+    legacy = os.path.join(ROOT, ".agents", "agents", "targets.json")
+    if os.path.exists(legacy):
+        raise ValueError("legacy targets path present (delete .agents/agents/targets.json)")
     with open(TARGETS, "r", encoding="utf-8") as fh:
-        return json.load(fh)
+        data = json.load(fh)
+    if data.get("schema") != 3 or "targets" in data or "opencode_extra_mcp" in data:
+        raise ValueError("expected .agents/targets.json schema 3")
+    return data
+
+
+def load_mcp():
+    with open(MCP, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if data.get("schema") != 2 or "mcpServers" in data:
+        raise ValueError("expected .agents/mcp.json schema 2")
+    return data
 
 
 def repo_path(rel):

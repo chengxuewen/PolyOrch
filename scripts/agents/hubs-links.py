@@ -91,7 +91,7 @@ def _summary(text, limit):
 
 
 def _skill_rows(cfg, limit):
-    root = ac.repo_path(cfg["skills_root"])
+    root = ac.repo_path(".agents/skills")
     rows = []
     if not os.path.isdir(root):
         return rows
@@ -159,8 +159,7 @@ def render_digest(root):
 
 
 def _template(cfg, name):
-    root = cfg.get("templates_root", ".agents/templates")
-    return ac.repo_path(os.path.join(root, name))
+    return ac.repo_path(os.path.join(".agents/templates", name))
 
 
 def _render_skill_registry(cfg):
@@ -211,7 +210,7 @@ def _replace_region(text, begin, end, inner, label):
 
 def _expected(cfg):
     root = Path(ac.ROOT)
-    agents = root / cfg["memory_hub"]
+    agents = root / "AGENTS.md"
     if not agents.is_file():
         raise RuntimeError("AGENTS.md missing")
     agents_text = agents.read_text(encoding="utf-8")
@@ -228,8 +227,8 @@ def _expected(cfg):
         e = agents_text.index(end, b) + len(end)
         regions.append((label, b, e, agents_text[b:e], expected))
     return agents, agents_text, regions, {
-        cfg["constraints_hub"]: _render_constraints(root, cfg),
-        cfg["skills_registry"]: _render_skill_registry(cfg),
+        "CONSTRAINTS.md": _render_constraints(root, cfg),
+        "SKILL.md": _render_skill_registry(cfg),
     }
 
 

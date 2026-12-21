@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Generated host files exist and are not silently ignored (C7)."""
-import json, pathlib, subprocess, sys
+import pathlib, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-cfg = json.loads((ROOT / ".agents/agents/targets.json").read_text(encoding="utf-8"))
-paths = cfg.get("generated_files", [])
+paths = ["CONSTRAINTS.md", "SKILL.md", ".mcp.json", ".opencode/opencode.json"]
 bad = []
 for rel in paths:
     p = ROOT / rel

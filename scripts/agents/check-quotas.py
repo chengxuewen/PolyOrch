@@ -28,7 +28,11 @@ def count_mcp(root):
     p = root / ".agents/mcp.json"
     if not p.is_file():
         return 0
-    return len(json.loads(p.read_text(encoding="utf-8")).get("mcpServers", {}))
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if data.get("schema") != 2:
+        raise ValueError(".agents/mcp.json must be schema 2")
+    return sum(1 for spec in data.get("servers", {}).values()
+               if isinstance(spec, dict) and spec.get("enabled"))
 
 
 def count_teams(root):

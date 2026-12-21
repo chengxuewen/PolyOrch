@@ -250,7 +250,11 @@ def cmd_status():
     for name, spec in registry.items():
         print("%s %-16s %s" % (PREFIX, name, _resolve(spec)))
     if os.path.exists(AGENTS_MCP):
-        servers = json.load(open(AGENTS_MCP, encoding="utf-8")).get("mcpServers", {})
+        config = json.load(open(AGENTS_MCP, encoding="utf-8"))
+        if config.get("schema") != 2:
+            raise ValueError(".agents/mcp.json must be schema 2")
+        servers = [name for name, spec in config.get("servers", {}).items()
+                   if isinstance(spec, dict) and spec.get("enabled")]
         print("%s canonical .agents/mcp.json: %d server(s): %s"
               % (PREFIX, len(servers), ", ".join(sorted(servers))))
     return 0

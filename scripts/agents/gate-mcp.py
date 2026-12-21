@@ -21,7 +21,12 @@ OPENCODE = os.path.join(ROOT, ".opencode", "opencode.json")
 
 def main():
     findings = 0
-    servers = json.load(open(MCP, encoding="utf-8")).get("mcpServers", {})
+    config = json.load(open(MCP, encoding="utf-8"))
+    if config.get("schema") != 2 or "mcpServers" in config:
+        print("gate-mcp: .agents/mcp.json is not schema 2")
+        return 1
+    servers = {name for name, spec in config.get("servers", {}).items()
+               if isinstance(spec, dict) and spec.get("enabled")}
     rule_text = open(RULE, encoding="utf-8").read() if os.path.exists(RULE) else ""
     instructions = []
     if os.path.exists(OPENCODE):
