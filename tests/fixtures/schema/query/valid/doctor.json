@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "command": "doctor",
+  "data": {
+    "checks": [
+      {
+        "name": "pixi",
+        "status": "ok"
+      }
+    ]
+  },
+  "diagnostics": []
+}

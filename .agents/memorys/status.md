@@ -25,7 +25,7 @@
 **Phase 0a T0A-1..T0A-8 complete; G0a close in progress (panel review pending).**
 T0A-1 cut over branch/old-tree/gates; T0A-2 workspace/toolchain; T0A-3 bootstrap; T0A-4
 QuickJS vendor/build/security lane; T0A-5 DESIGN §12 contracts + draft seven schema/
-registry files + 46 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
+registry files + 64 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
 benchmark scaffold; T0A-8 carrier checks + user ruling (2026-12-21): no push, local
 AgentsKit commits carried by approved local carry policy; internal use confirmed
 sufficient, while public distribution/archiving/exposure and pack/template copies stay
@@ -45,11 +45,11 @@ fresh-context panel review, then Phase 0b freeze (T0B-1..T0B-4).
 
 | Check | Command | Result |
 |---|---|---|
-| Governance gates | `bash scripts/check.sh --strict` | ok=33 skip=0 optional_skip=0 fail=0 (2026-12-21; `next`) |
+| Governance gates | `bash scripts/check.sh --strict` | ok=34 skip=0 optional_skip=0 fail=0 (2026-12-21; `next`) |
 | CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-21 |
-| Bootstrap | `bash scripts/ci/test-bootstrap.sh`; `bash scripts/ci/clean-container-smoke.sh` | 61 checks/0 failures; clean-rootfs smoke PASS (~20 s) |
-| QuickJS security | `bash scripts/ci/test-quickjs.sh`; `bash scripts/ci/quickjs-cve-drill.sh` | PASS (ASan/UBSan 1 s sample; CVE drill updates lock/provenance/notices/pins/release note) |
-| Schemas/docs drafts | `python3 scripts/ci/validate-schemas.py`; `python3 scripts/ci/check-doc-examples.py` | 6 schema files, 46 fixtures, 7 JSON files ok; doc TOML examples validate |
+| Bootstrap | `bash scripts/ci/test-bootstrap.sh`; `bash scripts/ci/clean-container-smoke.sh` | 75 checks/0 failures; pinned-image clean-rootfs smoke PASS (~3 min) |
+| QuickJS security | `bash scripts/ci/run-lane.sh security` | PASS (check-quickjs, sanitizer/fuzz 2 s PR default, escalation self-test, CVE drill) |
+| Schemas/docs drafts | `python3 scripts/ci/validate-schemas.py`; `python3 scripts/ci/check-doc-examples.py` | 6 schema files, 64 fixtures, 7 JSON files ok; doc TOML examples validate |
 | Old-line baseline | `bash tests/run.sh` (old line only) | pass=84 fail=15 skip=50 (2026-12-18 host baseline; not `next` evidence) |
 
 ## Open Items

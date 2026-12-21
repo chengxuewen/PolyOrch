@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "command": "plan",
+  "data": {
+    "selector": "target:host",
+    "platform": "linux-x64",
+    "tasks": [
+      {
+        "id": "host",
+        "kind": "native"
+      }
+    ]
+  },
+  "diagnostics": []
+}

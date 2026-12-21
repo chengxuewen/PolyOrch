@@ -68,7 +68,9 @@ Core language-neutral types (JSON-serializable; field names stable once schema v
 - `Target`: `id`, `adapter` (primary BuildAdapter id), `manifest` path, optional typed
   adapter selectors (for example CMake `preset`/`native_target`, Cargo
   `package`/`profile`/`features` — validated native names, never raw compiler flags),
-  `env`/`exec`/`deps` binding ids (single provider per binding), `needs` (typed refs),
+  `env`/`exec`/`deps` binding ids (single provider per binding; tasks use
+  `env_binding`/`exec_binding`/`deps_binding` so the literal `env` map stays unambiguous),
+  `needs` (typed refs),
   `platforms` list or `platform_set` reference, optional `requires_host`, optional typed
   non-build `description`/`labels` (no free-form `metadata` bag). No compiler flags,
   dependency versions, link options, or commands.
@@ -136,10 +138,12 @@ with stable diagnostics.
 - `[exec.<id>]` = ExecutionProvider binding, single `provider = "host"` (v1; docker/podman
   later with typed image/mount/UID/network/platform fields).
 - Targets/tasks MUST resolve `env` and `exec` explicitly from their own fields or
-  `[defaults]`; ambiguity/missing binding is validation error. `deps` optional and only when
-  declared. Multiple named bindings are allowed in the workspace; each target/task selects
-  one. `system`/`host` are explicit values, never silent fallback; `--locked`/`--frozen`
-  never substitute a provider (D64 #2).
+  `[defaults]`; ambiguity/missing binding is validation error. Targets use `env`/`exec`/
+  optional `deps` binding ids; tasks use `env_binding`/`exec_binding`/optional
+  `deps_binding` binding ids (the task `env` key remains the literal string map). Multiple
+  named bindings are allowed in the workspace; each target/task selects one. `system`/`host`
+  are explicit values, never silent fallback; `--locked`/`--frozen` never substitute a
+  provider (D64 #2).
 - `[defaults]` may declare `env`, `exec`, optional `deps`, optional `platform_set`;
   explicit fields override.
 - `[platform_sets.<id>] platforms = ["linux-x64", ...]` is a named canonical-platform list.
@@ -220,7 +224,7 @@ needs = ["target:cpp_core#build"]
 
 [tasks.copy_assets]
 kind = "copy"
-from = ["web/dist/"]
+from = ["frontend/dist/"]
 to = "out/www/"
 exclude = ["**/*.map"]
 replace = false
@@ -575,9 +579,10 @@ config/pinning/trust implemented. `shutdown`/`exit` lifecycle and error table fr
   requests/notifications before initialize except exit -> fixed `NotInitialized` error
   (notifications dropped except exit); `initialized` notification after successful
   initialize; then capability-gated methods only.
-- Application error code table (assigned from the JSON-RPC implementation-defined
-  server-error range -32000..-32099, outside the JSON-RPC reserved -32768..-32000 range;
-  JSON-RPC 2.0 spec https://www.jsonrpc.org/specification) fixed in
+- Application error code table (codes -32001..-32007 lie outside the JSON-RPC
+  reserved/pre-defined range -32768..-32000, inside the implementation-defined
+  server-error range -32000..-32099; JSON-RPC 2.0 spec
+  https://www.jsonrpc.org/specification) fixed in
   protocol doc: `RequestCancelled`, `UnsupportedProtocolVersion`, `NotInitialized`,
   `CapabilityUnavailable`, `Timeout`, `PluginCrashed`, `ProtocolViolation`,
   `InvalidParams` (use standard -32602 when applicable), plus standard JSON-RPC codes
@@ -693,9 +698,10 @@ golden/unknown-tolerance/config-strict tests gate Phase 0b freeze.
 
 - **Query commands with `--json`:** stdout always one JSON document
   `{schemaVersion, command, data, diagnostics}`; failures still emit it with `data: null`
-  (or schema empty value) + diagnostics + exit code; `data` shapes per command in
-  `query.schema.json` (graph/list/describe/plan/doctor/env show/artifacts/explain/
-  dependents/schema). Human mode diagnostics to stderr.
+  (or schema empty value) + diagnostics + exit code; `query.schema.json` is a
+  command-discriminated `oneOf` with per-command `data` shapes for all twelve commands
+  (graph/list/describe/plan/doctor/env-show/artifacts/explain/dependents/schema/
+  fs-copy/fs-link) plus `data: null` for failures. Human mode diagnostics to stderr.
 - **Execution commands with `--json`:** stdout always NDJSON ending with `runFinished`;
   pre-run validation/config/lock failures emit no task events but still a terminal
   `runFinished` carrying status/exitCode/diagnostics. Envelope fields: `schemaVersion`,
@@ -776,6 +782,16 @@ golden/unknown-tolerance/config-strict tests gate Phase 0b freeze.
   load bytecode or expose std/os; security fixes get release note/changelog and emergency
   patch path; runner isolation is resource/fault containment, not hostile-code sandbox;
   third-party notices present in source and release archives checked by CI.
+  Concrete policy (T0A-4/LR9, verified 2026-12-21; see `vendor/quickjs/PROVENANCE.md`):
+  named owner PolyOrch maintainer; nightly security lane runs the sanitizer/fuzz target
+  for `POLYORCH_FUZZ_SECONDS=300` (bounded PR default 2 s) against named targets
+  `parser`/`module_loader`/`host_bridge` with corpus `tests/fixtures/quickjs-corpus/`;
+  crash triage path `tests/negative/quickjs-regressions/`; artifacts under
+  `target/quickjs-security/` retained 90 days; failure writes an escalation record and
+  blocks the gate absent an explicit user ruling; ASan/UBSan flags are fixed in
+  `scripts/ci/pins.json` with the compiler version recorded per run; updates re-vendor
+  the exact snapshot/digest and update lock/provenance/notices/release note, never
+  auto-following upstream.
 - **Wrapper (`tools/polyorch`):** parses `--locked`/`--frozen`, `--source`/dev override,
   `--manifest`/workspace root BEFORE any download; `.polyorch-version` exact `X.Y.Z`
   (optional file policy documented; if present checked against workspace semver
@@ -796,9 +812,10 @@ golden/unknown-tolerance/config-strict tests gate Phase 0b freeze.
   (OIDC/Sigstore, SLSA Build L2, offline bundle/trusted root) for archives/checksum/metadata;
   wrapper optional verify/print command without hard-blocking lacking `gh`; Docker buildx
   provenance/attestations + digest; cosign/minisign only non-GitHub/offline need; channels
-  v1 Releases -> 2a-2 attestations + optional Docker digest image + first demanded channel
-  -> 2b one channel at a time on demand (Homebrew own tap, Scoop/winget, Pixi/conda-forge,
-  apt/deb, cargo/npm/PyPI wrappers with documented owner/credentials/rollback); single
+  v1 Releases -> 2a-2 attestations + optional Docker digest image -> 2b demand-backed
+  release channels one at a time on demand (Homebrew own tap, Scoop/winget,
+  Pixi/conda-forge, apt/deb, cargo/npm/PyPI wrappers with documented
+  owner/credentials/rollback); single
   maintainer no broad simultaneous launch; SBOM trigger-based later.
 - **Repository bootstrap and contributor onboarding (D65):** released-binary users need
   no Rust, C compiler, Python/Node/Lua, or repository bootstrap; `polyorch init` generates
@@ -988,13 +1005,16 @@ golden/unknown-tolerance/config-strict tests gate Phase 0b freeze.
   fixtures + negative tests; plugin config/pinning/trust; close protocol open item.
 - **Phase 2a-2:** vcpkg/Conan; Docker/Podman; narrow managed store pixi/optional uv;
   parallel `--jobs` jobserver/bounded adapter/exclusive/resource locks; Immutable Releases
-  + Artifact Attestations + first demanded channel; conda provider; optional Xrepo;
+  + Artifact Attestations (no channels yet; channels are Phase 2b); conda provider;
   additive SARIF/JUnit exporters; MCP server adapter after contract stability.
 - **Phase 2b:** adapters by real fixture order Python(PEP 517/uv) -> Node/pnpm -> dotnet/
   NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2; LuaRocks
-  real rockspec; Xrepo real demand; TUI thin prototype after contract stability.
+  real rockspec; Xrepo only on recorded real demand (single ownership in 2b); TUI thin
+  client after MCP/contract stability; demand-backed release channels one at a time with
+  recorded demand/owner/credentials/rollback (LR7).
 - **Phase 2c:** platforms Linux arm64 -> macOS -> Windows (CI runner ownership/cost) +
-  structured prerequisite probe/ELF validation; IDE thin CLI/JSON adapter; Web deferred.
+  structured prerequisite probe/ELF validation; IDE thin CLI/JSON adapter after MCP/TUI;
+  Web deferred.
 - **Phase 3 (measured triggers + ruling):** task cache, affected analysis, remote
   execution/cache, WASM plugins, offline mirrors/SBOM/provenance expansion, Bundle/CAS +
   future CacheBackend/BundleStore, Starlark/Pkl/CUE evaluation, selective Bazel/Buck2
@@ -1279,8 +1299,11 @@ the same validation results and fixtures.
 - **Config schema:** top-level tables are exactly `workspace`, `defaults`, `targets`,
   `env`, `deps`, `exec`, `tasks`, `platform_sets`, `plugins`. `workspace` requires
   `name`, `schema=1`, `polyorch` semver requirement (optional `version`);
-  `defaults` allows `env`, `exec`, optional `deps`, optional `platform_set`; each
-  binding and target/task field name matches `schemas/polyorch.schema.json` exactly.
+  `defaults` allows `env`, `exec`, optional `deps`, optional `platform_set`; targets use
+  `env`/`exec`/`deps` binding ids, tasks use `env_binding`/`exec_binding`/`deps_binding`
+  (never colliding with the literal task `env` map); `platforms` and `platform_set` are
+  mutually exclusive; `requires_host` is a canonical platform id. Each field name matches
+  `schemas/polyorch.schema.json` exactly.
   Target selectors are adapter-validated native names only: CMake `preset`/`native_target`,
   Cargo `package`/`profile`/`features`/`all_features`/`no_default_features`; raw
   compiler/linker flags are rejected. `requires_host` is one of the canonical platform
@@ -1391,9 +1414,10 @@ coverage is checked by T0B-2/T1A-10 (no ad-hoc codes).
   `exec/cancel`.
 - Error codes: standard JSON-RPC `-32700` Parse error, `-32600` Invalid Request,
   `-32601` Method not found, `-32602` Invalid params, `-32603` Internal error;
-  application codes assigned inside the JSON-RPC implementation-defined server-error
-  range `-32000..-32099` (which lies outside the `-32768..-32000` reserved/pre-defined
-  range; JSON-RPC 2.0 spec https://www.jsonrpc.org/specification): `-32001` RequestCancelled,
+  application codes `-32001..-32007` lie outside the JSON-RPC reserved/pre-defined
+  range `-32768..-32000`, inside the implementation-defined server-error range
+  `-32000..-32099` (JSON-RPC 2.0 spec https://www.jsonrpc.org/specification):
+  `-32001` RequestCancelled,
   `-32002` UnsupportedProtocolVersion, `-32003` NotInitialized, `-32004`
   CapabilityUnavailable, `-32005` Timeout, `-32006` PluginCrashed, `-32007`
   ProtocolViolation. `error.data` is `{diagnostic?: <diagnostic object>, pluginCode?:
@@ -1427,7 +1451,7 @@ baseline artifact.
 ### 12.7 Draft validation and closure
 
 `python3 scripts/ci/validate-schemas.py` validates the six schema files plus
-`diagnostics.json` and 46 representative valid/invalid fixtures under
+`diagnostics.json` and 64 representative valid/invalid fixtures under
 `tests/fixtures/schema/`. Phase 0b T0B-1..T0B-4 freeze the schemas/registry/CLI/
 protocol skeleton/benchmark schema; no placeholder fields remain. The §12.1a closure
 ledger in `PLAN.md` records owner/resolved-value/evidence per G0a item and the

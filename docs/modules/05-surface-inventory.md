@@ -70,7 +70,7 @@ See [`../derived/cli.md`](../derived/cli.md) for illustrative v1-valid example.
 | Surface | v1 | Later |
 |---|---|---|
 | Built-in ops | `fs.copy`, `fs.link` single Rust registry on fd-relative layer; TOML/leaf CLI/JS host + `.d.ts`; host fs primitives share layer; secure archive extraction/tool-store/wrapper rules | Further atomics only via explicit ruling/registry |
-| BuildAdapter | `cmake`, `cargo`, `process` with capability cards/readonly-config probes/native selectors | Phase 2b: Python PEP 517/uv -> Node/pnpm -> dotnet/NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2; LuaRocks real rockspec; Xrepo real demand |
+| BuildAdapter | `cmake`, `cargo`, `process` with capability cards/readonly-config probes/native selectors | Phase 2b: Python PEP 517/uv -> Node/pnpm -> dotnet/NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2; LuaRocks real rockspec |
 | EnvironmentProvider | `pixi` typed fields + explicit `system` (`locked:false`, non-hermetic); host-first discovery; no provider fallback lists | Phase 2a-2 narrow managed store `pixi`/optional `uv` + conda provider; SDK later |
 | DependencyProvider | none | Phase 2a-2 vcpkg/Conan via contribution protocol (env/toolchain/prefix/lock identity, conflict diagnostics); Xrepo Phase 2b only on recorded real demand |
 | ExecutionProvider | host | Phase 2a-2 Docker/Podman digest/image/mount/UID/platform; host-side copy/link; image packaging separate task |

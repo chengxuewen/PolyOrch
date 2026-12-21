@@ -15,12 +15,18 @@ env:
 jobs:
   security-nightly:
     runs-on: ubuntu-24.04
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
       - name: toolchain
         run: bash scripts/ci/setup-ci-toolchain.sh
       - name: nightly security lane
         run: bash scripts/ci/run-lane.sh security
+      - name: verify QuickJS security artifacts
+        run: test -f target/quickjs-security/report.json && test -f target/quickjs-security/compiler.txt
       - name: upload QuickJS security artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -32,8 +38,12 @@ jobs:
 
   system-nightly:
     runs-on: ubuntu-24.04
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
       - name: toolchain
         run: bash scripts/ci/setup-ci-toolchain.sh
       - name: nightly system lane
@@ -41,8 +51,12 @@ jobs:
 
   perf:
     runs-on: ubuntu-24.04
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
       - name: toolchain
         run: bash scripts/ci/setup-ci-toolchain.sh
       - name: perf lane (placeholder baseline until T1B-3)

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "command": "fs-copy",
+  "data": {
+    "from": [
+      "a"
+    ],
+    "to": "b",
+    "replaced": false
+  },
+  "diagnostics": []
+}

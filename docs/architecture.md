@@ -495,8 +495,8 @@ resolved declared platform slices stored from day one; unsupported valid slice S
   config/pinning/trust; close protocol open item.
 - **Phase 2a-2:** vcpkg/Conan; Docker/Podman; narrow managed store pixi/optional uv;
   parallel `--jobs` jobserver/bounded adapter/exclusive/resource locks; GitHub Immutable
-  Releases + Artifact Attestations + first demanded channel; conda provider; additive
-  SARIF/JUnit exporters; MCP server adapter after contract stability.
+  Releases + Artifact Attestations; conda provider; additive SARIF/JUnit exporters; MCP
+  server adapter after contract stability; demand-backed channels are Phase 2b.
 - **Phase 2b:** adapters by real fixture order Python -> Node -> dotnet -> Gradle ->
   Flutter -> SwiftPM -> Colcon (LuaRocks real rockspec; Xrepo only on recorded real
   demand, single ownership in 2b); TUI thin client after MCP/contract stability.

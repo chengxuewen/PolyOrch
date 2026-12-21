@@ -112,8 +112,11 @@ def validate_plan(plan_text):
         if commit and not re.fullmatch(r"[0-9a-f]{7,40}", commit):
             bad.append("%s: Commit must be 7-40 lowercase hex, got %r" % (g, commit))
         proofs = fields.get("Negative proofs", "")
-        if proofs and ("->" not in proofs or not re.search(r"red|fail", proofs, re.I)):
-            bad.append("%s: Negative proofs must record planted violation -> red proof" % g)
+        if proofs and (proofs.count("->") < 2 or not re.search(r"red|fail", proofs, re.I)):
+            bad.append("%s: Negative proofs must record leg -> planted violation -> red proof" % g)
+        artifacts = fields.get("Artifacts", "")
+        if artifacts and not re.search(r"sha256:|CI|\.json|\.txt|checksum|artifact|commit", artifacts, re.I):
+            bad.append("%s: Artifacts must reference checksum/CI/artifact evidence" % g)
         for task in req.get(g, []):
             if task not in status:
                 bad.append("%s: required task %s missing from §12.10 status ledger" % (g, task))
@@ -122,6 +125,13 @@ def validate_plan(plan_text):
     for g in req:
         if g not in seen:
             bad.append("gate %s missing from §14.4 ledger" % g)
+    # every ledger gate must appear in the §14.2 normative checklist block
+    m = re.search(r"### 14\.2[^\n]*\n(.*?)(?=\n### 14\.3)", plan_text, re.S)
+    checklist = m.group(1) if m else ""
+    check_gates = {norm_gate(x) for x in re.findall(r"^- \*\*(G[0-9A-Za-z]+)", checklist, re.M)}
+    for g in req:
+        if g not in check_gates:
+            bad.append("gate %s missing from §14.2 gate checklist" % g)
     return bad
 
 
@@ -130,6 +140,8 @@ def self_test():
         "# Plan\n\n### 12.1 Phase 0a (Gate G0a)\n\n"
         "| **T0A-1** x | a |\n| **T0A-2** y | b |\n\n"
         "### 12.10 Task status ledger\n\n- [x] T0A-1\n- [x] T0A-2\n\n"
+        "### 14.2 Gate checklists\n\n- **G0a:** T0A-1..2 complete.\n\n"
+        "### 14.3 Traceability\n\nnone\n\n"
         "### 14.4 Gate evidence ledger\n\n"
         "| Gate | Status | Evidence record (complete at gate close) |\n|---|---|---|\n"
         "| G0a | %s | %s |\n\n## 15. Execution\n"
@@ -155,7 +167,15 @@ def self_test():
     if not validate_plan(unchecked):
         print("check-gate-evidence self-test FAIL: unchecked required task accepted")
         return 1
-    print("check-gate-evidence self-test ok: incomplete/unchecked red, complete/pending green")
+    weak = good.replace("leg -> planted violation -> red", "leg -> red")
+    if not validate_plan(weak):
+        print("check-gate-evidence self-test FAIL: weak negative proof accepted")
+        return 1
+    weak_art = good.replace("Artifacts: checksum sha256:abc / CI run 1", "Artifacts: n/a")
+    if not validate_plan(weak_art):
+        print("check-gate-evidence self-test FAIL: missing artifact evidence accepted")
+        return 1
+    print("check-gate-evidence self-test ok: incomplete/unchecked/weak-proof/artifacts red, complete/pending green")
     return 0
 
 

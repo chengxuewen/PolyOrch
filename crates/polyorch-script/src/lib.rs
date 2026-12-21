@@ -1,4 +1,4 @@
-//! Embedded official Bellard QuickJS `2026-06-04` runner shim.
+//! Embedded pinned official Bellard QuickJS (`VERSION`) runner shim.
 //!
 //! The Phase 0a slice links the vendored, statically compiled engine and exposes
 //! a minimal eval seam; the full task runtime/host API lands in T1A-5.
@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn engine_reports_pinned_snapshot() {
-        assert_eq!(engine_version(), "2026-06-04");
+        assert_eq!(engine_version(), env!("POLYORCH_QUICKJS_VERSION"));
     }
 
     #[test]

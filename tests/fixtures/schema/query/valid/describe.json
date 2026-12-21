@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "command": "describe",
+  "data": {
+    "selector": "target:host",
+    "kind": "target",
+    "id": "host",
+    "adapter": "cargo"
+  },
+  "diagnostics": []
+}

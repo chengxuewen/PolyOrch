@@ -13,3 +13,5 @@ python3 scripts/ci/check-ci-workflows.py --self-test
 python3 scripts/ci/check-ci-workflows.py
 python3 scripts/ci/check-licenses.py --self-test
 python3 scripts/ci/check-licenses.py
+python3 scripts/ci/check-agentskit-boundary.py --self-test
+python3 scripts/ci/check-agentskit-boundary.py

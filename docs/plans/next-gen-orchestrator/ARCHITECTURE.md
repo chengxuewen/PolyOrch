@@ -2,15 +2,16 @@
 
 | Field | Value |
 |---|---|
-| Status | Target architecture for the replacement implementation; proposal, not implemented |
+| Status | Target architecture baseline; Phase 0a foundation landed on branch `next`, product implementation starts after G0b freeze |
 | Date | 2026-12-18 (D65 revision 2026-12-21) |
 | Decision basis | D56-D65; adjudications recorded in [WHITEPAPER.md](./WHITEPAPER.md) |
 | Companions | [PLAN.md](./PLAN.md) (delivery plan), [DESIGN.md](./DESIGN.md) (detailed contracts), [WHITEPAPER.md](./WHITEPAPER.md) (history and adjudication record) |
 
 > This document describes the next-generation replacement architecture. The root
 > `docs/architecture.md` is the target architecture baseline for the replacement line
-> (D63/D64) and the current source tree is old-line maintenance-only until the branch
-> `next` cutover (D61/R1); neither document describes shipped new-line code yet.
+> (D63/D64). Branch `next` carries the Phase 0a foundation (Rust workspace skeleton,
+> vendored QuickJS, draft contracts/schemas, CI lanes); old CMake product code lives only
+> on the old line (D61/R1, LR2), and product phases start after G0b freeze.
 
 ## 1. Position and Principles
 
@@ -160,7 +161,7 @@ artifact traceability; no rebuilding infrastructure before real scale.
    local state/provenance (D64 #1). Plugin binaries are not managed. No mode selector,
    implicit adapter dispatch, rustup/mise/proto delegation or toolchain Bundle (D62/S5).
 3. **DependencyProvider**: supplies orthogonal external dependencies (vcpkg/Conan
-   Phase 2a-2; optional Xrepo real demand). Providers return typed namespaced contributions
+   Phase 2a-2; Xrepo only on recorded real demand in Phase 2b). Providers return typed namespaced contributions
    (env deltas/toolchain file/prefix/lock identity) consumed by adapter capabilities with
    deterministic conflict diagnostics; native manifests/locks remain authoritative (D64
    #3). Artifacts are handed off via canonical `artifact:<target>/<artifact-id>` locator
@@ -307,7 +308,7 @@ provider = "host"
 
 [tasks.copy_web_assets]
 kind = "copy"
-from = ["web/dist/"]
+from = ["frontend/dist/"]
 to = "out/www/"
 
 [tasks.gen_bindings]
@@ -471,7 +472,7 @@ selectors/commands/flags (incl. `init`, `doctor`, `dependents`, `clean`, `env in
 leaf `fs`, `--verbose`), query single JSON even on failure, execution NDJSON always ending
 `runFinished`, diagnostics object/registry with `help`, and 0-3 exit/status matrix
 (DESIGN §7). DAP/LSP/BSP/BEP/MCP inform patterns only; MCP adapter comes after Phase 2a-2
-contract stability, TUI next, IDE thin adapter, Web deferred.
+contract stability (MCP 2a-2, TUI 2b, IDE 2c), Web deferred.
 
 ## 7. Security and Trust Boundaries (D64)
 

@@ -257,7 +257,8 @@
           "secretNames": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
             }
           },
           "redaction": {
@@ -334,6 +335,25 @@
           "taskId",
           "kind",
           "classification"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "secretNames"
+              ],
+              "properties": {
+                "secretNames": {
+                  "minItems": 1
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "redaction"
+              ]
+            }
+          }
         ]
       }
     },
@@ -384,7 +404,8 @@
         "names": {
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
           }
         },
         "valuesRecorded": {

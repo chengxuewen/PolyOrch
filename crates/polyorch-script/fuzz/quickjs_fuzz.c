@@ -185,8 +185,10 @@ static char *read_file(const char *path, size_t *len_out) {
 
 static int run_corpus(const char *dir, int target, int *count_out) {
     DIR *d = opendir(dir);
-    if (!d)
-        return 0;
+    if (!d) {
+        fprintf(stderr, "quickjs_fuzz: corpus directory missing: %s\n", dir);
+        return -1;
+    }
     struct dirent *ent;
     int count = 0;
     while ((ent = readdir(d)) != NULL) {
@@ -246,16 +248,28 @@ int main(int argc, char **argv) {
             continue;
         char dir[4096];
         snprintf(dir, sizeof(dir), "%s/%s", corpus, names[t]);
-        run_corpus(dir, t, &corpus_counts[t]);
+        if (run_corpus(dir, t, &corpus_counts[t]) != 0)
+            return 2;
+        if (corpus_counts[t] <= 0) {
+            fprintf(stderr, "quickjs_fuzz: empty corpus for target %s\n", names[t]);
+            return 2;
+        }
     }
+    int seed_loaded = 0;
     if (cve_seed && targets[0]) {
         size_t len = 0;
         char *buf = read_file(cve_seed, &len);
-        if (buf) {
-            run_parser(buf, len);
-            free(buf);
-            corpus_counts[0]++;
+        if (!buf) {
+            fprintf(stderr, "quickjs_fuzz: cannot read CVE seed: %s\n", cve_seed);
+            return 2;
         }
+        run_parser(buf, len);
+        free(buf);
+        corpus_counts[0]++;
+        seed_loaded = 1;
+    } else if (cve_seed && !targets[0]) {
+        fprintf(stderr, "quickjs_fuzz: CVE seed requires parser target\n");
+        return 2;
     }
     double start = now_sec();
     long iterations = 0;
@@ -284,14 +298,16 @@ int main(int argc, char **argv) {
     char report_path[4096];
     snprintf(report_path, sizeof(report_path), "%s/report.json", outdir);
     FILE *rf = fopen(report_path, "w");
-    if (rf) {
-        fprintf(rf,
-                "{\"schemaVersion\":0,\"engineVersion\":\"%s\",\"seconds\":%.3f,"
-                "\"iterations\":%ld,\"corpus\":{\"parser\":%d,\"module_loader\":%d,"
-                "\"host_bridge\":%d},\"cveSeed\":%s}\n",
-                po_qjs_version(), seconds, iterations, corpus_counts[0], corpus_counts[1],
-                corpus_counts[2], cve_seed ? "true" : "false");
-        fclose(rf);
+    if (!rf) {
+        fprintf(stderr, "quickjs_fuzz: cannot write report %s\n", report_path);
+        return 2;
     }
+    fprintf(rf,
+            "{\"schemaVersion\":0,\"engineVersion\":\"%s\",\"seconds\":%.3f,"
+            "\"iterations\":%ld,\"corpus\":{\"parser\":%d,\"module_loader\":%d,"
+            "\"host_bridge\":%d},\"cveSeed\":%s}\n",
+            po_qjs_version(), seconds, iterations, corpus_counts[0], corpus_counts[1],
+            corpus_counts[2], seed_loaded ? "true" : "false");
+    fclose(rf);
     return 0;
 }

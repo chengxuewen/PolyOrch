@@ -13,9 +13,17 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 
 def check_workflow_text(name, text, pins):
     bad = []
+    if name == "ci.yml":
+        for trig in ("push:", "pull_request:"):
+            if trig not in text:
+                bad.append("ci.yml: missing trigger %s" % trig)
+        for job in ("fast", "msrv", "integration", "security", "system"):
+            if not re.search(r"^  %s:\s*$" % job, text, re.M):
+                bad.append("ci.yml: missing required job %s" % job)
     if not re.search(r"^permissions:\s*$", text, re.M):
         bad.append("%s: missing top-level permissions:" % name)
-    if "write-all" in text or re.search(r"^\s+\S+:\s*write\s*$", text, re.M):
+    if "write-all" in text or re.search(r"^\s+\S+:\s*write\s*$", text, re.M) or \
+       re.search(r"permissions:\s*\{[^}]*write", text):
         bad.append("%s: workflow grants write permission (least-privilege violation)" % name)
     if re.search(r"^permissions:\s*$", text, re.M) and "contents: read" not in text:
         bad.append("%s: permissions must include contents: read" % name)
@@ -32,8 +40,8 @@ def check_workflow_text(name, text, pins):
                 bad.append("%s: floating runner label %s" % (name, label))
             elif label not in pins.get("runners", []):
                 bad.append("%s: runner label %s not in pins.json runners" % (name, label))
-        m = re.search(r"\bimage:\s*(\S+)", line)
-        if m and "sha256" not in line and "@sha256:" not in m.group(1):
+        m = re.search(r"\bimage:\s*([^\s#]+)", line)
+        if m and not re.fullmatch(r".+@sha256:[0-9a-f]{64}", m.group(1)):
             bad.append("%s: container image not digest-pinned: %s" % (name, m.group(1)))
     return bad
 
@@ -47,9 +55,30 @@ def check_pins(root):
         pins = json.loads(pins_path.read_text(encoding="utf-8"))
     except ValueError as exc:
         return ["scripts/ci/pins.json invalid JSON: %s" % exc]
-    for key in ("rust_toolchain", "msrv", "runners", "rustup_init", "build_image"):
+    for key in ("rust_toolchain", "msrv", "runners", "rustup_init", "build_image",
+                "non_container_pins", "sanitizer"):
         if key not in pins:
             bad.append("pins.json missing %s" % key)
+    nc = pins.get("non_container_pins", {})
+    for label in pins.get("runners", []):
+        if label.startswith("ubuntu-"):
+            continue
+        entry = nc.get(label)
+        if not isinstance(entry, dict):
+            bad.append("pins.json non_container_pins missing %s" % label)
+            continue
+        for field in ("os", "os_version", "toolchain", "source"):
+            if not entry.get(field):
+                bad.append("pins.json non_container_pins.%s missing %s" % (label, field))
+    san = pins.get("sanitizer", {})
+    if not san.get("allowed_compiler_versions"):
+        bad.append("pins.json sanitizer missing allowed_compiler_versions")
+    if not san.get("flags"):
+        bad.append("pins.json sanitizer missing flags")
+    if not any(k.startswith("macos-") for k in nc):
+        bad.append("pins.json missing macOS non-container pin rule")
+    if not any(k.startswith("windows-") for k in nc):
+        bad.append("pins.json missing Windows non-container pin rule")
     rustup = pins.get("rustup_init", {})
     for key in ("version", "sha256"):
         if not rustup.get(key):
@@ -98,18 +127,26 @@ def self_test():
         pins = {
             "rust_toolchain": "1.100.1",
             "msrv": "1.85",
-            "runners": ["ubuntu-24.04"],
+            "runners": ["ubuntu-24.04", "macos-14", "windows-2022"],
             "rustup_init": {"version": "1.29.4", "sha256": "a" * 64},
             "build_image": {"ref": "debian:bullseye-slim@sha256:" + "b" * 64},
+            "non_container_pins": {
+                "macos-14": {"os": "macos", "os_version": "14", "toolchain": "rust 1.100.1", "source": "fixture"},
+                "windows-2022": {"os": "windows", "os_version": "x", "toolchain": "rust 1.100.1", "source": "fixture"}},
+            "sanitizer": {"allowed_compiler_versions": ["cc fixture"], "flags": "-fsanitize=address"},
         }
         (t / "scripts/ci/pins.json").write_text(json.dumps(pins), encoding="utf-8")
         (t / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.100.1"\n', encoding="utf-8")
         (t / "Cargo.toml").write_text('[workspace.package]\nrust-version = "1.85"\n', encoding="utf-8")
         wf = t / ".github/workflows/ci.yml"
         good = (
-            "name: CI\npermissions:\n  contents: read\njobs:\n  fast:\n"
-            "    runs-on: ubuntu-24.04\n    steps:\n"
+            "name: CI\non:\n  push:\n  pull_request:\npermissions:\n  contents: read\njobs:\n"
+            "  fast:\n    runs-on: ubuntu-24.04\n    steps:\n"
             "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262\n"
+            "  msrv:\n    runs-on: ubuntu-24.04\n    steps: []\n"
+            "  integration:\n    runs-on: ubuntu-24.04\n    steps: []\n"
+            "  security:\n    runs-on: ubuntu-24.04\n    steps: []\n"
+            "  system:\n    runs-on: ubuntu-24.04\n    steps: []\n"
         )
         wf.write_text(good, encoding="utf-8")
         if scan(t):
@@ -118,7 +155,11 @@ def self_test():
         cases = [
             good.replace("11d5960a326750d5838078e36cf38b85af677262", "v4"),
             good.replace("permissions:\n  contents: read\n", "permissions: write-all\n"),
+            good.replace("permissions:\n  contents: read\n", "permissions: { contents: write }\n"),
             good.replace("ubuntu-24.04", "ubuntu-latest"),
+            good.replace("  security:\n", "  security-removed:\n"),
+            good + "jobs2:\n  img:\n    runs-on: ubuntu-24.04\n    container:\n      image: debian:latest # sha256:" + "a"*64 + "\n",
+            good + "jobs3:\n  img:\n    runs-on: ubuntu-24.04\n    container:\n      image: debian@sha256:short\n",
         ]
         for i, bad_wf in enumerate(cases):
             wf.write_text(bad_wf, encoding="utf-8")
@@ -130,7 +171,14 @@ def self_test():
         if not scan(t):
             print("check-ci-workflows self-test FAIL: pin mismatch not caught")
             return 1
-        print("check-ci-workflows self-test ok: unpinned/write/latest/mismatch red, valid green")
+        (t / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.100.1"\n', encoding="utf-8")
+        pins_bad = json.loads((t / "scripts/ci/pins.json").read_text())
+        del pins_bad["non_container_pins"]["macos-14"]["toolchain"]
+        (t / "scripts/ci/pins.json").write_text(json.dumps(pins_bad), encoding="utf-8")
+        if not scan(t):
+            print("check-ci-workflows self-test FAIL: missing non-container toolchain pin not caught")
+            return 1
+        print("check-ci-workflows self-test ok: unpinned/write/latest/mismatch/runner-pin red, valid green")
         return 0
 
 

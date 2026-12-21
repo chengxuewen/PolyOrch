@@ -34,8 +34,8 @@ def parse_quarantine(path):
 
 def gate_evidence_cells(plan_text):
     m = re.search(r"### 14\.4[^\n]*\n(.*?)(?=\n## 15\.)", plan_text, re.S)
-    if not m:
-        return []
+    if not m or "| Gate | Status | Evidence record" not in m.group(1):
+        return None
     cells = []
     for line in m.group(1).splitlines():
         if line.startswith("|") and not line.startswith("|---") and not line.startswith("| Gate |"):
@@ -59,6 +59,9 @@ def scan(root, today=None):
     plan = root / PLAN_REL
     if plan.is_file():
         used = gate_evidence_cells(plan.read_text(encoding="utf-8"))
+        if used is None:
+            bad.append("PLAN §14.4 gate evidence ledger missing or unparseable (fail closed)")
+            used = []
     for e in entries:
         label = e.get("test") or ("entry at line %d" % e["_line"])
         for field in ("test", "ruling", "owner", "expiry"):
@@ -103,7 +106,11 @@ def self_test():
         if not scan(t, datetime.date(2026, 12, 21)):
             print("check-quarantine self-test FAIL: quarantined test as evidence not caught")
             return 1
-        print("check-quarantine self-test ok: missing/expired/evidence-use red, valid green")
+        plan.write_text("no ledger here\n", encoding="utf-8")
+        if not scan(t, datetime.date(2026, 12, 21)):
+            print("check-quarantine self-test FAIL: unparseable ledger not caught")
+            return 1
+        print("check-quarantine self-test ok: missing/expired/evidence-use/ledger red, valid green")
         return 0
 
 

@@ -18,11 +18,20 @@ manifest fails closed. The manifests are invoked directly by `.github/workflows/
 | system | bootstrap smoke, release/wrapper, old-glibc smoke, fresh-CI setup-pixi | T0A-3/T1B-1/T1B-2/T1B-4 |
 | perf | benchmark harness placeholder -> baseline 100/1k/10k | T0B-4/T1B-3 |
 
+Lane prerequisites: Rust toolchain (rustup + pinned channel/MSRV), Python 3.8+, C compiler,
+`timeout`, and (for `system` clean smoke) `bwrap` plus network access to the pinned
+rustup/toolchain sources. CI workloads run on the pinned `ubuntu-24.04` runner label with
+`submodules: recursive` checkout; because the approved AgentsKit carry policy keeps pin
+`8002e14` local-only, a fresh remote CI clone cannot fetch that commit until the pin is
+pushed (local lane evidence only; no CI-green claim).
+
 ## Pins and policy
 
 `scripts/ci/pins.json` records pinned toolchains (`rust_toolchain` 1.100.1, `msrv` 1.85),
-the pinned `rustup-init` version/SHA-256, allowed non-floating runner labels
-(`ubuntu-24.04`, `macos-14`, `windows-2022`), and the digest-pinned
+the pinned `rustup-init` version/SHA-256 (versioned archive URL), allowed non-floating
+runner labels (`ubuntu-24.04`, `macos-14`, `windows-2022`) with explicit non-container
+OS-image/toolchain pin records, the sanitizer compiler version allowlist and flags, and
+the digest-pinned (reserved for T1B-1/T1B-2 old-glibc job)
 `debian:bullseye-slim@sha256:...` Linux x64 old-glibc compatibility image. Container jobs
 must pin image digests; non-container runners must use exact pinned labels plus toolchain
 versions, never `-latest`. Third-party Actions are pinned by 40-hex commit SHA and

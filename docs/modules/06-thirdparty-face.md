@@ -46,7 +46,7 @@ accepted afterwards; exit code 0 if shutdown received else 1; EOF terminates; cr
 fail pending requests with stable diagnostics.
 
 Error table: JSON-RPC standard codes (-32700/-32600/-32601/-32602/-32603) plus PolyOrch
-application codes assigned in the implementation-defined server-error range -32000..-32099 (`RequestCancelled`,
+application codes -32001..-32007 outside reserved -32768..-32000, in the implementation-defined server-error range -32000..-32099 (`RequestCancelled`,
 `UnsupportedProtocolVersion`, `NotInitialized`, `CapabilityUnavailable`, `Timeout`,
 `PluginCrashed`, `ProtocolViolation`, ...); `error.data` fixed
 `{diagnostic?: {code,message,help?,detail?}, pluginCode?: number|string, retryable?: bool}`;

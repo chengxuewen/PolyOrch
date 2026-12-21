@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "command": "fs-link",
+  "data": {
+    "mode": "copy",
+    "from": "a",
+    "to": "b"
+  },
+  "diagnostics": []
+}

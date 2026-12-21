@@ -125,7 +125,17 @@ def self_test():
         if not c5(t):
             print("check-conventions self-test FAIL: planted vendored drift not caught")
             return 1
-        print("check-conventions self-test ok: clean green, planted violation red")
+        skill.write_text("vendored\n", encoding="utf-8")
+        wp.write_text("missing all anchors\n", encoding="utf-8")
+        if not c2(t):
+            print("check-conventions self-test FAIL: planted C2 whitepaper violation not caught")
+            return 1
+        wp.write_text("\n".join(WHITEPAPER_STRINGS) + "\n", encoding="utf-8")
+        (t / "docs/derived/a.md").write_text("leaks VisiaEngine here\n", encoding="utf-8")
+        if not c6(t):
+            print("check-conventions self-test FAIL: planted C6 cross-project leak not caught")
+            return 1
+        print("check-conventions self-test ok: clean green, planted C1/C2/C5/C6 violation red")
         return 0
 
 

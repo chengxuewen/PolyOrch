@@ -15,6 +15,7 @@ if [ "${1:-}" = "--self-test" ]; then
   : > "$tmp/empty.manifest"
   printf '# only comment\n\n' > "$tmp/blank.manifest"
   printf 'true\n' > "$tmp/fast.manifest"
+  printf 'false\n' > "$tmp/perf.manifest"
   for bad in empty blank; do
     if POLYORCH_CI_LANES_DIR="$tmp" bash "$0" "$bad" >/dev/null 2>&1; then
       echo "run-lane self-test FAIL: $bad manifest was accepted"
@@ -29,8 +30,12 @@ if [ "${1:-}" = "--self-test" ]; then
     echo "run-lane self-test FAIL: valid manifest failed"
     rm -rf "$tmp"; exit 1
   fi
+  if POLYORCH_CI_LANES_DIR="$tmp" bash "$0" perf >/dev/null 2>&1; then
+    echo "run-lane self-test FAIL: failing command did not propagate non-zero"
+    rm -rf "$tmp"; exit 1
+  fi
   rm -rf "$tmp"
-  echo "run-lane self-test ok: empty/blank/missing red, valid green"
+  echo "run-lane self-test ok: empty/blank/missing/failing red, valid green"
   exit 0
 fi
 
@@ -41,7 +46,7 @@ if [ ! -f "$manifest" ]; then
   echo "run-lane: missing manifest for lane '$lane': $manifest" >&2
   exit 1
 fi
-mapfile -t cmds < <(sed -e 's/#.*$//' -e 's/[[:space:]]*$//' "$manifest" | sed '/^[[:space:]]*$/d')
+mapfile -t cmds < <(sed -e 's/^[[:space:]]*#.*$//' -e 's/[[:space:]]*$//' "$manifest" | sed '/^[[:space:]]*$/d')
 if [ "${#cmds[@]}" -eq 0 ]; then
   echo "run-lane: lane '$lane' has an empty expected-suite manifest (fails closed)" >&2
   exit 1
@@ -50,7 +55,7 @@ echo "=== lane: $lane (${#cmds[@]} suite(s)) ==="
 rc=0
 for cmd in "${cmds[@]}"; do
   echo "--- $cmd"
-  if ! bash -c "$cmd"; then
+  if ! timeout "${POLYORCH_LANE_TIMEOUT:-900}" bash -c "$cmd"; then
     echo "--- FAIL: $cmd"
     rc=1
   fi

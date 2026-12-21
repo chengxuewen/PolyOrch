@@ -33,5 +33,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-Dependency license manifest: the workspace Rust dependency license inventory is verified
-by the release checklist in T1B-1 (`scripts/ci/check-licenses.py` plus release CI).
+Dependency license manifest: the workspace Rust dependency license inventory is a T1B-1
+release gate (currently `scripts/ci/check-licenses.py` verifies only the project dual-license
+files and workspace metadata; dependency inventory generation/verification is not yet shipped).

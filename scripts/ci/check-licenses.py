@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dependency/license inventory checks: dual license files + workspace license field."""
+"""Project license checks: dual license files + workspace license field (T1B-1 adds dependency inventory)."""
 import pathlib
 import re
 import sys
@@ -29,7 +29,7 @@ def scan(root):
             bad.append("Cargo.toml workspace.package license must be MIT OR Apache-2.0")
     for f in sorted((root / "crates").glob("*/Cargo.toml")) if (root / "crates").is_dir() else []:
         text = f.read_text(encoding="utf-8")
-        if "license.workspace = true" not in text and "license.workspace = true" not in text:
+        if "license.workspace = true" not in text:
             bad.append("%s missing license.workspace = true" % f.relative_to(root))
     return bad
 
@@ -50,7 +50,17 @@ def self_test():
         if not scan(t):
             print("check-licenses self-test FAIL: missing license not caught")
             return 1
-        print("check-licenses self-test ok: missing red, valid green")
+        (t / "LICENSE-MIT").write_text("MIT License\n", encoding="utf-8")
+        (t / "crates/x/Cargo.toml").write_text("[package]\n", encoding="utf-8")
+        if not scan(t):
+            print("check-licenses self-test FAIL: missing crate license.workspace not caught")
+            return 1
+        (t / "crates/x/Cargo.toml").write_text("[package]\nlicense.workspace = true\n", encoding="utf-8")
+        (t / "Cargo.toml").write_text('[workspace.package]\nlicense = "MIT"\n', encoding="utf-8")
+        if not scan(t):
+            print("check-licenses self-test FAIL: wrong workspace license not caught")
+            return 1
+        print("check-licenses self-test ok: missing/wrong metadata red, valid green")
         return 0
 
 

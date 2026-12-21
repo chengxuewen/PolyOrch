@@ -17,8 +17,8 @@ def scan(root):
         d = tests / sub
         if not d.is_dir():
             bad.append("tests/%s directory missing" % sub)
-        elif not any(d.iterdir()):
-            bad.append("tests/%s is empty" % sub)
+        elif not [f for f in d.iterdir() if not f.name.startswith(".")]:
+            bad.append("tests/%s has no real files (dotfiles do not count)" % sub)
     q = tests / "quarantine.toml"
     if not q.is_file():
         bad.append("tests/quarantine.toml missing")
@@ -32,15 +32,17 @@ def self_test():
         for sub in REQUIRED:
             (t / "tests" / sub).mkdir()
             (t / "tests" / sub / ".gitkeep").write_text("", encoding="utf-8")
+        for sub in REQUIRED:
+            (t / "tests" / sub / "README.md").write_text("fixture\n", encoding="utf-8")
         (t / "tests/quarantine.toml").write_text("# empty\n", encoding="utf-8")
         if scan(t):
             print("check-tests-layout self-test FAIL: valid fixture rejected: %s" % scan(t))
             return 1
-        (t / "tests/negative/.gitkeep").unlink()
+        (t / "tests/negative/README.md").unlink()
         if not scan(t):
-            print("check-tests-layout self-test FAIL: empty dir not caught")
+            print("check-tests-layout self-test FAIL: .gitkeep-only dir not caught")
             return 1
-        print("check-tests-layout self-test ok: missing/empty red, valid green")
+        print("check-tests-layout self-test ok: missing/.gitkeep-only red, valid green")
         return 0
 
 

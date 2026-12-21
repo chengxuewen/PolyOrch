@@ -60,19 +60,23 @@ def scan(root, release_gate=False):
         bad.append("agentskit-status.json missing open_items")
     # no pack/template copies from the submodule into tracked PolyOrch files
     sub = root / "tools/AgentsKit"
-    if sub.is_dir():
+    if not sub.is_dir() or not (sub / ".git").exists():
+        bad.append("tools/AgentsKit submodule missing or uninitialized (fails closed)")
+    else:
+        actual_head = git(sub, "rev-parse", "HEAD").stdout.strip()
+        if actual_head != status.get("pin", ""):
+            bad.append("submodule HEAD %s != recorded pin %s" % (actual_head[:12], status.get("pin", "")[:12]))
         pack_hashes = {}
         for base in (sub / "packs", sub / "templates"):
             if base.is_dir():
                 for p in base.rglob("*"):
                     if p.is_file():
                         pack_hashes.setdefault(hashlib.sha256(p.read_bytes()).hexdigest(), str(p.relative_to(sub)))
+        overlap=set((status.get("allowed_pre_existing_overlap") or {}).get("paths", []))
         for rel in tracked_files(root):
             if rel.startswith("tools/AgentsKit/"):
                 continue
-            # Pre-D66 ported language rule files legitimately share donor content
-            # with AgentsKit packs (D66 #5); they are not pack-install copies.
-            if rel.startswith(".agents/rules/"):
+            if rel in overlap:
                 continue
             p = root / rel
             if p.is_file():
@@ -162,13 +166,24 @@ def self_test():
             return 1
         git(t, "rm", "-q", "--cached", "scripts/copied.sh")
         (t / "scripts/copied.sh").unlink()
-        # archive/public allowed while unresolved red
-        status["public_distribution_allowed"] = True
+        # pin mismatch vs actual submodule HEAD red
+        status["carry_policy"] = {"approved_by_user": True, "record": "user approved carry"}
+        status["pin_in_remote"] = False
+        status["pin"] = "0" * 40
         (t / STATUS_REL).write_text(json.dumps(status), encoding="utf-8")
         if not scan(t):
-            print("check-agentskit-boundary self-test FAIL: public distribution allowed while unresolved")
+            print("check-agentskit-boundary self-test FAIL: submodule HEAD mismatch not caught")
             return 1
-        print("check-agentskit-boundary self-test ok: license/pin/copy/release cases red/green")
+        status["pin"] = pin2
+        # archive/public/pack allowed while unresolved red
+        for field in ("public_distribution_allowed", "archiving_allowed", "pack_copy_allowed"):
+            status[field] = True
+            (t / STATUS_REL).write_text(json.dumps(status), encoding="utf-8")
+            if not scan(t):
+                print("check-agentskit-boundary self-test FAIL: %s allowed while unresolved" % field)
+                return 1
+            status[field] = False
+        print("check-agentskit-boundary self-test ok: license/pin/copy/archive-pack/release cases red/green")
         return 0
 
 

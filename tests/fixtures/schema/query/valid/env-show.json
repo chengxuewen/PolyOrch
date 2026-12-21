@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "command": "env-show",
+  "data": {
+    "id": "dev",
+    "provider": "pixi",
+    "manifest": "pixi.toml",
+    "lockfile": "pixi.lock",
+    "environment": "default"
+  },
+  "diagnostics": []
+}

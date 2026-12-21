@@ -30,7 +30,7 @@ An independent fresh-context review checked task T0A-5 completeness and found:
 ## Revalidation after fixes
 
 - `python3 scripts/ci/validate-schemas.py --self-test` — pass.
-- `python3 scripts/ci/validate-schemas.py` — ok (6 schema files, 46 fixtures, 7 JSON
+- `python3 scripts/ci/validate-schemas.py` — ok (6 schema files, 64 fixtures, 7 JSON
   files including `diagnostics.json` registry with 98 codes and help text).
 - `python3 scripts/ci/check-doc-examples.py` — ok (tutorial/CLI/DESIGN/ARCHITECTURE
   TOML examples validate; contradictions clean).
@@ -45,7 +45,8 @@ An independent fresh-context review checked task T0A-5 completeness and found:
   cost decision was made in T0A-5.
 - External facts verified live (2026-12-21) and cited in DESIGN §11: GitHub Artifact
   Attestations/Sigstore, GitHub Immutable Releases, Docker Build attestations.
-- User escalation still open (not a T0A-5 decision): D66 AgentsKit license confirmation
-  and push-or-carry decision for local upstream commits `a27213d`/`8002e14`, recorded in
-  `docs/governance/agentskit-status.json`; release/public distribution remains blocked
-  until the user resolves it.
+- User ruling 2026-12-21 (recorded in `docs/governance/agentskit-status.json`): do not
+  push AgentsKit local commits `a27213d`/`8002e14` (local carry policy approved; commit
+  locally only); internal-use license confirmed sufficient, while public
+  distribution/archiving/exposure and pack/template copies remain blocked pending a
+  separate public license confirmation (`check-agentskit-boundary.py --release-gate`).

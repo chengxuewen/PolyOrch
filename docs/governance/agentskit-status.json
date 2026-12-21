@@ -25,7 +25,6 @@
   ],
   "owner": "PolyOrch maintainer",
   "checked": "2026-12-21",
-  "pre_existing_rule_overlap": "Pre-D66 .agents/rules language packs share identical content with AgentsKit packs (ported toolchain, D66 #5); excluded from pack-copy scan.",
   "internal_use_allowed": true,
   "user_rulings": [
     {
@@ -38,5 +37,58 @@
       "topic": "license",
       "ruling": "internal use confirmed sufficient; public distribution/archiving/exposure and pack/template copies still require separate license confirmation"
     }
-  ]
+  ],
+  "allowed_pre_existing_overlap": {
+    "paths": [
+      ".agents/rules/cpp/hooks.md",
+      ".agents/rules/csharp/coding-style.md",
+      ".agents/rules/csharp/hooks.md",
+      ".agents/rules/csharp/patterns.md",
+      ".agents/rules/csharp/security.md",
+      ".agents/rules/csharp/testing.md",
+      ".agents/rules/dart/coding-style.md",
+      ".agents/rules/dart/hooks.md",
+      ".agents/rules/dart/patterns.md",
+      ".agents/rules/dart/security.md",
+      ".agents/rules/dart/testing.md",
+      ".agents/rules/golang/coding-style.md",
+      ".agents/rules/golang/hooks.md",
+      ".agents/rules/golang/patterns.md",
+      ".agents/rules/golang/security.md",
+      ".agents/rules/golang/testing.md",
+      ".agents/rules/java/coding-style.md",
+      ".agents/rules/java/hooks.md",
+      ".agents/rules/java/patterns.md",
+      ".agents/rules/java/security.md",
+      ".agents/rules/java/testing.md",
+      ".agents/rules/kotlin/coding-style.md",
+      ".agents/rules/kotlin/hooks.md",
+      ".agents/rules/kotlin/patterns.md",
+      ".agents/rules/kotlin/security.md",
+      ".agents/rules/kotlin/testing.md",
+      ".agents/rules/perl/coding-style.md",
+      ".agents/rules/perl/hooks.md",
+      ".agents/rules/perl/patterns.md",
+      ".agents/rules/perl/security.md",
+      ".agents/rules/perl/testing.md",
+      ".agents/rules/php/coding-style.md",
+      ".agents/rules/php/hooks.md",
+      ".agents/rules/php/patterns.md",
+      ".agents/rules/php/security.md",
+      ".agents/rules/php/testing.md",
+      ".agents/rules/python/hooks.md",
+      ".agents/rules/python/patterns.md",
+      ".agents/rules/swift/coding-style.md",
+      ".agents/rules/swift/hooks.md",
+      ".agents/rules/swift/patterns.md",
+      ".agents/rules/swift/security.md",
+      ".agents/rules/swift/testing.md",
+      ".agents/rules/typescript/coding-style.md",
+      ".agents/rules/typescript/hooks.md",
+      ".agents/rules/typescript/patterns.md",
+      ".agents/rules/typescript/security.md",
+      ".agents/rules/typescript/testing.md"
+    ],
+    "note": "Pre-D66 ported language rule files that share content with AgentsKit packs (ported toolchain, D66 #5); not pack-install copies."
+  }
 }

@@ -24,6 +24,7 @@ ln -sf "$(command -v script)" "$CORE/script"
 
 cat > "$T/fakecc" <<'EOF'
 #!/usr/bin/env bash
+if [ -n "${FAKE_CC_LOG:-}" ]; then echo "cc $*" >> "$FAKE_CC_LOG"; fi
 out=""; compile=0; prev=""
 for a in "$@"; do
   [ "$a" = "-c" ] && compile=1
@@ -61,7 +62,7 @@ exit 0
 EOF
 cat > "$T/tools/cargo" <<'EOF'
 #!/usr/bin/env bash
-echo "cargo $*" >> "$FAKE_LOG"
+echo "cargo $* | CC=${CC:-}" >> "$FAKE_LOG"
 if [ "${1:-}" = "--config" ]; then
   echo "cargo-config=$2" >> "$FAKE_LOG"
   cat "$2" >> "$FAKE_LOG"
@@ -132,18 +133,22 @@ mirror = pins["mirror_cn"]
 assert mirror["rustup_dist_server"] == "https://mirrors.tuna.tsinghua.edu.cn/rustup"
 assert mirror["cargo_sparse_registry"] == "sparse+https://rsproxy.cn/index/"
 assert mirror["checked"] == "2026-12-21"
+assert pins["rustup_init"]["source"].endswith("/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init")
+assert "RUSTUP_INIT_OFFICIAL_URL" in bs and "/rustup/archive/${RUSTUP_INIT_VERSION}/" in bs
 assert mirror["rustup_instance"].endswith("/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init")
 assert "archive/${RUSTUP_INIT_VERSION}/x86_64-unknown-linux-gnu/rustup-init" in bs
 PY
 
-# 1. -h side-effect-free
-R="$(fresh_repo help)"; H="$T/home_help"; mkdir -p "$H"; L="$T/log_help"
-env PATH="$CORE:$T/tools" HOME="$H" FAKE_LOG="$L" FAKE_RUSTUP_STATE="$T/st_help" \
-  "$R/bootstrap.sh" -h </dev/null >"$T/help.out" 2>&1
-assert_rc $? 0 "help"
-assert_has "$T/help.out" "side effects" "help content"
-[ ! -e "$L" ] && [ ! -d "$R/target" ] && [ -z "$(ls -A "$H")" ] && ok || bad "help had side effects"
-assert_lacks "$T/help.out" "not-found-tool-check" "help output"
+# 1. -h/--help side-effect-free
+for flag in -h --help; do
+  R="$(fresh_repo "help_$flag")"; H="$T/home_help_$flag"; mkdir -p "$H"; L="$T/log_help_$flag"
+  env PATH="$CORE:$T/tools" HOME="$H" FAKE_LOG="$L" FAKE_RUSTUP_STATE="$T/st_help_$flag" \
+    "$R/bootstrap.sh" "$flag" </dev/null >"$T/help_$flag.out" 2>&1
+  assert_rc $? 0 "help $flag"
+  assert_has "$T/help_$flag.out" "side effects" "help content $flag"
+  [ ! -e "$L" ] && [ ! -d "$R/target" ] && [ -z "$(ls -A "$H")" ] && ok || bad "help $flag had side effects"
+  assert_lacks "$T/help_$flag.out" "not-found-tool-check" "help output $flag"
+done
 
 # 2. unknown arg
 R="$(fresh_repo bogus)"; H="$T/home_bogus"; mkdir -p "$H"
@@ -188,11 +193,14 @@ assert_lacks "$L" "apt-get" "release reused compiler"
 
 # 6. interactive default-Y installs exact package then re-probes
 R="$(fresh_repo interactive)"; H="$T/home_interactive"; mkdir -p "$H"; L="$T/log_interactive"; CCD="$T/cc_interactive"; mkdir -p "$CCD"
-printf '\n' | script -qec "env PATH='$CORE:$T/tools:$CCD' HOME='$H' FAKE_LOG='$L' FAKE_RUSTUP_STATE='$T/st_interactive' FAKE_CC_SRC='$T/fakecc' FAKE_CC_DEST='$CCD/cc' '$R/bootstrap.sh'" /dev/null >"$T/interactive.out" 2>&1
+CCLOG="$T/cc_interactive.log"
+printf '\n' | script -qec "env PATH='$CORE:$T/tools:$CCD' HOME='$H' FAKE_LOG='$L' FAKE_RUSTUP_STATE='$T/st_interactive' FAKE_CC_SRC='$T/fakecc' FAKE_CC_DEST='$CCD/cc' FAKE_CC_LOG='$CCLOG' '$R/bootstrap.sh'" /dev/null >"$T/interactive.out" 2>&1
 assert_rc $? 0 "interactive default-Y"
 assert_has "$L" "apt-get install -y build-essential" "interactive exact command"
 assert_has "$L" "cargo build --locked" "interactive build"
 assert_file "$R/target/debug/polyorch" "interactive binary"
+assert_has "$CCLOG" "cc -c" "interactive re-probe compile after install"
+assert_has "$CCLOG" "probe.o -o" "interactive re-probe link after install"
 
 # 7. --no-install-compiler forbids writes
 R="$(fresh_repo noinstall)"; H="$T/home_noinstall"; mkdir -p "$H"; L="$T/log_noinstall"
@@ -203,7 +211,7 @@ assert_not_file "$L" "no-install-compiler no tool calls"
 assert_has "$T/noinstall.out" "forbids system writes" "no-install hint"
 
 # 8. broken compiler: compile/header and link failures are distinct, no overwrite
-for mode in compile_fail link_fail; do
+for mode in compile_fail link_fail run_fail; do
   R="$(fresh_repo "broken_$mode")"; H="$T/home_broken_$mode"; mkdir -p "$H"; L="$T/log_broken_$mode"
   CCD="$T/cc_broken_$mode"; mkdir -p "$CCD"; cp "$T/fakecc" "$CCD/cc"; chmod +x "$CCD/cc"
   before="$(sha256sum "$CCD/cc" | awk '{print $1}')"
@@ -213,8 +221,10 @@ for mode in compile_fail link_fail; do
   assert_not_file "$L" "broken compiler $mode no apt-get"
   if [ "$mode" = "compile_fail" ]; then
     assert_has "$T/broken_$mode.out" "header/compile probe failed" "compile probe detail"
-  else
+  elif [ "$mode" = "link_fail" ]; then
     assert_has "$T/broken_$mode.out" "link probe failed" "link probe detail"
+  else
+    assert_has "$T/broken_$mode.out" "probe execution failed" "execution probe detail"
   fi
   after="$(sha256sum "$CCD/cc" | awk '{print $1}')"
   [ "$before" = "$after" ] && ok || bad "existing compiler was overwritten ($mode)"
@@ -245,6 +255,15 @@ assert_has "$L" "curl -fsSL -o" "download attempted"
 assert_has "$L" "archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init" "pinned versioned rustup URL"
 assert_not_file "$H/.cargo/rustup" "mismatch not installed"
 
+# 11b. clang-only virtual env: compiler exported as CC for cargo/cc-rs
+R="$(fresh_repo clangonly)"; H="$T/home_clangonly"; mkdir -p "$H"; L="$T/log_clangonly"; CLD="$T/clangonly"; mkdir -p "$CLD"
+cp "$T/fakecc" "$CLD/clang"; chmod +x "$CLD/clang"
+env PATH="$CORE:$T/tools:$CLD" HOME="$H" FAKE_LOG="$L" FAKE_RUSTUP_STATE="$T/st_clangonly" \
+  "$R/bootstrap.sh" </dev/null >"$T/clangonly.out" 2>&1
+assert_rc $? 0 "clang-only compiler"
+assert_has "$L" "CC=clang" "probed clang exported as CC"
+assert_lacks "$L" "apt-get" "clang-only no install"
+
 # 12. --mirror cn invocation-scoped, no persistent config writes
 R="$(fresh_repo mirror)"; H="$T/home_mirror"; mkdir -p "$H/.cargo" "$R/.cargo"; L="$T/log_mirror"
 printf 'sentinel-user-config\n' > "$H/.cargo/config.toml"
@@ -271,9 +290,14 @@ assert_rc $? 0 "rerun second"
 count="$(grep -c "rustup toolchain install" "$L" || true)"
 [ "$count" = "1" ] && ok || bad "rerun not idempotent: toolchain install count=$count"
 
-# 14. no built-in/private Zig/Pixi/Nix downloader path
+# 14. no built-in/private Zig/Pixi/Nix downloader or curl|sh compiler path
 if grep -Eiq '(curl|wget).*(zig|pixi|nix)|(zig|pixi|nix).*(curl|wget)|command -v (zig|pixi|nix)' "$ROOT/bootstrap.sh"; then
   bad "bootstrap has a Zig/Pixi/Nix downloader path"
+else
+  ok
+fi
+if grep -Eiq '(curl|wget)[^\n]*(cc|gcc|clang|build-essential)|\| *(ba)?sh([[:space:]]|$)' "$ROOT/bootstrap.sh"; then
+  bad "bootstrap has a curl|sh or compiler download path"
 else
   ok
 fi

@@ -16,7 +16,10 @@ out = pathlib.Path(sys.argv[1])
 assert (out / "compiler.txt").is_file()
 r = json.loads((out / "report.json").read_text())
 assert r["engineVersion"] == "2026-06-04" and r["cveSeed"] is True
-assert (out / "run.log").is_file()
+for k in ("parser", "module_loader", "host_bridge"):
+    assert r["corpus"][k] > 0, (k, r["corpus"])
+for name in ("run.log", "compiler.txt", "report.json"):
+    assert (out / name).is_file(), name
 print("test-quickjs: sanitizer artifacts verified")
 PY
 set +e
@@ -38,4 +41,49 @@ for key in ("owner", "gate", "exitCode", "artifacts", "triage", "timestamp"):
 assert r["gate"] == "security" and r["status"] == "failed"
 print("test-quickjs: escalation record verified")
 PY
+# unexpected compiler version must fail closed
+FAKE_CC="$T/fake-cc"
+printf '#!/usr/bin/env bash\necho "cc (Evil 1.0) 1.0"\nexit 1\n' > "$FAKE_CC"
+chmod +x "$FAKE_CC"
+set +e
+POLYORCH_SANITIZER_CC="$FAKE_CC" POLYORCH_QUICKJS_SECURITY_OUT="$T/badcc" \
+  bash scripts/ci/run-quickjs-security.sh > "$T/badcc.log" 2>&1
+rc=$?
+set -e
+if [ "$rc" -eq 0 ]; then
+  echo "test-quickjs: unexpected compiler version accepted" >&2
+  exit 1
+fi
+grep -q "not in pinned allowlist" "$T/badcc.log" || { echo "test-quickjs: compiler pin failure message missing" >&2; exit 1; }
+python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="failed" and "owner" in r' "$T/badcc/escalation.json" || exit 1
+python3 - "$T/badcc/escalation.json" <<'PY' || exit 1
+import json, pathlib, sys
+r = json.loads(pathlib.Path(sys.argv[1]).read_text())
+for a in r["artifacts"]:
+    if a.endswith("crashes"):
+        assert pathlib.Path(a).is_dir(), a
+    else:
+        assert pathlib.Path(a).is_file(), a
+PY
+echo "test-quickjs: compiler pin mismatch rejected"
+# planted UB must fail under the pinned sanitizer flags (UBSan recover off)
+cat > "$T/ub.c" <<'C'
+int main(void) { int x = 1; return x << 40; }
+C
+SAN_FLAGS_STR="$(python3 -c 'import json; print(json.load(open("scripts/ci/pins.json"))["sanitizer"]["flags"])')"
+read -r -a SAN_FLAGS <<< "$SAN_FLAGS_STR"
+set +e
+UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" "${POLYORCH_SANITIZER_CC:-cc}" -std=gnu11 "${SAN_FLAGS[@]}" "$T/ub.c" -o "$T/ub" >/dev/null 2>&1
+if [ $? -eq 0 ]; then
+  "$T/ub" >/dev/null 2>&1
+  ub_rc=$?
+else
+  ub_rc=1
+fi
+set -e
+if [ "$ub_rc" -eq 0 ]; then
+  echo "test-quickjs: UBSan recover mode allowed undefined behavior to pass" >&2
+  exit 1
+fi
+echo "test-quickjs: planted UB fails closed"
 echo "test-quickjs: PASS"

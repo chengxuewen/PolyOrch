@@ -39,6 +39,7 @@ LEGS=(
   schema-drafts
   doc-examples
   quickjs
+  agentskit-boundary
   mcp-probe
 )
 OPTIONAL_LEGS=(
@@ -132,6 +133,7 @@ run_leg() {
     schema-drafts) leg_run_cmd "schema drafts" bash -c 'python3 scripts/ci/validate-schemas.py --self-test && python3 scripts/ci/validate-schemas.py' ;;
     doc-examples) leg_run_cmd "doc examples" bash -c 'python3 scripts/ci/check-doc-examples.py --self-test && python3 scripts/ci/check-doc-examples.py' ;;
     quickjs) leg_run_cmd "QuickJS vendor pin" bash -c 'python3 scripts/ci/check-quickjs.py --self-test && python3 scripts/ci/check-quickjs.py' ;;
+    agentskit-boundary) leg_run_cmd "AgentsKit license/pin boundary" bash -c 'python3 scripts/ci/check-agentskit-boundary.py --self-test && python3 scripts/ci/check-agentskit-boundary.py' ;;
     *) gate_fail "unknown leg '$leg'" ;;
   esac
 }

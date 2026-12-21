@@ -7,8 +7,9 @@ version="$(python3 -c 'import json; print(json.load(open("scripts/ci/pins.json")
 sha="$(python3 -c 'import json; print(json.load(open("scripts/ci/pins.json"))["rustup_init"]["sha256"])')"
 msrv="$(python3 -c 'import json; print(json.load(open("scripts/ci/pins.json"))["msrv"])')"
 channel="$(python3 -c 'import json; print(json.load(open("scripts/ci/pins.json"))["rust_toolchain"])')"
-url="https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init"
+url="https://static.rust-lang.org/rustup/archive/${version}/x86_64-unknown-linux-gnu/rustup-init"
 tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
 curl -fsSL -o "$tmp/rustup-init" "$url"
 printf '%s  %s\n' "$sha" "$tmp/rustup-init" | sha256sum -c -
 chmod +x "$tmp/rustup-init"

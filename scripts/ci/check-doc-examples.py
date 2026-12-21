@@ -131,6 +131,9 @@ CONTRADICTIONS = [
     (r"polyorch\.log\.info", "tutorial uses invalid polyorch.log.info"),
     (r"before IDE plugin", "architecture diagram carries stale client ordering"),
     (r"optional Xrepo", "Xrepo phase conflict (Phase 2b on-demand only)"),
+    (r"first demanded channel", "channel phase conflict (Phase 2b on-demand only)"),
+    (r"TUI thin prototype", "TUI phase wording conflict (Phase 2b thin client)"),
+    (r"MCP\[\"Phase 2a-2: MCP server \(before IDE plugin\)", "stale client ordering"),
     (r"deprecated alias of `explain`", "why/explain decision is ambiguous"),
     (r"implementation has not started", "stale implementation-not-started wording"),
     (r"old CMake helper surface on this branch", "stale branch wording (old line is separate)"),
@@ -154,10 +157,11 @@ def scan(root):
             if not (in_plans and md.name in ("DESIGN.md", "ARCHITECTURE.md")):
                 continue
         text = md.read_text(encoding="utf-8", errors="ignore")
-        if not in_plans:
-            for pat, why in CONTRADICTIONS:
-                if re.search(pat, text):
-                    bad.append("%s: %s" % (md.relative_to(root), why))
+        for pat, why in CONTRADICTIONS:
+            if in_plans and md.name == "WHITEPAPER.md":
+                continue
+            if re.search(pat, text):
+                bad.append("%s: %s" % (md.relative_to(root), why))
         if md.name in ("tutorials.md", "cli.md") and "polyorch.fs" in text:
             if "not shipped" not in text and "Phase 1a" not in text and "Target Contract" not in text:
                 bad.append("%s: JS host example needs an explicit future-phase marker" % md.relative_to(root))
@@ -191,7 +195,7 @@ def self_test():
         good = (
             "# Doc\n\n```toml\n[workspace]\nname = \"acme\"\nschema = 1\npolyorch = \">=0.1,<0.2\"\n\n"
             "[tasks.gen]\nkind = \"exec\"\nscript = \"t.js\"\nruntime = \"js\"\n"
-            "limits = { time = \"60s\", ticks = 10000000 }\n```\n")
+            "env_binding = \"dev\"\nlimits = { time = \"60s\", ticks = 10000000 }\n```\n")
         (t / "docs/tutorials.md").write_text(good, encoding="utf-8")
         bad = scan(t)
         if bad:

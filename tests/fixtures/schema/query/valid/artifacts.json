@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "command": "artifacts",
+  "data": {
+    "artifacts": [
+      {
+        "id": "artifact:host/bin/host",
+        "kind": "binary",
+        "classification": "core-computed"
+      }
+    ]
+  },
+  "diagnostics": []
+}

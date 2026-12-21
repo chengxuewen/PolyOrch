@@ -5,3 +5,4 @@ python3 scripts/ci/check-ci-workflows.py --self-test
 python3 scripts/ci/check-ci-workflows.py
 bash scripts/ci/test-quickjs.sh
 bash scripts/ci/quickjs-cve-drill.sh
+bash scripts/ci/run-quickjs-security.sh

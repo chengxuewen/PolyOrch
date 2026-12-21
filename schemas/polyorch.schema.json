@@ -187,7 +187,13 @@
         "required": [
           "adapter",
           "manifest"
-        ]
+        ],
+        "not": {
+          "required": [
+            "platforms",
+            "platform_set"
+          ]
+        }
       },
       "propertyNames": {
         "pattern": "^[a-z][a-z0-9_-]*$"
@@ -374,6 +380,18 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "env_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "exec_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "deps_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
               }
             },
             "additionalProperties": false,
@@ -381,7 +399,13 @@
               "kind",
               "target",
               "verb"
-            ]
+            ],
+            "not": {
+              "required": [
+                "platforms",
+                "platform_set"
+              ]
+            }
           },
           {
             "type": "object",
@@ -450,6 +474,18 @@
               },
               "exclusive": {
                 "type": "boolean"
+              },
+              "env_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "exec_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "deps_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
               }
             },
             "additionalProperties": false,
@@ -457,7 +493,13 @@
               "kind",
               "from",
               "to"
-            ]
+            ],
+            "not": {
+              "required": [
+                "platforms",
+                "platform_set"
+              ]
+            }
           },
           {
             "type": "object",
@@ -514,6 +556,18 @@
               },
               "exclusive": {
                 "type": "boolean"
+              },
+              "env_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "exec_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "deps_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
               }
             },
             "additionalProperties": false,
@@ -522,7 +576,13 @@
               "mode",
               "from",
               "to"
-            ]
+            ],
+            "not": {
+              "required": [
+                "platforms",
+                "platform_set"
+              ]
+            }
           },
           {
             "type": "object",
@@ -628,13 +688,31 @@
                   "minLength": 1
                 },
                 "minItems": 1
+              },
+              "env_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "exec_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "deps_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
               }
             },
             "additionalProperties": false,
             "required": [
               "kind",
               "command"
-            ]
+            ],
+            "not": {
+              "required": [
+                "platforms",
+                "platform_set"
+              ]
+            }
           },
           {
             "type": "object",
@@ -745,6 +823,18 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "env_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "exec_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "deps_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
               }
             },
             "additionalProperties": false,
@@ -752,7 +842,13 @@
               "kind",
               "script",
               "runtime"
-            ]
+            ],
+            "not": {
+              "required": [
+                "platforms",
+                "platform_set"
+              ]
+            }
           },
           {
             "type": "object",
@@ -785,13 +881,31 @@
               "platform_set": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "env_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "exec_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "deps_binding": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
               }
             },
             "additionalProperties": false,
             "required": [
               "kind",
               "needs"
-            ]
+            ],
+            "not": {
+              "required": [
+                "platforms",
+                "platform_set"
+              ]
+            }
           }
         ]
       },

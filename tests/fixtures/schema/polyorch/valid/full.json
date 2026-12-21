@@ -76,7 +76,9 @@
       },
       "needs": [
         "target:cpp_core#build"
-      ]
+      ],
+      "env_binding": "dev",
+      "exec_binding": "host"
     },
     "copy_assets": {
       "kind": "copy",

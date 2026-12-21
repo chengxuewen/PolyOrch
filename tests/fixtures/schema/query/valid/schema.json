@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "command": "schema",
+  "data": {
+    "versionTable": {
+      "configSchema": 1,
+      "lockSchema": 1,
+      "machineSchema": 1,
+      "provenanceSchema": 1
+    },
+    "schemas": {
+      "polyorch": "polyorch.schema.json"
+    },
+    "registryPath": "schemas/diagnostics.json"
+  },
+  "diagnostics": []
+}

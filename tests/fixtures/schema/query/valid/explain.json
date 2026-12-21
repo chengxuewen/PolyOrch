@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "command": "explain",
+  "data": {
+    "selector": "target:host",
+    "kind": "target",
+    "dependencies": [
+      "target:cpp_core"
+    ],
+    "blockers": []
+  },
+  "diagnostics": []
+}

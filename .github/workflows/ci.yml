@@ -15,10 +15,13 @@ env:
 jobs:
   fast:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
       - name: resolve commit range for commit-shape
         run: |
           set -euo pipefail
@@ -43,8 +46,12 @@ jobs:
 
   msrv:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
       - name: toolchain
         run: bash scripts/ci/setup-ci-toolchain.sh
       - name: run msrv lane
@@ -52,10 +59,13 @@ jobs:
 
   integration:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
       - name: toolchain
         run: bash scripts/ci/setup-ci-toolchain.sh
       - name: run integration lane
@@ -63,8 +73,12 @@ jobs:
 
   security:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
       - name: toolchain
         run: bash scripts/ci/setup-ci-toolchain.sh
       - name: run security lane
@@ -72,10 +86,13 @@ jobs:
 
   system:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
       - name: toolchain
         run: bash scripts/ci/setup-ci-toolchain.sh
       - name: run system lane

@@ -112,6 +112,17 @@ def scan(root):
                 "vendor/quickjs/qjs.c"):
         if (root / rel).exists():
             bad.append("forbidden vendor file present: %s" % rel)
+    # native build must read vendor VERSION, not hardcode the snapshot string
+    build_rs = crates_dir / "build.rs"
+    if build_rs.is_file():
+        btext = build_rs.read_text(encoding="utf-8", errors="ignore")
+        if version in btext:
+            bad.append("crates/polyorch-script/build.rs hardcodes QuickJS version")
+        if "VERSION" not in btext:
+            bad.append("crates/polyorch-script/build.rs does not read vendor/quickjs/VERSION")
+    lib_rs = crates_dir / "src/lib.rs"
+    if lib_rs.is_file() and version in lib_rs.read_text(encoding="utf-8", errors="ignore"):
+        bad.append("crates/polyorch-script/src/lib.rs hardcodes QuickJS version")
     # no auto-follow-latest downloader in scripts (exclude this checker)
     scripts_dir = root / "scripts"
     if scripts_dir.is_dir():
@@ -217,7 +228,8 @@ def main(argv):
         for b in bad:
             print("  " + b)
         return 1
-    print("check-quickjs: ok (2026-06-04 digest/manifest/license/notices/no-bytecode/CVE floor)")
+    print("check-quickjs: ok (2026-06-04 manifest/license/notices/no-bytecode/CVE floor; "
+          "upstream tarball bytes not present offline - digest pinned from live fetch 2026-12-21)")
     return 0
 
 

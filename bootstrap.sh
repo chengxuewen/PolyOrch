@@ -44,7 +44,9 @@ options:
 side effects / environment:
   - distro package install only (apt/dnf/yum/pacman/apk/zypper) for the missing compiler;
     no system upgrade, no shell rc/PATH/global Cargo-config writes, no compiler overwrite;
-  - honors CC; writes only under the Cargo target directory and a private temp dir;
+  - honors CC (exports the probed compiler as CC); writes to \$HOME/.cargo, \$HOME/.rustup,
+    registry caches, the Cargo target directory, a private temp dir; optional system compiler
+    package install only with consent;
   - rustup-init pin: version 1.29.4, SHA-256 dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13;
   - released-binary users need neither bootstrap nor Rust/C compiler.
 
@@ -212,6 +214,9 @@ else
   else
     install_compiler_package
   fi
+fi
+if [ -z "${CC:-}" ]; then
+  export CC="$COMPILER"
 fi
 echo "bootstrap: C compiler ok: $COMPILER"
 

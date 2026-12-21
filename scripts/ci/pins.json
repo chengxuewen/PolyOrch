@@ -4,7 +4,7 @@
   "rustup_init": {
     "version": "1.29.4",
     "sha256": "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13",
-    "source": "https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init",
+    "source": "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init",
     "checked": "2026-12-21"
   },
   "runners": [
@@ -16,7 +16,8 @@
     "ref": "debian:bullseye-slim@sha256:e5b6442dd2e9684cf5e87d8338b5968f3b348636fc0be6d7850a381e3731a2bd",
     "source": "registry-1.docker.io/library/debian (bullseye-slim manifest list digest)",
     "checked": "2026-12-21",
-    "role": "linux-x64 old-glibc compatibility build/smoke image"
+    "role": "linux-x64 old-glibc compatibility build/smoke image",
+    "status": "reserved for T1B-1/T1B-2 old-glibc build/smoke container job (not used by T0A-7 lanes)"
   },
   "runner_policy": "GitHub-hosted pinned labels only; no floating -latest; non-container macOS/Windows labels and toolchains pinned in this file; new platform requires owner/cost record (LR6).",
   "mirror_cn": {
@@ -35,10 +36,36 @@
     "license": "MIT (Fabrice Bellard, Charlie Gordon)"
   },
   "sanitizer": {
-    "compiler": "pinned ubuntu-24.04 runner system cc; local verification gcc 9.4.0 (Ubuntu 20.04.2), 2026-12-21",
-    "flags": "-fsanitize=address,undefined -fno-omit-frame-pointer -fwrapv -g -O1",
+    "compiler": "system cc from pinned runner/host image",
+    "allowed_compiler_versions": [
+      "cc (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0",
+      "cc (Ubuntu 13.2.0-7ubuntu1) 13.2.0"
+    ],
+    "toolchain_pin_note": "pins exact compiler version allowlist (local Ubuntu 20.04 gcc 9.4.0 verified 2026-12-21; Ubuntu 24.04 image gcc 13.2.0 from packages.ubuntu.com/noble/gcc fetched 2026-12-21); unexpected versions fail the lane",
+    "flags": "-O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fwrapv",
     "nightly_seconds": 300,
     "pr_seconds": 2,
     "artifact_retention_days": 90
+  },
+  "non_container_pins": {
+    "macos-14": {
+      "os": "macos",
+      "os_version": "14",
+      "toolchain": "rust 1.100.1",
+      "source": "GitHub-hosted runner label macos-14 (macOS 14 image; pinned label, no floating -latest); checked 2026-12-21"
+    },
+    "windows-2022": {
+      "os": "windows",
+      "os_version": "10.0.20348 Build 6019",
+      "toolchain": "rust 1.100.1",
+      "source": "actions/runner-images Windows2022-Readme.md OS Version, fetched 2026-12-21"
+    }
+  },
+  "clean_container_smoke": {
+    "image": "debian:bullseye-slim@sha256:e5b6442dd2e9684cf5e87d8338b5968f3b348636fc0be6d7850a381e3731a2bd",
+    "apt_snapshot": "20260824T000000Z",
+    "compiler": "gcc 10.2.1-6 (bullseye snapshot)",
+    "note": "minimal clean-container smoke only; full package-manager matrix is T1B-4",
+    "checked": "2026-12-21"
   }
 }

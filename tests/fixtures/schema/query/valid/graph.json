@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "command": "graph",
+  "data": {
+    "nodes": [
+      {
+        "id": "host",
+        "kind": "target"
+      }
+    ],
+    "edges": []
+  },
+  "diagnostics": []
+}

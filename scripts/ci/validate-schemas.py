@@ -121,6 +121,15 @@ def validate(instance, schema, root=None, path="$"):
     if "anyOf" in schema:
         if not any(not validate(instance, sub, root, path) for sub in schema["anyOf"]):
             errs.append("%s: no anyOf branch matched" % path)
+    if "not" in schema:
+        if not validate(instance, schema["not"], root, path):
+            errs.append("%s: forbidden by not constraint" % path)
+    if "if" in schema:
+        if not validate(instance, schema["if"], root, path):
+            if "then" in schema:
+                errs.extend(validate(instance, schema["then"], root, path))
+        elif "else" in schema:
+            errs.extend(validate(instance, schema["else"], root, path))
     if "oneOf" in schema:
         matches = sum(1 for sub in schema["oneOf"] if not validate(instance, sub, root, path))
         if matches != 1:
@@ -131,16 +140,45 @@ def validate(instance, schema, root=None, path="$"):
 PLACEHOLDER = re.compile(r"(?i)^(todo|tbd|placeholder|fixme|xxx)$")
 
 
+SUPPORTED_KEYWORDS = {
+    "$schema", "$id", "title", "description", "type", "properties", "required",
+    "additionalProperties", "items", "enum", "const", "pattern", "minLength", "maxLength",
+    "minimum", "maximum", "minItems", "maxItems", "anyOf", "oneOf", "allOf", "not",
+    "if", "then", "else", "$defs", "$ref", "propertyNames", "patternProperties",
+}
+
+
 def lint_schema(schema, name):
     bad = []
     if not isinstance(schema, dict):
         return ["%s: schema root must be an object" % name]
     if "$schema" not in schema:
         bad.append("%s: missing $schema" % name)
-    if "type" not in schema:
+    if "type" not in schema and "oneOf" not in schema and "anyOf" not in schema:
         bad.append("%s: missing type" % name)
     if "$id" not in schema and "title" not in schema:
         bad.append("%s: missing $id/title" % name)
+
+    def kw_walk(node, where):
+        if isinstance(node, dict):
+            for key in node:
+                if key not in SUPPORTED_KEYWORDS and not where.endswith("properties") and key not in node.get("properties", {}):
+                    # properties maps contain arbitrary field names; only flag keyword positions
+                    if not re.search(r"properties", where):
+                        bad.append("%s: unsupported schema keyword %r at %s" % (name, key, where))
+            for key, sub in node.get("properties", {}).items():
+                kw_walk(sub, where + ".properties." + key)
+            for key, sub in node.get("$defs", {}).items():
+                kw_walk(sub, where + ".$defs." + key)
+            for key in ("items", "additionalProperties", "propertyNames", "not", "if", "then", "else"):
+                if isinstance(node.get(key), dict):
+                    kw_walk(node[key], where + "." + key)
+            for key in ("anyOf", "oneOf", "allOf"):
+                for i, sub in enumerate(node.get(key, [])):
+                    kw_walk(sub, "%s.%s[%d]" % (where, key, i))
+            for pat, sub in node.get("patternProperties", {}).items():
+                kw_walk(sub, where + ".patternProperties." + pat)
+    kw_walk(schema, "$")
     def walk(node, where):
         if isinstance(node, dict):
             for key, sub in node.get("properties", {}).items():
@@ -186,23 +224,21 @@ def run(root):
         for kind in ("valid", "invalid"):
             if not list((base / kind).glob("*.json")):
                 findings.append("missing %s fixture for schema %s" % (kind, stem))
-        if True:
-            for kind, want_valid in (("valid", True), ("invalid", False)):
-                for f in sorted((base / kind).glob("*.json")):
-                    if not f.is_file():
-                        continue
-                    checked += 1
-                    try:
-                        inst = json.loads(f.read_text(encoding="utf-8"))
-                    except ValueError as exc:
-                        if want_valid:
-                            findings.append("%s: invalid JSON: %s" % (f.relative_to(root), exc))
-                        continue
-                    errs = validate(inst, schema)
-                    if want_valid and errs:
-                        findings.append("%s: expected valid, got: %s" % (f.relative_to(root), errs[0]))
-                    if not want_valid and not errs:
-                        findings.append("%s: expected invalid but validated" % f.relative_to(root))
+        for kind, want_valid in (("valid", True), ("invalid", False)):
+            for f in sorted((base / kind).glob("*.json")):
+                if not f.is_file():
+                    continue
+                checked += 1
+                try:
+                    inst = json.loads(f.read_text(encoding="utf-8"))
+                except ValueError as exc:
+                    findings.append("%s: invalid JSON: %s" % (f.relative_to(root), exc))
+                    continue
+                errs = validate(inst, schema)
+                if want_valid and errs:
+                    findings.append("%s: expected valid, got: %s" % (f.relative_to(root), errs[0]))
+                if not want_valid and not errs:
+                    findings.append("%s: expected invalid but validated" % f.relative_to(root))
     if "diagnostics" in schemas and (schemas_dir / "diagnostics.json").is_file():
         try:
             reg = json.loads((schemas_dir / "diagnostics.json").read_text(encoding="utf-8"))
@@ -246,11 +282,60 @@ def self_test():
         if not run(t):
             print("validate-schemas self-test FAIL: planted valid-in-invalid not caught")
             return 1
-        (idir / "bad.json").write_text('{"a": 0, "extra": true}', encoding="utf-8")
+        (idir / "bad.json").write_text('{"a": 2, "extra": true}', encoding="utf-8")
         if run(t):
             print("validate-schemas self-test FAIL: true invalid rejected? %s" % run(t))
             return 1
-        print("validate-schemas self-test ok: valid green, planted invalid fixture red")
+        # propertyNames + recursive placeholder lint + fail-closed fixtures
+        schema2 = {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "https://example.invalid/test.schema.json", "title": "t", "type": "object",
+            "properties": {"m": {"type": "object", "propertyNames": {"pattern": "^[a-z]+$"},
+                                  "additionalProperties": {"type": "integer"}}},
+            "additionalProperties": False,
+        }
+        (t / "schemas/test.schema.json").write_text(json.dumps(schema2), encoding="utf-8")
+        (vdir / "ok.json").write_text('{"m": {"ok": 1}}', encoding="utf-8")
+        (idir / "bad.json").write_text('{"m": {"Bad": 1}}', encoding="utf-8")
+        if run(t):
+            print("validate-schemas self-test FAIL: propertyNames fixture failed: %s" % run(t))
+            return 1
+        (idir / "bad.json").write_text('{"m": {"ok": "x"}}', encoding="utf-8")
+        if run(t):
+            print("validate-schemas self-test FAIL: propertyNames negative rejected?")
+            return 1
+        schema2["$defs"] = {"x": {"type": "object", "properties": {"TODO": {"type": "string"}}}}
+        (t / "schemas/test.schema.json").write_text(json.dumps(schema2), encoding="utf-8")
+        if not run(t):
+            print("validate-schemas self-test FAIL: recursive placeholder not caught")
+            return 1
+        schema2.pop("$defs")
+        (t / "schemas/test.schema.json").write_text(json.dumps(schema2), encoding="utf-8")
+        (idir / "bad.json").write_text('{"m": {"Bad": 1}}', encoding="utf-8")
+        import shutil
+        (idir / "bad.json").write_text('{bad json', encoding="utf-8")
+        if not run(t):
+            print("validate-schemas self-test FAIL: malformed invalid fixture not caught")
+            return 1
+        shutil.rmtree(idir)
+        if not run(t):
+            print("validate-schemas self-test FAIL: missing fixture dir not caught")
+            return 1
+        # not + if/then support self-test
+        (vdir / "ok.json").write_text('{"x": 1}', encoding="utf-8")
+        idir.mkdir()
+        (idir / "bad.json").write_text('{"x": 1, "y": 2}', encoding="utf-8")
+        schema3={"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"x","title":"x","type":"object",
+                 "properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"not":{"required":["x","y"]}}
+        (t/"schemas/test.schema.json").write_text(json.dumps(schema3))
+        if run(t):
+            print("validate-schemas self-test FAIL: not constraint broken: %s" % run(t))
+            return 1
+        (vdir / "ok.json").write_text('{"x": 1, "y": 2}', encoding="utf-8")
+        if not run(t):
+            print("validate-schemas self-test FAIL: not constraint violation not caught")
+            return 1
+        print("validate-schemas self-test ok: valid green, invalid/not/propertyNames/placeholder/malformed/fixture red")
         return 0
 
 
