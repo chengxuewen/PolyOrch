@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -44,12 +45,48 @@ fn fixture() -> PathBuf {
     base
 }
 
-fn run(dir: &Path, args: &[&str]) -> Output {
+fn host_path() -> String {
+    std::env::var("PATH").unwrap_or_default()
+}
+
+fn path_with_fake_pixi(dir: &Path) -> String {
+    let bin = dir.join("fakebin");
+    if bin.join("pixi").is_file() {
+        format!("{}:{}", bin.display(), host_path())
+    } else {
+        host_path()
+    }
+}
+
+fn path_without_pixi() -> String {
+    host_path()
+        .split(':')
+        .filter(|dir| !dir.is_empty() && !Path::new(dir).join("pixi").is_file())
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+fn run_with_path(dir: &Path, args: &[&str], path: &str) -> Output {
     Command::new(binary())
         .current_dir(dir)
+        .env("PATH", path)
         .args(args)
         .output()
         .unwrap()
+}
+
+fn run(dir: &Path, args: &[&str]) -> Output {
+    run_with_path(dir, args, &path_with_fake_pixi(dir))
+}
+
+fn write_executable(path: &Path, content: &str) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(path, content).unwrap();
+    let mut perms = fs::metadata(path).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(path, perms).unwrap();
 }
 
 fn run_json(dir: &Path, args: &[&str]) -> (i32, Value) {
@@ -99,6 +136,14 @@ fn assert_events(code: i32, stdout: &str, expect_final: &str) {
 #[test]
 fn vertical_fixture_end_to_end() {
     let ws = fixture();
+    let trace = ws.join("pixi.trace");
+    write_executable(
+        &ws.join("fakebin/pixi"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default\nfi\nexit 0\n",
+            trace.display()
+        ),
+    );
     // query surface
     let (c, v) = run_json(&ws, &["schema", "--json"]);
     assert_eq!(c, 0);
@@ -145,6 +190,7 @@ fn vertical_fixture_end_to_end() {
     assert_eq!(out.status.code(), Some(0));
     assert!(!ws.join("polyorch.lock").exists());
     assert!(!ws.join(".polyorch").exists());
+    assert!(!ws.join(".pixi").exists());
 
     // default build creates lock and provenance; JSON events end runFinished
     let out = run(&ws, &["build", "target:cpp_core", "--json"]);
@@ -156,6 +202,12 @@ fn vertical_fixture_end_to_end() {
     );
     assert_events(0, &String::from_utf8_lossy(&out.stdout), "success");
     assert!(ws.join("polyorch.lock").is_file());
+    assert!(ws.join(".pixi/envs/default").is_dir());
+    let trace_text = fs::read_to_string(&trace).unwrap();
+    assert!(
+        trace_text.contains("install --locked --manifest-path pixi.toml --environment default"),
+        "trace={trace_text}"
+    );
     let lock_text = fs::read_to_string(ws.join("polyorch.lock")).unwrap();
     assert!(lock_text.contains("2026-06-04"));
     assert!(
@@ -240,6 +292,7 @@ fn vertical_fixture_end_to_end() {
 
     // white-box lock mode checks: locked/frozen
     let before = fs::read(ws.join("polyorch.lock")).unwrap();
+    let trace_lines = fs::read_to_string(&trace).unwrap().lines().count();
     let out = run(&ws, &["build", "target:cpp_core", "--locked", "--json"]);
     assert_eq!(
         out.status.code(),
@@ -247,11 +300,16 @@ fn vertical_fixture_end_to_end() {
         "stderr={}",
         String::from_utf8_lossy(&out.stderr)
     );
+    assert!(
+        fs::read_to_string(&trace).unwrap().lines().count() > trace_lines,
+        "locked must materialize through pixi"
+    );
     assert_eq!(
         before,
         fs::read(ws.join("polyorch.lock")).unwrap(),
         "locked must not modify lock"
     );
+    let trace_lines = fs::read_to_string(&trace).unwrap().lines().count();
     let out = run(&ws, &["build", "target:cpp_core", "--frozen", "--json"]);
     assert_eq!(
         out.status.code(),
@@ -260,11 +318,17 @@ fn vertical_fixture_end_to_end() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(
+        fs::read_to_string(&trace).unwrap().lines().count(),
+        trace_lines,
+        "frozen must verify without invoking pixi"
+    );
+    assert_eq!(
         before,
         fs::read(ws.join("polyorch.lock")).unwrap(),
         "frozen must not modify lock"
     );
     // env install locked/frozen static verify
+    let trace_lines = fs::read_to_string(&trace).unwrap().lines().count();
     let out = run(&ws, &["env", "install", "--locked", "--json"]);
     assert_eq!(
         out.status.code(),
@@ -272,6 +336,63 @@ fn vertical_fixture_end_to_end() {
         "stderr={}",
         String::from_utf8_lossy(&out.stderr)
     );
+    assert!(fs::read_to_string(&trace).unwrap().lines().count() > trace_lines);
+
+    // missing fake pixi must fail materialization under --locked, not fabricate a prefix
+    let fake_bin = ws.join("fakebin");
+    fs::rename(fake_bin.join("pixi"), fake_bin.join("pixi.bak")).unwrap();
+    let out = run_with_path(
+        &ws,
+        &["env", "install", "--locked", "--json"],
+        &path_without_pixi(),
+    );
+    fs::rename(fake_bin.join("pixi.bak"), fake_bin.join("pixi")).unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines: Vec<Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let last = lines.last().unwrap();
+    assert_eq!(last["type"], "runFinished", "{last}");
+    assert_eq!(last["status"], "validation_failed", "{last}");
+    assert!(last["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["code"] == "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED"));
+
+    // corrupt pixi lock must fail validation
+    let pixi_lock = fs::read(ws.join("pixi.lock")).unwrap();
+    fs::write(ws.join("pixi.lock"), "bad: [").unwrap();
+    let out = run(&ws, &["env", "install", "--locked", "--json"]);
+    fs::write(ws.join("pixi.lock"), pixi_lock).unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines: Vec<Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let last = lines.last().unwrap();
+    assert_eq!(last["type"], "runFinished", "{last}");
+    assert_eq!(last["status"], "validation_failed", "{last}");
+    assert!(last["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["code"] == "POLYORCH_PROVIDER_PIXI_LOCK_INVALID"));
     // planted lock drift: edit lock resolution input and expect exit 2 + terminal runFinished
     let mut lock_val: Value = serde_json::from_slice(&before).unwrap();
     let cfg_digest = lock_val["inputDigests"]["config"]

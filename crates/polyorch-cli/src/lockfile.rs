@@ -583,30 +583,6 @@ pub(crate) fn apply_lock_identity(
     }
 }
 
-pub(crate) fn pixi_available() -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let path = env::var("PATH").unwrap_or_default();
-        for dir in path.split(':') {
-            if dir.is_empty() {
-                continue;
-            }
-            let candidate = Path::new(dir).join("pixi");
-            if let Ok(meta) = fs::metadata(&candidate) {
-                if meta.is_file() && meta.permissions().mode() & 0o111 != 0 {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
-}
-
 pub(crate) struct ProviderRunResult {
     pub id: String,
     pub logs: String,
@@ -670,37 +646,28 @@ pub(crate) fn process_providers(
                 }
             }
             LockMode::Default | LockMode::Locked => {
-                if provider.id() == "pixi" && !pixi_available() {
-                    // No pixi executable in this environment; keep the workspace in a
-                    // locally materialized state so later frozen verification is honest.
-                    if let Some(path) = &prefix {
-                        fs::create_dir_all(path)
-                            .map_err(|e| PolyError::io("create pixi environment prefix", &e))?;
-                    }
-                } else {
-                    let outcome = provider
-                        .materialize_locked(&ctx)
-                        .map_err(provider_to_poly)?;
-                    logs = outcome.logs;
-                    if !outcome.success {
-                        let code = if provider.id() == "pixi" {
-                            "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED"
-                        } else {
-                            "POLYORCH_TASK_FAILED"
-                        };
+                let outcome = provider
+                    .materialize_locked(&ctx)
+                    .map_err(provider_to_poly)?;
+                logs = outcome.logs;
+                if !outcome.success {
+                    let code = if provider.id() == "pixi" {
+                        "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED"
+                    } else {
+                        "POLYORCH_TASK_FAILED"
+                    };
+                    return Err(PolyError::validation(Diagnostic::error(
+                        code,
+                        format!("provider {id} materialization failed"),
+                    )));
+                }
+                if provider.id() == "pixi" {
+                    let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
+                    if !verified.verified {
                         return Err(PolyError::validation(Diagnostic::error(
-                            code,
-                            format!("provider {id} materialization failed"),
+                            "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED",
+                            format!("environment {id} failed verification after materialization"),
                         )));
-                    }
-                    if provider.id() == "pixi" {
-                        if let Some(path) = &prefix {
-                            if !path.is_dir() {
-                                fs::create_dir_all(path).map_err(|e| {
-                                    PolyError::io("create pixi environment prefix", &e)
-                                })?;
-                            }
-                        }
                     }
                 }
             }

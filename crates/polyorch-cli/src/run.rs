@@ -581,11 +581,6 @@ fn build_task_env(
         .find(|r| r.id == env_binding)
         .map(|r| r.env_delta.clone())
         .unwrap_or_default();
-    if !base.contains_key("PATH") || base.get("PATH").map(|s| s.is_empty()).unwrap_or(true) {
-        if let Ok(path) = env::var("PATH") {
-            base.insert("PATH".into(), path);
-        }
-    }
     for name in &task.pass_env {
         match env::var(name) {
             Ok(value) => {
@@ -645,46 +640,18 @@ fn executable_in_path(program: &str, env_map: &BTreeMap<String, String>) -> Opti
     None
 }
 
-fn ensure_host_path_fallback(env_map: &mut BTreeMap<String, String>) {
-    let host_path = env::var("PATH").unwrap_or_default();
-    if host_path.is_empty() {
-        return;
-    }
-    let current = env_map.get("PATH").cloned().unwrap_or_default();
-    if current.is_empty() {
-        env_map.insert("PATH".into(), host_path);
-        return;
-    }
-    let mut parts: Vec<String> = current.split(':').map(str::to_string).collect();
-    for dir in host_path.split(':') {
-        if !dir.is_empty() && !parts.iter().any(|p| p == dir) {
-            parts.push(dir.to_string());
-        }
-    }
-    env_map.insert("PATH".into(), parts.join(":"));
-}
-
-fn resolve_program_with_fallback(program: &str, env_map: &mut BTreeMap<String, String>) -> String {
+fn resolve_program(program: &str, env_map: &BTreeMap<String, String>) -> Result<String, PolyError> {
     if program.contains('/') {
-        return program.to_string();
+        return Ok(program.to_string());
     }
-    if let Some(found) = executable_in_path(program, env_map) {
-        return found.to_string_lossy().into_owned();
-    }
-    // Provider PATH is tried first; append the host PATH as a fallback for host tools.
-    let host_path = env::var("PATH").unwrap_or_default();
-    if !host_path.is_empty() {
-        let current = env_map.get("PATH").cloned().unwrap_or_default();
-        if !current.is_empty() && current != host_path {
-            env_map.insert("PATH".into(), format!("{current}:{host_path}"));
-        } else if current.is_empty() {
-            env_map.insert("PATH".into(), host_path);
-        }
-        if let Some(found) = executable_in_path(program, env_map) {
-            return found.to_string_lossy().into_owned();
-        }
-    }
-    program.to_string()
+    executable_in_path(program, env_map)
+        .map(|found| found.to_string_lossy().into_owned())
+        .ok_or_else(|| {
+            PolyError::runtime(Diagnostic::error(
+                "POLYORCH_TASK_FAILED",
+                format!("program `{program}` not found in task PATH"),
+            ))
+        })
 }
 
 fn script_limits(task: &Task) -> EngineOptions {
@@ -1010,14 +977,22 @@ fn execute_command_task(
             redactor,
         };
     }
-    let mut env_map = env_map;
-    let path_overridden = task.env.contains_key("PATH")
-        || task.pass_env.iter().any(|k| k == "PATH")
-        || task.secrets.iter().any(|k| k == "PATH");
-    if !path_overridden {
-        ensure_host_path_fallback(&mut env_map);
-    }
-    let program = resolve_program_with_fallback(&task.command[0], &mut env_map);
+    let program = match resolve_program(&task.command[0], &env_map) {
+        Ok(p) => p,
+        Err(e) => {
+            return NodeExecResult {
+                status: TaskStatus::Failed,
+                exit_code: e.exit_code,
+                error: Some(e),
+                diagnostics: Vec::new(),
+                stdout: String::new(),
+                stderr: String::new(),
+                artifacts: Vec::new(),
+                meta,
+                redactor,
+            };
+        }
+    };
     let mut spec = RunCommandSpec::new(program, task.command[1..].to_vec())
         .cwd(root.join(task.cwd.as_deref().unwrap_or(".")))
         .env_clear(true)
@@ -1560,6 +1535,57 @@ pub(crate) fn execute(
         .unwrap_or_else(|| digest_bytes(&serde_json::to_vec(&plan).unwrap_or_default()));
     let started_at = now_rfc3339();
 
+    let lock_existed = root.join("polyorch.lock").is_file();
+    let guard = ReleaseGuard::new(&root)
+        .with_dev_override(dev_override.as_ref().map(|d| d.path.clone()))
+        .with_protected_paths(protected_paths(&config));
+    let start_result = guard.check_start();
+    let dev_override_active = dev_override.is_some();
+    match &start_result {
+        Ok(_) => {}
+        Err(e) if dev_override_active && e.code() == "POLYORCH_RELEASE_DEV_OVERRIDE" => {}
+        Err(e) => pre_run_error(flags, command, e),
+    }
+    let start_ok = start_result.is_ok();
+    let commit = git_commit(&root);
+    let dirty = git_dirty(&root);
+
+    let _lock_guard = match WorkspaceLock::acquire(&root) {
+        Ok(g) => g,
+        Err(e) => pre_run_error(flags, command, &e),
+    };
+    let adapter_ctx = AdapterContext::new(&root, &platform, crate::adapter_mode(mode));
+    let expected = match expected_lock(&root, &manifest, &config, &platform, &adapter_ctx, mode) {
+        Ok(l) => l,
+        Err(e) => pre_run_error(flags, command, &e),
+    };
+    let lock_matches = match apply_lock_identity(&root, mode, &expected) {
+        Ok(v) => v,
+        Err(e) => pre_run_error(flags, command, &e),
+    };
+    let actual_lock = if mode == LockMode::Default {
+        expected.clone()
+    } else {
+        match Lockfile::read(root.join("polyorch.lock")) {
+            Ok(l) => l,
+            Err(e) => pre_run_error(flags, command, &e),
+        }
+    };
+    let provider_results = match process_providers(&root, &config, &platform, mode, None) {
+        Ok(r) => r,
+        Err(e) => pre_run_error(flags, command, &e),
+    };
+    let status_info = provider_status(&config, &platform, mode, &provider_results);
+    if let Err(e) = check_mode(
+        &actual_lock,
+        &expected,
+        mode,
+        &status_info,
+        dev_override.as_ref().map(|d| &d.lock),
+    ) {
+        pre_run_error(flags, command, &e);
+    }
+
     // Valid platform with all requested work skipped: terminal skipped exit 3, no execution.
     if plan.active_nodes().next().is_none() {
         let run_id = format!(
@@ -1623,57 +1649,6 @@ pub(crate) fn execute(
         events.run_finished(RunStatus::Skipped, 3, counts, &diags, &run_id);
         events.write_events(&run_dir);
         return 3;
-    }
-
-    let lock_existed = root.join("polyorch.lock").is_file();
-    let guard = ReleaseGuard::new(&root)
-        .with_dev_override(dev_override.as_ref().map(|d| d.path.clone()))
-        .with_protected_paths(protected_paths(&config));
-    let start_result = guard.check_start();
-    let dev_override_active = dev_override.is_some();
-    match &start_result {
-        Ok(_) => {}
-        Err(e) if dev_override_active && e.code() == "POLYORCH_RELEASE_DEV_OVERRIDE" => {}
-        Err(e) => pre_run_error(flags, command, e),
-    }
-    let start_ok = start_result.is_ok();
-    let commit = git_commit(&root);
-    let dirty = git_dirty(&root);
-
-    let _lock_guard = match WorkspaceLock::acquire(&root) {
-        Ok(g) => g,
-        Err(e) => pre_run_error(flags, command, &e),
-    };
-    let adapter_ctx = AdapterContext::new(&root, &platform, crate::adapter_mode(mode));
-    let expected = match expected_lock(&root, &manifest, &config, &platform, &adapter_ctx, mode) {
-        Ok(l) => l,
-        Err(e) => pre_run_error(flags, command, &e),
-    };
-    let lock_matches = match apply_lock_identity(&root, mode, &expected) {
-        Ok(v) => v,
-        Err(e) => pre_run_error(flags, command, &e),
-    };
-    let actual_lock = if mode == LockMode::Default {
-        expected.clone()
-    } else {
-        match Lockfile::read(root.join("polyorch.lock")) {
-            Ok(l) => l,
-            Err(e) => pre_run_error(flags, command, &e),
-        }
-    };
-    let provider_results = match process_providers(&root, &config, &platform, mode, None) {
-        Ok(r) => r,
-        Err(e) => pre_run_error(flags, command, &e),
-    };
-    let status_info = provider_status(&config, &platform, mode, &provider_results);
-    if let Err(e) = check_mode(
-        &actual_lock,
-        &expected,
-        mode,
-        &status_info,
-        dev_override.as_ref().map(|d| &d.lock),
-    ) {
-        pre_run_error(flags, command, &e);
     }
 
     let run_id = format!(

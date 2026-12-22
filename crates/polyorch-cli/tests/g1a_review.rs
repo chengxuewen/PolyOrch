@@ -51,10 +51,39 @@ fn fixture(tag: &str) -> PathBuf {
     base
 }
 
+fn auto_fake_pixi_path(dir: &Path) -> String {
+    let name = dir
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "workspace".into());
+    let base = std::env::temp_dir().join(format!("polyorch-autopixi-{name}"));
+    let pixi = base.join("pixi");
+    if !pixi.is_file() {
+        write_executable(
+            &pixi,
+            "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default\nfi\nexit 0\n",
+        );
+    }
+    let host_path = std::env::var("PATH").unwrap_or_default();
+    format!("{}:{host_path}", base.display())
+}
+
+fn host_path_without_pixi() -> String {
+    std::env::var("PATH")
+        .unwrap_or_default()
+        .split(':')
+        .filter(|dir| !dir.is_empty() && !Path::new(dir).join("pixi").is_file())
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 fn run_env(dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new(binary());
     cmd.current_dir(dir).args(args);
     cmd.env_remove("POLYORCH_DEV_SOURCE");
+    if !envs.iter().any(|(k, _)| *k == "PATH") {
+        cmd.env("PATH", auto_fake_pixi_path(dir));
+    }
     for (k, v) in envs {
         cmd.env(k, v);
     }
@@ -93,7 +122,7 @@ fn path_with_fake_pixi(root: &Path) -> (String, PathBuf) {
     write_executable(
         &bin.join("pixi"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default\nfi\nexit 0\n",
             trace.display()
         ),
     );
@@ -326,16 +355,11 @@ fn lock_native_inputs_multi_platform_and_drift() {
 #[test]
 fn platform_skip_exit_codes_and_native_tasks() {
     let ws = fixture("skip");
-    let out = run(
+    append_config(
         &ws,
-        &[
-            "run",
-            "task:copy_assets",
-            "--platform",
-            "macos-arm64",
-            "--json",
-        ],
+        "\n[tasks.platform_only]\nkind = \"copy\"\nfrom = [\"frontend/dist/\"]\nto = \"out/other/\"\nplatforms = [\"macos-arm64\"]\n",
     );
+    let out = run(&ws, &["run", "task:platform_only", "--json"]);
     assert_eq!(out.status.code(), Some(3), "{out:?}");
     let lines = assert_event_stream(&out, "skipped");
     let last = lines.last().unwrap();
@@ -369,7 +393,7 @@ fn platform_skip_exit_codes_and_native_tasks() {
     // Partial skip after an executed task => success_with_skips exit 0.
     append_config(
         &ws,
-        "\n[tasks.partial]\nkind = \"group\"\nneeds = [\"task:copy_assets\", \"task:platform_only\"]\n\n[tasks.platform_only]\nkind = \"copy\"\nfrom = [\"frontend/dist/\"]\nto = \"out/other/\"\nplatforms = [\"macos-arm64\"]\n",
+        "\n[tasks.partial]\nkind = \"group\"\nneeds = [\"task:copy_assets\", \"task:platform_only\"]\n",
     );
     let out = run(&ws, &["run", "task:partial", "--json"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
@@ -808,4 +832,223 @@ fn leaf_fs_exclude_and_query_schema_shapes() {
     assert_eq!(v["command"], "plan");
     assert!(!ws.join("polyorch.lock").exists());
     assert!(!ws.join(".polyorch").exists());
+}
+
+#[test]
+fn all_skipped_still_validates_lock_provider_and_frozen() {
+    let ws = fixture("skip-validate");
+    append_config(
+        &ws,
+        "\n[tasks.platform_only]\nkind = \"copy\"\nfrom = [\"frontend/dist/\"]\nto = \"out/other/\"\nplatforms = [\"macos-arm64\"]\n",
+    );
+    let out = run(&ws, &["run", "task:copy_assets", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let lock_path = ws.join("polyorch.lock");
+    let lock_before = fs::read(&lock_path).unwrap();
+    let mut lock_val: Value = serde_json::from_slice(&lock_before).unwrap();
+    let digest = lock_val["inputDigests"]["config"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut chars: Vec<char> = digest.chars().collect();
+    let pos = "sha256:".len();
+    chars[pos] = if chars[pos] == '0' { '1' } else { '0' };
+    lock_val["inputDigests"]["config"] = Value::String(chars.into_iter().collect());
+    fs::write(&lock_path, serde_json::to_string_pretty(&lock_val).unwrap()).unwrap();
+    let out = run(&ws, &["run", "task:platform_only", "--locked", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let lines = assert_event_stream(&out, "validation_failed");
+    assert!(lines.last().unwrap()["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["code"] == "POLYORCH_LOCK_INPUT_DIGEST_MISMATCH"));
+    fs::write(&lock_path, &lock_before).unwrap();
+
+    // Provider materialization failure must occur before the skipped fast path.
+    let no_pixi = host_path_without_pixi();
+    let out = run_env(
+        &ws,
+        &["run", "task:platform_only", "--locked", "--json"],
+        &[("PATH", no_pixi.as_str())],
+    );
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let lines = assert_event_stream(&out, "validation_failed");
+    assert!(
+        lines.last().unwrap()["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED"),
+        "{out:?}"
+    );
+
+    // System provider rejection under --frozen must win over the skipped fast path.
+    let ws2 = fixture("skip-system-frozen");
+    replace_config(
+        &ws2,
+        "[env.dev]\nprovider = \"pixi\"\nmanifest = \"pixi.toml\"\nlockfile = \"pixi.lock\"\nenvironment = \"default\"",
+        "[env.dev]\nprovider = \"system\"",
+    );
+    append_config(
+        &ws2,
+        "\n[tasks.platform_only]\nkind = \"copy\"\nfrom = [\"frontend/dist/\"]\nto = \"out/other/\"\nplatforms = [\"macos-arm64\"]\n",
+    );
+    let out = run(&ws2, &["run", "task:platform_only", "--frozen", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let lines = assert_event_stream(&out, "validation_failed");
+    assert!(lines.last().unwrap()["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["code"] == "POLYORCH_FROZEN_PROVIDER_NOT_VERIFIABLE"));
+}
+
+#[test]
+fn exec_and_script_env_is_clean_and_resolution_uses_task_path() {
+    let ws = fixture("envclean");
+    let tag = format!(
+        "{}-{}",
+        std::process::id(),
+        ws.file_name().unwrap().to_string_lossy()
+    );
+    let host_bin = std::env::temp_dir().join(format!("polyorch-hostbin-{tag}"));
+    write_executable(
+        &host_bin.join("host-only-tool"),
+        "#!/bin/sh\nprintf leaked > host_fallback_marker.txt\n",
+    );
+    let custom_bin = std::env::temp_dir().join(format!("polyorch-custombin-{tag}"));
+    write_executable(
+        &custom_bin.join("custom-tool"),
+        "#!/bin/sh\nprintf custom-ok > custom_marker.txt\n",
+    );
+    write_executable(
+        &ws.join(".pixi/envs/default/bin/provider-tool"),
+        "#!/bin/sh\nprintf provider-ok > provider_marker.txt\n",
+    );
+    append_config(
+        &ws,
+        &format!(
+            "\n[tasks.env_probe]\nkind = \"exec\"\ncommand = [\"/bin/sh\", \"-c\", \"printf 'ambient=%s pass=%s literal=%s path=%s' \\\"${{AMBIENT_LEAK-unset}}\\\" \\\"${{PASS_VAR-unset}}\\\" \\\"${{LITERAL-unset}}\\\" \\\"$PATH\\\" > env_probe.txt\"]\npass_env = [\"PASS_VAR\"]\nenv = {{ LITERAL = \"lit\" }}\n\n[tasks.provider_probe]\nkind = \"exec\"\ncommand = [\"provider-tool\"]\n\n[tasks.host_only_probe]\nkind = \"exec\"\ncommand = [\"host-only-tool\"]\n\n[tasks.path_override]\nkind = \"exec\"\ncommand = [\"custom-tool\"]\npass_env = [\"PATH\"]\nenv = {{ PATH = \"{}\" }}\n",
+            custom_bin.display()
+        ),
+    );
+    let fake_path = auto_fake_pixi_path(&ws);
+    let process_path = format!("{}:{}", host_bin.display(), fake_path);
+
+    let out = run_env(
+        &ws,
+        &["run", "task:env_probe", "--json"],
+        &[
+            ("PASS_VAR", "from-pass"),
+            ("AMBIENT_LEAK", "leaked"),
+            ("PATH", process_path.as_str()),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_event_stream(&out, "success");
+    let probe = fs::read_to_string(ws.join("env_probe.txt")).unwrap();
+    assert!(probe.contains("ambient=unset"), "{probe}");
+    assert!(probe.contains("pass=from-pass"), "{probe}");
+    assert!(probe.contains("literal=lit"), "{probe}");
+    assert!(!probe.contains("leaked"), "{probe}");
+    assert!(probe.contains(".pixi/envs/default/bin"), "{probe}");
+    assert!(!probe.contains(host_bin.to_str().unwrap()), "{probe}");
+
+    let out = run_env(
+        &ws,
+        &["run", "task:provider_probe", "--json"],
+        &[("PATH", process_path.as_str())],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(
+        fs::read_to_string(ws.join("provider_marker.txt")).unwrap(),
+        "provider-ok"
+    );
+
+    let out = run_env(
+        &ws,
+        &["run", "task:host_only_probe", "--json"],
+        &[("PATH", process_path.as_str())],
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let lines = assert_event_stream(&out, "failed");
+    assert!(lines.last().unwrap()["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["code"] == "POLYORCH_TASK_FAILED"));
+    assert!(!ws.join("host_fallback_marker.txt").exists());
+
+    let out = run_env(
+        &ws,
+        &["run", "task:path_override", "--json"],
+        &[("PATH", process_path.as_str())],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_event_stream(&out, "success");
+    assert_eq!(
+        fs::read_to_string(ws.join("custom_marker.txt")).unwrap(),
+        "custom-ok"
+    );
+
+    fs::write(
+        ws.join("tools/env_check.js"),
+        "if (polyorch.task.env.AMBIENT_LEAK !== undefined) throw new Error('ambient env leak');\nif (polyorch.task.env.LITERAL !== 'script-lit') throw new Error('literal env missing');\nif (!polyorch.task.env.PATH) throw new Error('provider PATH missing');\npolyorch.log('script env clean');\n",
+    )
+    .unwrap();
+    append_config(
+        &ws,
+        "\n[tasks.script_env_probe]\nkind = \"exec\"\nscript = \"tools/env_check.js\"\nruntime = \"js\"\nenv = { LITERAL = \"script-lit\" }\n",
+    );
+    let out = run_env(
+        &ws,
+        &["run", "task:script_env_probe", "--json"],
+        &[("AMBIENT_LEAK", "leaked"), ("PATH", process_path.as_str())],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_event_stream(&out, "success");
+}
+
+#[test]
+fn query_json_failures_emit_query_envelope_execution_keeps_ndjson() {
+    let ws = fixture("query-errors");
+    let cases: &[(&[&str], &str)] = &[
+        (&["describe", "--json"], "describe"),
+        (&["describe", "--json", "--bogus"], "describe"),
+        (&["explain", "--json"], "explain"),
+        (&["plan", "--json", "--locked", "--frozen"], "plan"),
+        (&["env", "--json"], "env"),
+        (&["env", "show", "--json"], "env-show"),
+        (&["fs", "copy", "--json", "--bogus"], "fs-copy"),
+        (&["schema", "--json", "--platform"], "schema"),
+    ];
+    for (args, command) in cases {
+        let out = run(&ws, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+        let text = String::from_utf8_lossy(&out.stdout);
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert_eq!(lines.len(), 1, "{args:?} expected one envelope: {text}");
+        let v: Value = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(v["schemaVersion"], 1, "{args:?}: {v}");
+        assert_eq!(v["command"], *command, "{args:?}: {v}");
+        assert!(v["data"].is_null(), "{args:?}: {v}");
+        assert_eq!(
+            v["diagnostics"][0]["code"],
+            "POLYORCH_USAGE_INVALID_ARGUMENT"
+        );
+        assert!(v.get("type").is_none(), "{args:?}: {v}");
+    }
+
+    for args in [
+        vec!["run", "--json"],
+        vec!["build", "target:host", "--json", "--bogus"],
+        vec!["env", "install", "--json", "--bogus"],
+    ] {
+        let out = run(&ws, &args);
+        assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+        let lines = assert_event_stream(&out, "validation_failed");
+        assert_eq!(lines.len(), 1, "{args:?}");
+        assert_eq!(lines[0]["type"], "runFinished");
+    }
 }

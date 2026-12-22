@@ -230,6 +230,71 @@ pub(crate) fn parse_size(s: &str, default: usize) -> usize {
     default
 }
 
+fn emit_query_error(json_mode: bool, command: &str, err: &PolyError) -> ! {
+    if json_mode {
+        print_query(
+            command,
+            Value::Null,
+            std::slice::from_ref(&err.diagnostic),
+            true,
+        );
+    } else if command.is_empty() {
+        eprintln!("polyorch: {}: {}", err.code(), err.diagnostic.message);
+    } else {
+        eprintln!(
+            "polyorch {}: {}: {}",
+            command,
+            err.code(),
+            err.diagnostic.message
+        );
+    }
+    exit(err.exit_code)
+}
+
+fn query_command_intent(argv: &[String]) -> Option<String> {
+    let mut positional = Vec::new();
+    let mut i = 0;
+    while i < argv.len() {
+        let a = &argv[i];
+        match a.as_str() {
+            "--platform"
+            | "--manifest"
+            | "--source"
+            | "--jobs"
+            | "--event-schema-version"
+            | "--from"
+            | "--to"
+            | "--mode"
+            | "--exclude" => {
+                i += 1;
+            }
+            _ if a.starts_with("--") => {}
+            _ => positional.push(a.clone()),
+        }
+        i += 1;
+    }
+    let cmd = positional.first()?.as_str();
+    let sub = positional.get(1).map(String::as_str);
+    let is_query = matches!(
+        cmd,
+        "schema"
+            | "list"
+            | "graph"
+            | "describe"
+            | "plan"
+            | "doctor"
+            | "env"
+            | "artifacts"
+            | "explain"
+            | "dependents"
+            | "fs"
+    ) && !(cmd == "env" && sub == Some("install"));
+    if !is_query {
+        return None;
+    }
+    Some(query_kebab(cmd, sub))
+}
+
 fn emit_terminal_error(json_mode: bool, command: &str, err: &PolyError) -> ! {
     if json_mode {
         let status = if err.exit_code == 2 {
@@ -268,13 +333,13 @@ pub(crate) fn pre_run_error(flags: &Flags, command: &str, err: &PolyError) -> ! 
 
 fn cmd_query(flags: &Flags) -> i32 {
     if flags.args.is_empty() {
-        pre_run_error(flags, "", &usage_err("missing command"));
+        emit_query_error(flags.json, "", &usage_err("missing command"));
     }
     let cmd = flags.args[0].as_str();
     let arg = flags.args.get(1).cloned();
     let kebab = query_kebab(cmd, arg.as_deref());
     if matches!(cmd, "describe" | "plan" | "explain" | "dependents" | "env") && arg.is_none() {
-        pre_run_error(flags, cmd, &usage_err("missing selector/argument"));
+        emit_query_error(flags.json, &kebab, &usage_err("missing selector/argument"));
     }
     let result: Result<Value, PolyError> = (|| match cmd {
         "schema" => Ok(json!({
@@ -719,10 +784,18 @@ fn main() {
         println!("{}", env!("CARGO_PKG_VERSION"));
         exit(0);
     }
-    let json_requested = argv[1..].iter().any(|a| a == "--json");
-    let flags = match parse_flags(&argv[1..]) {
+    let argv_tail = &argv[1..];
+    let json_requested = argv_tail.iter().any(|a| a == "--json");
+    let flags = match parse_flags(argv_tail) {
         Ok(f) => f,
-        Err(e) => emit_terminal_error(json_requested, "", &e),
+        Err(e) => {
+            if json_requested {
+                if let Some(command) = query_command_intent(argv_tail) {
+                    emit_query_error(true, &command, &e);
+                }
+            }
+            emit_terminal_error(json_requested, "", &e)
+        }
     };
     if flags.args.is_empty() {
         let err = usage_err("missing command");

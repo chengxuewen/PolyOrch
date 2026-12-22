@@ -43,24 +43,36 @@ pub fn extract_tar_gz(
     extract_tar_reader(root, dest, decoder, limits)
 }
 
+enum Rollback {
+    RemoveDir(String),
+    RemoveFile(String),
+    RestoreFile {
+        path: String,
+        data: Vec<u8>,
+        mode: u32,
+    },
+}
+
 pub fn extract_tar_reader<R: Read>(
     root: &FsRoot,
     dest: &str,
     mut reader: R,
     limits: &ArchiveLimits,
 ) -> Result<Vec<String>> {
-    let mut created = Vec::new();
-    let result = extract_tar_reader_inner(root, dest, &mut reader, limits, &mut created);
+    let mut journal = Vec::new();
+    let result = extract_tar_reader_inner(root, dest, &mut reader, limits, &mut journal);
     if result.is_err() {
-        for path in created.iter().rev() {
-            match root.stat(path) {
-                Ok(st) if st.is_dir() => {
-                    let _ = root.remove_dir_all(path);
+        for action in journal.into_iter().rev() {
+            match action {
+                Rollback::RemoveDir(path) => {
+                    let _ = root.remove_dir_all(&path);
                 }
-                Ok(_) => {
-                    let _ = root.remove(path);
+                Rollback::RemoveFile(path) => {
+                    let _ = root.remove(&path);
                 }
-                Err(_) => {}
+                Rollback::RestoreFile { path, data, mode } => {
+                    let _ = root.write_file_with_mode(&path, &data, mode, true);
+                }
             }
         }
     }
@@ -72,12 +84,12 @@ fn extract_tar_reader_inner<R: Read>(
     dest: &str,
     reader: &mut R,
     limits: &ArchiveLimits,
-    created: &mut Vec<String>,
+    journal: &mut Vec<Rollback>,
 ) -> Result<Vec<String>> {
     let dest_comps = root
         .components(dest)
         .map_err(|err| unsafe_error(&err.diagnostic.message))?;
-    ensure_dir_tracked(root, dest, created)?;
+    ensure_dir_tracked(root, dest, journal)?;
     let mut extracted = Vec::new();
     let mut total_bytes: u64 = 0;
     let mut entry_count: usize = 0;
@@ -136,7 +148,7 @@ fn extract_tar_reader_inner<R: Read>(
         }
         let full_rel = join_dest(&dest_comps, &entry_rel);
         if is_dir {
-            ensure_dir_tracked(root, &full_rel, created)?;
+            ensure_dir_tracked(root, &full_rel, journal)?;
             skip_padding(reader, size)?;
         } else {
             let mut data = vec![0u8; size as usize];
@@ -145,18 +157,33 @@ fn extract_tar_reader_inner<R: Read>(
                 .map_err(|err| unsafe_error(&format!("truncated archive entry data: {err}")))?;
             skip_padding(reader, size)?;
             if let Some((parent, _)) = full_rel.rsplit_once('/') {
-                ensure_dir_tracked(root, parent, created)?;
+                ensure_dir_tracked(root, parent, journal)?;
+            }
+            match root.stat(&full_rel) {
+                Ok(st) if st.is_file() => {
+                    let prev = root.read_file(&full_rel)?;
+                    journal.push(Rollback::RestoreFile {
+                        path: full_rel.clone(),
+                        data: prev,
+                        mode: st.mode & 0o777,
+                    });
+                }
+                Ok(_) => {
+                    return Err(unsafe_error(
+                        "archive entry would overwrite a non-regular destination path",
+                    ));
+                }
+                Err(_) => journal.push(Rollback::RemoveFile(full_rel.clone())),
             }
             let file_mode = if mode & 0o111 != 0 { 0o755 } else { 0o644 };
             root.write_file_with_mode(&full_rel, &data, file_mode, true)?;
-            created.push(full_rel);
         }
         extracted.push(entry_rel);
     }
     Ok(extracted)
 }
 
-fn ensure_dir_tracked(root: &FsRoot, rel: &str, created: &mut Vec<String>) -> Result<()> {
+fn ensure_dir_tracked(root: &FsRoot, rel: &str, journal: &mut Vec<Rollback>) -> Result<()> {
     let comps = root
         .components(rel)
         .map_err(|err| unsafe_error(&err.diagnostic.message))?;
@@ -168,7 +195,7 @@ fn ensure_dir_tracked(root: &FsRoot, rel: &str, created: &mut Vec<String>) -> Re
         prefix.push_str(&comp);
         if !root.exists(&prefix) {
             root.mkdir(&prefix, false)?;
-            created.push(prefix.clone());
+            journal.push(Rollback::RemoveDir(prefix.clone()));
         }
     }
     Ok(())
@@ -484,6 +511,29 @@ mod tests {
         assert!(!root.exists("out2/new/ok.txt"));
         assert!(!root.exists("out2/new"));
         assert_eq!(root.read_file("out2/keep.txt").unwrap(), b"keep");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn failed_extraction_restores_overwritten_destination_files() {
+        let dir = temp_ws("restore");
+        let root = FsRoot::open(&dir).unwrap();
+        root.mkdir("out", true).unwrap();
+        root.write_file_with_mode("out/existing.txt", b"original", 0o751, true)
+            .unwrap();
+        let tar = build_tar(&[
+            ("existing.txt", 0o644, b'0', b"overwritten"),
+            ("new/partial.txt", 0o644, b'0', b"new"),
+            ("bad-link", 0o777, b'2', b""),
+        ]);
+        let err = extract_tar(&root, "out", &tar, &ArchiveLimits::default()).unwrap_err();
+        assert_eq!(err.code(), "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY");
+        assert_eq!(root.read_file("out/existing.txt").unwrap(), b"original");
+        let st = root.stat("out/existing.txt").unwrap();
+        assert_eq!(st.mode & 0o7777, 0o751);
+        assert!(!root.exists("out/new/partial.txt"));
+        assert!(!root.exists("out/new"));
+        assert!(root.exists("out"));
         std::fs::remove_dir_all(&dir).ok();
     }
 
