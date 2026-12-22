@@ -122,22 +122,28 @@ fn fake_tool(kind: &str, trace: &Path) -> String {
         shell_quote(trace)
     );
     let writer = match kind {
-        "python" => r#"out=''
+        "python" => {
+            r#"out=''
 while [ $# -gt 0 ]; do
   case "$1" in --out-dir) shift; out="$1";; esac
   shift
 done
 if [ -n "$out" ]; then mkdir -p "$out"; : > "$out/polyglot_python_example-0.1.0-py3-none-any.whl"; fi
-"#,
-        "node" => r#"mkdir -p ../.polyorch/build/node_js/linux-x64/node ../.polyorch/build/node_ts/linux-x64/node
-"#,
-        "dotnet" => r#"out=''
+"#
+        }
+        "node" => {
+            r#"mkdir -p ../.polyorch/build/node_js/linux-x64/node ../.polyorch/build/node_ts/linux-x64/node
+"#
+        }
+        "dotnet" => {
+            r#"out=''
 while [ $# -gt 0 ]; do
   case "$1" in --output) shift; out="$1";; esac
   shift
 done
 if [ -n "$out" ]; then mkdir -p "$out"; : > "$out/TutorialApp.dll"; fi
-"#,
+"#
+        }
         _ => "",
     };
     script.push_str(writer);
@@ -153,7 +159,10 @@ fn tutorial_workspace_queries_and_fake_tool_commands() {
     assert_eq!(list["command"], "list");
     let targets = list["data"]["targets"].as_array().unwrap();
     for id in ["cpp", "rust", "dotnet", "python", "node_js", "node_ts"] {
-        assert!(targets.iter().any(|item| item == id), "missing {id}: {list}");
+        assert!(
+            targets.iter().any(|item| item == id),
+            "missing {id}: {list}"
+        );
     }
 
     for (id, adapter) in [
@@ -183,11 +192,7 @@ fn tutorial_workspace_queries_and_fake_tool_commands() {
 
     let fakebin = ws.join("fakebin");
     let trace = ws.join("tools.trace");
-    for (kind, program) in [
-        ("python", "uv"),
-        ("node", "pnpm"),
-        ("dotnet", "dotnet"),
-    ] {
+    for (kind, program) in [("python", "uv"), ("node", "pnpm"), ("dotnet", "dotnet")] {
         write_executable(&fakebin.join(program), &fake_tool(kind, &trace));
     }
 
