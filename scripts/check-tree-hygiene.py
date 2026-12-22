@@ -9,7 +9,7 @@ import argparse, pathlib, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROOT_ALLOWED = {
-    ".agents", ".gitattributes", ".github", ".gitignore", ".gitmodules", ".mcp.json", ".omo",
+    ".agents", ".gitattributes", ".github", ".gitignore", ".gitmodules", ".mcp.json", ".omo", ".polyorch-version",
     ".opencode", "AGENTS.md", "CONSTRAINTS.md", "Cargo.lock", "Cargo.toml", "LICENSE",
     "LICENSE-APACHE", "LICENSE-MIT", "README.md", "README_zh.md", "SKILL.md",
     "THIRD_PARTY_NOTICES", "CONTRIBUTING.md", "SECURITY.md", "benchmarks", "bootstrap.sh",
