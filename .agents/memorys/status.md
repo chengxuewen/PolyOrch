@@ -22,12 +22,12 @@
 
 ## Phase
 
-**G2a1 passed locally 2026-12-22 (D73); Phase 2a-2 next.**
-Phase 1a+1b+2a-1 complete locally: 27 test binaries pass, `check.sh --strict` 38 legs,
-six lanes PASS; protocol version 1.0 frozen with 23 fixture cases + core/CLI contract
-tests; plugin lock/local-state digest/trust/plan boundary/process-tree/event rules
-covered; v0.1.0 not pushed/published. Next: Phase 2a-2 providers/store/scheduler/
-attestations/exporters/MCP/migrate.
+**G2a2 passed locally 2026-12-22 (D74); Phase 2b next.**
+Phase 1a+1b+2a-1+2a-2 complete locally: 37 test binaries pass, `check.sh --strict` 38
+legs, six lanes PASS; protocol v1.0 frozen (23 fixture cases), vcpkg/Conan/conda/Docker-
+Podman/tool-store/parallel `--jobs`+`--keep-going`/attestations/SARIF+JUnit/MCP/migrate
+landed with fresh-context review closure; v0.1.0 not pushed/published. Next: Phase 2b
+language adapters/TUI/demand-backed channels (G2b per capability).
 T0B-1 schema golden + 54 exact expected errors (83 fixtures now); T0B-2 diagnostics/CLI/
 contract version freeze + generated docs; T0B-3 four-face JSON-RPC fixture skeleton
 (final protocol freeze G2a1); T0B-4 workspace-min + negative corpus + benchmark schema.
@@ -45,7 +45,7 @@ copies remain a separate ruling).
 | Area | What |
 |---|---|
 | Target core modules | `polyorch-config` closed TOML schema v1; `polyorch-core` graph/planner/scheduler/fs/provenance; `polyorch-script` embedded QuickJS runner/host API; `polyorch-adapters` (CMake/Cargo/process); `polyorch-providers` (Pixi/system); `polyorch-cli`/`polyorch-lock`; see `docs/modules/00-overview.md`, DESIGN §1/§12 |
-| Current `next` tree | Workspace crates (skeleton + `polyorch-script` QuickJS shim/4 tests), `vendor/quickjs/`, draft `schemas/`, `tests/{contract,fixtures,negative,golden}` + schema fixtures, `scripts/ci/` lanes+validators, `bootstrap.sh`, v1.0 docs; product implementation begins after G0b |
+| Current `next` tree | Workspace crates (`polyorch-config/core/lock/script/adapters/providers/cli`), `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/` lanes/validators, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2 implementation on `next` |
 | Old line | `cmake/PolyOrch*.cmake`, old `tests/`/`examples/` — old line only, maintenance-only for 90 days after v0.1.0 (LR2); history in git/`history-archive.md` |
 | Governance | `.agents/` rules/memory/skills/roles/teams, `scripts/agents/` (AgentsKit submodule + PolyOrch extension), `scripts/check.sh` 33-leg census |
 
@@ -78,13 +78,15 @@ copies remain a separate ruling).
 - [x] **Phase 2a-1 / G2a1 passed 2026-12-22 (D73)**: protocol v1.0 frozen,
   four-face fixtures + core/CLI plugin tests, lock/local-state digest/trust/plan/release
   guard; evidence in docs/governance/g2a1-evidence.md + g2a1-review.md.
-- [ ] **Phase 2a-2/2b/2c**: providers/store/parallel/attestations/exporters/MCP/
-  migrate; adapters/TUI/on-demand Xrepo/channels; platforms/IDE. **Phase 3**:
-  measured-trigger candidates only with new rulings.
+- [x] **Phase 2a-2 / G2a2 passed 2026-12-22 (D74)**: providers/exec/tool-store/parallel
+  scheduler/attestations/exporters/MCP/migrate; evidence in
+  docs/governance/g2a2-evidence.md + g2a2-review.md.
+- [ ] **Phase 2b/2c**: language adapters/TUI/on-demand Xrepo/channels; platforms/IDE.
+  **Phase 3**: measured-trigger candidates only with new rulings.
 - [ ] **Operational follow-ups**: GitHub release credentials/protected environment setup (solo-maintainer backup policy D71);
-  exact v0.1.0 cutoff date/migration guide; GitHub attestation workflow UX re-verify in
-  T2A2-5; managed store catalog/update automation; per-platform CI owner/cost; benchmark
-  baseline/threshold ruling; T1B-4 clean-container package-manager matrix.
+  exact v0.1.0 cutoff date/migration guide; real remote attestation UX/Docker-inner-jobserver
+  follow-ups; per-platform CI owner/cost; benchmark baseline/threshold ruling; T1B-4
+  clean-container package-manager matrix.
 
 ## History
 

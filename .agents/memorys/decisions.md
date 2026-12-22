@@ -808,3 +808,18 @@ stdio/events/stderr, shutdown error handling, core-owned event allowlists and ar
 locator digest recomputation. Evidence: `docs/governance/g2a1-evidence.md`,
 `g2a1-review.md`; `check.sh --strict` 38 legs, 27 test binaries, six local lanes PASS.
 No remote push or public release performed; GitHub-hosted CI is not claimed green.
+
+
+## D74: G2a2 passed locally; Phase 2b next (2026-12-22)
+
+Phase 2a-2 T2A2-1..T2A2-9 passed G2a2 at candidate commit `8b26f1a` after fresh-context
+review round 1 found six Blocking findings (parallel fail-fast dropped completed sibling
+results; fail-fast did not cancel running siblings; TokenPool/FIFO jobserver dead code;
+dependency Prefix/ToolchainFile contributions discarded; managed-store auto-selection
+docs overclaim; MCP doctor spawned version probes) all remediated in `8b26f1a` and round 2
+confirmed no open Blocking. Evidence: `docs/governance/g2a2-evidence.md`,
+`g2a2-review.md`, `attestation-verification.md`; 37 test binaries, `check.sh --strict` 38
+legs, six local lanes PASS, schemas 6/83/7, diagnostics 119 codes, protocol 23 cases,
+attestation/wrapper self-tests PASS. No remote push/public release/GitHub-hosted CI claim;
+attestation verification tests use a fake `gh` boundary; real remote attestation and
+Docker-inner-jobserver semantics remain non-blocking follow-ups. Next: Phase 2b.
