@@ -101,6 +101,49 @@ exec_binding = "host"
 [tasks.keep_all]
 kind = "group"
 needs = ["task:root_fail", "task:dependent", "task:independent"]
+
+[tasks.a_fail]
+kind = "exec"
+command = ["/bin/sh", "-c", "sleep 0.25; exit 5"]
+outputs = ["a_fail.txt"]
+env_binding = "dev"
+exec_binding = "host"
+
+[tasks.b_ok]
+kind = "exec"
+command = ["/bin/sh", "-c", "sleep 0.05; printf ok > b_ok.txt"]
+outputs = ["b_ok.txt"]
+env_binding = "dev"
+exec_binding = "host"
+
+[tasks.fail_fast_all]
+kind = "group"
+needs = ["task:a_fail", "task:b_ok"]
+
+[tasks.a_fast_fail]
+kind = "exec"
+command = ["/bin/sh", "-c", "sleep 0.1; exit 5"]
+outputs = ["a_fast_fail.txt"]
+env_binding = "dev"
+exec_binding = "host"
+
+[tasks.b_slow]
+kind = "exec"
+command = ["/bin/sh", "-c", "sleep 2; printf done > b_slow.txt"]
+outputs = ["b_slow.txt"]
+env_binding = "dev"
+exec_binding = "host"
+
+[tasks.cancel_all]
+kind = "group"
+needs = ["task:a_fast_fail", "task:b_slow"]
+
+[tasks.jobserver_env]
+kind = "exec"
+command = ["/bin/sh", "-c", "printf '%s\\n%s\\n%s' \"$MAKEFLAGS\" \"$CARGO_BUILD_JOBS\" \"$CMAKE_BUILD_PARALLEL_LEVEL\" > jobserver-env.txt"]
+outputs = ["jobserver-env.txt"]
+env_binding = "dev"
+exec_binding = "host"
 "#,
     )
     .unwrap();
@@ -248,5 +291,73 @@ fn keep_going_continues_independent_and_skips_failed_dependents() {
     let (code, stdout, _stderr, _) = run(&dir, &["run", "task:dependent", "--jobs", "2", "--json"]);
     assert_eq!(code, 1, "{stdout}");
     assert!(!dir.join("dependent.txt").exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fail_fast_records_completed_sibling_and_cancels_running_sibling() {
+    let dir = ws("failfast");
+    // b_ok finishes before a_fail fails; its event/counts/provenance must be kept.
+    let (code, stdout, stderr, _) = run(
+        &dir,
+        &["run", "task:fail_fast_all", "--jobs", "2", "--json"],
+    );
+    assert_eq!(code, 1, "stdout={stdout} stderr={stderr}");
+    assert_eq!(fs::read_to_string(dir.join("b_ok.txt")).unwrap(), "ok");
+    let evs = events(&stdout);
+    let finished = evs.last().unwrap();
+    assert_eq!(finished["counts"]["tasks"], 3, "{finished}");
+    assert_eq!(finished["counts"]["failed"], 1, "{finished}");
+    assert_eq!(finished["counts"]["succeeded"], 1, "{finished}");
+    assert_eq!(finished["counts"]["skipped"], 1, "{finished}");
+    assert!(evs
+        .iter()
+        .any(|e| e["type"] == "taskFinished" && e["taskId"] == "b_ok" && e["status"] == "success"));
+    let run_dir = dir.join(finished["runDir"].as_str().unwrap());
+    let prov: Value =
+        serde_json::from_str(&fs::read_to_string(run_dir.join("provenance.json")).unwrap())
+            .unwrap();
+    assert!(prov.to_string().contains("b_ok"), "{prov}");
+
+    // Running sibling is cancelled promptly (does not finish its 2s sleep/output).
+    let (code, stdout, _stderr, elapsed) =
+        run(&dir, &["run", "task:cancel_all", "--jobs", "2", "--json"]);
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        elapsed < Duration::from_millis(1200),
+        "sibling was not cancelled promptly: {elapsed:?}"
+    );
+    assert!(!dir.join("b_slow.txt").exists());
+    let evs = events(&stdout);
+    assert!(
+        evs.iter().any(|e| e["type"] == "taskFinished"
+            && e["taskId"] == "b_slow"
+            && (e["status"] == "cancelled" || e["status"] == "failed")),
+        "{evs:?}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn parallel_jobs_export_fifo_jobserver_and_bounded_env() {
+    let dir = ws("jobserver");
+    let (code, stdout, stderr, _) = run(
+        &dir,
+        &["run", "task:jobserver_env", "--jobs", "2", "--json"],
+    );
+    assert_eq!(code, 0, "stdout={stdout} stderr={stderr}");
+    let text = fs::read_to_string(dir.join("jobserver-env.txt")).unwrap();
+    assert!(text.contains("--jobserver-auth=fifo:"), "{text}");
+    assert!(text.contains("-j2"), "{text}");
+    assert!(!text.contains("CARGO_BUILD_JOBS"));
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(lines[1], "2");
+    assert_eq!(lines[2], "2");
+    let run_dir = events(&stdout).last().unwrap()["runDir"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!dir.join(run_dir).join("jobserver.fifo").exists());
     let _ = fs::remove_dir_all(&dir);
 }

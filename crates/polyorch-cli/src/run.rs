@@ -34,6 +34,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 static CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
+static TASK_CANCEL: AtomicBool = AtomicBool::new(false);
 static SIGNAL_INSTALLED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn install_signal_handlers() {
@@ -48,6 +49,7 @@ pub(crate) fn install_signal_handlers() {
         }
         extern "C" fn on_signal(_sig: i32) {
             CANCEL_REQUESTED.store(true, Ordering::SeqCst);
+            TASK_CANCEL.store(true, Ordering::SeqCst);
         }
         unsafe {
             signal(2, on_signal);
@@ -459,12 +461,13 @@ fn execute_target_adapter(
     config: &Config,
     adapter_ctx: &AdapterContext,
     dependency_results: &[ProviderRunResult],
+    extra_env: &BTreeMap<String, String>,
     target_id: &str,
     verb: &str,
     meta: NodeMeta,
     redactor: SecretRedactor,
 ) -> NodeExecResult {
-    let dep_env = config
+    let mut dep_env = config
         .resolve_target_bindings(&config.targets[target_id])
         .ok()
         .and_then(|(_, _, deps_id)| deps_id)
@@ -475,6 +478,9 @@ fn execute_target_adapter(
         })
         .map(|result| result.env_delta.clone())
         .unwrap_or_default();
+    for (key, value) in extra_env {
+        dep_env.entry(key.clone()).or_insert_with(|| value.clone());
+    }
     let local_ctx = if dep_env.is_empty() {
         None
     } else {
@@ -597,6 +603,7 @@ fn build_task_env(
     task: &Task,
     provider_results: &[ProviderRunResult],
     dependency_results: &[ProviderRunResult],
+    extra_env: &BTreeMap<String, String>,
 ) -> Result<(BTreeMap<String, String>, SecretRedactor), PolyError> {
     let (env_binding, _exec, deps_binding) =
         config.resolve_task_bindings(task).map_err(config_err)?;
@@ -609,6 +616,9 @@ fn build_task_env(
         if let Some(result) = dependency_results.iter().find(|r| r.id == deps_id) {
             base.extend(result.env_delta.clone());
         }
+    }
+    for (key, value) in extra_env {
+        base.entry(key.clone()).or_insert_with(|| value.clone());
     }
     for name in &task.pass_env {
         match env::var(name) {
@@ -810,7 +820,7 @@ fn execute_script_task(
     .timeout(Duration::from_millis(timeout_ms.max(1)))
     .kill_grace(Duration::from_millis(200));
     let started = Instant::now();
-    let outcome = run_command(&cmd_spec, Some(&CANCEL_REQUESTED));
+    let outcome = run_command(&cmd_spec, Some(&TASK_CANCEL));
     let _ = fs::remove_file(&spec_path);
     match outcome {
         Err(e) => NodeExecResult {
@@ -1091,7 +1101,7 @@ fn execute_command_task(
         let ms = crate::parse_duration_ms(t, 60_000);
         spec = spec.timeout(Duration::from_millis(ms.max(1)));
     }
-    match run_command(&spec, Some(&CANCEL_REQUESTED)) {
+    match run_command(&spec, Some(&TASK_CANCEL)) {
         Err(e) => NodeExecResult {
             status: TaskStatus::Failed,
             exit_code: e.exit_code,
@@ -1188,6 +1198,7 @@ fn dispatch_plan_node(
     config: &Config,
     adapter_ctx: &AdapterContext,
     dependency_results: &[ProviderRunResult],
+    extra_env: &BTreeMap<String, String>,
     provider_results: &[ProviderRunResult],
     mode: LockMode,
     platform: &str,
@@ -1222,6 +1233,7 @@ fn dispatch_plan_node(
             config,
             adapter_ctx,
             dependency_results,
+            extra_env,
             &target_id,
             &verb,
             meta,
@@ -1244,6 +1256,7 @@ fn dispatch_plan_node(
             task,
             provider_results,
             dependency_results,
+            extra_env,
             mode,
             platform,
         )
@@ -1329,7 +1342,7 @@ fn execute_plan_parallel(
     keep_going: bool,
     explicit_verb: Option<String>,
 ) -> BTreeMap<String, NodeExecResult> {
-    use polyorch_core::parallel::{run_parallel, NodeOutcome, ScheduledNode};
+    use polyorch_core::parallel::{NodeOutcome, ScheduledNode};
     let active: Vec<polyorch_core::graph::PlanNode> = plan
         .nodes
         .iter()
@@ -1364,11 +1377,25 @@ fn execute_plan_parallel(
     let provider_results = Arc::new(provider_results.to_vec());
     let platform = platform.to_string();
     let cancel = Arc::new(AtomicBool::new(false));
+    let fifo_path = run_dir.join("jobserver.fifo");
+    let jobserver =
+        polyorch_core::parallel::JobserverServer::create(&fifo_path, jobs as usize).ok();
+    let mut extra_env = BTreeMap::new();
+    if jobserver.is_some() {
+        extra_env.insert(
+            "MAKEFLAGS".to_string(),
+            format!("--jobserver-auth=fifo:{} -j{}", fifo_path.display(), jobs),
+        );
+        extra_env.insert("CARGO_BUILD_JOBS".to_string(), jobs.to_string());
+        extra_env.insert("CMAKE_BUILD_PARALLEL_LEVEL".to_string(), jobs.to_string());
+    }
     let failed_results: Arc<std::sync::Mutex<BTreeMap<String, NodeExecResult>>> =
         Arc::new(std::sync::Mutex::new(BTreeMap::new()));
     let failed_for_worker = Arc::clone(&failed_results);
-    let runs = run_parallel(&scheduled, jobs, keep_going, cancel, move |spec| {
-        if CANCEL_REQUESTED.load(Ordering::SeqCst) {
+    let extra_env = Arc::new(extra_env);
+    let extra_for_worker = Arc::clone(&extra_env);
+    let execute = move |spec: &polyorch_core::parallel::ScheduledNode| -> Result<(NodeExecResult, u64), String> {
+        if CANCEL_REQUESTED.load(Ordering::SeqCst) || TASK_CANCEL.load(Ordering::SeqCst) {
             return Err("cancelled".to_string());
         }
         let node = nodes
@@ -1381,6 +1408,7 @@ fn execute_plan_parallel(
             &config,
             &adapter_ctx,
             &dependency_results,
+            &extra_for_worker,
             &provider_results,
             mode,
             &platform,
@@ -1390,13 +1418,28 @@ fn execute_plan_parallel(
         if result.status == TaskStatus::Success {
             Ok::<(NodeExecResult, u64), String>((result, 0))
         } else {
+            if !keep_going && result.status != TaskStatus::Cancelled {
+                TASK_CANCEL.store(true, Ordering::SeqCst);
+            }
             failed_for_worker
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(node.id.clone(), result);
             Err("task failed".to_string())
         }
-    });
+    };
+    let runs = if let Some(server) = &jobserver {
+        polyorch_core::parallel::run_parallel_with_jobserver(
+            &scheduled,
+            jobs,
+            keep_going,
+            cancel,
+            server.path(),
+            execute,
+        )
+    } else {
+        polyorch_core::parallel::run_parallel(&scheduled, jobs, keep_going, cancel, execute)
+    };
     let mut out = BTreeMap::new();
     for run in runs {
         let result = match run.outcome {
@@ -1447,6 +1490,7 @@ fn execute_task_node(
     task: &Task,
     provider_results: &[ProviderRunResult],
     dependency_results: &[ProviderRunResult],
+    extra_env: &BTreeMap<String, String>,
     mode: LockMode,
     platform: &str,
 ) -> NodeExecResult {
@@ -1455,24 +1499,29 @@ fn execute_task_node(
         .resolve_task_bindings(task)
         .ok()
         .and_then(|(_, exec_id, _)| config.exec.get(&exec_id));
-    let (env_map, redactor) =
-        match build_task_env(config, task, provider_results, dependency_results) {
-            Ok(v) => v,
-            Err(e) => {
-                // Still attempt redaction with no secrets for the error itself.
-                return NodeExecResult {
-                    status: TaskStatus::Failed,
-                    exit_code: e.exit_code,
-                    error: Some(e),
-                    diagnostics: Vec::new(),
-                    stdout: String::new(),
-                    stderr: String::new(),
-                    artifacts: Vec::new(),
-                    meta,
-                    redactor: SecretRedactor::default(),
-                };
-            }
-        };
+    let (env_map, redactor) = match build_task_env(
+        config,
+        task,
+        provider_results,
+        dependency_results,
+        extra_env,
+    ) {
+        Ok(v) => v,
+        Err(e) => {
+            // Still attempt redaction with no secrets for the error itself.
+            return NodeExecResult {
+                status: TaskStatus::Failed,
+                exit_code: e.exit_code,
+                error: Some(e),
+                diagnostics: Vec::new(),
+                stdout: String::new(),
+                stderr: String::new(),
+                artifacts: Vec::new(),
+                meta,
+                redactor: SecretRedactor::default(),
+            };
+        }
+    };
     match task.kind {
         TaskKind::Copy => {
             let result = (|| -> Result<(), PolyError> {
@@ -1853,6 +1902,7 @@ pub(crate) fn execute(
     explicit_verb: Option<&str>,
 ) -> i32 {
     install_signal_handlers();
+    TASK_CANCEL.store(false, Ordering::SeqCst);
     let (root, manifest, config) = match crate::load_config(flags) {
         Ok(v) => v,
         Err(e) => pre_run_error(flags, command, &e),
@@ -2085,6 +2135,7 @@ pub(crate) fn execute(
     let mut first_error: Option<PolyError> = None;
     let mut terminal_status: Option<RunStatus> = None;
     let jobs = flags.jobs.unwrap_or(1);
+    let no_extra_env: BTreeMap<String, String> = BTreeMap::new();
     let mut precomputed = if jobs > 1 || flags.keep_going {
         Some(execute_plan_parallel(
             &root,
@@ -2158,6 +2209,7 @@ pub(crate) fn execute(
                 &config,
                 &adapter_ctx,
                 &dependency_results,
+                &no_extra_env,
                 &provider_results,
                 mode,
                 &platform,
@@ -2279,7 +2331,7 @@ pub(crate) fn execute(
                     &log_paths,
                     &artifact_ids,
                 );
-                if !flags.keep_going {
+                if !flags.keep_going && precomputed.is_none() {
                     break;
                 }
             }
@@ -2303,7 +2355,7 @@ pub(crate) fn execute(
                     &log_paths,
                     &artifact_ids,
                 );
-                if !flags.keep_going {
+                if !flags.keep_going && precomputed.is_none() {
                     break;
                 }
             }
@@ -2327,7 +2379,7 @@ pub(crate) fn execute(
                     &log_paths,
                     &artifact_ids,
                 );
-                if !flags.keep_going {
+                if !flags.keep_going && precomputed.is_none() {
                     break;
                 }
             }

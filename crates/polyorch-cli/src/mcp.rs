@@ -202,6 +202,9 @@ fn handle_message(message: &Value, flags: &Flags) -> Option<Value> {
 }
 
 pub(crate) fn serve(flags: &Flags) -> i32 {
+    let mut safe_flags = flags.clone();
+    safe_flags.no_subprocess_probes = true;
+    let flags = &safe_flags;
     let stdin = io::stdin();
     let mut stdout = io::stdout().lock();
     for line in stdin.lock().lines() {

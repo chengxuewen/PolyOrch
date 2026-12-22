@@ -1161,7 +1161,24 @@ pub(crate) fn process_dependencies(
         let provider = make_dependency_provider(binding)?;
         let ctx = provider_context(root, platform, mode);
         let probe = provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
-        let env_delta = collect_env_delta(&probe.contributions);
+        let merged = polyorch_providers::merge_contributions(&probe.contributions)
+            .map_err(provider_to_poly)?;
+        let mut env_delta = merged.env.clone();
+        if let Some(toolchain) = merged.toolchain_files.first() {
+            env_delta.insert(
+                "CMAKE_TOOLCHAIN_FILE".into(),
+                root.join(toolchain).to_string_lossy().into_owned(),
+            );
+        }
+        if !merged.prefixes.is_empty() {
+            let mut paths: Vec<String> = merged
+                .prefixes
+                .iter()
+                .map(|prefix| root.join(prefix).to_string_lossy().into_owned())
+                .collect();
+            paths.sort();
+            env_delta.insert("CMAKE_PREFIX_PATH".into(), paths.join(";"));
+        }
         let mut logs = String::new();
         match mode {
             LockMode::Frozen => {

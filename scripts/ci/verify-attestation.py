@@ -67,6 +67,10 @@ def load_bundle(path):
         raise ValueError("bundle payload is not base64 JSON: %s" % exc)
     if not isinstance(statement, dict):
         raise ValueError("statement must be a JSON object")
+    if statement.get("_type") != "https://in-toto.io/Statement/v1":
+        raise ValueError("statement _type must be in-toto Statement v1")
+    if statement.get("predicateType") != "https://slsa.dev/provenance/v1":
+        raise ValueError("predicateType must be SLSA provenance v1")
     return bundle, statement
 
 
@@ -142,6 +146,8 @@ def run_gh(artifact, bundle, trusted_root, repository, workflow):
         repository,
         "--signer-workflow",
         "%s/%s" % (repository, workflow),
+        "--predicate-type",
+        "https://slsa.dev/provenance/v1",
         "--format",
         "json",
     ]
@@ -257,6 +263,18 @@ def self_test():
                 raise AssertionError("tampered artifact accepted")
             except ValueError as exc:
                 assert "digest" in str(exc)
+            # Wrong predicate type rejected locally.
+            wrong_stmt = json.loads(json.dumps(statement))
+            wrong_stmt["predicateType"] = "https://example.invalid/other/v1"
+            wrong_bundle = json.loads(json.dumps(bundle))
+            wrong_bundle["dsseEnvelope"]["payload"] = base64.b64encode(json.dumps(wrong_stmt).encode()).decode()
+            wrong_path = t / "wrong-predicate.json"
+            wrong_path.write_text(json.dumps(wrong_bundle))
+            try:
+                evaluate(artifact, wrong_path, root, "polyorch/polyorch", ".github/workflows/release.yml")
+                raise AssertionError("wrong predicate accepted")
+            except ValueError:
+                pass
             # Wrong repo/workflow rejected.
             for repo, wf in (("evil/polyorch", ".github/workflows/release.yml"), ("polyorch/polyorch", ".github/workflows/evil.yml")):
                 try:

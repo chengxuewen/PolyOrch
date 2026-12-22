@@ -228,3 +228,74 @@ fn mcp_rejects_batches_and_malformed_json_without_stdout_noise() {
 fn jsonrpc(id: i64, method: &str, params: Value) -> Value {
     serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
 }
+
+#[test]
+fn mcp_doctor_never_spawns_tool_probe_subprocesses() {
+    let dir = ws("doctor");
+    fs::write(
+        dir.join("pixi.toml"),
+        "[workspace]\nname = \"x\"\nchannels = [\"conda-forge\"]\nplatforms = [\"linux-64\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("pixi.lock"),
+        "version: 6\nenvironments:\n  default:\n    packages: {}\npackages: []\n",
+    )
+    .unwrap();
+    let cfg = fs::read_to_string(dir.join("polyorch.toml")).unwrap().replace(
+        "[env.dev]\nprovider = \"system\"",
+        "[env.dev]\nprovider = \"pixi\"\nmanifest = \"pixi.toml\"\nlockfile = \"pixi.lock\"\nenvironment = \"default\"",
+    );
+    fs::write(dir.join("polyorch.toml"), cfg).unwrap();
+    let canary = dir.join("fakebin");
+    fs::create_dir_all(&canary).unwrap();
+    let marker = dir.join("spawned.marker");
+    let pixi = canary.join("pixi");
+    fs::write(
+        &pixi,
+        format!("#!/bin/sh\ntouch '{}'\nexit 0\n", marker.display()),
+    )
+    .unwrap();
+    let mut perms = fs::metadata(&pixi).unwrap().permissions();
+    use std::os::unix::fs::PermissionsExt;
+    perms.set_mode(0o755);
+    fs::set_permissions(&pixi, perms).unwrap();
+    let path = format!(
+        "{}:{}",
+        canary.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut child = Command::new(binary())
+        .current_dir(&dir)
+        .arg("mcp")
+        .env("PATH", path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let stdin = child.stdin.as_mut().unwrap();
+        writeln!(
+            stdin,
+            "{}",
+            serde_json::to_string(&jsonrpc(
+                1,
+                "tools/call",
+                serde_json::json!({"name": "polyorch_doctor", "arguments": {}})
+            ))
+            .unwrap()
+        )
+        .unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let line = String::from_utf8_lossy(&out.stdout);
+    let resp: Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(resp["result"]["isError"], false, "{resp}");
+    assert!(
+        !marker.exists(),
+        "MCP doctor spawned a tool probe subprocess"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

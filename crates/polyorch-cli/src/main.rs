@@ -43,6 +43,7 @@ pub(crate) struct Flags {
     pub(crate) event_schema_version: Option<String>,
     pub(crate) diagnostics_format: Option<String>,
     pub(crate) test_report: Option<String>,
+    pub(crate) no_subprocess_probes: bool,
     pub(crate) args: Vec<String>,
 }
 
@@ -572,7 +573,10 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                                 "install conda/mamba/miniforge and ensure `conda` is on PATH"
                                     .into(),
                             );
-                        } else if let Some(v) = tool_version("conda") {
+                        } else if let Some(v) = (!flags.no_subprocess_probes)
+                            .then(|| tool_version("conda"))
+                            .flatten()
+                        {
                             detail = Some(v);
                         }
                         if missing_manifest {
@@ -603,7 +607,10 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                                 "install pixi from https://pixi.sh and ensure an executable `pixi` is on PATH"
                                     .into(),
                             );
-                        } else if let Some(v) = tool_version("pixi") {
+                        } else if let Some(v) = (!flags.no_subprocess_probes)
+                            .then(|| tool_version("pixi"))
+                            .flatten()
+                        {
                             detail = Some(v);
                         }
                         if missing_manifest {
@@ -672,7 +679,10 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                             "install `{tool}` on PATH (needed by deps provider `{}` for `{id}`)",
                             d.provider
                         ));
-                    } else if let Some(v) = tool_version(tool) {
+                    } else if let Some(v) = (!flags.no_subprocess_probes)
+                        .then(|| tool_version(tool))
+                        .flatten()
+                    {
                         detail = Some(v);
                     }
                     if hints.iter().any(|h| {
@@ -761,7 +771,10 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                             "install `{tool}` on PATH (needed by adapter `{}` for target `{id}`)",
                             t.adapter
                         ));
-                    } else if let Some(v) = tool_version(tool) {
+                    } else if let Some(v) = (!flags.no_subprocess_probes)
+                        .then(|| tool_version(tool))
+                        .flatten()
+                    {
                         item["detail"] = json!(v);
                     }
                 }

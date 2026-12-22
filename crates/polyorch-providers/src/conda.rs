@@ -51,9 +51,11 @@ impl CondaProvider {
         };
         let environment = environment.unwrap_or("default").to_string();
         if environment.is_empty()
+            || environment == "."
+            || environment == ".."
             || environment
                 .chars()
-                .any(|ch| ch.is_whitespace() || ch.is_control() || ch == '/')
+                .any(|ch| ch.is_whitespace() || ch.is_control() || ch == '/' || ch == ':')
         {
             return Err(ProviderError::new(
                 "POLYORCH_CONFIG_INVALID_VALUE",

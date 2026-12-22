@@ -62,17 +62,22 @@ reads them; `--locked` may call `materializeLocked` (Pixi `pixi install --locked
   flock with stale-lock recovery; `polyorch tool list|verify|remove`; `verify` is offline
   and allowed under `--locked`/`--frozen`; install/remove are explicit default-mode only
   and rejected locked/frozen; no background auto-update; build commands never
-  auto-install; cached executables re-verified before use. Catalog update automation
+  auto-install and providers remain explicit host PATH discovery in Phase 2a-2 (the
+  managed cache is an explicit CLI management surface, not auto-selected by env
+  providers); `tool verify` re-verifies cached executable digests offline. Catalog update automation
   owner: PolyOrch maintainers via explicit reviewed catalog-bump PR verified against
   upstream `.sha256` files (no background updater in v1).
 - **No automatic breadth:** no `mode = auto|managed|system|path`, no implicit
   adapter-default discovery, no core delegation to rustup/mise/proto, no managed
   compilers/container engines/plugin binaries, no toolchain Bundle. External managers may
   live inside a project environment/future provider implementation only.
-- Portable lock records logical tool identity (`name`, exact `version`, `source:
-  managed|host`; managed digest catalog-pinned); host path/executable digest lives in
-  `.polyorch/local-state.json`/provenance (D64 #1). Host-provided tool digests still
-  recorded in provenance; `--frozen` verifies exact version and local digest if recorded.
+- The lock model records logical tool identity (`name`, exact `version`, `source:
+  managed|host`; managed archive digest is catalog-pinned); host path/executable digest
+  lives in `.polyorch/local-state.json`/provenance (D64 #1). In Phase 2a-2 the managed
+  cache is managed explicitly via `polyorch tool`; env/exec providers do not
+  auto-select managed tool entries, so build paths keep host PATH/system behavior.
+  Host-provided tool digests still recorded in provenance; `--frozen` verifies exact
+  version and local digest if recorded.
 - **Fresh-CI onboarding:** v1 does not download tools; docs/`doctor` check Pixi/CMake/Cargo
   versions with install hints; CI tutorial pins official setup-pixi action version +
   CMake/Cargo prerequisites (C2 sources in DESIGN §11).

@@ -317,6 +317,14 @@ from = "src.txt"
 to = "out.txt"
 replace = true
 deps_binding = "cpp"
+
+[tasks.conan_env]
+kind = "exec"
+command = ["/bin/sh", "-c", "printf '%s\\n%s' \"$CMAKE_TOOLCHAIN_FILE\" \"$CMAKE_PREFIX_PATH\" > conan-env.txt"]
+env_binding = "dev"
+exec_binding = "host"
+deps_binding = "cpp"
+outputs = ["conan-env.txt"]
 "#,
     )
     .unwrap();
@@ -335,7 +343,7 @@ deps_binding = "cpp"
         ),
     );
     let path = format!("{}:{}", fakebin.display(), clean_host_path());
-    let out = run_with_path(&ws, &path, &["run", "task:noop", "--json"]);
+    let out = run_with_path(&ws, &path, &["run", "task:conan_env", "--json"]);
     assert_eq!(
         out.status.code(),
         Some(0),
@@ -346,6 +354,12 @@ deps_binding = "cpp"
     let trace_text = fs::read_to_string(&trace).unwrap();
     assert!(trace_text.contains("install conanfile.py --lockfile conan.lock"));
     assert!(trace_text.contains("--profile:host conan-profile"));
+    let conan_env = fs::read_to_string(ws.join("conan-env.txt")).unwrap();
+    assert!(
+        conan_env.contains(".polyorch/deps/conan/conan_toolchain.cmake"),
+        "{conan_env}"
+    );
+    assert!(conan_env.contains(".polyorch/deps/conan"), "{conan_env}");
     let lock: Value =
         serde_json::from_str(&fs::read_to_string(ws.join("polyorch.lock")).unwrap()).unwrap();
     let deps = lock["platforms"]["linux-x64"]["providers"]["deps"]
@@ -368,7 +382,7 @@ deps_binding = "cpp"
         .is_some());
 
     let trace_before = fs::read_to_string(&trace).unwrap();
-    let out = run_with_path(&ws, &path, &["run", "task:noop", "--frozen", "--json"]);
+    let out = run_with_path(&ws, &path, &["run", "task:conan_env", "--frozen", "--json"]);
     assert_eq!(out.status.code(), Some(0), "{:?}", out);
     assert_eq!(trace_before, fs::read_to_string(&trace).unwrap());
 

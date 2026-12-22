@@ -63,8 +63,7 @@ if [ -n "$ATTEST_MODE" ]; then
     exit $?
   fi
   if [ "$ATTEST_MODE" = "print" ]; then
-    cat "$ATTEST_BUNDLE"
-    exit 0
+    die 1 "POLYORCH_ATTESTATION_VERIFIER_MISSING" "python3 + verify-attestation.py required for --print-attestation"
   fi
   if command -v gh >/dev/null 2>&1; then
     gh attestation verify "$ATTEST_ARTIFACT" --bundle "$ATTEST_BUNDLE" \

@@ -78,7 +78,9 @@ as substitute for PolyOrch freshness check).
   built-in pinned catalog official URL + SHA-256; explicit `polyorch tool install
   <name>@<version>` only; mirror must match digest; private 0700 cache/secure allowlist
   extraction/atomic move/flock; `tool list|verify|remove`; offline `verify` allowed under
-  locked/frozen, install/remove default-only; cached executable reverified before use.
+  locked/frozen, install/remove default-only; offline `tool verify` rechecks cached
+  executable digests; managed entries are not auto-selected by env providers in
+  Phase 2a-2 (explicit cache surface only).
 - No `mode = auto|managed|system|path`, no implicit adapter-default discovery, no core
   delegation to rustup/mise/proto, no managed compilers/container engines/plugin binaries,
   no toolchain bundling.
