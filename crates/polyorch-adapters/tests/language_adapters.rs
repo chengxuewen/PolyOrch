@@ -304,13 +304,33 @@ fn frozen_and_locked_plans_use_offline_no_install_flags() {
         );
         match kind {
             LanguageKind::Python => {
+                assert!(args.contains(&"--frozen".to_string()), "{args:?}");
                 assert!(args.contains(&"--offline".to_string()), "{args:?}");
                 let test = adapter.plan(&ctx, Verb::Test).expect("frozen test plan");
                 let test_args = &test.commands[0].args;
-                assert!(test_args.contains(&"--locked".to_string()), "{test_args:?}");
+                assert!(test_args.contains(&"--frozen".to_string()), "{test_args:?}");
                 assert!(
                     test_args.contains(&"--offline".to_string()),
                     "{test_args:?}"
+                );
+                assert!(
+                    test_args.contains(&"--no-sync".to_string()),
+                    "{test_args:?}"
+                );
+                let locked = host_env_context(&workspace.path, "linux-x64", Mode::Locked);
+                let locked_test = adapter.plan(&locked, Verb::Test).expect("locked test plan");
+                let locked_args = &locked_test.commands[0].args;
+                assert!(
+                    locked_args.contains(&"--locked".to_string()),
+                    "{locked_args:?}"
+                );
+                assert!(
+                    locked_args.contains(&"--offline".to_string()),
+                    "{locked_args:?}"
+                );
+                assert!(
+                    locked_args.contains(&"--no-sync".to_string()),
+                    "{locked_args:?}"
                 );
             }
             LanguageKind::Dotnet => {
@@ -328,8 +348,27 @@ fn frozen_and_locked_plans_use_offline_no_install_flags() {
                     "{args:?}"
                 );
                 assert!(args.contains(&"--skip-update".to_string()), "{args:?}");
+                let run = adapter.plan(&ctx, Verb::Run).expect("frozen run plan");
+                let run_args = &run.commands[0].args;
+                let target_pos = run_args
+                    .iter()
+                    .position(|arg| arg == "fixture")
+                    .expect("run target");
+                let flag_pos = run_args
+                    .iter()
+                    .position(|arg| arg == "--force-resolved-versions")
+                    .expect("resolved flag");
+                assert!(
+                    flag_pos < target_pos,
+                    "SwiftPM flags must precede target: {run_args:?}"
+                );
+                assert_eq!(run_args.last().map(String::as_str), Some("fixture"));
             }
-            LanguageKind::Node | LanguageKind::Colcon => {}
+            LanguageKind::Colcon => {
+                assert_eq!(args.first().map(String::as_str), Some("--log-base"));
+                assert_eq!(args.get(2).map(String::as_str), Some("build"));
+            }
+            LanguageKind::Node => {}
         }
         // Native lockfile presence is enforced in locked/frozen modes.
         if !kind.lock_names_for_test().is_empty() {
@@ -375,6 +414,17 @@ fn native_lock_identity_and_selectors_are_rejected() {
         };
         if kind != LanguageKind::Colcon {
             let lock = &lock_paths[0];
+            if kind == LanguageKind::Node {
+                fs::write(
+                    workspace.path.join(lock),
+                    "lockfileVersion: '9.0'\nimporters:\n  .: {}\n  packages/other: {}\n",
+                )
+                .unwrap();
+                let error = adapter
+                    .probe_readonly(&ctx)
+                    .expect_err("wrong workspace lock");
+                assert_eq!(error.code(), "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID");
+            }
             fs::write(workspace.path.join(lock), "{}\n").unwrap();
             let error = adapter.probe_readonly(&ctx).expect_err("bad lock");
             assert_eq!(

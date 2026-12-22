@@ -222,11 +222,19 @@ impl PlatformPrereqs {
         let required_libc = self.libc.as_deref().and_then(LibcFamily::parse);
         let static_artifact = required_libc == Some(LibcFamily::Static);
         if let Some(required) = required_libc {
-            if !static_artifact && required != host.libc {
-                return Err(unsatisfied(
-                    format!("requires libc {required}, host provides {}", host.libc),
-                    self,
-                ));
+            if !static_artifact {
+                let Some(host_libc) = host.libc else {
+                    return Err(unsatisfied(
+                        format!("requires libc {required}, host libc is unknown"),
+                        self,
+                    ));
+                };
+                if required != host_libc {
+                    return Err(unsatisfied(
+                        format!("requires libc {required}, host provides {host_libc}"),
+                        self,
+                    ));
+                }
             }
         }
         if !static_artifact {
@@ -336,7 +344,7 @@ impl PlatformPrereqs {
 /// Host facts used to evaluate compatibility requirements.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostPlatform {
-    pub libc: LibcFamily,
+    pub libc: Option<LibcFamily>,
     /// Host glibc version (`major.minor`).
     pub glibc: Option<String>,
     /// Maximum GLIBCXX version from the host libstdc++ (without prefix).
@@ -350,7 +358,7 @@ pub struct HostPlatform {
 impl HostPlatform {
     pub fn new(libc: LibcFamily) -> Self {
         Self {
-            libc,
+            libc: Some(libc),
             ..Self::default()
         }
     }
@@ -375,7 +383,7 @@ impl HostPlatform {
                 .ok()
                 .and_then(|text| parse_os_release(&text));
             Self {
-                libc,
+                libc: Some(libc),
                 glibc,
                 glibcxx,
                 cxxabi,
@@ -413,17 +421,50 @@ impl PlatformPrereqs {
     }
 }
 
+fn host_elf_machine() -> Option<crate::elf::ElfMachine> {
+    #[cfg(target_arch = "x86_64")]
+    {
+        Some(crate::elf::ElfMachine::X86_64)
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        Some(crate::elf::ElfMachine::Aarch64)
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        None
+    }
+}
+
 fn check_elf_against(
     info: &crate::elf::ElfInfo,
     host: &HostPlatform,
     declared: &PlatformPrereqs,
 ) -> Result<()> {
+    if let Some(expected) = host_elf_machine() {
+        if info.machine != expected {
+            return Err(unsatisfied(
+                format!(
+                    "ELF e_machine {} does not match host e_machine {}",
+                    info.machine.as_u16(),
+                    expected.as_u16()
+                ),
+                declared,
+            ));
+        }
+    }
     let elf_prereqs = info.to_prereqs();
     if elf_prereqs.libc.as_deref() != Some("static") {
         if let Some(required) = elf_prereqs.libc.as_deref().and_then(LibcFamily::parse) {
-            if required != host.libc {
+            let Some(host_libc) = host.libc else {
                 return Err(unsatisfied(
-                    format!("ELF requires libc {required}, host provides {}", host.libc),
+                    format!("ELF requires libc {required}, host libc is unknown"),
+                    declared,
+                ));
+            };
+            if required != host_libc {
+                return Err(unsatisfied(
+                    format!("ELF requires libc {required}, host provides {host_libc}"),
                     declared,
                 ));
             }
@@ -677,9 +718,12 @@ mod tests {
         #[cfg(target_os = "linux")]
         {
             let host = HostPlatform::probe_host();
-            assert!(matches!(host.libc, LibcFamily::Glibc | LibcFamily::Musl));
+            assert!(matches!(
+                host.libc,
+                Some(LibcFamily::Glibc | LibcFamily::Musl)
+            ));
             assert!(host.kernel.is_some(), "kernel probe");
-            if host.libc == LibcFamily::Glibc {
+            if host.libc == Some(LibcFamily::Glibc) {
                 assert!(host.glibc.is_some(), "glibc probe");
             }
             assert!(host.distro.is_some() || !std::path::Path::new("/etc/os-release").exists());
@@ -693,12 +737,33 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let declared = PlatformPrereqs::parse_str(r#"{"libc":"glibc"}"#).unwrap();
         let info = declared.inspect_binary(&exe, &host, false).unwrap();
-        if host.libc == LibcFamily::Glibc {
+        if host.libc == Some(LibcFamily::Glibc) {
             assert!(info.is_some());
         }
         let too_new = PlatformPrereqs::parse_str(r#"{"libc":"glibc","glibc_min":"99.0"}"#).unwrap();
         let error = too_new.inspect_binary(&exe, &host, false).unwrap_err();
         assert_eq!(error.code(), "POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED");
+
+        // A valid ELF64 header for a different e_machine is rejected before use.
+        let mut cross = vec![0u8; 64];
+        cross[..4].copy_from_slice(&[0x7f, b'E', b'L', b'F']);
+        cross[4] = 2;
+        cross[5] = 1;
+        let other_machine: u16 = if cfg!(target_arch = "aarch64") {
+            62
+        } else {
+            183
+        };
+        cross[18..20].copy_from_slice(&other_machine.to_le_bytes());
+        let cross_path = std::env::temp_dir().join(format!(
+            "polyorch-platform-cross-elf-{}",
+            std::process::id()
+        ));
+        std::fs::write(&cross_path, &cross).unwrap();
+        let empty = PlatformPrereqs::default();
+        let error = empty.inspect_binary(&cross_path, &host, true).unwrap_err();
+        assert_eq!(error.code(), "POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED");
+        let _ = std::fs::remove_file(&cross_path);
 
         let dir =
             std::env::temp_dir().join(format!("polyorch-platform-elf-test-{}", std::process::id()));
@@ -733,7 +798,7 @@ mod tests {
         )
         .unwrap();
         let host = HostPlatform {
-            libc: LibcFamily::Glibc,
+            libc: Some(LibcFamily::Glibc),
             glibc: Some("2.36".into()),
             glibcxx: Some("3.4.30".into()),
             cxxabi: Some("1.3.13".into()),

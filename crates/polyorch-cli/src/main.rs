@@ -553,7 +553,10 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                 "status": "ok",
                 "detail": format!(
                     "libc={} glibc={} GLIBCXX={} CXXABI={} kernel={} distro={}",
-                    host_profile.libc,
+                    host_profile
+                        .libc
+                        .map(|libc| libc.to_string())
+                        .unwrap_or_else(|| "unknown".into()),
                     host_profile.glibc.as_deref().unwrap_or("unknown"),
                     host_profile.glibcxx.as_deref().unwrap_or("unknown"),
                     host_profile.cxxabi.as_deref().unwrap_or("unknown"),

@@ -404,6 +404,24 @@ fn language_adapters_cli_end_to_end_locked_frozen_artifacts_and_doctor() {
         ws.join("python/uv.lock"),
     )
     .unwrap();
+    let gradle_lock = ws.join("gradle/gradle.lockfile");
+    let original_gradle_lock = fs::read_to_string(&gradle_lock).unwrap();
+    fs::write(
+        &gradle_lock,
+        "# This is a Gradle generated file for dependency locking.\nempty=compileClasspath\n",
+    )
+    .unwrap();
+    let (code, value) = run_json(
+        &ws,
+        &fakebin,
+        &["build", "target:gradle", "--frozen", "--json"],
+    );
+    assert_ne!(code, 0);
+    assert_eq!(
+        value["diagnostics"][0]["code"],
+        "POLYORCH_LOCK_INPUT_DIGEST_MISMATCH"
+    );
+    fs::write(&gradle_lock, original_gradle_lock).unwrap();
 
     // Missing native tool fails cleanly with the language run diagnostic.
     let (code, events) = {

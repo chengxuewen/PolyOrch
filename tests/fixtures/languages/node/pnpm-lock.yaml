@@ -5,5 +5,5 @@ settings:
   excludeLinksFromLockfile: false
 
 importers:
-  .:
-    dev: true
+  .: {}
+  packages/core: {}

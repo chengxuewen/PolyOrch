@@ -292,7 +292,7 @@ impl LanguageAdapter {
         )?;
         let lock = find_native_lock(&workspace_root, &self.manifest, self.kind.lock_names());
         if let Some((rel, lock_text)) = lock {
-            validate_native_lock(self.kind, &lock_text, &parsed.name).map_err(|reason| {
+            validate_native_lock(self.kind, &lock_text, &parsed).map_err(|reason| {
                 AdapterError::new(
                     LOCK_CODE,
                     format!(
@@ -376,11 +376,14 @@ impl LanguageAdapter {
                     }
                     Verb::Test => {
                         args = vec!["run".to_string()];
-                        if locked {
+                        if frozen {
+                            args.push("--frozen".into());
+                        } else if locked {
                             args.push("--locked".into());
                         }
-                        if frozen {
+                        if locked || frozen {
                             args.push("--offline".into());
+                            args.push("--no-sync".into());
                         }
                         args.push("pytest".into());
                     }
@@ -388,6 +391,11 @@ impl LanguageAdapter {
                 }
                 if verb != Verb::Test {
                     if frozen {
+                        args.push("--frozen".into());
+                    } else if locked {
+                        args.push("--locked".into());
+                    }
+                    if locked || frozen {
                         args.push("--offline".into());
                     }
                     args.push("--out-dir".into());
@@ -607,47 +615,35 @@ impl LanguageAdapter {
                 }
                 let profile = self.selector.profile.as_deref().unwrap_or("release");
                 let scratch = relative_between(&cwd_rel, &build_root);
-                let mut args = Vec::new();
+                let mut args = match verb {
+                    Verb::Build => vec!["build".to_string()],
+                    Verb::Test => vec!["test".to_string()],
+                    Verb::Run => vec!["run".to_string()],
+                    Verb::Pack | Verb::Clean => unreachable!(),
+                };
+                args.extend([
+                    "-c".into(),
+                    profile.into(),
+                    "--scratch-path".into(),
+                    scratch,
+                ]);
+                if locked {
+                    args.push("--force-resolved-versions".into());
+                    args.push("--skip-update".into());
+                }
                 match verb {
                     Verb::Build => {
-                        args.extend([
-                            "build".to_string(),
-                            "-c".into(),
-                            profile.into(),
-                            "--scratch-path".into(),
-                            scratch,
-                        ]);
                         if let Some(target) = &self.selector.native_target {
                             args.push("--target".into());
                             args.push(target.clone());
                         }
                     }
-                    Verb::Test => {
-                        args.extend([
-                            "test".to_string(),
-                            "-c".into(),
-                            profile.into(),
-                            "--scratch-path".into(),
-                            scratch,
-                        ]);
-                    }
                     Verb::Run => {
-                        args.extend([
-                            "run".to_string(),
-                            "-c".into(),
-                            profile.into(),
-                            "--scratch-path".into(),
-                            scratch,
-                        ]);
                         if let Some(target) = &self.selector.native_target {
                             args.push(target.clone());
                         }
                     }
-                    Verb::Pack | Verb::Clean => unreachable!(),
-                }
-                if locked {
-                    args.push("--force-resolved-versions".into());
-                    args.push("--skip-update".into());
+                    Verb::Test | Verb::Pack | Verb::Clean => {}
                 }
                 CommandSpec {
                     program,
@@ -686,6 +682,8 @@ impl LanguageAdapter {
                 let install_base = relative_between(&cwd_rel, &format!("{build_root}/install"));
                 let log_base = relative_between(&cwd_rel, &format!("{build_root}/log"));
                 let mut args = vec![
+                    "--log-base".into(),
+                    log_base,
                     if verb == Verb::Build { "build" } else { "test" }.to_string(),
                     "--base-paths".into(),
                     ".".into(),
@@ -693,8 +691,6 @@ impl LanguageAdapter {
                     build_base,
                     "--install-base".into(),
                     install_base,
-                    "--log-base".into(),
-                    log_base,
                 ];
                 if let Some(package) = &self.selector.package {
                     args.push("--packages-select".into());
@@ -847,6 +843,7 @@ struct ParsedManifest {
     name: String,
     version: Option<String>,
     members: Vec<String>,
+    member_dirs: Vec<String>,
     targets: Vec<String>,
     scripts: Vec<String>,
     lock_rel: Option<String>,
@@ -1185,6 +1182,7 @@ fn parse_manifest(
                 name: name.clone(),
                 version,
                 members: vec![name],
+                member_dirs: Vec::new(),
                 targets: Vec::new(),
                 scripts,
                 lock_rel: None,
@@ -1218,9 +1216,13 @@ fn parse_manifest(
             let workspace_members =
                 discover_node_members(workspace_root, manifest, &workspace_patterns);
             let mut members = vec![name.clone()];
-            for member in workspace_members {
+            let mut member_dirs = vec![".".to_string()];
+            for (member, dir) in workspace_members {
                 if !members.contains(&member) {
                     members.push(member);
+                }
+                if !member_dirs.contains(&dir) {
+                    member_dirs.push(dir);
                 }
             }
             if let Some(package) = &selector.package {
@@ -1235,6 +1237,7 @@ fn parse_manifest(
                 name,
                 version,
                 members,
+                member_dirs,
                 targets: Vec::new(),
                 scripts,
                 lock_rel: None,
@@ -1282,6 +1285,7 @@ fn parse_manifest(
                 name: name.clone(),
                 version,
                 members: vec![name],
+                member_dirs: Vec::new(),
                 targets,
                 scripts: Vec::new(),
                 lock_rel: None,
@@ -1349,6 +1353,7 @@ fn parse_manifest(
                 name,
                 version: None,
                 members,
+                member_dirs: Vec::new(),
                 targets: Vec::new(),
                 scripts: Vec::new(),
                 lock_rel: None,
@@ -1380,6 +1385,7 @@ fn parse_manifest(
                 name: name.clone(),
                 version,
                 members: vec![name],
+                member_dirs: Vec::new(),
                 targets,
                 scripts: Vec::new(),
                 lock_rel: None,
@@ -1434,6 +1440,7 @@ fn parse_manifest(
                 name,
                 version: None,
                 members,
+                member_dirs: Vec::new(),
                 targets,
                 scripts: Vec::new(),
                 lock_rel: None,
@@ -1468,6 +1475,7 @@ fn parse_manifest(
                 name: name.clone(),
                 version,
                 members: vec![name],
+                member_dirs: Vec::new(),
                 targets,
                 scripts: Vec::new(),
                 lock_rel: None,
@@ -1507,7 +1515,7 @@ fn discover_node_members(
     workspace_root: &Path,
     manifest: &str,
     patterns: &[String],
-) -> Vec<String> {
+) -> Vec<(String, String)> {
     let base = {
         let dir = manifest_dir(manifest);
         if dir == "." {
@@ -1516,7 +1524,7 @@ fn discover_node_members(
             workspace_root.join(dir)
         }
     };
-    let mut members = Vec::new();
+    let mut members: Vec<(String, String)> = Vec::new();
     for pattern in patterns {
         let normalized = pattern.trim_start_matches("./");
         if let Some(prefix) = normalized.strip_suffix("/*") {
@@ -1533,11 +1541,19 @@ fn discover_node_members(
                 .collect();
             package_dirs.sort();
             for dir in package_dirs {
+                let rel_dir = dir
+                    .strip_prefix(&base)
+                    .unwrap_or(&dir)
+                    .to_string_lossy()
+                    .replace('\\', "/");
                 if let Ok(text) = fs::read_to_string(dir.join("package.json")) {
                     if let Ok(value) = serde_json::from_str::<Value>(&text) {
                         if let Some(name) = value.get("name").and_then(Value::as_str) {
-                            if !members.iter().any(|item| item == name) {
-                                members.push(name.to_string());
+                            if !members
+                                .iter()
+                                .any(|(item, _): &(String, String)| item == name)
+                            {
+                                members.push((name.to_string(), rel_dir));
                             }
                         }
                     }
@@ -1547,8 +1563,11 @@ fn discover_node_members(
             if let Ok(text) = fs::read_to_string(base.join(normalized).join("package.json")) {
                 if let Ok(value) = serde_json::from_str::<Value>(&text) {
                     if let Some(name) = value.get("name").and_then(Value::as_str) {
-                        if !members.iter().any(|item| item == name) {
-                            members.push(name.to_string());
+                        if !members
+                            .iter()
+                            .any(|(item, _): &(String, String)| item == name)
+                        {
+                            members.push((name.to_string(), normalized.to_string()));
                         }
                     }
                 }
@@ -1557,7 +1576,6 @@ fn discover_node_members(
     }
     members
 }
-
 fn find_native_lock(
     workspace_root: &Path,
     manifest: &str,
@@ -1582,7 +1600,43 @@ fn find_native_lock(
     None
 }
 
-fn validate_native_lock(kind: LanguageKind, text: &str, name: &str) -> Result<(), String> {
+fn pnpm_importers(text: &str) -> Result<Vec<String>, String> {
+    let mut in_importers = false;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if !in_importers {
+            if line.trim() == "importers:" {
+                in_importers = true;
+            }
+            continue;
+        }
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if indent == 0 {
+            break;
+        }
+        if indent != 2 {
+            continue;
+        }
+        let Some((key, _)) = line.trim().split_once(':') else {
+            continue;
+        };
+        let key = key.trim().trim_matches('"').trim_matches('\'');
+        if !key.is_empty() && !out.iter().any(|item| item == key) {
+            out.push(key.to_string());
+        }
+    }
+    Ok(out)
+}
+
+fn validate_native_lock(
+    kind: LanguageKind,
+    text: &str,
+    parsed: &ParsedManifest,
+) -> Result<(), String> {
+    let name = &parsed.name;
     if text.trim().is_empty() {
         return Err("lockfile is empty".into());
     }
@@ -1596,11 +1650,24 @@ fn validate_native_lock(kind: LanguageKind, text: &str, name: &str) -> Result<()
             }
         }
         LanguageKind::Node => {
-            if text.contains("lockfileVersion") {
-                Ok(())
-            } else {
-                Err("pnpm-lock.yaml has no lockfileVersion".into())
+            if !text.contains("lockfileVersion") {
+                return Err("pnpm-lock.yaml has no lockfileVersion".into());
             }
+            let importers = pnpm_importers(text)?;
+            if importers.is_empty() {
+                return Err("pnpm-lock.yaml has no importers".into());
+            }
+            for expected in &parsed.member_dirs {
+                if !importers.iter().any(|item| item == expected) {
+                    return Err(format!("missing workspace importer `{expected}`"));
+                }
+            }
+            for importer in &importers {
+                if !parsed.member_dirs.iter().any(|item| item == importer) {
+                    return Err(format!("unknown workspace importer `{importer}`"));
+                }
+            }
+            Ok(())
         }
         LanguageKind::Dotnet => {
             let value: Value = serde_json::from_str(text)
@@ -1617,16 +1684,24 @@ fn validate_native_lock(kind: LanguageKind, text: &str, name: &str) -> Result<()
             }
         }
         LanguageKind::Gradle => {
-            if text.lines().any(|line| {
-                let line = line.trim();
-                !line.is_empty()
-                    && !line.starts_with('#')
-                    && line.contains(':')
-                    && line.contains('=')
-            }) {
+            let lines: Vec<&str> = text
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty() && !line.starts_with('#'))
+                .collect();
+            let valid = !lines.is_empty()
+                && lines.iter().all(|line| {
+                    line.strip_prefix("empty=")
+                        .is_some_and(|value| !value.is_empty())
+                        || (line.contains(':') && line.contains('='))
+                });
+            if valid {
                 Ok(())
             } else {
-                Err("gradle.lockfile has no locked dependency lines".into())
+                Err(
+                    "gradle.lockfile has no valid locked dependency or empty-configuration lines"
+                        .into(),
+                )
             }
         }
         LanguageKind::Flutter => {

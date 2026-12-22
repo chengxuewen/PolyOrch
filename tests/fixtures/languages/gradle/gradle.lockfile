@@ -1,1 +1,2 @@
-org.example:fixture:0.1.0=compileClasspath
+# This is a Gradle generated file for dependency locking.
+empty=compileClasspath,runtimeClasspath

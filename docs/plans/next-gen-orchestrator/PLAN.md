@@ -548,9 +548,9 @@ Status is updated only at verified completion/gate boundaries; initial state is 
 - [x] T2B-5 Flutter/Dart adapter
 - [x] T2B-6 SwiftPM/xcodebuild adapter
 - [x] T2B-7 Colcon/ROS 2 adapter
-- [x] T2B-8 on-demand LuaRocks/Xrepo
+- [x] T2B-8 on-demand LuaRocks/Xrepo (explicit LR7 deferral ruling; no demand record; see `docs/governance/lr7-deferrals.md`)
 - [x] T2B-9 TUI thin client
-- [x] T2B-10 demand-backed release channels (on demand)
+- [x] T2B-10 demand-backed release channels (on demand) (explicit LR7 deferral ruling; no demand record/secret values; see `docs/governance/lr7-deferrals.md`)
 - [ ] T2C-1 Linux arm64 + prerequisite foundation (prerequisite/ELF/exit-matrix foundation landed; Linux arm64 runner deferred pending owner/cost)
 - [ ] T2C-2 macOS (deferred pending named runner owner/cost)
 - [ ] T2C-3 Windows x64 (deferred pending named runner owner/cost)

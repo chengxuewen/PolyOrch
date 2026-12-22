@@ -693,6 +693,34 @@ mod tests {
     }
 
     #[test]
+    fn derived_elf_requirements_raise_not_lower_explicit_declarations() {
+        use crate::platform::{HostPlatform, LibcFamily, PlatformPrereqs};
+        let elf = synthetic_elf(
+            EM_X86_64,
+            Some("/lib64/ld-linux-x86-64.so.2"),
+            &["GLIBC_2.99", "GLIBCXX_3.4.21"],
+        );
+        let dir =
+            std::env::temp_dir().join(format!("polyorch-elf-derived-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("binary");
+        std::fs::write(&path, elf).unwrap();
+        let host = HostPlatform {
+            libc: Some(LibcFamily::Glibc),
+            glibc: Some("2.31".into()),
+            glibcxx: Some("3.4.28".into()),
+            cxxabi: Some("1.3.12".into()),
+            kernel: Some("5.15.0".into()),
+            distro: Some(("ubuntu".into(), "20.04".into())),
+        };
+        // Explicit declaration only states libc=glibc; the ELF's GLIBC_2.99 must still fail.
+        let declared = PlatformPrereqs::parse_str(r#"{"libc":"glibc"}"#).unwrap();
+        let error = declared.inspect_binary(&path, &host, false).unwrap_err();
+        assert_eq!(error.code(), "POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn rejects_non_elf_and_malformed() {
         assert!(parse_elf64_le(b"not an elf").is_err());
         let mut elf = synthetic_elf(EM_X86_64, None, &[]);
