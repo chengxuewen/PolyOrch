@@ -1,0 +1,6 @@
+{"schemaVersion":1,"seq":0,"type":"runStarted","timestamp":"2026-12-22T00:01:00Z","command":"build","mode":"default","platform":"linux-x64","runId":"r-b","planDigest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"schemaVersion":1,"seq":1,"type":"taskStarted","timestamp":"2026-12-22T00:01:00.100Z","taskId":"build_py","kind":"exec","ref":"task:build_py"}
+{"schemaVersion":1,"seq":2,"type":"taskFinished","timestamp":"2026-12-22T00:01:00.600Z","taskId":"build_py","status":"success","exitCode":0,"durationMs":500,"artifactIds":["artifact:demo/out.txt"]}
+{"schemaVersion":1,"seq":3,"type":"taskStarted","timestamp":"2026-12-22T00:01:00.700Z","taskId":"test","kind":"exec","ref":"task:test"}
+{"schemaVersion":1,"seq":4,"type":"taskFinished","timestamp":"2026-12-22T00:01:01.200Z","taskId":"test","status":"success","exitCode":0,"durationMs":500}
+{"schemaVersion":1,"seq":5,"type":"runFinished","timestamp":"2026-12-22T00:01:01.300Z","status":"success","exitCode":0,"counts":{"tasks":2,"succeeded":2,"failed":0,"skipped":0,"cancelled":0,"timedOut":0},"diagnostics":[],"runDir":".polyorch/runs/r-b","provenancePath":".polyorch/runs/r-b/provenance.json"}

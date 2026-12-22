@@ -1,0 +1,39 @@
+{
+  "actionKeys": [
+    {
+      "distinctRuns": 2,
+      "executions": 2,
+      "inputsDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "taskId": "build_py",
+      "totalDurationMs": 1000
+    },
+    {
+      "distinctRuns": 1,
+      "executions": 1,
+      "inputsDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "taskId": "test",
+      "totalDurationMs": 500
+    },
+    {
+      "distinctRuns": 1,
+      "executions": 1,
+      "inputsDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "taskId": "test",
+      "totalDurationMs": 500
+    }
+  ],
+  "formulaVersion": 1,
+  "nonSuccessTaskExecutions": 1,
+  "pluginExecutions": 2,
+  "pluginNames": [
+    "acme"
+  ],
+  "pluginRuns": 2,
+  "repeatExecutions": 1,
+  "repeatedKeyDurationMs": 1000,
+  "repeatedKeyWallTimeShare": 0.5,
+  "runs": 2,
+  "sameInputsRepeatKeys": 1,
+  "taskExecutions": 4,
+  "totalTaskDurationMs": 2000
+}

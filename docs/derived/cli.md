@@ -111,7 +111,9 @@ files 0600), where `<run-id>` is reported in `runStarted`/`runFinished` and expo
   log/diagnostic/artifact events; stdout forwarding may coalesce only `taskLog` under
   backpressure, lifecycle/diagnostic events are never dropped);
 - `.polyorch/runs/<run-id>/provenance.json` — origin marker/guards/secrets names only/
-  artifacts/timestamps;
+  artifacts/timestamps; produced workspace-relative ELF artifacts are inspected before
+  import and carry ELF-derived `prerequisites` in `taskArtifact` events and provenance
+  artifact records (incompatible/malformed ELF fails with stable PLATFORM diagnostics);
 - `.polyorch/runs/<run-id>/logs/<safe-task-id>.stdout.log` and `.stderr.log` — per-task
   logs (paths also emitted in `taskFinished.logPaths`).
 

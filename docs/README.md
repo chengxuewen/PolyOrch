@@ -3,8 +3,9 @@
 > This document is the index and reading entry point for the PolyOrch documentation
 > library. `whitepaper.md` is the frozen v1.0 record; authority is federated across the
 > documents below. The next-generation replacement architecture (D56-D65) is the working
-> design baseline; Phase 0a foundation is in progress on branch `next` (old CMake surface
-> lives on the old line, maintenance-only; draft contracts validate with
+> design baseline; phases 0a-2b passed locally on branch `next`, Phase 2c local
+> prerequisite/ELF and IDE scope landed, and T3-0 opt-in metrics basis is recorded (old
+> CMake surface lives on the old line, maintenance-only; contracts validate with
 > `scripts/ci/validate-schemas.py`).
 
 > **A scalable build orchestrator for polyglot monorepos.**
@@ -27,6 +28,7 @@
 | [Adapters and Providers](./derived/adapters.md) | Working product surface: four extension faces, v1/Phase 2 adapters/providers, built-in ops vs native packaging |
 | [Environment, Platforms, Dependencies](./derived/environment.md) | Embedded QuickJS script stack, Pixi/host-first tool discovery, narrow managed store, contributor bootstrap/onboarding, platform IDs + structured prerequisites, Linux binary compatibility, DependencyProvider |
 | [CLI and Configuration](./derived/cli.md) | `polyorch` command surface, `polyorch.toml` schema/rules/tasks, lock/frozen modes, log paths, diagnostics/exit codes |
+| [Metrics and Opt-in Export](./derived/metrics.md) | T3-0 formula-version-1 metrics over archived run ledgers, no silent telemetry, validation fixtures |
 | [Onboarding](./derived/onboarding.md) | Fresh CI setup-pixi, Dev Container notes, mirror persistence, bootstrap package-manager matrix |
 | [Migration and Cutover](./derived/migration.md) | Old-line maintenance/90-day archive policy, v0.1.0 cutover checklist, explicit migration rules |
 | [Naming](./derived/naming.md) | Brand naming origin, naming rules, PBOS, historical decisions and positioning convergence |

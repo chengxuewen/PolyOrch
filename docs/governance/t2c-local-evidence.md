@@ -31,9 +31,23 @@ Candidate commit: `272ea76`.
     `libc=glibc` declaration; non-Linux unknown libc rejects prerequisites; unknown
     platform/unsupported host matrix tested in `crates/polyorch-cli/tests/t2c_platform.rs`
     and core/config tests.
-  - limitation recorded: `PlatformPrereqs::inspect_binary` is implemented and tested as
-    the core foundation API but is not yet wired into artifact import/execution
-    (T2C-1 remains pending), so no artifact/import validation claim is made.
+  - artifact import wiring (follow-up, 2026-12-22): produced artifacts from successful
+    tasks with existing workspace-relative regular-file locators are inspected via
+    `PlatformPrereqs::inspect_binary` before import; ELF-derived `prerequisites` are
+    recorded on `taskArtifact` events and provenance artifact records, and a
+    host-incompatible or malformed produced ELF fails the run exit 2 with stable
+    PLATFORM diagnostics (locator message prefix plus task context) and is not emitted
+    as `taskArtifact`, added to provenance artifacts, or included in `outputsDigest`.
+    Symlink artifacts are digested as symlinks and not probed as ELF targets; failed
+    tasks keep their original failure diagnostics (artifact validation is skipped).
+    Test:
+    `crates/polyorch-cli/tests/t2c_platform.rs::artifact_elf_prerequisites_are_recorded_and_incompatible_artifacts_are_rejected`
+    (positive static ELF artifact recorded with derived prerequisites;
+    cross-architecture ELF artifact rejected exit 2 with no artifact exposure, empty
+    provenance artifacts, and absent outputsDigest; symlink artifact accepted without
+    prerequisites). Non-ELF artifacts without declared ELF prerequisites are accepted
+    and not probed. Remaining T2C-1 scope still pending: named Linux arm64 CI runner
+    evidence (deferred pending owner/cost); G2c remains pending.
 
 - **T2C-4 IDE thin CLI/JSON adapter:**
   - `polyorch ide <query> [selector]` supports only read-only query commands

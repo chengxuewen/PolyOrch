@@ -551,11 +551,11 @@ Status is updated only at verified completion/gate boundaries; initial state is 
 - [x] T2B-8 on-demand LuaRocks/Xrepo (explicit LR7 deferral ruling; no demand record; see `docs/governance/lr7-deferrals.md`)
 - [x] T2B-9 TUI thin client
 - [x] T2B-10 demand-backed release channels (on demand) (explicit LR7 deferral ruling; no demand record/secret values; see `docs/governance/lr7-deferrals.md`)
-- [ ] T2C-1 Linux arm64 + prerequisite foundation (prerequisite/ELF/exit-matrix foundation landed; Linux arm64 runner deferred pending owner/cost)
+- [ ] T2C-1 Linux arm64 + prerequisite foundation (prerequisite/ELF/exit-matrix foundation and produced-artifact ELF import validation landed; Linux arm64 runner deferred pending owner/cost)
 - [ ] T2C-2 macOS (deferred pending named runner owner/cost)
 - [ ] T2C-3 Windows x64 (deferred pending named runner owner/cost)
 - [x] T2C-4 IDE thin CLI/JSON adapter
-- [ ] T3-0 measurement/export basis
+- [x] T3-0 measurement/export basis (`docs/derived/metrics.md` formula version 1; `tools/metrics/export.py`, `tests/fixtures/metrics/`, `scripts/ci/validate-workspace-fixtures.py`; no silent telemetry; T3-1..9 remain pending trigger+ruling)
 - [ ] T3-1 task result cache
 - [ ] T3-2 affected analysis
 - [ ] T3-3 remote execution/remote cache

@@ -160,8 +160,15 @@ checking dynamic C++ runtime families). Targets/tasks accept optional closed
 provider/execution work, with `POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED` exit 2,
 `requires_host` or unsupported host platform slices exit 3 with
 `POLYORCH_PLATFORM_UNSUPPORTED_CAPABILITY`, unknown platforms exit 2, and `doctor` surfaces
-host probe facts and target prerequisite failures. Linux arm64/macOS/Windows CI runner
-evidence remains deferred pending named runner ownership/cost (see PLAN/decisions).
+host probe facts and target prerequisite failures. Produced ELF artifacts are validated
+before import into run events/provenance: `PlatformPrereqs::inspect_binary` derives
+artifact `prerequisites` from ELF64 inspection (e_machine, interpreter/libc, GLIBC/
+GLIBCXX/CXXABI version floors), records them on the artifact, and fails the run with
+`POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED` (or `POLYORCH_PLATFORM_NON_ELF_REJECTED` for
+malformed ELF images) without emitting `taskArtifact` when the host cannot satisfy them;
+non-ELF artifacts without declared ELF prerequisites are accepted and not probed. Linux
+arm64/macOS/Windows CI runner evidence remains deferred pending named runner ownership/
+cost (see PLAN/decisions).
 
 Linux binary compatibility flow (Phase 2c/3 before execution/import):
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T0B-4 workspace fixture, negative config corpus, and benchmark protocol validation."""
+"""T0B-4 workspace/benchmark fixture validation and T3-0 metrics formula validation."""
 import argparse
 import importlib.util
 import json
@@ -199,6 +199,73 @@ def scan(root):
         rec = harness.placeholder_record()
         for e in vs.validate(rec, bs) + bench_semantics(rec):
             bad.append("harness placeholder invalid: " + e)
+    # T3-0 metrics formula fixtures: valid ledger schemas + expected computation.
+    metrics_root = root / "tests/fixtures/metrics"
+    metrics_expected = metrics_root / "expected.json"
+    metrics_tool = root / "tools/metrics/export.py"
+    if not metrics_expected.is_file() or not metrics_tool.is_file():
+        bad.append("metrics formula fixtures/tool missing")
+    else:
+        events_schema = json.loads(
+            (root / "schemas/events.schema.json").read_text(encoding="utf-8")
+        )
+        provenance_schema = json.loads(
+            (root / "schemas/provenance.schema.json").read_text(encoding="utf-8")
+        )
+        run_dirs = sorted(
+            p for p in metrics_root.iterdir()
+            if p.is_dir() and (p / "events.ndjson").is_file()
+        )
+        if not run_dirs:
+            bad.append("metrics fixture run directories missing")
+        for run_dir in run_dirs:
+            for line_no, line in enumerate(
+                (run_dir / "events.ndjson").read_text(encoding="utf-8").splitlines(), 1
+            ):
+                if not line.strip():
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError as exc:
+                    bad.append("%s/events.ndjson:%d invalid JSON: %s" % (
+                        run_dir.name, line_no, exc))
+                    continue
+                for e in vs.validate(event, events_schema):
+                    bad.append("%s/events.ndjson:%d: %s" % (run_dir.name, line_no, e))
+            provenance_path = run_dir / "provenance.json"
+            if not provenance_path.is_file():
+                bad.append("%s/provenance.json missing" % run_dir.name)
+                continue
+            try:
+                provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+            except ValueError as exc:
+                bad.append("%s/provenance.json invalid JSON: %s" % (
+                    run_dir.name, exc))
+                continue
+            for e in vs.validate(provenance, provenance_schema):
+                bad.append("%s/provenance.json: %s" % (run_dir.name, e))
+        metrics_export = load_mod("metrics_export", metrics_tool)
+        try:
+            expected = json.loads(metrics_expected.read_text(encoding="utf-8"))
+            computed = metrics_export.compute_metrics(run_dirs)
+        except (OSError, ValueError) as exc:
+            bad.append("metrics formula computation error: %s" % exc)
+        else:
+            if computed != expected:
+                bad.append(
+                    "metrics formula mismatch: computed=%s expected=%s"
+                    % (json.dumps(computed, sort_keys=True),
+                       json.dumps(expected, sort_keys=True))
+                )
+            if run_dirs:
+                try:
+                    metrics_export.compute_metrics([run_dirs[0], run_dirs[0]])
+                except ValueError:
+                    pass
+                else:
+                    bad.append(
+                        "metrics duplicate runId selection unexpectedly accepted"
+                    )
     return bad
 
 
@@ -207,7 +274,8 @@ def self_test():
     with tempfile.TemporaryDirectory(prefix="polyorch-wsfx-") as tmp:
         t = pathlib.Path(tmp)
         for rel in ("schemas", "tests/fixtures/workspace-min", "tests/negative/config",
-                    "tests/fixtures/bench", "tools/bench", "scripts/ci/validate-schemas.py",
+                    "tests/fixtures/bench", "tools/bench", "tests/fixtures/metrics",
+                    "tools/metrics", "scripts/ci/validate-schemas.py",
                     "scripts/ci/check-doc-examples.py"):
             src = ROOT / rel
             dst = t / rel
@@ -284,6 +352,35 @@ def self_test():
             p.write_text(orig.replace('"generated/schema.idl"', '"out/schema.idl"'))
             return lambda: p.write_text(orig)
         mutations.append(("js write outside declared output", mut_js_write))
+        def mut_metrics_expected():
+            p = t / "tests/fixtures/metrics/expected.json"
+            orig = p.read_text()
+            d = json.loads(orig)
+            d["repeatedKeyWallTimeShare"] = 0.6
+            p.write_text(json.dumps(d))
+            return lambda: p.write_text(orig)
+        mutations.append(("metrics expected mismatch", mut_metrics_expected))
+        def mut_metrics_duration():
+            p = t / "tests/fixtures/metrics/run-b/events.ndjson"
+            orig = p.read_text()
+            p.write_text(orig.replace('"durationMs":500', '"durationMs":700', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("metrics ledger duration drift", mut_metrics_duration))
+        def mut_metrics_input():
+            p = t / "tests/fixtures/metrics/run-b/provenance.json"
+            orig = p.read_text()
+            p.write_text(orig.replace(
+                "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+                1))
+            return lambda: p.write_text(orig)
+        mutations.append(("metrics unchanged-input drift", mut_metrics_input))
+        def mut_metrics_status():
+            p = t / "tests/fixtures/metrics/run-a/events.ndjson"
+            orig = p.read_text()
+            p.write_text(orig.replace('"status":"skipped"', '"status":"success"'))
+            return lambda: p.write_text(orig)
+        mutations.append(("metrics non-success filter drift", mut_metrics_status))
         for name, fn in mutations:
             restore = fn()
             try:
@@ -292,7 +389,7 @@ def self_test():
                     return 1
             finally:
                 restore()
-        print("validate-workspace-fixtures self-test ok: planted preset/JS/bench/expectation red")
+        print("validate-workspace-fixtures self-test ok: planted preset/JS/bench/metrics/expectation red")
         return 0
 
 
@@ -305,7 +402,7 @@ def main(argv):
         for b in bad[:40]:
             print("  " + b)
         return 1
-    print("validate-workspace-fixtures: ok (workspace-min, negative corpus, benchmark protocol)")
+    print("validate-workspace-fixtures: ok (workspace-min, negative corpus, benchmark protocol, metrics formulas)")
     return 0
 
 

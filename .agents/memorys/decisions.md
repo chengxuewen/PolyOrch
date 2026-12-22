@@ -859,3 +859,21 @@ pending/deferred; G2c is not claimed passed. Local evidence:
 `docs/governance/t2c-local-evidence.md`, `lr7-deferrals.md`; `t2c_platform.rs`,
 `t2c_ide.rs`, core/config tests pass. `inspect_binary` remains an internal foundation API
 until T2C-1 completes artifact/import wiring.
+
+
+## D77: T2C-1 artifact ELF import wiring and T3-0 opt-in metrics basis (2026-12-22)
+
+Under the user ruling to advance the locally verifiable Phase 2c remainder and T3-0
+only, produced artifacts are inspected through `PlatformPrereqs::inspect_binary` before
+import: ELF-derived `prerequisites` are recorded on `taskArtifact` events and provenance
+artifact records, host-incompatible or malformed ELF artifacts fail the run exit 2 with
+stable PLATFORM diagnostics and are not exposed. T3-0 adds formula-version-1 opt-in
+metrics over archived `events.ndjson` + `provenance.json`
+(`tools/metrics/export.py`, `docs/derived/metrics.md`) with no silent telemetry; formula
+validation fixtures `tests/fixtures/metrics/` stay covered by
+`python3 scripts/ci/validate-workspace-fixtures.py --self-test` (planted
+expected/duration/inputsDigest mutations red) and `python3
+scripts/ci/validate-workspace-fixtures.py`. Artifact wiring is tested by
+`cargo test --locked -p polyorch-cli --test t2c_platform`. T3-1..9 remain pending
+measured trigger + new ruling; platform CI runners Linux arm64/macOS/Windows remain
+deferred, G2c/G3 pending; no push/public release/remote CI claim.

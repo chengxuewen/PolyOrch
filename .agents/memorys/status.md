@@ -13,7 +13,7 @@
 | Brand / CLI | `PolyOrch` / `polyorch` |
 | Official acronym | **PBOS** (Polyglot Build Orchestration System) |
 | Target stack | Rust workspace CLI + closed static TOML (`polyorch.toml`), embedded official Bellard QuickJS `2026-06-04` + minimal `polyorch.fs`, single Rust `copy`/`link` registry + fd-relative fs layer, four extension faces + protocol v1.0, portable per-platform lock, core-computed provenance/artifacts, four versioned machine contracts; Linux x64 + Pixi v1; phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
-| Current source tree | Branch `next`: Rust workspace crates (`config/core/lock/script/adapters/providers/cli`), `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/` lanes/validators, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local foundation/IDE implemented; old CMake line only on old line |
+| Current source tree | Branch `next`: Rust workspace crates (`config/core/lock/script/adapters/providers/cli`), `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/` lanes/validators, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local foundation/IDE/artifact ELF import validation + T3-0 metrics basis implemented; old CMake line only on old line |
 | Vendored deps | QuickJS `2026-06-04` (`vendor/quickjs/`, SHA-256 `b376e839...`, MIT); 58 Xmake agent skills retired under `docs/reference/xmake-skills/` (D31, C5-verified) |
 | Language policy | English for all artifacts; Chinese only AI chat, `.omo/` plan docs, `README_zh.md` — C4 |
 | Git | `main`; `feat/agent-governance-port`; replacement line branch `next` |
@@ -32,9 +32,14 @@ and T2B-10 release channels explicitly deferred by LR7 user ruling (no demand
 records; `docs/governance/lr7-deferrals.md`).
 Phase 2c local scope: optional target/task prerequisites, host probe, ELF64
 verneed/verdef/machine checks, pre-execution exit 2/3 matrix, doctor diagnostics,
-and T2C-4 read-only `polyorch ide <query>` thin CLI/JSON adapter; T2C-1 Linux arm64
-runner and T2C-2/3 macOS/Windows runner tasks deferred pending named owner/cost
-(G2c pending; `docs/governance/t2c-local-evidence.md`).
+produced-artifact ELF `prerequisites` derivation + import validation, and T2C-4
+read-only `polyorch ide <query>` thin CLI/JSON adapter; T2C-1 Linux arm64 runner and
+T2C-2/3 macOS/Windows runner tasks deferred pending named owner/cost (G2c pending;
+`docs/governance/t2c-local-evidence.md`). T3-0 measurement/export basis landed
+(D77): formula-version-1 opt-in metrics over archived `events.ndjson`/`provenance.json`
+(`tools/metrics/export.py`, `docs/derived/metrics.md`, `tests/fixtures/metrics/`,
+validated by `scripts/ci/validate-workspace-fixtures.py`); no silent telemetry;
+T3-1..9 pending measured trigger + new ruling (`docs/governance/t3-0-evidence.md`).
 
 ## Modules (Target vs Current)
 
@@ -68,12 +73,16 @@ runner and T2C-2/3 macOS/Windows runner tasks deferred pending named owner/cost
   TUI, fresh review round 1 3 Blocking fixed in `272ea76`, round 2 no open Blocking;
   T2B-8/T2B-10 explicit LR7 deferral rulings recorded; evidence
   `docs/governance/g2b-evidence.md` + `g2b-review.md` + `lr7-deferrals.md`.
-- [x] **Phase 2c local scope 2026-12-22 (D76)**: platform prerequisites/ELF/exit
-  matrix + T2C-4 IDE thin adapter landed; evidence
-  `docs/governance/t2c-local-evidence.md`; G2c remains pending.
+- [x] **Phase 2c local scope 2026-12-22 (D76/D77)**: platform prerequisites/ELF/exit
+  matrix, produced-artifact ELF import validation + T2C-4 IDE thin adapter landed;
+  evidence `docs/governance/t2c-local-evidence.md`; G2c remains pending.
+- [x] **T3-0 measurement/export basis 2026-12-22 (D77)**: formula version 1 over
+  archived events/provenance ledgers with schema-validated fixtures; no silent
+  telemetry; evidence `docs/governance/t3-0-evidence.md`; G3 remains pending.
 - [ ] **Deferred platform runners**: named CI runner ownership/cost for Linux arm64,
   macOS x64/arm64, Windows x64; T2C-1 runner evidence and T2C-2/T2C-3 pending.
-- [ ] **Phase 3**: measured-trigger candidates only with new user rulings; not started.
+- [ ] **Phase 3 candidates T3-1..9**: measured-trigger evidence + new user rulings; not
+  started (T3-0 basis only).
 - [ ] **Operational follow-ups**: GitHub release credentials/protected environment setup
   (solo-maintainer backup policy D71); exact v0.1.0 cutoff date/migration guide; real
   remote attestation UX/Docker-inner-jobserver follow-ups; benchmark baseline/threshold

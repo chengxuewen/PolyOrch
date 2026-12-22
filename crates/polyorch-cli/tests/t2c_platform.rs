@@ -170,6 +170,197 @@ fn requires_host_and_unselected_host_slices_are_exit3() {
 }
 
 #[test]
+fn artifact_elf_prerequisites_are_recorded_and_incompatible_artifacts_are_rejected() {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return;
+    }
+    let ws = workspace("artifact-elf");
+    fs::create_dir_all(ws.join("fixtures")).unwrap();
+    write_minimal_elf(&ws.join("fixtures/good.elf"), 62);
+    write_minimal_elf(&ws.join("fixtures/cross.elf"), 183);
+    let base = fs::read_to_string(ws.join("polyorch.toml")).unwrap();
+    fs::write(
+        ws.join("polyorch.toml"),
+        format!(
+            r#"{base}
+[tasks.artifact_good]
+kind = "copy"
+from = "fixtures/good.elf"
+to = "out/good.elf"
+replace = true
+env_binding = "dev"
+exec_binding = "host"
+
+[tasks.artifact_bad]
+kind = "copy"
+from = "fixtures/cross.elf"
+to = "out/cross.elf"
+replace = true
+env_binding = "dev"
+exec_binding = "host"
+
+[tasks.artifact_link]
+kind = "link"
+mode = "symlink"
+from = "fixtures/cross.elf"
+to = "out/link.elf"
+replace = true
+env_binding = "dev"
+exec_binding = "host"
+
+[tasks.artifact_fail]
+kind = "exec"
+command = ["/bin/sh", "-c", "exit 7"]
+outputs = ["out/preexisting_cross.elf"]
+env_binding = "dev"
+exec_binding = "host"
+"#
+        ),
+    )
+    .unwrap();
+
+    let out = run(&ws, &["run", "task:artifact_good", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let events: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let artifact_event = events
+        .iter()
+        .find(|event| event["type"] == "taskArtifact")
+        .expect("taskArtifact event");
+    assert_eq!(
+        artifact_event["artifact"]["prerequisites"]["libc"], "static",
+        "{artifact_event}"
+    );
+    let provenance = events
+        .iter()
+        .find(|event| event["type"] == "runFinished")
+        .and_then(|event| event["provenancePath"].as_str())
+        .expect("provenancePath");
+    let provenance: Value =
+        serde_json::from_str(&fs::read_to_string(ws.join(provenance)).unwrap()).unwrap();
+    assert_eq!(
+        provenance["artifacts"][0]["prerequisites"]["libc"], "static",
+        "{provenance}"
+    );
+
+    let _ = fs::remove_file(ws.join("out/good.elf"));
+    let out = run(&ws, &["run", "task:artifact_bad", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let events: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let value = events
+        .iter()
+        .find(|event| event["type"] == "runFinished")
+        .expect("runFinished event");
+    assert_eq!(value["status"], "validation_failed", "{value}");
+    assert_eq!(value["exitCode"], 2, "{value}");
+    assert!(
+        value["diagnostics"].as_array().unwrap().iter().any(|diag| {
+            diag["code"] == "POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED"
+                && diag["task"] == "artifact_bad"
+        }),
+        "{value}"
+    );
+    assert!(
+        !stdout.contains("\"type\":\"taskArtifact\""),
+        "incompatible artifact was exposed: {stdout}"
+    );
+    let provenance = value["provenancePath"].as_str().unwrap();
+    let provenance: Value =
+        serde_json::from_str(&fs::read_to_string(ws.join(provenance)).unwrap()).unwrap();
+    assert_eq!(provenance["artifacts"].as_array().unwrap().len(), 0);
+    assert!(provenance["tasks"][0].get("outputsDigest").is_none());
+
+    // Symlink artifacts are digested as symlinks and not probed as ELF targets.
+    let out = run(&ws, &["run", "task:artifact_link", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let events: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let artifact_event = events
+        .iter()
+        .find(|event| event["type"] == "taskArtifact")
+        .expect("taskArtifact event");
+    assert!(
+        artifact_event["artifact"].get("prerequisites").is_none(),
+        "{artifact_event}"
+    );
+
+    // A failed task keeps its original failure even when an output path holds
+    // an incompatible pre-existing ELF file.
+    write_minimal_elf(&ws.join("out/preexisting_cross.elf"), 183);
+    let out = run(&ws, &["run", "task:artifact_fail", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let events: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let value = events
+        .iter()
+        .find(|event| event["type"] == "runFinished")
+        .expect("runFinished event");
+    assert_eq!(value["status"], "failed", "{value}");
+    assert_eq!(value["exitCode"], 1, "{value}");
+    let codes: Vec<&str> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|diag| diag["code"].as_str())
+        .collect();
+    assert!(codes.contains(&"POLYORCH_TASK_FAILED"), "{value}");
+    assert!(
+        !codes.contains(&"POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED"),
+        "{value}"
+    );
+}
+
+fn write_minimal_elf(path: &Path, machine: u16) {
+    let mut elf = vec![0u8; 64];
+    elf[..4].copy_from_slice(&[0x7f, b'E', b'L', b'F']);
+    elf[4] = 2;
+    elf[5] = 1;
+    elf[18..20].copy_from_slice(&machine.to_le_bytes());
+    fs::write(path, &elf).unwrap();
+}
+
+#[test]
 fn doctor_reports_host_prerequisites_and_target_preflight_failure() {
     let ws = workspace("doctor");
     let base = fs::read_to_string(ws.join("polyorch.toml")).unwrap();

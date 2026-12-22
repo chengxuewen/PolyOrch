@@ -16,7 +16,7 @@ use polyorch_core::digest::{
     canonical_tree_digest, digest_bytes, digest_file, digest_paths, input_digest,
 };
 use polyorch_core::fs::{CopyOptions, FsRoot, LinkMode, LinkOptions};
-use polyorch_core::platform::{host_platform_id, HostPlatform};
+use polyorch_core::platform::{host_platform_id, HostPlatform, PlatformPrereqs};
 use polyorch_core::provenance::{self, Origin, ProvenanceBuilder, RunMode, RunStatus};
 use polyorch_core::redact::SecretRedactor;
 use polyorch_core::release::{ReleaseGuard, StatusKind};
@@ -245,6 +245,7 @@ struct ArtifactInfo {
     kind: String,
     locator: Option<String>,
     digest: Option<String>,
+    prerequisites: Option<PlatformPrereqs>,
     classification: &'static str,
 }
 
@@ -260,8 +261,40 @@ impl ArtifactInfo {
         if let Some(digest) = &self.digest {
             obj.insert("digest".into(), json!(digest));
         }
+        if let Some(prerequisites) = &self.prerequisites {
+            if let Ok(value) = serde_json::to_value(prerequisites) {
+                obj.insert("prerequisites".into(), value);
+            }
+        }
         Value::Object(obj)
     }
+}
+
+/// Derive ELF platform prerequisites for a produced artifact and validate they
+/// are satisfied by the current host before recording/importing the artifact.
+fn inspect_artifact_prerequisites(
+    root: &Path,
+    locator: &str,
+    host: &HostPlatform,
+) -> Result<Option<PlatformPrereqs>, PolyError> {
+    let path = normalize_output_path(locator);
+    if path.is_empty() || path.starts_with('/') || path.split('/').any(|p| p == "..") {
+        return Ok(None);
+    }
+    let abs = root.join(&path);
+    let meta = match fs::symlink_metadata(&abs) {
+        Ok(meta) => meta,
+        Err(_) => return Ok(None),
+    };
+    if !meta.file_type().is_file() || !polyorch_core::elf::is_elf_file(&abs)? {
+        return Ok(None);
+    }
+    let Some(info) = polyorch_core::elf::inspect_binary(&abs, true)? else {
+        return Ok(None);
+    };
+    let prerequisites = info.to_prereqs();
+    prerequisites.inspect_binary(&abs, host, true)?;
+    Ok(Some(prerequisites))
 }
 
 fn digest_locator(root: &Path, locator: &str) -> Option<String> {
@@ -308,6 +341,7 @@ fn output_artifacts(root: &Path, owner: &str, outputs: &[String]) -> Vec<Artifac
             kind,
             locator: Some(normalized),
             digest,
+            prerequisites: None,
             classification: "core-computed",
         });
     }
@@ -342,6 +376,7 @@ fn adapter_artifacts(
             kind: if kind.is_empty() { "file".into() } else { kind },
             locator: Some(locator),
             digest,
+            prerequisites: None,
             classification: "core-computed",
         });
     }
@@ -2237,6 +2272,7 @@ pub(crate) fn execute(
     } else {
         None
     };
+    let host = HostPlatform::probe_host();
     for node in &plan.nodes {
         let task_id = node
             .task
@@ -2317,14 +2353,6 @@ pub(crate) fn execute(
                 Vec::new()
             }
         };
-        for diag in &result.diagnostics {
-            events.task_diagnostic(&task_id, diag);
-            run_diagnostics.push(diag.clone());
-        }
-        if let Some(error) = &result.error {
-            events.task_diagnostic(&task_id, &error.diagnostic);
-            run_diagnostics.push(error.diagnostic.clone());
-        }
         // Compute task artifacts (declared outputs and adapter artifacts).
         let mut artifacts = result.artifacts.clone();
         if !result.meta.outputs.is_empty() {
@@ -2339,6 +2367,43 @@ pub(crate) fn execute(
             }
             declared_outputs.extend(result.meta.outputs.iter().cloned());
         }
+        // Validate produced ELF artifacts against the host before importing them.
+        let mut artifact_error: Option<PolyError> = None;
+        if result.status == TaskStatus::Success {
+            for artifact in &mut artifacts {
+                let Some(locator) = artifact.locator.clone() else {
+                    continue;
+                };
+                match inspect_artifact_prerequisites(&root, &locator, &host) {
+                    Ok(prerequisites) => artifact.prerequisites = prerequisites,
+                    Err(mut error) => {
+                        error.diagnostic.message =
+                            format!("artifact `{locator}`: {}", error.diagnostic.message);
+                        artifact_error = Some(if let Some(target) = &node.target {
+                            poly_with_target(error, target)
+                        } else if let Some(task) = &node.task {
+                            poly_with_task(error, task)
+                        } else {
+                            error
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+        let artifact_rejected = artifact_error.is_some();
+        if let Some(error) = artifact_error {
+            artifacts.clear();
+            result = result.failed(TaskStatus::Failed, error);
+        }
+        for diag in &result.diagnostics {
+            events.task_diagnostic(&task_id, diag);
+            run_diagnostics.push(diag.clone());
+        }
+        if let Some(error) = &result.error {
+            events.task_diagnostic(&task_id, &error.diagnostic);
+            run_diagnostics.push(error.diagnostic.clone());
+        }
         for artifact in &artifacts {
             if let Some(locator) = &artifact.locator {
                 declared_outputs.push(locator.clone());
@@ -2352,7 +2417,7 @@ pub(crate) fn execute(
             .map(|o| normalize_output_path(o))
             .filter(|o| !o.is_empty())
             .collect();
-        let outputs_digest = if outputs_for_digest.is_empty() {
+        let outputs_digest = if artifact_rejected || outputs_for_digest.is_empty() {
             None
         } else {
             digest_paths(&root, &outputs_for_digest).ok()
