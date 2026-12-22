@@ -1456,8 +1456,9 @@ method/event/error/limit/config table; the normative summary follows.
   ProtocolViolation. Plugin payloads are rebuilt from per-type allowlists and redacted:
   taskLog stream/text; taskDiagnostic diagnostic with `pluginCode` (plugin code moved out
   of the core `code` namespace; `POLYORCH_*` codes rejected), severity (default `error`),
-  message, optional help/target/task/related/detail (nested authoritative/output/exit/
-  sequence/unknown keys dropped); taskArtifact id/kind/locator/mediaType where locator
+  message, optional help/target/task/related/detail (unknown top-level diagnostic keys
+  and nested spoof fields dropped; `detail` is redacted free-form JSON); taskArtifact
+  id/kind/locator/mediaType where locator
   must be a canonicalized workspace-confined relative path and core recomputes the digest
   (classification `core-computed`, plugin-supplied digest ignored; no locator strips
   digest and classifies `plugin-reported`); taskFinished status/durationMs (exitCode

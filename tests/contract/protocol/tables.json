@@ -117,7 +117,7 @@
       "taskArtifact",
       "taskFinished"
     ],
-    "forbidden": "runFinished/runStarted/release/core lifecycle/PolyOrch diagnostic registry codes; events outside active request or after response and events after maxEventsBuffered are ProtocolViolation; payloads are rebuild from per-type allowlists and redacted; records are internal wrapper {seq, requestId, source=plugin-reported, event} with per-client seq (not machine NDJSON); plugin digests are ignored and artifact locators are validated/recomputed as classification core-computed when present; exitCode/seq/schemaVersion/runId/release/authoritative/nested output fields are stripped"
+    "forbidden": "runFinished/runStarted/release/core lifecycle/PolyOrch diagnostic registry codes; events outside active request or after response and events after maxEventsBuffered are ProtocolViolation; payloads are rebuilt from per-type allowlists and redacted; records are internal wrapper {seq, requestId, source=plugin-reported, event} with per-client seq (not machine NDJSON); plugin digests are ignored and artifact locators are validated/recomputed as classification core-computed when present; exitCode/seq/schemaVersion/runId/release/authoritative/nested output fields are stripped"
   },
   "cancellation": {
     "method": "$/cancelRequest",

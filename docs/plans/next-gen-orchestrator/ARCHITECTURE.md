@@ -457,11 +457,13 @@ fake external plugin/negative fixtures. External plugins use JSON-RPC 2.0 over s
 newline-delimited UTF-8, stdout protocol-only, stderr logs, batch rejected, reverse
 requests forbidden (notifications allowed), initialize/initialized/shutdown/exit with
 supported protocol versions/capability card negotiation, four-face methods
-(`adapter/*`, `env/*`, `dep/*`, `exec/*`), `$/event` notifications with requestId mapped
-to authoritative events/global seq, `$/cancelRequest` (cancelled request still responds
-once; races/late cancel rules; kills child tree), fixed application error codes +
-`error.data` diagnostic/pluginCode mapping, message size default 16 MiB/timeouts/
-backpressure/crash/EOF handling. Plugins configured only via `[plugins.<id>]` (explicit
+(`adapter/*`, `env/*`, `dep/*`, `exec/*`), `$/event` notifications with requestId
+correlated into internal plugin-reported records with per-client `seq` (authoritative
+NDJSON/global seq emitted only by the core event sink when plugin task dispatch lands),
+`$/cancelRequest` (cancelled request still responds once; races/late cancel rules; kills
+child tree), fixed application error codes + `error.data` diagnostic/pluginCode mapping,
+bounded 16 MiB line/event-buffer/stderr/timeouts/backpressure/crash/EOF handling. Plugins
+configured only via `[plugins.<id>]` (explicit
 command array no shell/PATH/download, clean env, explicit pass_env/secrets); lock/
 provenance logical identity + local executable digest verification; trust equal to
 project code (no host sandbox); plugin metadata untrusted and core recomputes digests/

@@ -128,12 +128,14 @@ core computes/verifies canonical tree SHA-256 digests in provenance, never lock.
   protocol-only, stderr logs; batch rejected; reverse requests forbidden (notifications
   allowed); `initialize`/`initialized`/`shutdown`/`exit` with protocol version negotiation
   and capability card; methods `adapter/*`, `env/*`, `dep/*`, `exec/*`; `$/event`
-  notifications correlated by requestId mapped to authoritative events; `$/cancelRequest`
-  (must still respond once; races/late cancel rules; kills child tree); fixed application
-  error codes + `error.data` diagnostic/pluginCode mapping; default 16 MiB line/timeout/
-  backpressure/crash/EOF rules. Four-face fake plugins + negative fixtures pass and close
-  the protocol freeze item; plan/`--dry-run` surfaces the plugin code-execution boundary
-  without launching plugins.
+  notifications correlated by requestId and stored as internal plugin-reported records
+  with per-client `seq` (the core event sink alone emits authoritative NDJSON/global
+  `seq` when plugin task dispatch is wired); `$/cancelRequest` (must still respond once;
+  races/late cancel rules; kills child tree); fixed application error codes +
+  `error.data` diagnostic/pluginCode mapping; default 16 MiB bounded line/timeout/event-
+  buffer/stderr backpressure/crash/EOF rules. Four-face fake plugins + negative fixtures
+  pass and close the protocol freeze item; plan/`--dry-run` surfaces the plugin
+  code-execution boundary without launching plugins.
 
 ## References
 

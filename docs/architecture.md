@@ -279,11 +279,12 @@ logic:
   newline-delimited UTF-8, stdout protocol-only, stderr logs, batch rejected, reverse
   requests forbidden, initialize/initialized/shutdown/exit + protocol version/capability
   negotiation, methods `adapter/*`/`env/*`/`dep/*`/`exec/*`, `$/event` notifications
-  correlated by requestId mapped to authoritative events, `$/cancelRequest` (must still
-  respond once; races/late ignored; kill child tree), fixed error code table +
-  `error.data` diagnostic/pluginCode mapping, default 16 MiB line/timeout/backpressure/
-  crash/EOF rules. External exposure is Phase 2a-1 gated by four-face fake fixtures and
-  negative tests.
+  correlated by requestId and stored as internal plugin-reported records with per-client
+  `seq` (core event sink emits authoritative NDJSON/global `seq` when plugin task
+  dispatch lands), `$/cancelRequest` (must still respond once; races/late ignored; kill
+  child tree), fixed error code table + `error.data` diagnostic/pluginCode mapping,
+  default bounded 16 MiB line/event-buffer/stderr/timeout/backpressure/crash/EOF rules.
+  External exposure is Phase 2a-1 gated by four-face fake fixtures and negative tests.
 - CacheBackend/BundleStore are not v1/Phase2 extension faces; Bundle/CAS is Phase 3
   trigger-gated (D62/S2). Xmake/Xrepo remain reference corpus/package source only.
 
