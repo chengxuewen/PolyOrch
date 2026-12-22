@@ -28,7 +28,7 @@ freeze + generated docs; T0B-3 four-face JSON-RPC fixture skeleton; T0B-4 worksp
 negative corpus/benchmark protocol schema. Gate count 38 legs.
 T0A-1 cut over branch/old-tree/gates; T0A-2 workspace/toolchain; T0A-3 bootstrap; T0A-4
 QuickJS vendor/build/security lane; T0A-5 DESIGN §12 contracts + draft seven schema/
-registry files + 82 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
+registry files + 64 fixtures at G0a; T0B-1 freeze now has 82 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
 benchmark scaffold; T0A-8 carrier checks + user ruling (2026-12-21): no push, local
 AgentsKit commits carried by approved local carry policy; internal use confirmed
 sufficient, while public distribution/archiving/exposure and pack/template copies stay

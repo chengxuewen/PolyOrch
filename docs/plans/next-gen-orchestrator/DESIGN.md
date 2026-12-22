@@ -1454,7 +1454,7 @@ and harness fixture; placeholder mode emits a schema-valid record with
 ### 12.7 Draft validation and closure
 
 `python3 scripts/ci/validate-schemas.py` validates the six schema files plus
-`diagnostics.json` and 82 representative valid/invalid fixtures under
+`diagnostics.json` and 64 representative valid/invalid fixtures at G0a (T0B-1 expands the corpus to 82) under
 `tests/fixtures/schema/`. Phase 0b T0B-1..T0B-4 freeze the schemas/registry/CLI/
 protocol skeleton/benchmark schema; no placeholder fields remain. The §12.1a closure
 ledger in `PLAN.md` records owner/resolved-value/evidence per G0a item and the

@@ -1,6 +1,6 @@
 {
   "benchmarkSchemaSha256": "6a5c69c2f60e387d2f4f771a2d7261768070693f618da4598031cf22371e3a17",
-  "expectedErrorsSha256": "dc872e1a2c353520538033858ca4f7f373aa6564ca918b4baf8dd753ed26f664",
+  "expectedErrorsSha256": "37609b03e838b0fbb72ac0b3c8553303755c01a8ee2688db2e6b48c641b97133",
   "fixtures": {
     "diagnostics": {
       "invalid": 3,

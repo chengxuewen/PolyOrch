@@ -1,8 +1,8 @@
 {
-  "unknown-key.toml": "unknown property metadata",
-  "raw-flags.toml": "unknown property flags",
-  "provider-fallback.toml": "expected type ['string']",
-  "absolute-path.toml": "does not match pattern",
-  "task-env-string.toml": "expected exactly one oneOf branch",
-  "platform-both.toml": "forbidden by not constraint"
+  "absolute-path.toml": "$.targets.x.manifest: '/abs/Cargo.toml' does not match pattern ^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00]+$",
+  "platform-both.toml": "$.targets.x: forbidden by not constraint",
+  "provider-fallback.toml": "$.env.dev.provider: expected type ['string'], got list",
+  "raw-flags.toml": "$.targets.x: unknown property flags",
+  "task-env-string.toml": "$.tasks.x: expected exactly one oneOf branch, got 0; branches: $.tasks.x: missing required key target | $.tasks.x: missing required key from | $.tasks.x: missing required key mode | $.tasks.x: missing required key command | $.tasks.x.env: expected type ['object'], got str | $.tasks.x: missing required key needs",
+  "unknown-key.toml": "$: unknown property metadata"
 }

@@ -146,7 +146,7 @@ def validate(instance, schema, root=None, path="$"):
                 for e in branch_errs:
                     if e not in uniq:
                         uniq.append(e)
-                detail = "; branches: " + " | ".join(uniq[:4])
+                detail = "; branches: " + " | ".join(uniq[:12])
             errs.append("%s: expected exactly one oneOf branch, got %d%s" % (path, matches, detail))
     return errs
 

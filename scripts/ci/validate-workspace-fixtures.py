@@ -151,7 +151,7 @@ def scan(root):
         errs = vs.validate(obj, schema)
         if not errs:
             bad.append("negative config %s unexpectedly validated" % rel)
-        elif not any(expected[rel] in e for e in errs):
+        elif not any(expected[rel] == e for e in errs):
             bad.append("negative config %s expected %r got %r" % (rel, expected[rel], errs[0]))
     # benchmark protocol schema, fixtures, semantics, harness placeholder
     bench_schema_path = root / "tools/bench/protocol.schema.json"
@@ -250,6 +250,40 @@ def self_test():
             p.write_text(json.dumps(d))
             return lambda: p.write_text(orig)
         mutations.append(("negative expectation", mut_neg))
+        def mut_preset_dir():
+            p = t / "tests/fixtures/workspace-min/native/CMakePresets.json"
+            orig = p.read_text()
+            d = json.loads(orig)
+            d["configurePresets"][0]["binaryDir"] = "${sourceDir}/../out-build"
+            p.write_text(json.dumps(d))
+            return lambda: p.write_text(orig)
+        mutations.append(("preset not under .polyorch/build", mut_preset_dir))
+        def mut_preset_src():
+            p = t / "tests/fixtures/workspace-min/native/CMakePresets.json"
+            orig = p.read_text()
+            d = json.loads(orig)
+            d["configurePresets"][0]["binaryDir"] = "${sourceDir}/build"
+            p.write_text(json.dumps(d))
+            return lambda: p.write_text(orig)
+        mutations.append(("preset inside source", mut_preset_src))
+        def mut_cargo():
+            p = t / "tests/fixtures/workspace-min/crates/host/Cargo.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('name = "host"', 'name = "other"', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("cargo package mismatch", mut_cargo))
+        def mut_pixi():
+            p = t / "tests/fixtures/workspace-min/pixi.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('platforms = ["linux-64"]', 'platforms = ["osx-64"]'))
+            return lambda: p.write_text(orig)
+        mutations.append(("pixi platform mismatch", mut_pixi))
+        def mut_js_write():
+            p = t / "tests/fixtures/workspace-min/tools/gen_bindings.js"
+            orig = p.read_text()
+            p.write_text(orig.replace('"generated/schema.idl"', '"out/schema.idl"'))
+            return lambda: p.write_text(orig)
+        mutations.append(("js write outside declared output", mut_js_write))
         for name, fn in mutations:
             restore = fn()
             try:
