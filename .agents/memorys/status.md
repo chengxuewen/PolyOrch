@@ -22,8 +22,8 @@
 
 ## Phase
 
-**Phase 1b implementation landed 2026-12-22 (D70); release blockers resolved by D71.**
-AgentsKit MIT public license confirmed and solo-maintainer credential waiver recorded (D71); both release gates pass. Rust slice + release wrapper/archive/notices/old-glibc smoke/benchmark baseline/onboarding docs/DCO/doctor/dependents: 26 test binaries pass; `check.sh --strict` 38 legs; all six lanes PASS locally. Next: G1b gate evidence/review; no remote push.
+**G1b passed locally 2026-12-22 (D72); Phase 2a-1 next.**
+Phase 1a+1b complete locally: 26 test binaries pass, `check.sh --strict` 38 legs, six lanes PASS; release gates pass (AgentsKit MIT D71; solo-maintainer credential waiver D71); v0.1.0 not pushed/published. Next: Phase 2a-1 protocol freeze/four-face plugin contract.
 T0B-1 schema golden + 54 exact expected errors (82 fixtures); T0B-2 diagnostics/CLI/
 contract version freeze + generated docs; T0B-3 four-face JSON-RPC fixture skeleton
 (final protocol freeze G2a1); T0B-4 workspace-min + negative corpus + benchmark schema.
@@ -67,10 +67,8 @@ copies remain a separate ruling).
 - [x] **G0a passed 2026-12-21**: panel round-1 findings remediated; round-2 re-review no
   open Blocking; §14.4 record + docs/governance/g0a-review.md; local lanes evidence
   (no remote CI-green claim under local-only AgentsKit pin).
-- [ ] **Phase 1b / G1b (T1B-1..T1B-4) implementation landed; release gates resolved**:
-  wrapper/archive/notices/old-glibc baseline/benchmark baseline/onboarding+DCO docs
-  implemented; AgentsKit MIT confirmed and solo-maintainer credential waiver recorded
-  (D71); G1b evidence/review remains before v0.1.0.
+- [x] **G1b passed 2026-12-22 (D72)**: T1B-1..T1B-4 implementation + review/evidence;
+  no remote push/public v0.1.0 publish; GitHub-hosted CI not claimed.
 - [x] **Phase 1a / G1a passed 2026-12-22 (D69)**: vertical slice + CLI + 24 test binaries;
   review evidence in docs/governance/g1a-evidence.md.
 - [ ] **Phase 2a-1/2a-2/2b/2c**: protocol fixtures/plugins; providers/store/parallel/

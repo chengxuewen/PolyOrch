@@ -89,3 +89,4 @@
 | D69 | G1a vertical slice passed (2026-12-22) | [active](../decisions.md) |
 | D70 | Phase 1b implementation landed; G1b blocked on release conditions (2026-12-22) | [active](../decisions.md) |
 | D71 | User adjudications — AgentsKit MIT, solo-maintainer credential waiver (2026-12-22) | [active](../decisions.md) |
+| D72 | G1b passed locally; Phase 2a-1 next (2026-12-22) | [active](../decisions.md) |

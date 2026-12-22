@@ -779,3 +779,16 @@ User-adjudicated one by one (2026-12-22):
   `secondCustodianRequired: false`; `check-release-credentials.py --release-gate` now
   checks record presence/no-secret only and passes. PLAN T1B-1/T1B-4/LR5/G1b references
   updated to the solo-maintainer policy note; no fabricated second custodian or drill.
+
+
+## D72: G1b passed locally; Phase 2a-1 next (2026-12-22)
+
+Phase 1b T1B-1..T1B-4 passed G1b at candidate commit `0c60271` after fresh-context review
+round 1 (4 Blocking) and re-review remediation: release archive/wrapper/checksum/notices/
+dependency-license inventory, old-glibc baseline/smoke, minimal smoke rootfs, benchmark
+100/1k/10k baseline, onboarding/DCO/doctor/dependents/migration docs, release gates
+(AgentsKit MIT confirmed and solo-maintainer credential waiver D71). Evidence:
+`docs/governance/g1b-evidence.md`, `g1b-review.md`; `check.sh --strict` 38 legs, 26 test
+binaries, all six local lanes PASS. User adjudication 3 (A): close G1b then start Phase
+2a-1. No remote push or public v0.1.0 release was performed; GitHub-hosted CI is not
+claimed green (AgentsKit pin remains local-only carry).
