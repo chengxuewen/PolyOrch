@@ -10,3 +10,4 @@ python3 scripts/ci/check-protocol-fixtures.py --self-test
 python3 scripts/ci/check-protocol-fixtures.py
 python3 scripts/ci/validate-workspace-fixtures.py --self-test
 python3 scripts/ci/validate-workspace-fixtures.py
+cargo test --workspace --locked

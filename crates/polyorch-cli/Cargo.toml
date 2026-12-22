@@ -9,3 +9,13 @@ rust-version.workspace = true
 name = "polyorch"
 path = "src/main.rs"
 
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+polyorch-config = { path = "../polyorch-config" }
+polyorch-core = { path = "../polyorch-core" }
+polyorch-lock = { path = "../polyorch-lock" }
+polyorch-script = { path = "../polyorch-script" }
+polyorch-adapters = { path = "../polyorch-adapters" }
+polyorch-providers = { path = "../polyorch-providers" }

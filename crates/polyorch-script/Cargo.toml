@@ -5,7 +5,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[dependencies]
-
 [build-dependencies]
 cc = "1"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+polyorch-core = { path = "../polyorch-core" }

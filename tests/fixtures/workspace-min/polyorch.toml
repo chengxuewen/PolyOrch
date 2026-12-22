@@ -54,7 +54,7 @@ exclude = ["**/*.map"]
 [tasks.link_lib]
 kind = "link"
 mode = "symlink"
-from = "build/libengine.so.1"
+from = ".polyorch/build/cpp_core/release/libengine.so.1"
 to = "out/lib/libengine.so"
 replace = true
 needs = ["target:cpp_core#build"]

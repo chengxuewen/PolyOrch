@@ -1,0 +1,500 @@
+//! Canonical platforms, structured prerequisite records, and version comparison.
+
+use crate::diag::{Diagnostic, PolyError, Result};
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
+use std::fmt;
+
+pub const CANONICAL_PLATFORMS: [&str; 7] = [
+    "linux-x64",
+    "linux-arm64",
+    "macos-x64",
+    "macos-arm64",
+    "windows-x64",
+    "android-arm64",
+    "ios-arm64",
+];
+
+pub fn is_canonical_platform(id: &str) -> bool {
+    CANONICAL_PLATFORMS.contains(&id)
+}
+
+pub fn host_platform_id() -> &'static str {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        "linux-x64"
+    }
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    {
+        "linux-arm64"
+    }
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    {
+        "macos-x64"
+    }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        "macos-arm64"
+    }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        "windows-x64"
+    }
+    #[cfg(all(target_os = "android", target_arch = "aarch64"))]
+    {
+        "android-arm64"
+    }
+    #[cfg(all(target_os = "ios", target_arch = "aarch64"))]
+    {
+        "ios-arm64"
+    }
+    #[cfg(not(any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(
+            target_os = "macos",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "windows", target_arch = "x86_64"),
+        all(target_os = "android", target_arch = "aarch64"),
+        all(target_os = "ios", target_arch = "aarch64")
+    )))]
+    {
+        "linux-x64"
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LibcFamily {
+    #[default]
+    Glibc,
+    Musl,
+    Static,
+}
+
+impl LibcFamily {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "glibc" => Some(Self::Glibc),
+            "musl" => Some(Self::Musl),
+            "static" => Some(Self::Static),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Glibc => "glibc",
+            Self::Musl => "musl",
+            Self::Static => "static",
+        }
+    }
+}
+
+impl fmt::Display for LibcFamily {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DistroConstraint {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_min: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_max: Option<String>,
+}
+
+/// Structured platform prerequisite record (provenance.schema.json platformPrereqs).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlatformPrereqs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub libc: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glibc_min: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub libstdcxx_min: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linux_kernel_min: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distro_constraint: Option<DistroConstraint>,
+}
+
+impl PlatformPrereqs {
+    pub fn is_empty(&self) -> bool {
+        self.libc.is_none()
+            && self.glibc_min.is_none()
+            && self.libstdcxx_min.is_none()
+            && self.linux_kernel_min.is_none()
+            && self.distro_constraint.is_none()
+    }
+
+    pub fn parse_json(value: &serde_json::Value) -> Result<Self> {
+        let parsed: Self = serde_json::from_value(value.clone()).map_err(|err| {
+            PolyError::validation(
+                Diagnostic::error(
+                    "POLYORCH_CONFIG_INVALID_VALUE",
+                    format!("invalid platform prerequisites: {err}"),
+                )
+                .with_detail(value.clone()),
+            )
+        })?;
+        parsed.validate()?;
+        Ok(parsed)
+    }
+
+    pub fn parse_str(text: &str) -> Result<Self> {
+        let value: serde_json::Value = serde_json::from_str(text).map_err(|err| {
+            PolyError::validation(Diagnostic::error(
+                "POLYORCH_CONFIG_INVALID_SYNTAX",
+                format!("invalid platform prerequisites JSON: {err}"),
+            ))
+        })?;
+        Self::parse_json(&value)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if let Some(libc) = &self.libc {
+            if LibcFamily::parse(libc).is_none() {
+                return Err(invalid_value(format!(
+                    "libc must be glibc, musl, or static (got {libc:?})"
+                )));
+            }
+        }
+        if let Some(glibc) = &self.glibc_min {
+            if !is_major_minor(glibc) {
+                return Err(invalid_value(format!(
+                    "glibc_min must be <major>.<minor> (got {glibc:?})"
+                )));
+            }
+        }
+        if let Some(libstdcxx) = &self.libstdcxx_min {
+            let (prefix, version) = libstdcxx.split_once('_').ok_or_else(|| {
+                invalid_value(format!(
+                    "libstdcxx_min must be GLIBCXX_<v> or CXXABI_<v> (got {libstdcxx:?})"
+                ))
+            })?;
+            if !matches!(prefix, "GLIBCXX" | "CXXABI") || !is_short_version(version) {
+                return Err(invalid_value(format!(
+                    "libstdcxx_min must be GLIBCXX_<v> or CXXABI_<v> (got {libstdcxx:?})"
+                )));
+            }
+        }
+        if let Some(kernel) = &self.linux_kernel_min {
+            if !is_short_version(kernel) {
+                return Err(invalid_value(format!(
+                    "linux_kernel_min must be <major>.<minor>[.<patch>] (got {kernel:?})"
+                )));
+            }
+        }
+        if let Some(distro) = &self.distro_constraint {
+            if !is_distro_id(&distro.id) {
+                return Err(invalid_value(format!(
+                    "distro_constraint.id is invalid (got {:?})",
+                    distro.id
+                )));
+            }
+            for (field, value) in [
+                ("version_min", &distro.version_min),
+                ("version_max", &distro.version_max),
+            ] {
+                if let Some(value) = value {
+                    if !is_distro_version(value) {
+                        return Err(invalid_value(format!(
+                            "distro_constraint.{field} is invalid (got {value:?})"
+                        )));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Check this prerequisite record against a host profile.
+    pub fn check_against(&self, host: &HostPlatform) -> Result<()> {
+        self.validate()?;
+        let required_libc = self.libc.as_deref().and_then(LibcFamily::parse);
+        if let Some(required) = required_libc {
+            if required != host.libc {
+                return Err(unsatisfied(
+                    format!("requires libc {required}, host provides {}", host.libc),
+                    self,
+                ));
+            }
+        }
+        if let Some(glibc_min) = &self.glibc_min {
+            match (&host.glibc, required_libc) {
+                (Some(host_glibc), _) => {
+                    if version_cmp(host_glibc, glibc_min) == Ordering::Less {
+                        return Err(unsatisfied(
+                            format!("requires glibc >= {glibc_min}, host provides {host_glibc}"),
+                            self,
+                        ));
+                    }
+                }
+                (None, _) => {
+                    return Err(unsatisfied(
+                        format!("requires glibc >= {glibc_min}, host glibc is unknown"),
+                        self,
+                    ));
+                }
+            }
+        }
+        if let Some(libstdcxx_min) = &self.libstdcxx_min {
+            let (prefix, version) = libstdcxx_min.split_once('_').unwrap_or((libstdcxx_min, ""));
+            let host_version = match prefix {
+                "GLIBCXX" => host.glibcxx.as_deref(),
+                "CXXABI" => host.cxxabi.as_deref(),
+                _ => None,
+            };
+            match host_version {
+                Some(host_version) if version_cmp(host_version, version) != Ordering::Less => {}
+                Some(host_version) => {
+                    return Err(unsatisfied(
+                        format!("requires {libstdcxx_min}, host provides {prefix}_{host_version}"),
+                        self,
+                    ));
+                }
+                None => {
+                    return Err(unsatisfied(
+                        format!("requires {libstdcxx_min}, host provides no {prefix}"),
+                        self,
+                    ));
+                }
+            }
+        }
+        if let Some(kernel_min) = &self.linux_kernel_min {
+            match &host.kernel {
+                Some(host_kernel) if version_cmp(host_kernel, kernel_min) != Ordering::Less => {}
+                Some(host_kernel) => {
+                    return Err(unsatisfied(
+                        format!(
+                            "requires Linux kernel >= {kernel_min}, host provides {host_kernel}"
+                        ),
+                        self,
+                    ));
+                }
+                None => {
+                    return Err(unsatisfied(
+                        format!("requires Linux kernel >= {kernel_min}, host kernel is unknown"),
+                        self,
+                    ));
+                }
+            }
+        }
+        if let Some(constraint) = &self.distro_constraint {
+            let Some((host_id, host_version)) = &host.distro else {
+                return Err(unsatisfied(
+                    format!("requires distro {}, host distro is unknown", constraint.id),
+                    self,
+                ));
+            };
+            if host_id != &constraint.id {
+                return Err(unsatisfied(
+                    format!("requires distro {}, host provides {host_id}", constraint.id),
+                    self,
+                ));
+            }
+            if let Some(min) = &constraint.version_min {
+                if version_cmp(host_version, min) == Ordering::Less {
+                    return Err(unsatisfied(
+                        format!(
+                            "requires distro {} >= {min}, host provides {host_version}",
+                            constraint.id
+                        ),
+                        self,
+                    ));
+                }
+            }
+            if let Some(max) = &constraint.version_max {
+                if version_cmp(host_version, max) != Ordering::Less {
+                    return Err(unsatisfied(
+                        format!(
+                            "requires distro {} < {max}, host provides {host_version}",
+                            constraint.id
+                        ),
+                        self,
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Host facts used to evaluate compatibility requirements.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostPlatform {
+    pub libc: LibcFamily,
+    /// Host glibc version (`major.minor`).
+    pub glibc: Option<String>,
+    /// Maximum GLIBCXX version from the host libstdc++ (without prefix).
+    pub glibcxx: Option<String>,
+    /// Maximum CXXABI version from the host libstdc++ (without prefix).
+    pub cxxabi: Option<String>,
+    pub kernel: Option<String>,
+    pub distro: Option<(String, String)>,
+}
+
+impl HostPlatform {
+    pub fn new(libc: LibcFamily) -> Self {
+        Self {
+            libc,
+            ..Self::default()
+        }
+    }
+}
+
+pub fn satisfied(prereqs: &PlatformPrereqs, host: &HostPlatform) -> bool {
+    prereqs.check_against(host).is_ok()
+}
+
+fn invalid_value(message: String) -> PolyError {
+    PolyError::validation(Diagnostic::error("POLYORCH_CONFIG_INVALID_VALUE", message))
+}
+
+fn unsatisfied(message: String, prereqs: &PlatformPrereqs) -> PolyError {
+    let detail = serde_json::to_value(prereqs).unwrap_or(serde_json::Value::Null);
+    PolyError::validation(
+        Diagnostic::error("POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED", message)
+            .with_help("Use a host or artifact built for a compatible platform/libc baseline.")
+            .with_detail(detail),
+    )
+}
+
+fn is_major_minor(value: &str) -> bool {
+    let mut parts = value.split('.');
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(a), Some(b), None) if is_u64(a) && is_u64(b)
+    )
+}
+
+fn is_short_version(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('.').collect();
+    (parts.len() == 2 || parts.len() == 3) && parts.iter().all(|p| is_u64(p))
+}
+
+fn is_u64(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_distro_id(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.is_empty() || bytes.len() > 64 {
+        return false;
+    }
+    let first = bytes[0];
+    if !(first.is_ascii_lowercase() || first.is_ascii_digit()) {
+        return false;
+    }
+    bytes
+        .iter()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn is_distro_version(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    !bytes.is_empty()
+        && bytes[0].is_ascii_digit()
+        && bytes.iter().all(|b| {
+            b.is_ascii_digit() || b.is_ascii_alphabetic() || matches!(b, b'.' | b'_' | b'-')
+        })
+}
+
+/// Compare two dot-separated versions numerically; numeric prefix before letters wins.
+pub fn version_cmp(a: &str, b: &str) -> Ordering {
+    let mut a_parts = a.split('.');
+    let mut b_parts = b.split('.');
+    loop {
+        match (a_parts.next(), b_parts.next()) {
+            (None, None) => return Ordering::Equal,
+            (Some(x), Some(y)) => {
+                let ord = compare_segment(x, y);
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+            (Some(x), None) => {
+                let ord = compare_segment(x, "0");
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+            (None, Some(y)) => {
+                let ord = compare_segment("0", y);
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+        }
+    }
+}
+
+fn compare_segment(a: &str, b: &str) -> Ordering {
+    let (a_num, a_rest) = split_segment(a);
+    let (b_num, b_rest) = split_segment(b);
+    a_num.cmp(&b_num).then_with(|| a_rest.cmp(b_rest))
+}
+
+fn split_segment(s: &str) -> (u64, &str) {
+    let idx = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    let (num, rest) = s.split_at(idx);
+    (num.parse().unwrap_or(0), rest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_compare_handles_dot_segments() {
+        assert_eq!(version_cmp("2.38", "2.39"), Ordering::Less);
+        assert_eq!(version_cmp("3.4.21", "3.4.9"), Ordering::Greater);
+        assert_eq!(version_cmp("2.38", "2.38.0"), Ordering::Equal);
+        assert_eq!(version_cmp("24.04", "24.4"), Ordering::Equal);
+    }
+
+    #[test]
+    fn parser_validates_patterns_and_denies_unknown() {
+        let p = PlatformPrereqs::parse_str(
+            r#"{"libc":"glibc","glibc_min":"2.34","libstdcxx_min":"GLIBCXX_3.4.21","linux_kernel_min":"5.10","distro_constraint":{"id":"ubuntu","version_min":"22.04","version_max":"24.04"}}"#,
+        )
+        .unwrap();
+        assert_eq!(p.glibc_min.as_deref(), Some("2.34"));
+        assert!(PlatformPrereqs::parse_str(r#"{"libc":"uclibc"}"#).is_err());
+        assert!(PlatformPrereqs::parse_str(r#"{"libc":"glibc","extra":1}"#).is_err());
+        assert!(PlatformPrereqs::parse_str(r#"{"glibc_min":"2"}"#).is_err());
+        assert!(PlatformPrereqs::parse_str(r#"{"libstdcxx_min":"GLIBC_2.34"}"#).is_err());
+    }
+
+    #[test]
+    fn checks_host_satisfaction_and_upper_bound() {
+        let prereq = PlatformPrereqs::parse_str(
+            r#"{"libc":"glibc","glibc_min":"2.34","libstdcxx_min":"CXXABI_1.3.13","linux_kernel_min":"5.10.0","distro_constraint":{"id":"ubuntu","version_min":"22.04","version_max":"24.04"}}"#,
+        )
+        .unwrap();
+        let host = HostPlatform {
+            libc: LibcFamily::Glibc,
+            glibc: Some("2.36".into()),
+            glibcxx: Some("3.4.30".into()),
+            cxxabi: Some("1.3.13".into()),
+            kernel: Some("6.1.0".into()),
+            distro: Some(("ubuntu".into(), "24.04".into())),
+        };
+        // version_max is exclusive.
+        let err = prereq.check_against(&host).unwrap_err();
+        assert_eq!(err.code(), "POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED");
+        let ok_host = HostPlatform {
+            distro: Some(("ubuntu".into(), "22.04.4".into())),
+            ..host
+        };
+        assert!(prereq.check_against(&ok_host).is_ok());
+    }
+}

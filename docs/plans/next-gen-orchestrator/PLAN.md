@@ -516,17 +516,17 @@ Status is updated only at verified completion/gate boundaries; initial state is 
 - [x] T0B-2 diagnostic/CLI/version freeze
 - [x] T0B-3 four-face protocol fixture/config skeleton
 - [x] T0B-4 representative fixtures + benchmark protocol
-- [ ] T1A-1 config/model/parser
-- [ ] T1A-2 graph/planner/artifact handoff
-- [ ] T1A-3 lock/modes/probe purity
-- [ ] T1A-4 fs confinement/operations/copy/link
-- [ ] T1A-5 embedded QuickJS runtime/host API
-- [ ] T1A-6 built-in adapters
-- [ ] T1A-7 environment provider (Pixi/system)
-- [ ] T1A-8 provenance/artifacts/secrets/release guard
-- [ ] T1A-9 scheduler/lifecycle/workspace state
-- [ ] T1A-10 CLI/machine contract
-- [ ] T1A-11 end-to-end vertical fixture/tests
+- [x] T1A-1 config/model/parser
+- [x] T1A-2 graph/planner/artifact handoff
+- [x] T1A-3 lock/modes/probe purity
+- [x] T1A-4 fs confinement/operations/copy/link
+- [x] T1A-5 embedded QuickJS runtime/host API
+- [x] T1A-6 built-in adapters
+- [x] T1A-7 environment provider (Pixi/system)
+- [x] T1A-8 provenance/artifacts/secrets/release guard
+- [x] T1A-9 scheduler/lifecycle/workspace state
+- [x] T1A-10 CLI/machine contract
+- [x] T1A-11 end-to-end vertical fixture/tests
 - [ ] T1B-1 release pipeline/wrapper/notices/supply chain
 - [ ] T1B-2 old-glibc baseline
 - [ ] T1B-3 benchmark baseline

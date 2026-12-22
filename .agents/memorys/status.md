@@ -22,7 +22,8 @@
 
 ## Phase
 
-**Phase 0b complete; G0b passed 2026-12-22 (schemas/diagnostics/protocol-frozen; D68).**
+**Phase 1a T1A-1..T1A-11 implemented; G1a fresh review pending (G0b passed 2026-12-22).**
+Rust vertical slice: config/graph/lock/fs/QuickJS host/adapters/providers/provenance/release guard/scheduler/CLI; 23 test binaries pass including vertical fixture (`cargo test --workspace --locked`).
 T0B-1 schema golden + 54 exact expected errors (82 fixtures); T0B-2 diagnostics/CLI/
 contract version freeze + generated docs; T0B-3 four-face JSON-RPC fixture skeleton
 (final protocol freeze G2a1); T0B-4 workspace-min + negative corpus + benchmark schema.

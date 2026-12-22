@@ -1,1 +1,1768 @@
-//! PolyOrch config crate (workspace skeleton).
+//! Closed static `polyorch.toml` schema v1 parser and validator.
+
+use serde::de::Error as DeError;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt;
+use std::path::Path;
+
+const CANONICAL_PLATFORMS: [&str; 7] = [
+    "linux-x64",
+    "linux-arm64",
+    "macos-x64",
+    "macos-arm64",
+    "windows-x64",
+    "android-arm64",
+    "ios-arm64",
+];
+const VERBS: [&str; 5] = ["build", "test", "pack", "clean", "run"];
+const PLUGIN_KINDS: [&str; 4] = ["adapter", "environment", "dependency", "execution"];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError {
+    pub code: String,
+    pub message: String,
+}
+
+impl ConfigError {
+    fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Workspace {
+    pub name: String,
+    pub schema: u32,
+    pub polyorch: String,
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Defaults {
+    #[serde(default)]
+    pub env: Option<String>,
+    #[serde(default)]
+    pub exec: Option<String>,
+    #[serde(default)]
+    pub deps: Option<String>,
+    #[serde(default)]
+    pub platform_set: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    pub adapter: String,
+    pub manifest: String,
+    #[serde(default)]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub native_target: Option<String>,
+    #[serde(default)]
+    pub package: Option<String>,
+    #[serde(default)]
+    pub profile: Option<String>,
+    #[serde(default)]
+    pub features: Vec<String>,
+    #[serde(default)]
+    pub all_features: Option<bool>,
+    #[serde(default)]
+    pub no_default_features: Option<bool>,
+    #[serde(default)]
+    pub env: Option<String>,
+    #[serde(default)]
+    pub exec: Option<String>,
+    #[serde(default)]
+    pub deps: Option<String>,
+    #[serde(default)]
+    pub needs: Vec<String>,
+    #[serde(default)]
+    pub platforms: Vec<String>,
+    #[serde(default)]
+    pub platform_set: Option<String>,
+    #[serde(default)]
+    pub requires_host: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub labels: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlatformSet {
+    pub platforms: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnvBinding {
+    pub provider: String,
+    #[serde(default)]
+    pub manifest: Option<String>,
+    #[serde(default)]
+    pub lockfile: Option<String>,
+    #[serde(default)]
+    pub environment: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DepBinding {
+    pub provider: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecBinding {
+    pub provider: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plugin {
+    pub kind: String,
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub pass_env: Vec<String>,
+    #[serde(default)]
+    pub secrets: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskKind {
+    Native,
+    Copy,
+    Link,
+    Exec,
+    Group,
+}
+
+impl TaskKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TaskKind::Native => "native",
+            TaskKind::Copy => "copy",
+            TaskKind::Link => "link",
+            TaskKind::Exec => "exec",
+            TaskKind::Group => "group",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    #[serde(default)]
+    pub time: Option<String>,
+    #[serde(default)]
+    pub memory: Option<String>,
+    #[serde(default)]
+    pub stack: Option<String>,
+    #[serde(default)]
+    pub ticks: Option<u64>,
+    #[serde(default)]
+    pub log_buffer: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Task {
+    pub kind: TaskKind,
+    pub target: Option<String>,
+    pub verb: Option<String>,
+    pub from: Vec<String>,
+    pub to: Option<String>,
+    pub exclude: Vec<String>,
+    pub replace: bool,
+    pub mode: Option<String>,
+    pub command: Vec<String>,
+    pub script: Option<String>,
+    pub runtime: Option<String>,
+    pub args: Vec<String>,
+    pub needs: Vec<String>,
+    pub platforms: Vec<String>,
+    pub platform_set: Option<String>,
+    pub inputs: Vec<String>,
+    pub outputs: Vec<String>,
+    pub cwd: Option<String>,
+    pub env: BTreeMap<String, String>,
+    pub pass_env: Vec<String>,
+    pub secrets: Vec<String>,
+    pub timeout: Option<String>,
+    pub exclusive: bool,
+    pub limits: Option<Limits>,
+    pub env_binding: Option<String>,
+    pub exec_binding: Option<String>,
+    pub deps_binding: Option<String>,
+}
+
+impl Task {
+    pub fn needs(&self) -> &[String] {
+        &self.needs
+    }
+
+    pub fn platforms(&self) -> &[String] {
+        &self.platforms
+    }
+
+    pub fn inputs(&self) -> &[String] {
+        &self.inputs
+    }
+
+    pub fn outputs(&self) -> &[String] {
+        &self.outputs
+    }
+
+    pub fn pass_env(&self) -> &[String] {
+        &self.pass_env
+    }
+
+    pub fn secrets(&self) -> &[String] {
+        &self.secrets
+    }
+
+    pub fn env(&self) -> &BTreeMap<String, String> {
+        &self.env
+    }
+
+    /// Declared outputs including the implicit `to` output for copy/link tasks.
+    pub fn effective_outputs(&self) -> Vec<String> {
+        match self.kind {
+            TaskKind::Copy | TaskKind::Link => self.to.iter().cloned().collect(),
+            _ => self.outputs.clone(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum FromSpec {
+    One(String),
+    Many(Vec<String>),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTask {
+    kind: TaskKind,
+    #[serde(default)]
+    target: Option<String>,
+    #[serde(default)]
+    verb: Option<String>,
+    #[serde(default)]
+    from: Option<FromSpec>,
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(default)]
+    exclude: Option<Vec<String>>,
+    #[serde(default)]
+    replace: Option<bool>,
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    command: Option<Vec<String>>,
+    #[serde(default)]
+    script: Option<String>,
+    #[serde(default)]
+    runtime: Option<String>,
+    #[serde(default)]
+    args: Option<Vec<String>>,
+    #[serde(default)]
+    needs: Option<Vec<String>>,
+    #[serde(default)]
+    platforms: Option<Vec<String>>,
+    #[serde(default)]
+    platform_set: Option<String>,
+    #[serde(default)]
+    inputs: Option<Vec<String>>,
+    #[serde(default)]
+    outputs: Option<Vec<String>>,
+    #[serde(default)]
+    cwd: Option<String>,
+    #[serde(default)]
+    env: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    pass_env: Option<Vec<String>>,
+    #[serde(default)]
+    secrets: Option<Vec<String>>,
+    #[serde(default)]
+    timeout: Option<String>,
+    #[serde(default)]
+    exclusive: Option<bool>,
+    #[serde(default)]
+    limits: Option<Limits>,
+    #[serde(default)]
+    env_binding: Option<String>,
+    #[serde(default)]
+    exec_binding: Option<String>,
+    #[serde(default)]
+    deps_binding: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for Task {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = RawTask::deserialize(deserializer)?;
+        Task::from_raw(raw).map_err(D::Error::custom)
+    }
+}
+
+fn missing_key(field: &str, kind: &str) -> String {
+    format!("POLYORCH_CONFIG_MISSING_KEY: `{kind}` task requires `{field}`")
+}
+
+fn task_invalid(message: impl Into<String>) -> String {
+    format!("POLYORCH_CONFIG_INVALID_VALUE: {}", message.into())
+}
+
+impl Task {
+    fn from_raw(raw: RawTask) -> Result<Self, String> {
+        let kind = raw.kind;
+        let kind_name = kind.as_str();
+        let from_present = raw.from.is_some();
+        let from_is_many = matches!(raw.from, Some(FromSpec::Many(_)));
+        let command_present = raw.command.is_some();
+        let script_present = raw.script.is_some();
+        let runtime_present = raw.runtime.is_some();
+        let args_present = raw.args.is_some();
+        let needs_present = raw.needs.is_some();
+        let present = [
+            ("target", raw.target.is_some()),
+            ("verb", raw.verb.is_some()),
+            ("from", from_present),
+            ("to", raw.to.is_some()),
+            ("exclude", raw.exclude.is_some()),
+            ("replace", raw.replace.is_some()),
+            ("mode", raw.mode.is_some()),
+            ("command", command_present),
+            ("script", script_present),
+            ("runtime", runtime_present),
+            ("args", args_present),
+            ("inputs", raw.inputs.is_some()),
+            ("outputs", raw.outputs.is_some()),
+            ("cwd", raw.cwd.is_some()),
+            ("env", raw.env.is_some()),
+            ("pass_env", raw.pass_env.is_some()),
+            ("secrets", raw.secrets.is_some()),
+            ("timeout", raw.timeout.is_some()),
+            ("exclusive", raw.exclusive.is_some()),
+            ("limits", raw.limits.is_some()),
+        ];
+        let allowed: &[&str] = match kind {
+            TaskKind::Native => &[
+                "target",
+                "verb",
+                "inputs",
+                "outputs",
+                "cwd",
+                "env",
+                "pass_env",
+                "secrets",
+                "timeout",
+                "exclusive",
+                "limits",
+            ],
+            TaskKind::Copy => &["from", "to", "exclude", "replace", "timeout", "exclusive"],
+            TaskKind::Link => &["from", "to", "replace", "mode", "timeout", "exclusive"],
+            TaskKind::Exec => &[
+                "command",
+                "script",
+                "runtime",
+                "args",
+                "inputs",
+                "outputs",
+                "cwd",
+                "env",
+                "pass_env",
+                "secrets",
+                "timeout",
+                "exclusive",
+                "limits",
+            ],
+            TaskKind::Group => &[],
+        };
+        for (field, is_present) in present {
+            if is_present && !allowed.contains(&field) {
+                return Err(task_invalid(format!(
+                    "field `{field}` is not allowed for task kind `{kind_name}`"
+                )));
+            }
+        }
+
+        let from = match raw.from {
+            Some(FromSpec::One(s)) => vec![s],
+            Some(FromSpec::Many(list)) => list,
+            None => Vec::new(),
+        };
+        let task = Task {
+            kind,
+            target: raw.target,
+            verb: raw.verb,
+            from,
+            to: raw.to,
+            exclude: raw.exclude.unwrap_or_default(),
+            replace: raw.replace.unwrap_or(false),
+            mode: raw.mode,
+            command: raw.command.unwrap_or_default(),
+            script: raw.script,
+            runtime: raw.runtime,
+            args: raw.args.unwrap_or_default(),
+            needs: raw.needs.unwrap_or_default(),
+            platforms: raw.platforms.unwrap_or_default(),
+            platform_set: raw.platform_set,
+            inputs: raw.inputs.unwrap_or_default(),
+            outputs: raw.outputs.unwrap_or_default(),
+            cwd: raw.cwd,
+            env: raw.env.unwrap_or_default(),
+            pass_env: raw.pass_env.unwrap_or_default(),
+            secrets: raw.secrets.unwrap_or_default(),
+            timeout: raw.timeout,
+            exclusive: raw.exclusive.unwrap_or(false),
+            limits: raw.limits,
+            env_binding: raw.env_binding,
+            exec_binding: raw.exec_binding,
+            deps_binding: raw.deps_binding,
+        };
+
+        match kind {
+            TaskKind::Native => {
+                if task.target.is_none() {
+                    return Err(missing_key("target", kind_name));
+                }
+                if task.verb.is_none() {
+                    return Err(missing_key("verb", kind_name));
+                }
+            }
+            TaskKind::Copy => {
+                if !from_present {
+                    return Err(missing_key("from", kind_name));
+                }
+                if task.from.is_empty() {
+                    return Err(task_invalid("copy `from` must not be empty"));
+                }
+                if task.to.is_none() {
+                    return Err(missing_key("to", kind_name));
+                }
+            }
+            TaskKind::Link => {
+                if task.mode.is_none() {
+                    return Err(missing_key("mode", kind_name));
+                }
+                if !from_present {
+                    return Err(missing_key("from", kind_name));
+                }
+                if from_is_many {
+                    return Err(task_invalid("link `from` must be a single string"));
+                }
+                if task.to.is_none() {
+                    return Err(missing_key("to", kind_name));
+                }
+            }
+            TaskKind::Exec => {
+                if !command_present && !script_present {
+                    return Err(missing_key("command or script", kind_name));
+                }
+                if command_present && task.command.is_empty() {
+                    return Err(task_invalid("exec `command` must not be empty"));
+                }
+                if command_present && (script_present || runtime_present || args_present) {
+                    return Err(task_invalid(
+                        "exec must specify either `command` or `script`+`runtime`, not both",
+                    ));
+                }
+                if command_present && task.command.iter().any(String::is_empty) {
+                    return Err(task_invalid("exec `command` entries must be non-empty"));
+                }
+                if script_present {
+                    match task.runtime.as_deref() {
+                        Some("js") => {}
+                        Some(other) => {
+                            return Err(task_invalid(format!(
+                                "exec `runtime` must be `js`, got `{other}`"
+                            )))
+                        }
+                        None => return Err(missing_key("runtime", kind_name)),
+                    }
+                } else if runtime_present || args_present {
+                    return Err(task_invalid("exec `runtime`/`args` require `script`"));
+                }
+            }
+            TaskKind::Group => {
+                if !needs_present {
+                    return Err(missing_key("needs", kind_name));
+                }
+            }
+        }
+        Ok(task)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub workspace: Workspace,
+    #[serde(default)]
+    pub defaults: Defaults,
+    #[serde(default)]
+    pub targets: BTreeMap<String, Target>,
+    #[serde(default)]
+    pub tasks: BTreeMap<String, Task>,
+    #[serde(default)]
+    pub env: BTreeMap<String, EnvBinding>,
+    #[serde(default)]
+    pub deps: BTreeMap<String, DepBinding>,
+    #[serde(default)]
+    pub exec: BTreeMap<String, ExecBinding>,
+    #[serde(default)]
+    pub platform_sets: BTreeMap<String, PlatformSet>,
+    #[serde(default)]
+    pub plugins: BTreeMap<String, Plugin>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SelectorKind {
+    Target,
+    Task,
+    Artifact,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Selector {
+    pub kind: SelectorKind,
+    pub id: String,
+    pub target: Option<String>,
+    pub artifact: Option<String>,
+    pub verb: Option<String>,
+}
+
+fn invalid_value(message: impl Into<String>) -> ConfigError {
+    ConfigError::new("POLYORCH_CONFIG_INVALID_VALUE", message)
+}
+
+fn unknown_ref(message: impl Into<String>) -> ConfigError {
+    ConfigError::new("POLYORCH_CONFIG_UNKNOWN_REF", message)
+}
+
+fn invalid_path(message: impl Into<String>) -> ConfigError {
+    ConfigError::new("POLYORCH_CONFIG_INVALID_PATH", message)
+}
+
+fn glob_escape(message: impl Into<String>) -> ConfigError {
+    ConfigError::new("POLYORCH_TASK_GLOB_ESCAPE", message)
+}
+
+fn glob_invalid(message: impl Into<String>) -> ConfigError {
+    ConfigError::new("POLYORCH_TASK_GLOB_INVALID", message)
+}
+
+fn is_id(s: &str) -> bool {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_lowercase() => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+fn is_env_var(s: &str) -> bool {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn is_secret_name(s: &str) -> bool {
+    if s.is_empty() || s.len() > 128 {
+        return false;
+    }
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_uppercase() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn is_workspace_relative(s: &str) -> bool {
+    if s.is_empty() || s.contains('\0') || s.starts_with('/') {
+        return false;
+    }
+    !s.split('/').any(|segment| segment == "..")
+}
+
+fn validate_path(field: &str, value: &str) -> Result<(), ConfigError> {
+    if is_workspace_relative(value) {
+        Ok(())
+    } else {
+        Err(invalid_path(format!(
+            "`{field}` must be a workspace-relative path without `..`: `{value}`"
+        )))
+    }
+}
+
+fn validate_glob(field: &str, value: &str) -> Result<(), ConfigError> {
+    if value.is_empty() || value.starts_with('/') || value.split('/').any(|s| s == "..") {
+        return Err(glob_escape(format!(
+            "`{field}` glob escapes the workspace: `{value}`"
+        )));
+    }
+    if value.contains('\0') || value.contains('{') || value.contains('}') {
+        return Err(glob_invalid(format!(
+            "`{field}` uses unsupported glob syntax: `{value}`"
+        )));
+    }
+    let mut in_class = false;
+    let mut class_open = false;
+    let bytes = value.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let ch = bytes[i] as char;
+        match ch {
+            '[' => {
+                if in_class {
+                    return Err(glob_invalid(format!(
+                        "`{field}` has nested character classes: `{value}`"
+                    )));
+                }
+                in_class = true;
+                class_open = true;
+            }
+            ']' => {
+                if !in_class || !class_open {
+                    return Err(glob_invalid(format!(
+                        "`{field}` has an unbalanced `]`: `{value}`"
+                    )));
+                }
+                in_class = false;
+            }
+            '@' | '!' | '+' | '?' | '*' if i + 1 < bytes.len() && bytes[i + 1] == b'(' => {
+                return Err(glob_invalid(format!(
+                    "`{field}` uses unsupported extglob syntax: `{value}`"
+                )));
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if class_open {
+        return Err(glob_invalid(format!(
+            "`{field}` has an unterminated character class: `{value}`"
+        )));
+    }
+    Ok(())
+}
+
+fn is_duration(s: &str) -> bool {
+    let digits = s.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return false;
+    }
+    matches!(&s[digits..], "ms" | "s" | "m" | "h")
+}
+
+fn is_size(s: &str) -> bool {
+    let digits = s.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return false;
+    }
+    matches!(&s[digits..], "B" | "KiB" | "MiB" | "GiB")
+}
+
+fn is_platform(s: &str) -> bool {
+    CANONICAL_PLATFORMS.contains(&s)
+}
+
+fn is_verb(s: &str) -> bool {
+    VERBS.contains(&s)
+}
+
+fn is_artifact_id(s: &str) -> bool {
+    if s.is_empty() || s.contains("..") {
+        return false;
+    }
+    s.split('/').all(|seg| {
+        !seg.is_empty()
+            && seg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')
+    })
+}
+
+fn is_native_name(s: &str) -> bool {
+    if s.is_empty() || s.starts_with('-') {
+        return false;
+    }
+    s.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'+' | b'/' | b':'))
+}
+
+fn is_version_literal(s: &str) -> bool {
+    // ^[0-9]+(\.[0-9]+){0,2}([-+][0-9A-Za-z.-]+)?$
+    let mut parts = s.splitn(2, ['-', '+']);
+    let core = parts.next().unwrap_or("");
+    let suffix = parts.next();
+    let segments: Vec<&str> = core.split('.').collect();
+    if segments.is_empty() || segments.len() > 3 {
+        return false;
+    }
+    if !segments
+        .iter()
+        .all(|seg| !seg.is_empty() && seg.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    match suffix {
+        None => true,
+        Some(suf) => {
+            !suf.is_empty()
+                && suf
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+        }
+    }
+}
+
+fn is_version_req(s: &str) -> bool {
+    // ^(>=|<=|>|<|=|\^|~)?[0-9]+(\.[0-9]+){0,2}(,[<>=^~]+[0-9]+(\.[0-9]+){0,2})*$
+    fn parse_core(s: &str) -> Option<&str> {
+        let digits = s.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            return None;
+        }
+        let mut rest = &s[digits..];
+        for _ in 0..2 {
+            if let Some(after) = rest.strip_prefix('.') {
+                let d = after.bytes().take_while(u8::is_ascii_digit).count();
+                if d == 0 {
+                    return None;
+                }
+                rest = &after[d..];
+            } else {
+                break;
+            }
+        }
+        Some(rest)
+    }
+    let rest = s
+        .strip_prefix(">=")
+        .or_else(|| s.strip_prefix("<="))
+        .or_else(|| s.strip_prefix('>'))
+        .or_else(|| s.strip_prefix('<'))
+        .or_else(|| s.strip_prefix('='))
+        .or_else(|| s.strip_prefix('^'))
+        .or_else(|| s.strip_prefix('~'))
+        .unwrap_or(s);
+    let Some(mut rest) = parse_core(rest) else {
+        return false;
+    };
+    while let Some(after_comma) = rest.strip_prefix(',') {
+        let ops = after_comma
+            .bytes()
+            .take_while(|b| matches!(b, b'<' | b'>' | b'=' | b'^' | b'~'))
+            .count();
+        if ops == 0 {
+            return false;
+        }
+        let Some(next) = parse_core(&after_comma[ops..]) else {
+            return false;
+        };
+        rest = next;
+    }
+    rest.is_empty()
+}
+
+fn validate_id(field: &str, value: &str) -> Result<(), ConfigError> {
+    if is_id(value) {
+        Ok(())
+    } else {
+        Err(invalid_value(format!(
+            "`{field}` must match ^[a-z][a-z0-9_-]*$: `{value}`"
+        )))
+    }
+}
+
+fn validate_limits(limits: &Limits) -> Result<(), ConfigError> {
+    if let Some(time) = &limits.time {
+        if !is_duration(time) {
+            return Err(invalid_value(format!(
+                "limits.time is not a valid duration: `{time}`"
+            )));
+        }
+    }
+    for (name, value) in [
+        ("memory", limits.memory.as_deref()),
+        ("stack", limits.stack.as_deref()),
+        ("log_buffer", limits.log_buffer.as_deref()),
+    ] {
+        if let Some(v) = value {
+            if !is_size(v) {
+                return Err(invalid_value(format!(
+                    "limits.{name} is not a valid size: `{v}`"
+                )));
+            }
+        }
+    }
+    if let Some(ticks) = limits.ticks {
+        if ticks < 1 {
+            return Err(invalid_value("limits.ticks must be a positive integer"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_pass_env(field: &str, values: &[String]) -> Result<(), ConfigError> {
+    for value in values {
+        if !is_env_var(value) {
+            return Err(invalid_value(format!(
+                "`{field}` entry is not a valid environment variable name: `{value}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_secrets(field: &str, values: &[String]) -> Result<(), ConfigError> {
+    for value in values {
+        if !is_secret_name(value) {
+            return Err(invalid_value(format!(
+                "`{field}` entry is not a valid secret name: `{value}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_platform_list(field: &str, values: &[String]) -> Result<(), ConfigError> {
+    for value in values {
+        if !is_platform(value) {
+            return Err(ConfigError::new(
+                "POLYORCH_CONFIG_UNKNOWN_PLATFORM",
+                format!("`{field}` contains unknown platform: `{value}`"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+impl Config {
+    pub fn parse(src: &str) -> Result<Config, ConfigError> {
+        let table: toml::Table = toml::from_str(src).map_err(classify_toml_syntax)?;
+        precheck_table(&table)?;
+        let config: Config = toml::Value::Table(table)
+            .try_into()
+            .map_err(classify_toml_de_error)?;
+        config.validate_semantics()?;
+        Ok(config)
+    }
+
+    pub fn load(path: &Path) -> Result<Config, ConfigError> {
+        let src = std::fs::read_to_string(path).map_err(|err| {
+            ConfigError::new(
+                "POLYORCH_USAGE_MANIFEST_NOT_FOUND",
+                format!("cannot read config `{}`: {err}", path.display()),
+            )
+        })?;
+        Config::parse(&src)
+    }
+
+    pub fn validate_semantics(&self) -> Result<(), ConfigError> {
+        validate_workspace(&self.workspace)?;
+
+        for id in self.targets.keys() {
+            validate_id("targets id", id)?;
+        }
+        for id in self.tasks.keys() {
+            validate_id("tasks id", id)?;
+        }
+        for id in self.env.keys() {
+            validate_id("env id", id)?;
+        }
+        for id in self.deps.keys() {
+            validate_id("deps id", id)?;
+        }
+        for id in self.exec.keys() {
+            validate_id("exec id", id)?;
+        }
+        for id in self.platform_sets.keys() {
+            validate_id("platform_sets id", id)?;
+        }
+        for id in self.plugins.keys() {
+            validate_id("plugins id", id)?;
+        }
+
+        validate_defaults(self)?;
+        validate_bindings(self)?;
+        validate_platform_sets(self)?;
+        validate_plugins(self)?;
+
+        let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (id, target) in &self.targets {
+            let node = format!("target:{id}");
+            let deps = validate_target(self, target, &node)?;
+            edges.insert(node, deps);
+            self.resolve_target_bindings(target)?;
+        }
+        for (id, task) in &self.tasks {
+            let node = format!("task:{id}");
+            let deps = validate_task(self, task, id, &node)?;
+            edges.insert(node, deps);
+            self.resolve_task_bindings(task)?;
+        }
+        detect_cycles(&edges)?;
+        Ok(())
+    }
+
+    pub fn resolve_target_bindings(
+        &self,
+        t: &Target,
+    ) -> Result<(String, String, Option<String>), ConfigError> {
+        let env = resolve_required_binding(
+            "env",
+            t.env.as_deref(),
+            self.defaults.env.as_deref(),
+            &self.env,
+        )?;
+        let exec = resolve_required_binding(
+            "exec",
+            t.exec.as_deref(),
+            self.defaults.exec.as_deref(),
+            &self.exec,
+        )?;
+        let deps = resolve_optional_binding(
+            "deps",
+            t.deps.as_deref(),
+            self.defaults.deps.as_deref(),
+            &self.deps,
+        )?;
+        Ok((env, exec, deps))
+    }
+
+    pub fn resolve_task_bindings(
+        &self,
+        t: &Task,
+    ) -> Result<(String, String, Option<String>), ConfigError> {
+        let env = resolve_required_binding(
+            "env_binding",
+            t.env_binding.as_deref(),
+            self.defaults.env.as_deref(),
+            &self.env,
+        )?;
+        let exec = resolve_required_binding(
+            "exec_binding",
+            t.exec_binding.as_deref(),
+            self.defaults.exec.as_deref(),
+            &self.exec,
+        )?;
+        let deps = resolve_optional_binding(
+            "deps_binding",
+            t.deps_binding.as_deref(),
+            self.defaults.deps.as_deref(),
+            &self.deps,
+        )?;
+        Ok((env, exec, deps))
+    }
+
+    pub fn resolve_selector(&self, s: &str) -> Result<Selector, ConfigError> {
+        resolve_selector_impl(self, s)
+    }
+
+    pub fn cache_key_descriptor(&self) -> Value {
+        let mut tasks = Map::new();
+        for (id, task) in &self.tasks {
+            let mut params = Map::new();
+            match task.kind {
+                TaskKind::Native => {
+                    params.insert("target".into(), json!(task.target));
+                    params.insert("verb".into(), json!(task.verb));
+                }
+                TaskKind::Copy => {
+                    params.insert("from".into(), json!(task.from));
+                    params.insert("to".into(), json!(task.to));
+                    params.insert("exclude".into(), json!(task.exclude));
+                    params.insert("replace".into(), json!(task.replace));
+                }
+                TaskKind::Link => {
+                    params.insert("mode".into(), json!(task.mode));
+                    params.insert("from".into(), json!(task.from));
+                    params.insert("to".into(), json!(task.to));
+                    params.insert("replace".into(), json!(task.replace));
+                }
+                TaskKind::Exec => {
+                    params.insert("command".into(), json!(task.command));
+                    params.insert("script".into(), json!(task.script));
+                    params.insert("runtime".into(), json!(task.runtime));
+                    params.insert("args".into(), json!(task.args));
+                }
+                TaskKind::Group => {}
+            }
+            let descriptor = json!({
+                "kind": task.kind.as_str(),
+                "needs": task.needs,
+                "platforms": task.platforms,
+                "platformSet": task.platform_set,
+                "inputs": task.inputs,
+                "outputs": task.effective_outputs(),
+                "cwd": task.cwd,
+                "env": task.env,
+                "passEnv": task.pass_env,
+                "secrets": task.secrets,
+                "timeout": task.timeout,
+                "exclusive": task.exclusive,
+                "limits": task.limits,
+                "params": Value::Object(params),
+            });
+            tasks.insert(id.clone(), descriptor);
+        }
+        json!({
+            "cacheKeyVersion": 1,
+            "tasks": Value::Object(tasks),
+        })
+    }
+}
+
+fn classify_toml_syntax(err: toml::de::Error) -> ConfigError {
+    let message = err.to_string();
+    if message.to_ascii_lowercase().contains("duplicate") {
+        ConfigError::new("POLYORCH_CONFIG_DUPLICATE_ID", message)
+    } else {
+        ConfigError::new("POLYORCH_CONFIG_INVALID_SYNTAX", message)
+    }
+}
+
+fn classify_toml_de_error(err: toml::de::Error) -> ConfigError {
+    let message = err.to_string();
+    if let Some(pos) = message.find("POLYORCH_") {
+        let tail = &message[pos..];
+        let end = tail
+            .find(|c: char| !(c.is_ascii_uppercase() || c == '_'))
+            .unwrap_or(tail.len());
+        let code = tail[..end].to_string();
+        return ConfigError::new(&code, message);
+    }
+    let code = if message.contains("unknown field") {
+        "POLYORCH_CONFIG_UNKNOWN_KEY"
+    } else if message.contains("missing field") {
+        "POLYORCH_CONFIG_MISSING_KEY"
+    } else if message.contains("invalid value") || message.contains("unknown variant") {
+        "POLYORCH_CONFIG_INVALID_VALUE"
+    } else if message.contains("did not match any variant") || message.contains("invalid type") {
+        "POLYORCH_CONFIG_INVALID_TYPE"
+    } else if message.contains("duplicate") {
+        "POLYORCH_CONFIG_DUPLICATE_ID"
+    } else {
+        "POLYORCH_CONFIG_INVALID_VALUE"
+    };
+    ConfigError::new(code, message)
+}
+
+fn precheck_table(table: &toml::Table) -> Result<(), ConfigError> {
+    for section in ["env", "deps", "exec"] {
+        if let Some(toml::Value::Table(entries)) = table.get(section) {
+            for (id, entry) in entries {
+                if let Some(fields) = entry.as_table() {
+                    if matches!(fields.get("provider"), Some(toml::Value::Array(_))) {
+                        return Err(ConfigError::new(
+                            "POLYORCH_CONFIG_PROVIDER_FALLBACK_FORBIDDEN",
+                            format!(
+                                "`{section}.{id}.provider` must be a single string, not a list"
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(toml::Value::Table(targets)) = table.get("targets") {
+        for (id, entry) in targets {
+            if let Some(fields) = entry.as_table() {
+                if matches!(fields.get("adapter"), Some(toml::Value::Array(_))) {
+                    return Err(ConfigError::new(
+                        "POLYORCH_CONFIG_MULTIPLE_PRIMARY_ADAPTER",
+                        format!("`targets.{id}` must declare exactly one primary adapter"),
+                    ));
+                }
+                if fields.contains_key("platforms") && fields.contains_key("platform_set") {
+                    return Err(invalid_value(format!(
+                        "target `{id}` cannot set both `platforms` and `platform_set`"
+                    )));
+                }
+            }
+        }
+    }
+    if let Some(toml::Value::Table(tasks)) = table.get("tasks") {
+        for (id, entry) in tasks {
+            if let Some(fields) = entry.as_table() {
+                if fields.contains_key("platforms") && fields.contains_key("platform_set") {
+                    return Err(invalid_value(format!(
+                        "task `{id}` cannot set both `platforms` and `platform_set`"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_workspace(workspace: &Workspace) -> Result<(), ConfigError> {
+    if workspace.name.is_empty() {
+        return Err(invalid_value("workspace.name must not be empty"));
+    }
+    if workspace.schema != 1 {
+        return Err(ConfigError::new(
+            "POLYORCH_CONFIG_UNSUPPORTED_SCHEMA",
+            format!("workspace.schema must be 1, got {}", workspace.schema),
+        ));
+    }
+    if !is_version_req(&workspace.polyorch) {
+        return Err(invalid_value(format!(
+            "workspace.polyorch is not a valid version requirement: `{}`",
+            workspace.polyorch
+        )));
+    }
+    if let Some(version) = &workspace.version {
+        if !is_version_literal(version) {
+            return Err(invalid_value(format!(
+                "workspace.version is not a valid version: `{version}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_defaults(config: &Config) -> Result<(), ConfigError> {
+    let d = &config.defaults;
+    if let Some(id) = &d.env {
+        validate_id("defaults.env", id)?;
+        if !config.env.contains_key(id) {
+            return Err(unknown_ref(format!(
+                "defaults.env references unknown env `{id}`"
+            )));
+        }
+    }
+    if let Some(id) = &d.exec {
+        validate_id("defaults.exec", id)?;
+        if !config.exec.contains_key(id) {
+            return Err(unknown_ref(format!(
+                "defaults.exec references unknown exec `{id}`"
+            )));
+        }
+    }
+    if let Some(id) = &d.deps {
+        validate_id("defaults.deps", id)?;
+        if !config.deps.contains_key(id) {
+            return Err(unknown_ref(format!(
+                "defaults.deps references unknown deps `{id}`"
+            )));
+        }
+    }
+    if let Some(id) = &d.platform_set {
+        validate_id("defaults.platform_set", id)?;
+        if !config.platform_sets.contains_key(id) {
+            return Err(unknown_ref(format!(
+                "defaults.platform_set references unknown platform_set `{id}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_bindings(config: &Config) -> Result<(), ConfigError> {
+    for (id, binding) in &config.env {
+        validate_id(&format!("env.{id}.provider"), &binding.provider)?;
+        if let Some(path) = &binding.manifest {
+            validate_path(&format!("env.{id}.manifest"), path)?;
+        }
+        if let Some(path) = &binding.lockfile {
+            validate_path(&format!("env.{id}.lockfile"), path)?;
+        }
+    }
+    for (id, binding) in &config.deps {
+        validate_id(&format!("deps.{id}.provider"), &binding.provider)?;
+    }
+    for (id, binding) in &config.exec {
+        validate_id(&format!("exec.{id}.provider"), &binding.provider)?;
+    }
+    Ok(())
+}
+
+fn validate_platform_sets(config: &Config) -> Result<(), ConfigError> {
+    for (id, set) in &config.platform_sets {
+        if set.platforms.is_empty() {
+            return Err(invalid_value(format!(
+                "platform_sets.{id}.platforms must not be empty"
+            )));
+        }
+        validate_platform_list(&format!("platform_sets.{id}.platforms"), &set.platforms)?;
+    }
+    Ok(())
+}
+
+fn validate_plugins(config: &Config) -> Result<(), ConfigError> {
+    for (id, plugin) in &config.plugins {
+        if !PLUGIN_KINDS.contains(&plugin.kind.as_str()) {
+            return Err(invalid_value(format!(
+                "plugins.{id}.kind must be adapter|environment|dependency|execution: `{}`",
+                plugin.kind
+            )));
+        }
+        if plugin.command.is_empty() {
+            return Err(invalid_value(format!(
+                "plugins.{id}.command must not be empty"
+            )));
+        }
+        if plugin.command.iter().any(String::is_empty) {
+            return Err(invalid_value(format!(
+                "plugins.{id}.command entries must be non-empty"
+            )));
+        }
+        validate_pass_env(&format!("plugins.{id}.pass_env"), &plugin.pass_env)?;
+        validate_secrets(&format!("plugins.{id}.secrets"), &plugin.secrets)?;
+    }
+    Ok(())
+}
+
+fn validate_target(
+    config: &Config,
+    target: &Target,
+    node: &str,
+) -> Result<Vec<String>, ConfigError> {
+    validate_id("targets.adapter", &target.adapter)?;
+    validate_path("targets.manifest", &target.manifest)?;
+
+    for (field, value) in [
+        ("preset", target.preset.as_deref()),
+        ("native_target", target.native_target.as_deref()),
+        ("package", target.package.as_deref()),
+        ("profile", target.profile.as_deref()),
+    ] {
+        if let Some(v) = value {
+            if !is_native_name(v) {
+                return Err(ConfigError::new(
+                    "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
+                    format!("target `{node}` selector `{field}` is not a native name: `{v}`"),
+                ));
+            }
+        }
+    }
+    for feature in &target.features {
+        if !is_native_name(feature) {
+            return Err(ConfigError::new(
+                "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
+                format!("target `{node}` feature is not a native name: `{feature}`"),
+            ));
+        }
+    }
+
+    let has_cmake_selectors = target.preset.is_some() || target.native_target.is_some();
+    let has_cargo_selectors = target.package.is_some()
+        || target.profile.is_some()
+        || !target.features.is_empty()
+        || target.all_features.is_some()
+        || target.no_default_features.is_some();
+    match target.adapter.as_str() {
+        "cmake" if has_cargo_selectors => {
+            return Err(ConfigError::new(
+                "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
+                format!("target `{node}` cmake adapter cannot use cargo selectors"),
+            ));
+        }
+        "cargo" if has_cmake_selectors => {
+            return Err(ConfigError::new(
+                "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
+                format!("target `{node}` cargo adapter cannot use cmake selectors"),
+            ));
+        }
+        "process" if has_cmake_selectors || has_cargo_selectors => {
+            return Err(ConfigError::new(
+                "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
+                format!("target `{node}` process adapter accepts only manifest"),
+            ));
+        }
+        _ => {}
+    }
+
+    for (field, value) in [
+        ("env", target.env.as_deref()),
+        ("exec", target.exec.as_deref()),
+        ("deps", target.deps.as_deref()),
+    ] {
+        if let Some(v) = value {
+            validate_id(&format!("targets.{node}.{field}"), v)?;
+        }
+    }
+
+    if !target.platforms.is_empty() && target.platform_set.is_some() {
+        return Err(invalid_value(format!(
+            "target `{node}` cannot set both `platforms` and `platform_set`"
+        )));
+    }
+    if !target.platforms.is_empty() {
+        validate_platform_list(&format!("target {node} platforms"), &target.platforms)?;
+    }
+    if let Some(set) = &target.platform_set {
+        validate_id(&format!("target {node} platform_set"), set)?;
+        if !config.platform_sets.contains_key(set) {
+            return Err(unknown_ref(format!(
+                "target `{node}` references unknown platform_set `{set}`"
+            )));
+        }
+    }
+    if let Some(host) = &target.requires_host {
+        if !is_platform(host) {
+            return Err(ConfigError::new(
+                "POLYORCH_CONFIG_UNKNOWN_PLATFORM",
+                format!("target `{node}` requires_host is not canonical: `{host}`"),
+            ));
+        }
+    }
+
+    validate_needs(config, &target.needs, &format!("target `{node}`"))
+}
+
+fn validate_task(
+    config: &Config,
+    task: &Task,
+    id: &str,
+    node: &str,
+) -> Result<Vec<String>, ConfigError> {
+    if !task.platforms.is_empty() && task.platform_set.is_some() {
+        return Err(invalid_value(format!(
+            "task `{id}` cannot set both `platforms` and `platform_set`"
+        )));
+    }
+    if !task.platforms.is_empty() {
+        validate_platform_list(&format!("task {id} platforms"), &task.platforms)?;
+    }
+    if let Some(set) = &task.platform_set {
+        validate_id(&format!("task {id} platform_set"), set)?;
+        if !config.platform_sets.contains_key(set) {
+            return Err(unknown_ref(format!(
+                "task `{id}` references unknown platform_set `{set}`"
+            )));
+        }
+    }
+    if let Some(timeout) = &task.timeout {
+        if !is_duration(timeout) {
+            return Err(invalid_value(format!(
+                "task `{id}` timeout is not a valid duration: `{timeout}`"
+            )));
+        }
+    }
+    if let Some(limits) = &task.limits {
+        validate_limits(limits)?;
+    }
+    validate_pass_env(&format!("task.{id}.pass_env"), &task.pass_env)?;
+    validate_secrets(&format!("task.{id}.secrets"), &task.secrets)?;
+    if let Some(binding) = &task.env_binding {
+        validate_id(&format!("task.{id}.env_binding"), binding)?;
+    }
+    if let Some(binding) = &task.exec_binding {
+        validate_id(&format!("task.{id}.exec_binding"), binding)?;
+    }
+    if let Some(binding) = &task.deps_binding {
+        validate_id(&format!("task.{id}.deps_binding"), binding)?;
+    }
+
+    match task.kind {
+        TaskKind::Native => {
+            let target = task
+                .target
+                .as_deref()
+                .ok_or_else(|| invalid_value(format!("native task `{id}` requires target")))?;
+            validate_id(&format!("task.{id}.target"), target)?;
+            if !config.targets.contains_key(target) {
+                return Err(unknown_ref(format!(
+                    "native task `{id}` references unknown target `{target}`"
+                )));
+            }
+            let verb = task
+                .verb
+                .as_deref()
+                .ok_or_else(|| invalid_value(format!("native task `{id}` requires verb")))?;
+            if !is_verb(verb) {
+                return Err(invalid_value(format!(
+                    "native task `{id}` has invalid verb `{verb}`"
+                )));
+            }
+            validate_io_fields(task, id)?;
+        }
+        TaskKind::Copy => {
+            if task.from.is_empty() {
+                return Err(invalid_value(format!("copy task `{id}` requires from")));
+            }
+            for (i, from) in task.from.iter().enumerate() {
+                validate_path(&format!("task.{id}.from[{i}]"), from)?;
+            }
+            let to = task
+                .to
+                .as_deref()
+                .ok_or_else(|| invalid_value(format!("copy task `{id}` requires to")))?;
+            validate_path(&format!("task.{id}.to"), to)?;
+            for (i, pattern) in task.exclude.iter().enumerate() {
+                validate_glob(&format!("task.{id}.exclude[{i}]"), pattern)?;
+            }
+        }
+        TaskKind::Link => {
+            if task.mode.as_deref() != Some("symlink") && task.mode.as_deref() != Some("hardlink") {
+                return Err(invalid_value(format!(
+                    "link task `{id}` mode must be symlink or hardlink"
+                )));
+            }
+            if task.from.len() != 1 {
+                return Err(invalid_value(format!(
+                    "link task `{id}` from must be a single string"
+                )));
+            }
+            validate_path(&format!("task.{id}.from"), &task.from[0])?;
+            let to = task
+                .to
+                .as_deref()
+                .ok_or_else(|| invalid_value(format!("link task `{id}` requires to")))?;
+            validate_path(&format!("task.{id}.to"), to)?;
+        }
+        TaskKind::Exec => {
+            let has_command = !task.command.is_empty();
+            let has_script = task.script.is_some();
+            if !has_command && !has_script {
+                return Err(ConfigError::new(
+                    "POLYORCH_CONFIG_MISSING_KEY",
+                    format!("exec task `{id}` requires command or script"),
+                ));
+            }
+            if has_command && (has_script || task.runtime.is_some() || !task.args.is_empty()) {
+                return Err(invalid_value(format!(
+                    "exec task `{id}` must use command or script+runtime, not both"
+                )));
+            }
+            if has_command && task.command.iter().any(String::is_empty) {
+                return Err(invalid_value(format!(
+                    "exec task `{id}` command entries must be non-empty"
+                )));
+            }
+            if has_script {
+                if task.runtime.as_deref() != Some("js") {
+                    return Err(invalid_value(format!(
+                        "exec task `{id}` script runtime must be js"
+                    )));
+                }
+                validate_path(
+                    &format!("task.{id}.script"),
+                    task.script.as_deref().unwrap(),
+                )?;
+            }
+            validate_io_fields(task, id)?;
+        }
+        TaskKind::Group => {}
+    }
+
+    validate_needs(config, &task.needs, &format!("task `{node}`"))
+}
+
+fn validate_io_fields(task: &Task, id: &str) -> Result<(), ConfigError> {
+    if let Some(cwd) = &task.cwd {
+        validate_path(&format!("task.{id}.cwd"), cwd)?;
+    }
+    for (i, input) in task.inputs.iter().enumerate() {
+        validate_glob(&format!("task.{id}.inputs[{i}]"), input)?;
+    }
+    for (i, output) in task.outputs.iter().enumerate() {
+        validate_path(&format!("task.{id}.outputs[{i}]"), output)?;
+    }
+    Ok(())
+}
+
+fn validate_needs(
+    config: &Config,
+    needs: &[String],
+    owner: &str,
+) -> Result<Vec<String>, ConfigError> {
+    let mut normalized = Vec::new();
+    let mut seen = BTreeSet::new();
+    for raw in needs {
+        let canonical = normalize_need(config, raw, owner)?;
+        if !seen.insert(canonical.clone()) {
+            return Err(ConfigError::new(
+                "POLYORCH_CONFIG_DUPLICATE_EDGE",
+                format!("{owner} declares duplicate normalized need `{canonical}`"),
+            ));
+        }
+        normalized.push(canonical);
+    }
+    Ok(normalized)
+}
+
+fn normalize_need(config: &Config, raw: &str, owner: &str) -> Result<String, ConfigError> {
+    if let Some(rest) = raw.strip_prefix("target:") {
+        let (id, verb) = match rest.split_once('#') {
+            Some((id, verb)) => {
+                if verb.contains('#') || !is_verb(verb) {
+                    return Err(invalid_value(format!(
+                        "{owner} has invalid target need verb: `{raw}`"
+                    )));
+                }
+                (id, Some(verb))
+            }
+            None => (rest, None),
+        };
+        validate_id(&format!("{owner} need target id"), id)?;
+        if !config.targets.contains_key(id) {
+            return Err(unknown_ref(format!(
+                "{owner} references unknown target in `{raw}`"
+            )));
+        }
+        Ok(format!("target:{id}#{}", verb.unwrap_or("build")))
+    } else if let Some(rest) = raw.strip_prefix("task:") {
+        validate_id(&format!("{owner} need task id"), rest)?;
+        if !config.tasks.contains_key(rest) {
+            return Err(unknown_ref(format!(
+                "{owner} references unknown task in `{raw}`"
+            )));
+        }
+        Ok(format!("task:{rest}"))
+    } else if let Some(rest) = raw.strip_prefix("artifact:") {
+        let Some((target, artifact)) = rest.split_once('/') else {
+            return Err(invalid_value(format!(
+                "{owner} has invalid artifact need grammar: `{raw}`"
+            )));
+        };
+        validate_id(&format!("{owner} artifact need target"), target)?;
+        if !config.targets.contains_key(target) {
+            return Err(unknown_ref(format!(
+                "{owner} references unknown artifact target in `{raw}`"
+            )));
+        }
+        if !is_artifact_id(artifact) {
+            return Err(invalid_value(format!(
+                "{owner} has invalid artifact id in `{raw}`"
+            )));
+        }
+        Ok(format!("artifact:{target}/{artifact}"))
+    } else {
+        Err(invalid_value(format!(
+            "{owner} has invalid typed need grammar: `{raw}`"
+        )))
+    }
+}
+
+fn detect_cycles(edges: &BTreeMap<String, Vec<String>>) -> Result<(), ConfigError> {
+    let mut indegree: BTreeMap<String, usize> =
+        edges.keys().map(|node| (node.clone(), 0)).collect();
+    for deps in edges.values() {
+        for dep in deps {
+            let target = need_to_node(dep);
+            *indegree.entry(target).or_insert(0) += 1;
+        }
+    }
+    let mut queue: VecDeque<String> = indegree
+        .iter()
+        .filter(|(_, &deg)| deg == 0)
+        .map(|(node, _)| node.clone())
+        .collect();
+    let mut visited = 0usize;
+    while let Some(node) = queue.pop_front() {
+        visited += 1;
+        if let Some(deps) = edges.get(&node) {
+            for dep in deps {
+                let target = need_to_node(dep);
+                if let Some(deg) = indegree.get_mut(&target) {
+                    *deg = deg.saturating_sub(1);
+                    if *deg == 0 {
+                        queue.push_back(target);
+                    }
+                }
+            }
+        }
+    }
+    if visited != indegree.len() {
+        return Err(ConfigError::new(
+            "POLYORCH_CONFIG_CYCLE",
+            "configuration dependency graph contains a cycle",
+        ));
+    }
+    Ok(())
+}
+
+fn need_to_node(need: &str) -> String {
+    if let Some(rest) = need.strip_prefix("artifact:") {
+        let target = rest.split_once('/').map(|(t, _)| t).unwrap_or(rest);
+        format!("target:{target}")
+    } else if let Some(rest) = need.strip_prefix("target:") {
+        let id = rest.split_once('#').map(|(id, _)| id).unwrap_or(rest);
+        format!("target:{id}")
+    } else {
+        need.to_string()
+    }
+}
+
+fn resolve_required_binding<V>(
+    field: &str,
+    explicit: Option<&str>,
+    default: Option<&str>,
+    bindings: &BTreeMap<String, V>,
+) -> Result<String, ConfigError> {
+    if let Some(id) = explicit {
+        validate_id(field, id)?;
+        if !bindings.contains_key(id) {
+            return Err(unknown_ref(format!(
+                "`{field}` references unknown binding `{id}`"
+            )));
+        }
+        return Ok(id.to_string());
+    }
+    if let Some(id) = default {
+        validate_id(field, id)?;
+        if !bindings.contains_key(id) {
+            return Err(unknown_ref(format!(
+                "`{field}` default references unknown binding `{id}`"
+            )));
+        }
+        return Ok(id.to_string());
+    }
+    if bindings.len() > 1 {
+        Err(ConfigError::new(
+            "POLYORCH_CONFIG_MISSING_KEY",
+            format!(
+                "`{field}` is ambiguous: {} bindings declared and no explicit/default selection",
+                bindings.len()
+            ),
+        ))
+    } else {
+        Err(ConfigError::new(
+            "POLYORCH_CONFIG_MISSING_KEY",
+            format!("`{field}` is required but no binding was selected or declared"),
+        ))
+    }
+}
+
+fn resolve_optional_binding<V>(
+    field: &str,
+    explicit: Option<&str>,
+    default: Option<&str>,
+    bindings: &BTreeMap<String, V>,
+) -> Result<Option<String>, ConfigError> {
+    if explicit.is_none() && default.is_none() {
+        return Ok(None);
+    }
+    let id = explicit.or(default).unwrap();
+    validate_id(field, id)?;
+    if !bindings.contains_key(id) {
+        return Err(unknown_ref(format!(
+            "`{field}` references unknown binding `{id}`"
+        )));
+    }
+    Ok(Some(id.to_string()))
+}
+
+fn resolve_selector_impl(config: &Config, s: &str) -> Result<Selector, ConfigError> {
+    if let Some(rest) = s.strip_prefix("target:") {
+        let (id, verb) = match rest.split_once('#') {
+            Some((id, verb)) => {
+                if verb.contains('#') || !is_verb(verb) {
+                    return Err(invalid_value(format!(
+                        "invalid target selector verb: `{s}`"
+                    )));
+                }
+                (id, verb)
+            }
+            None => (rest, "build"),
+        };
+        validate_id("selector target id", id)?;
+        if !config.targets.contains_key(id) {
+            return Err(unknown_ref(format!("unknown target in selector: `{s}`")));
+        }
+        return Ok(Selector {
+            kind: SelectorKind::Target,
+            id: id.to_string(),
+            target: Some(id.to_string()),
+            artifact: None,
+            verb: Some(verb.to_string()),
+        });
+    }
+    if let Some(rest) = s.strip_prefix("task:") {
+        if rest.contains('#') || rest.contains(':') {
+            return Err(invalid_value(format!("invalid task selector: `{s}`")));
+        }
+        validate_id("selector task id", rest)?;
+        if !config.tasks.contains_key(rest) {
+            return Err(unknown_ref(format!("unknown task in selector: `{s}`")));
+        }
+        return Ok(Selector {
+            kind: SelectorKind::Task,
+            id: rest.to_string(),
+            target: None,
+            artifact: None,
+            verb: None,
+        });
+    }
+    if let Some(rest) = s.strip_prefix("artifact:") {
+        let Some((target, artifact)) = rest.split_once('/') else {
+            return Err(invalid_value(format!("invalid artifact selector: `{s}`")));
+        };
+        validate_id("selector artifact target", target)?;
+        if !is_artifact_id(artifact) {
+            return Err(invalid_value(format!(
+                "invalid artifact id in selector: `{s}`"
+            )));
+        }
+        if !config.targets.contains_key(target) {
+            return Err(unknown_ref(format!(
+                "unknown artifact target in selector: `{s}`"
+            )));
+        }
+        return Ok(Selector {
+            kind: SelectorKind::Artifact,
+            id: artifact.to_string(),
+            target: Some(target.to_string()),
+            artifact: Some(artifact.to_string()),
+            verb: None,
+        });
+    }
+    if s.is_empty() || s.contains(':') || s.contains('#') {
+        return Err(invalid_value(format!("invalid selector: `{s}`")));
+    }
+    validate_id("selector id", s)?;
+    let is_target = config.targets.contains_key(s);
+    let is_task = config.tasks.contains_key(s);
+    match (is_target, is_task) {
+        (true, true) => Err(ConfigError::new(
+            "POLYORCH_CONFIG_AMBIGUOUS_SELECTOR",
+            format!("bare selector `{s}` matches both a target and a task"),
+        )),
+        (true, false) => Ok(Selector {
+            kind: SelectorKind::Target,
+            id: s.to_string(),
+            target: Some(s.to_string()),
+            artifact: None,
+            verb: Some("build".to_string()),
+        }),
+        (false, true) => Ok(Selector {
+            kind: SelectorKind::Task,
+            id: s.to_string(),
+            target: None,
+            artifact: None,
+            verb: None,
+        }),
+        (false, false) => Err(unknown_ref(format!("selector `{s}` matches nothing"))),
+    }
+}
