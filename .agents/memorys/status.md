@@ -32,10 +32,9 @@ T0A-1 cut over branch/old-tree/gates; T0A-2 workspace/toolchain; T0A-3 bootstrap
 QuickJS vendor/build/security lane; T0A-5 DESIGN §12 contracts + draft seven schema/
 registry files + 64 fixtures at G0a; T0B-1 freeze now has 82 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
 benchmark scaffold; T0A-8 carrier checks + user ruling (2026-12-21): no push, local
-AgentsKit commits carried by approved local carry policy; internal use confirmed
-sufficient, while public distribution/archiving/exposure and pack/template copies stay
-blocked pending separate public license confirmation. Next: close G0a after
-fresh-context panel review, then Phase 0b freeze (T0B-1..T0B-4).
+AgentsKit commits carried by approved local carry policy; user adjudication 2026-12-22
+(D71): same author, MIT license, public distribution/archiving allowed (pack/template
+copies remain a separate ruling).
 
 ## Modules (Target vs Current)
 
@@ -59,9 +58,9 @@ fresh-context panel review, then Phase 0b freeze (T0B-1..T0B-4).
 
 ## Open Items
 
-- [ ] **AgentsKit public license (T1B-1 release gate)**: internal use confirmed
-  2026-12-21; public distribution/archiving/exposure and pack/template copies remain
-  blocked until separate public license confirmation (`scripts/ci/check-agentskit-boundary.py --release-gate`).
+- [x] **AgentsKit license (T1B-1 release gate)**: same author, MIT confirmed 2026-12-22
+  (D71); public distribution/archiving allowed; pack/template copies remain a separate
+  ruling; `check-agentskit-boundary.py --release-gate` passes.
 - [x] **Phase 0b (G0b) passed 2026-12-22**: schema/registry freeze, diagnostics/CLI/
   contract tables, four-face protocol skeleton, workspace/benchmark fixtures; evidence
   in §14.4 + docs/governance/g0b-evidence.md.
