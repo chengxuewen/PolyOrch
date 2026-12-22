@@ -1,0 +1,11 @@
+{
+  "name": "@polyglot/ts-core",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "node test/index.test.mjs",
+    "test": "node test/index.test.mjs",
+    "clean": "echo clean"
+  }
+}

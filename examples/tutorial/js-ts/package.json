@@ -1,0 +1,11 @@
+{
+  "name": "polyglot-node-js",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "node src/index.js",
+    "test": "node test/index.test.js",
+    "clean": "echo clean"
+  }
+}

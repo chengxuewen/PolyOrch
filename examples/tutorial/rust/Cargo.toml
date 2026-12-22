@@ -1,0 +1,10 @@
+[package]
+name = "polyglot_rust"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "polyglot_rust"
+path = "src/main.rs"
+
+[workspace]

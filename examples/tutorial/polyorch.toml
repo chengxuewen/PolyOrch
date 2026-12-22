@@ -1,0 +1,50 @@
+[workspace]
+name = "tutorial"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+platform_set = "linux"
+
+[platform_sets.linux]
+platforms = ["linux-x64"]
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.cpp]
+adapter = "cmake"
+manifest = "cpp/CMakePresets.json"
+preset = "release"
+native_target = "polyglot_cpp"
+
+[targets.rust]
+adapter = "cargo"
+manifest = "rust/Cargo.toml"
+package = "polyglot_rust"
+profile = "dev"
+
+[targets.dotnet]
+adapter = "dotnet"
+manifest = "dotnet/TutorialApp.csproj"
+profile = "Release"
+
+[targets.python]
+adapter = "python"
+manifest = "python/pyproject.toml"
+package = "polyglot-python-example"
+
+[targets.node_js]
+adapter = "node"
+manifest = "js-ts/package.json"
+package = "polyglot-node-js"
+
+[targets.node_ts]
+adapter = "node"
+manifest = "js-ts/package.json"
+package = "@polyglot/ts-core"

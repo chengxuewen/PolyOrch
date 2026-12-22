@@ -150,6 +150,79 @@ def scan(root):
                     bad.append("workspace-min JS script contains forbidden token: %s" % forbidden)
             if not re.search(r"polyorch\.fs\.writeFile\(\s*['\"]generated/", js):
                 bad.append("workspace-min JS write must target declared outputs generated/")
+    # D78 public five-stack tutorial workspace: schema + native manifests/locks.
+    tutorial = root / "examples/tutorial"
+    tutorial_toml = tutorial / "polyorch.toml"
+    if not tutorial_toml.is_file():
+        bad.append("examples/tutorial/polyorch.toml missing")
+    else:
+        try:
+            tut_cfg = doc.parse_toml(tutorial_toml.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            bad.append("examples/tutorial/polyorch.toml parse error: %s" % exc)
+        else:
+            for e in vs.validate(tut_cfg, schema):
+                bad.append("examples/tutorial/polyorch.toml: " + e)
+            for rel in (
+                "cpp/CMakeLists.txt", "cpp/CMakePresets.json",
+                "rust/Cargo.toml", "rust/Cargo.lock",
+                "dotnet/TutorialApp.csproj", "dotnet/packages.lock.json",
+                "python/pyproject.toml", "python/uv.lock",
+                "js-ts/package.json", "js-ts/pnpm-workspace.yaml",
+                "js-ts/pnpm-lock.yaml", "js-ts/packages/ts-core/package.json",
+            ):
+                if not (tutorial / rel).is_file():
+                    bad.append("examples/tutorial missing %s" % rel)
+            targets = tut_cfg.get("targets", {})
+            if targets.get("rust", {}).get("package") != "polyglot_rust":
+                bad.append("examples/tutorial rust target package mismatch")
+            if targets.get("dotnet", {}).get("manifest") != "dotnet/TutorialApp.csproj":
+                bad.append("examples/tutorial dotnet manifest mismatch")
+            if targets.get("python", {}).get("package") != "polyglot-python-example":
+                bad.append("examples/tutorial python target package mismatch")
+            if targets.get("node_js", {}).get("package") != "polyglot-node-js":
+                bad.append("examples/tutorial node_js target package mismatch")
+            if targets.get("node_ts", {}).get("package") != "@polyglot/ts-core":
+                bad.append("examples/tutorial node_ts target package mismatch")
+            try:
+                cargo_toml = doc.parse_toml((tutorial / "rust/Cargo.toml").read_text(encoding="utf-8"))
+                if cargo_toml.get("package", {}).get("name") != targets.get("rust", {}).get("package"):
+                    bad.append("examples/tutorial Cargo package name does not match selector")
+                lock_text = (tutorial / "rust/Cargo.lock").read_text(encoding="utf-8", errors="ignore")
+                if 'name = "polyglot_rust"' not in lock_text:
+                    bad.append("examples/tutorial Cargo.lock missing polyglot_rust")
+            except (OSError, ValueError) as exc:
+                bad.append("examples/tutorial Cargo manifest/lock error: %s" % exc)
+            try:
+                dotnet = json.loads((tutorial / "dotnet/packages.lock.json").read_text(encoding="utf-8"))
+                if "version" not in dotnet or not isinstance(dotnet.get("dependencies"), dict):
+                    bad.append("examples/tutorial dotnet packages.lock.json invalid structure")
+            except (OSError, ValueError) as exc:
+                bad.append("examples/tutorial dotnet lock invalid: %s" % exc)
+            try:
+                pyproject = doc.parse_toml((tutorial / "python/pyproject.toml").read_text(encoding="utf-8"))
+                py_name = pyproject.get("project", {}).get("name")
+                if py_name != targets.get("python", {}).get("package"):
+                    bad.append("examples/tutorial pyproject package name mismatch")
+                uv_lock = (tutorial / "python/uv.lock").read_text(encoding="utf-8", errors="ignore")
+                if 'name = "%s"' % py_name not in uv_lock:
+                    bad.append("examples/tutorial uv.lock missing %s package" % py_name)
+            except (OSError, ValueError) as exc:
+                bad.append("examples/tutorial python manifest/lock error: %s" % exc)
+            try:
+                node_root = json.loads((tutorial / "js-ts/package.json").read_text(encoding="utf-8"))
+                if node_root.get("name") != targets.get("node_js", {}).get("package"):
+                    bad.append("examples/tutorial node root package mismatch")
+                ts_core = json.loads((tutorial / "js-ts/packages/ts-core/package.json").read_text(encoding="utf-8"))
+                if ts_core.get("name") != targets.get("node_ts", {}).get("package"):
+                    bad.append("examples/tutorial node ts-core package mismatch")
+                pnpm_lock = (tutorial / "js-ts/pnpm-lock.yaml").read_text(encoding="utf-8", errors="ignore")
+                if "lockfileVersion" not in pnpm_lock or "importers:" not in pnpm_lock:
+                    bad.append("examples/tutorial pnpm-lock.yaml missing lockfileVersion/importers")
+                if "  .:" not in pnpm_lock or "  packages/ts-core:" not in pnpm_lock:
+                    bad.append("examples/tutorial pnpm-lock.yaml missing workspace importers")
+            except (OSError, ValueError) as exc:
+                bad.append("examples/tutorial node manifest/lock error: %s" % exc)
     # negative config corpus: expected reverse + exact schema errors
     neg_root = root / "tests/negative/config"
     try:
@@ -298,7 +371,8 @@ def self_test():
         for rel in ("schemas", "tests/fixtures/workspace-min", "tests/negative/config",
                     "tests/fixtures/bench", "tools/bench", "tests/fixtures/metrics",
                     "tools/metrics", "scripts/ci/validate-schemas.py",
-                    "scripts/ci/check-doc-examples.py", "polyorch.toml", "Cargo.toml"):
+                    "scripts/ci/check-doc-examples.py", "polyorch.toml", "Cargo.toml",
+                    "examples/tutorial"):
             src = ROOT / rel
             dst = t / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -409,6 +483,18 @@ def self_test():
             p.write_text(orig.replace('manifest = "Cargo.toml"', 'manifest = "missing.toml"', 1))
             return lambda: p.write_text(orig)
         mutations.append(("root dogfood manifest missing", mut_root_manifest))
+        def mut_tutorial_manifest():
+            p = t / "examples/tutorial/polyorch.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('manifest = "dotnet/TutorialApp.csproj"', 'manifest = "dotnet/Missing.csproj"', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("tutorial target manifest mismatch", mut_tutorial_manifest))
+        def mut_tutorial_python_lock():
+            p = t / "examples/tutorial/python/uv.lock"
+            orig = p.read_text()
+            p.write_text(orig.replace('name = "polyglot-python-example"', 'name = "other"'))
+            return lambda: p.write_text(orig)
+        mutations.append(("tutorial python lock package missing", mut_tutorial_python_lock))
         for name, fn in mutations:
             restore = fn()
             try:
@@ -417,7 +503,7 @@ def self_test():
                     return 1
             finally:
                 restore()
-        print("validate-workspace-fixtures self-test ok: planted preset/JS/bench/metrics/root/expectation red")
+        print("validate-workspace-fixtures self-test ok: planted preset/JS/bench/metrics/root/tutorial/expectation red")
         return 0
 
 
