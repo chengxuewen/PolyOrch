@@ -3,7 +3,7 @@
 use crate::diag::{Diagnostic, PolyError, Result};
 use crate::digest::digest_bytes;
 use crate::platform::is_canonical_platform;
-use polyorch_config::{Config, ConfigError, SelectorKind};
+use polyorch_config::{Config, ConfigError, SelectorKind, TaskKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -299,6 +299,15 @@ fn describe_node(config: &Config, node_id: &str) -> Result<PlanNode> {
             .tasks
             .get(task_id)
             .ok_or_else(|| unknown_ref(format!("unknown task {task_id:?} in plan")))?;
+        let mut needs = task.needs.clone();
+        if task.kind == TaskKind::Native {
+            if let (Some(target), Some(verb)) = (&task.target, &task.verb) {
+                let dep = format!("target:{target}#{verb}");
+                if !needs.contains(&dep) {
+                    needs.push(dep);
+                }
+            }
+        }
         return Ok(PlanNode {
             id: node_id.to_string(),
             kind: task.kind.as_str().to_string(),
@@ -306,7 +315,7 @@ fn describe_node(config: &Config, node_id: &str) -> Result<PlanNode> {
             target: task.target.clone(),
             task: Some(task_id.to_string()),
             verb: task.verb.clone(),
-            needs: task.needs.clone(),
+            needs,
             dependencies: Vec::new(),
             artifacts_needed: Vec::new(),
             skipped: false,
@@ -531,8 +540,13 @@ fn build_all_nodes(config: &Config) -> Result<BTreeMap<String, PlanNode>> {
             }
         }
     }
-    for id in config.tasks.keys() {
+    for (id, task) in &config.tasks {
         ids.insert(format!("task:{id}"));
+        if task.kind == TaskKind::Native {
+            if let (Some(target), Some(verb)) = (&task.target, &task.verb) {
+                ids.insert(format!("target:{target}#{verb}"));
+            }
+        }
     }
     let mut nodes = BTreeMap::new();
     for id in ids {
@@ -717,6 +731,25 @@ needs = ["task:gen"]
             .unwrap()
             .dependencies
             .contains(&"task:gen".to_string()));
+    }
+
+    #[test]
+    fn native_task_links_target_verb_deterministically() {
+        let source = format!(
+            "{MINI}\n[tasks.native_host]\nkind = \"native\"\ntarget = \"host\"\nverb = \"test\"\n"
+        );
+        let config = Config::parse(&source).unwrap();
+        let plan = build_plan(&config, "linux-x64", "task:native_host").unwrap();
+        let task = plan.node("task:native_host").unwrap();
+        assert_eq!(task.kind, "native");
+        assert_eq!(task.target.as_deref(), Some("host"));
+        assert_eq!(task.verb.as_deref(), Some("test"));
+        assert!(task.dependencies.contains(&"target:host#test".to_string()));
+        assert!(plan.node("target:host#test").is_some());
+        let plan2 = build_plan(&config, "linux-x64", "task:native_host").unwrap();
+        assert_eq!(plan, plan2);
+        let deps = dependents(&config, "target:host#test").unwrap();
+        assert!(deps.contains(&"task:native_host".to_string()));
     }
 
     #[test]

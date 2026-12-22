@@ -482,3 +482,229 @@ fn runner_json_roundtrip_exit_codes() {
     assert_eq!(run_runner(bad_path.to_str().unwrap()), 1);
     assert_eq!(run_runner("/nonexistent/polyorch-spec.json"), 2);
 }
+
+#[test]
+fn host_fs_symlink_escape_and_toctou_swap_are_rejected() {
+    let ws = TempWs::new("fs-symlink");
+    ws.write("input.txt", "hello");
+    let outside = TempWs::new("fs-symlink-outside");
+    outside.write("secret.txt", "top secret");
+    symlink(outside.path.join("secret.txt"), ws.path.join("escape.txt")).expect("file symlink");
+    symlink(&outside.path, ws.path.join("escape-dir")).expect("dir symlink");
+    fs::create_dir_all(ws.path.join("out")).unwrap();
+    symlink(
+        outside.path.join("secret.txt"),
+        ws.path.join("out/replace-link"),
+    )
+    .expect("replace symlink");
+    symlink(&outside.path, ws.path.join("out/swap-dir")).expect("swap symlink");
+
+    let mut read_escape = ws.spec("main.mjs", Some("polyorch.fs.readFile('escape.txt');\n"));
+    read_escape.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&read_escape).expect_err("outside file symlink read must fail");
+    assert_eq!(err.code, CODE_FS_ESCAPE);
+
+    let mut parent_escape = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.writeFile('escape-dir/out.txt', 'x');\n"),
+    );
+    parent_escape.declared_outputs = vec!["escape-dir".to_string()];
+    let err = run_script(&parent_escape).expect_err("outside dir symlink write must fail");
+    assert!(
+        matches!(
+            err.code.as_str(),
+            CODE_FS_ESCAPE | "POLYORCH_INTERNAL_IO_ERROR"
+        ),
+        "unexpected code {}: {}",
+        err.code,
+        err.message
+    );
+    assert!(!outside.path.join("out.txt").exists());
+
+    let mut swap_escape = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.writeFile('out/swap-dir/x.txt', 'x');\n"),
+    );
+    swap_escape.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&swap_escape).expect_err("swapped parent symlink write must fail");
+    assert!(
+        matches!(
+            err.code.as_str(),
+            CODE_FS_ESCAPE | "POLYORCH_INTERNAL_IO_ERROR"
+        ),
+        "unexpected code {}: {}",
+        err.code,
+        err.message
+    );
+    assert!(!outside.path.join("x.txt").exists());
+
+    let mut replace_link = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.writeFile('out/replace-link', 'safe');\n"),
+    );
+    replace_link.declared_outputs = vec!["out".to_string()];
+    run_script(&replace_link).expect("write replaces symlink itself, never follows it");
+    assert_eq!(
+        fs::read_to_string(outside.path.join("secret.txt")).unwrap(),
+        "top secret"
+    );
+    let meta = fs::symlink_metadata(ws.path.join("out/replace-link")).unwrap();
+    assert!(meta.is_file());
+    assert_eq!(
+        fs::read_to_string(ws.path.join("out/replace-link")).unwrap(),
+        "safe"
+    );
+}
+
+#[test]
+fn host_fs_atomic_replace_and_non_empty_dir_parity() {
+    let ws = TempWs::new("fs-replace");
+    ws.write("input.txt", "hello");
+    ws.write("src/a.txt", "a");
+    ws.write("out/existing.txt", "old");
+    ws.write("out/nonempty/keep.txt", "keep");
+    fs::create_dir_all(ws.path.join("out/empty")).unwrap();
+
+    let mut copy_no_replace = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.copy('input.txt', 'out/existing.txt');\n"),
+    );
+    copy_no_replace.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&copy_no_replace).expect_err("copy without replace must fail");
+    assert_eq!(err.code, "POLYORCH_TASK_COPY_FAILED");
+    assert_eq!(
+        fs::read_to_string(ws.path.join("out/existing.txt")).unwrap(),
+        "old"
+    );
+
+    let mut copy_replace = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.copy('input.txt', 'out/existing.txt', { replace: true });\n"),
+    );
+    copy_replace.declared_outputs = vec!["out".to_string()];
+    run_script(&copy_replace).expect("copy with replace succeeds");
+    assert_eq!(
+        fs::read_to_string(ws.path.join("out/existing.txt")).unwrap(),
+        "hello"
+    );
+
+    let mut link_no_replace = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.link('input.txt', 'out/existing.txt');\n"),
+    );
+    link_no_replace.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&link_no_replace).expect_err("link without replace must fail");
+    assert_eq!(err.code, "POLYORCH_TASK_LINK_FAILED");
+
+    let mut link_replace = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.link('input.txt', 'out/existing.txt', { mode: 'symlink', replace: true });\n"),
+    );
+    link_replace.declared_outputs = vec!["out".to_string()];
+    run_script(&link_replace).expect("link replace succeeds");
+    assert!(fs::symlink_metadata(ws.path.join("out/existing.txt"))
+        .unwrap()
+        .file_type()
+        .is_symlink());
+
+    let mut write_non_empty = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.writeFile('out/nonempty', 'x');\n"),
+    );
+    write_non_empty.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&write_non_empty).expect_err("write over non-empty dir must fail");
+    assert_eq!(err.code, "POLYORCH_TASK_FS_NON_EMPTY_DIR");
+    assert_eq!(
+        fs::read_to_string(ws.path.join("out/nonempty/keep.txt")).unwrap(),
+        "keep"
+    );
+
+    let mut write_empty_dir = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.writeFile('out/empty', 'x');\n"),
+    );
+    write_empty_dir.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&write_empty_dir).expect_err("write over empty dir must fail");
+    assert_eq!(err.code, "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED");
+
+    let mut copy_non_empty = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.copy('src', 'out/nonempty', { replace: true });\n"),
+    );
+    copy_non_empty.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&copy_non_empty).expect_err("replace non-empty dir must fail");
+    assert_eq!(err.code, "POLYORCH_TASK_FS_NON_EMPTY_DIR");
+    assert_eq!(
+        fs::read_to_string(ws.path.join("out/nonempty/keep.txt")).unwrap(),
+        "keep"
+    );
+
+    let mut copy_empty = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.copy('src', 'out/empty', { replace: true });\n"),
+    );
+    copy_empty.declared_outputs = vec!["out".to_string()];
+    run_script(&copy_empty).expect("replace empty dir succeeds");
+    assert_eq!(
+        fs::read_to_string(ws.path.join("out/empty/a.txt")).unwrap(),
+        "a"
+    );
+
+    ws.write("out/target.txt", "old");
+    let mut rename_no_replace = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.rename('out/empty/a.txt', 'out/target.txt', false);\n"),
+    );
+    rename_no_replace.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&rename_no_replace).expect_err("rename without replace must fail");
+    assert_eq!(err.code, "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED");
+}
+
+#[test]
+fn host_fs_operation_parity_diagnostics() {
+    let ws = TempWs::new("fs-parity");
+    ws.write("a.txt", "a");
+    fs::hard_link(ws.path.join("a.txt"), ws.path.join("alias.txt")).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(ws.path.join("sock")).unwrap();
+
+    let mut multi = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.copy('alias.txt', 'out/a.txt');\n"),
+    );
+    multi.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&multi).expect_err("multi-link copy source must fail");
+    assert_eq!(err.code, CODE_FS_MULTI_LINK);
+
+    let mut special = ws.spec("main.mjs", Some("polyorch.fs.copy('sock', 'out/sock');\n"));
+    special.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&special).expect_err("special copy source must fail");
+    assert_eq!(err.code, CODE_FS_SPECIAL_FILE);
+
+    let mut hardlink_dir = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.link('out', 'out/hard', { mode: 'hardlink' });\n"),
+    );
+    hardlink_dir.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&hardlink_dir).expect_err("hardlink directory must fail");
+    assert_eq!(err.code, "POLYORCH_TASK_LINK_FAILED");
+
+    let mut escape = ws.spec(
+        "main.mjs",
+        Some("polyorch.fs.copy('../outside.txt', 'out/copy.txt');\n"),
+    );
+    escape.declared_outputs = vec!["out".to_string()];
+    let err = run_script(&escape).expect_err("copy escape must fail");
+    assert_eq!(err.code, CODE_FS_ESCAPE);
+
+    drop(listener);
+}
+
+#[test]
+fn runner_ignores_ambient_env_spec() {
+    std::env::set_var(
+        "POLYORCH_SCRIPT_RUNNER_SPEC",
+        "/nonexistent/polyorch-runner-spec.json",
+    );
+    assert_eq!(run_runner_from_env(), None);
+    std::env::remove_var("POLYORCH_SCRIPT_RUNNER_SPEC");
+}

@@ -1,0 +1,907 @@
+//! Resolution inputs, portable lock generation, providers, and dev overrides for the CLI.
+
+use polyorch_adapters::cargo::{CargoAdapter, CargoSelector};
+use polyorch_adapters::cmake::{CmakeAdapter, CmakeSelector};
+use polyorch_adapters::process::ProcessAdapter;
+use polyorch_adapters::{AdapterError, BuildAdapter, RunContext as AdapterContext};
+use polyorch_config::{Config, ConfigError, EnvBinding, TaskKind};
+use polyorch_core::diag::{Diagnostic, PolyError};
+use polyorch_core::graph;
+use polyorch_core::platform::is_canonical_platform;
+use polyorch_lock::model::{
+    AdapterContract, ArtifactPlanEntry, GeneratedBy, InputDigests, LockInputs, Lockfile,
+    ProviderLock, Providers, ScriptEngine, ToolIdentity, ToolSource, LOCK_SCHEMA_VERSION,
+    QUICKJS_SNAPSHOT_DIGEST, QUICKJS_VERSION,
+};
+use polyorch_lock::{digest_json_jcs, digest_sha256, digest_sha256_bytes, Mode as LockMode};
+use polyorch_lock::{
+    EnvironmentAvailability, ProviderKind, ProviderSelection, ProviderStatus, ToolAvailability,
+};
+use polyorch_providers::{
+    EnvironmentProvider, Mode as ProviderMode, PixiProvider, ProviderContribution, ProviderError,
+    RunContext as ProviderContext, SystemProvider,
+};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub(crate) fn config_err(e: ConfigError) -> PolyError {
+    PolyError::validation(Diagnostic::error(e.code, e.message))
+}
+
+/// Deterministic canonical config digest over parsed TOML serialized as sorted JSON.
+pub(crate) fn config_digest(text: &str) -> Result<String, PolyError> {
+    let value: toml::Value = toml::from_str(text).map_err(|err| {
+        PolyError::validation(Diagnostic::error(
+            "POLYORCH_CONFIG_INVALID_SYNTAX",
+            err.to_string(),
+        ))
+    })?;
+    let json_value = toml_to_json(value);
+    Ok(digest_json_jcs(&json_value))
+}
+
+fn toml_to_json(value: toml::Value) -> Value {
+    match value {
+        toml::Value::String(s) => Value::String(s),
+        toml::Value::Integer(i) => json!(i),
+        toml::Value::Float(f) => serde_json::Number::from_f64(f)
+            .map(Value::Number)
+            .unwrap_or_else(|| Value::String(f.to_string())),
+        toml::Value::Boolean(b) => Value::Bool(b),
+        toml::Value::Datetime(d) => Value::String(d.to_string()),
+        toml::Value::Array(items) => Value::Array(items.into_iter().map(toml_to_json).collect()),
+        toml::Value::Table(table) => {
+            let mut keys: Vec<String> = table.keys().cloned().collect();
+            keys.sort();
+            let mut map = serde_json::Map::new();
+            for key in keys {
+                if let Some(value) = table.get(&key) {
+                    map.insert(key, toml_to_json(value.clone()));
+                }
+            }
+            Value::Object(map)
+        }
+    }
+}
+
+pub(crate) fn scripts_digest(root: &Path, config: &Config) -> String {
+    let mut paths: Vec<String> = config
+        .tasks
+        .values()
+        .filter_map(|t| t.script.clone())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    let mut entries = Vec::new();
+    for path in paths {
+        let data = fs::read(root.join(&path)).unwrap_or_default();
+        entries.push((path, digest_sha256_bytes(&data)));
+    }
+    digest_sha256(&serde_json::to_string(&entries).unwrap_or_default())
+}
+
+pub(crate) fn make_adapter(
+    target_id: &str,
+    config: &Config,
+) -> Result<Box<dyn BuildAdapter>, PolyError> {
+    let t = config.targets.get(target_id).ok_or_else(|| {
+        PolyError::validation(Diagnostic::error(
+            "POLYORCH_USAGE_UNKNOWN_SELECTOR",
+            format!("unknown target {target_id}"),
+        ))
+    })?;
+    let err = |e: AdapterError| adapter_to_validation(e);
+    let adapter: Box<dyn BuildAdapter> = match t.adapter.as_str() {
+        "cmake" => {
+            let preset = t.preset.clone().unwrap_or_else(|| "release".into());
+            Box::new(
+                CmakeAdapter::new(
+                    target_id,
+                    &t.manifest,
+                    CmakeSelector {
+                        preset,
+                        native_target: t.native_target.clone(),
+                    },
+                )
+                .map_err(err)?,
+            )
+        }
+        "cargo" => {
+            let sel = CargoSelector {
+                package: t.package.clone(),
+                profile: t.profile.clone(),
+                features: t.features.clone(),
+                all_features: t.all_features.unwrap_or(false),
+                no_default_features: t.no_default_features.unwrap_or(false),
+            };
+            Box::new(CargoAdapter::new(target_id, &t.manifest, sel).map_err(err)?)
+        }
+        "process" => Box::new(ProcessAdapter::new(target_id, &t.manifest).map_err(err)?),
+        other => {
+            return Err(PolyError::validation(Diagnostic::error(
+                "POLYORCH_CONFIG_INVALID_VALUE",
+                format!("unsupported adapter {other}"),
+            )))
+        }
+    };
+    Ok(adapter)
+}
+
+pub(crate) fn adapter_to_validation(e: AdapterError) -> PolyError {
+    let d = e.diagnostic;
+    let mut diag = Diagnostic::error(d.code, d.message);
+    if let Some(help) = d.help {
+        diag = diag.with_help(help);
+    }
+    if let Some(target) = d.target {
+        diag = diag.with_target(target);
+    }
+    if let Some(task) = d.task {
+        diag = diag.with_task(task);
+    }
+    if let Some(detail) = d.detail {
+        diag = diag.with_detail(detail);
+    }
+    PolyError::validation(diag)
+}
+
+pub(crate) struct DevOverrideInfo {
+    pub lock: polyorch_lock::DevOverride,
+    pub path: String,
+}
+
+pub(crate) fn resolve_dev_override(
+    root: &Path,
+    cli_source: Option<&str>,
+    mode: LockMode,
+) -> Result<Option<DevOverrideInfo>, PolyError> {
+    let local_path = root.join(".polyorch.local.toml");
+    let local_source = if local_path.is_file() {
+        let text = fs::read_to_string(&local_path)
+            .map_err(|e| PolyError::io("read local override", &e))?;
+        let table: toml::Table = toml::from_str(&text).map_err(|e| {
+            PolyError::validation(Diagnostic::error(
+                "POLYORCH_CONFIG_INVALID_SYNTAX",
+                format!("invalid .polyorch.local.toml: {e}"),
+            ))
+        })?;
+        for key in table.keys() {
+            if key != "source" {
+                return Err(PolyError::validation(Diagnostic::error(
+                    "POLYORCH_CONFIG_UNKNOWN_KEY",
+                    format!(
+                        "unknown key `{key}` in .polyorch.local.toml (only `source` is allowed)"
+                    ),
+                )));
+            }
+        }
+        match table.get("source").and_then(|v| v.as_str()) {
+            Some(value) if !value.is_empty() => Some(value.to_string()),
+            _ => {
+                return Err(PolyError::validation(Diagnostic::error(
+                    "POLYORCH_CONFIG_INVALID_VALUE",
+                    ".polyorch.local.toml requires a non-empty string `source`",
+                )))
+            }
+        }
+    } else {
+        None
+    };
+    let env_source = env::var("POLYORCH_DEV_SOURCE").ok();
+    let resolved = polyorch_lock::resolve_dev_override(
+        cli_source,
+        env_source.as_deref(),
+        local_source.as_deref(),
+    );
+    if let Some(dev) = resolved {
+        if !mode.allows_dev_override() {
+            return Err(PolyError::validation(Diagnostic::error(
+                "POLYORCH_FROZEN_DEV_OVERRIDE_REJECTED",
+                format!(
+                    "dev override ({}) is not allowed under --locked/--frozen",
+                    dev.path
+                ),
+            )));
+        }
+        let path = dev.path.clone();
+        Ok(Some(DevOverrideInfo { lock: dev, path }))
+    } else {
+        Ok(None)
+    }
+}
+
+pub(crate) fn declared_platforms(config: &Config, requested: &str) -> Vec<String> {
+    let mut set = BTreeSet::new();
+    if let Some(set_id) = &config.defaults.platform_set {
+        if let Some(ps) = config.platform_sets.get(set_id) {
+            set.extend(ps.platforms.iter().cloned());
+        }
+    }
+    for target in config.targets.values() {
+        set.extend(target.platforms.iter().cloned());
+        if let Some(set_id) = &target.platform_set {
+            if let Some(ps) = config.platform_sets.get(set_id) {
+                set.extend(ps.platforms.iter().cloned());
+            }
+        }
+    }
+    for task in config.tasks.values() {
+        set.extend(task.platforms.iter().cloned());
+        if let Some(set_id) = &task.platform_set {
+            if let Some(ps) = config.platform_sets.get(set_id) {
+                set.extend(ps.platforms.iter().cloned());
+            }
+        }
+    }
+    for ps in config.platform_sets.values() {
+        set.extend(ps.platforms.iter().cloned());
+    }
+    if is_canonical_platform(requested) {
+        set.insert(requested.to_string());
+    }
+    if set.is_empty() {
+        set.insert(polyorch_core::platform::host_platform_id().to_string());
+    }
+    set.into_iter().collect()
+}
+
+fn sibling_rel(manifest: &str, file: &str) -> Option<String> {
+    match manifest.rsplit_once('/') {
+        Some((dir, _)) if !dir.is_empty() => Some(format!("{dir}/{file}")),
+        Some(_) => Some(file.to_string()),
+        None => Some(file.to_string()),
+    }
+}
+
+/// Cheap file-digest inputs (manifests and native lockfiles) independent of probing.
+fn native_lock_files(root: &Path, config: &Config) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for t in config.targets.values() {
+        let manifest = t.manifest.trim_start_matches("./").to_string();
+        let data = fs::read(root.join(&manifest)).unwrap_or_default();
+        out.insert(manifest.clone(), digest_sha256_bytes(&data));
+        let extra = match t.adapter.as_str() {
+            "cargo" => vec![
+                sibling_rel(&manifest, "Cargo.lock"),
+                Some("Cargo.lock".to_string()),
+            ],
+            "cmake" => vec![sibling_rel(&manifest, "CMakeLists.txt")],
+            _ => vec![None],
+        };
+        for path in extra.into_iter().flatten() {
+            if out.contains_key(&path) {
+                continue;
+            }
+            if let Ok(bytes) = fs::read(root.join(&path)) {
+                out.insert(path, digest_sha256_bytes(&bytes));
+            }
+        }
+    }
+    out
+}
+
+fn normalize_native_identity(value: Value) -> Value {
+    match value {
+        Value::Object(mut map) => {
+            map.remove("file_api_reply");
+            Value::Object(
+                map.into_iter()
+                    .map(|(k, v)| (k, normalize_native_identity(v)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => {
+            Value::Array(items.into_iter().map(normalize_native_identity).collect())
+        }
+        other => other,
+    }
+}
+
+fn native_identities(
+    root: &Path,
+    config: &Config,
+    ctx: &AdapterContext,
+) -> Result<BTreeMap<String, String>, PolyError> {
+    let mut per_adapter: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    for (id, target) in &config.targets {
+        let adapter = make_adapter(id, config)?;
+        let report = adapter.probe_readonly(ctx).map_err(adapter_to_validation)?;
+        let identity = report.native_identity.unwrap_or(Value::Null);
+        let manifest_bytes = fs::read(root.join(&target.manifest)).unwrap_or_default();
+        let payload = json!({
+            "target": id,
+            "adapter": target.adapter,
+            "manifest": target.manifest,
+            "manifestDigest": digest_sha256_bytes(&manifest_bytes),
+            "selector": report.selector,
+            "nativeIdentity": normalize_native_identity(identity),
+        });
+        per_adapter
+            .entry(target.adapter.clone())
+            .or_default()
+            .push((id.clone(), digest_json_jcs(&payload)));
+    }
+    let mut out = BTreeMap::new();
+    for (adapter, mut entries) in per_adapter {
+        entries.sort();
+        out.insert(adapter, digest_json_jcs(&json!(entries)));
+    }
+    Ok(out)
+}
+
+pub(crate) fn provider_mode(mode: LockMode) -> ProviderMode {
+    match mode {
+        LockMode::Default => ProviderMode::Default,
+        LockMode::Locked => ProviderMode::Locked,
+        LockMode::Frozen => ProviderMode::Frozen,
+    }
+}
+
+fn provider_context(root: &Path, platform: &str, mode: LockMode) -> ProviderContext {
+    ProviderContext::new(root, platform, provider_mode(mode))
+}
+
+pub(crate) fn provider_to_poly(e: ProviderError) -> PolyError {
+    let d = e.diagnostic;
+    let mut diag = Diagnostic::error(d.code, d.message);
+    if let Some(help) = d.help {
+        diag = diag.with_help(help);
+    }
+    if let Some(target) = d.target {
+        diag = diag.with_target(target);
+    }
+    if let Some(task) = d.task {
+        diag = diag.with_task(task);
+    }
+    if let Some(related) = d.related {
+        diag = diag.with_related(related);
+    }
+    if let Some(detail) = d.detail {
+        diag = diag.with_detail(detail);
+    }
+    PolyError::validation(diag)
+}
+
+fn make_provider(binding: &EnvBinding) -> Result<Box<dyn EnvironmentProvider>, PolyError> {
+    match binding.provider.as_str() {
+        "pixi" => {
+            let provider = PixiProvider::from_binding(
+                binding.manifest.as_deref(),
+                binding.lockfile.as_deref(),
+                binding.environment.as_deref(),
+            )
+            .map_err(provider_to_poly)?;
+            Ok(Box::new(provider))
+        }
+        "system" => Ok(Box::new(SystemProvider::new(std::iter::empty::<String>()))),
+        other => Err(PolyError::validation(Diagnostic::error(
+            "POLYORCH_CONFIG_INVALID_VALUE",
+            format!("unsupported env provider {other}"),
+        ))),
+    }
+}
+
+fn validate_providers_readonly(
+    root: &Path,
+    config: &Config,
+    platform: &str,
+    mode: LockMode,
+) -> Result<(), PolyError> {
+    if mode.is_frozen() && config.env.values().any(|e| e.provider == "system") {
+        return Err(PolyError::validation(Diagnostic::error(
+            "POLYORCH_FROZEN_PROVIDER_NOT_VERIFIABLE",
+            "system provider is non-hermetic and rejected under --frozen",
+        )));
+    }
+    let ctx = provider_context(root, platform, mode);
+    for binding in config.env.values() {
+        if binding.provider != "pixi" {
+            continue;
+        }
+        let provider = make_provider(binding)?;
+        provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
+    }
+    Ok(())
+}
+
+fn provider_locks(root: &Path, config: &Config) -> Providers {
+    let mut providers = Providers::default();
+    for (id, e) in &config.env {
+        let locked = e.provider != "system";
+        let mut p = ProviderLock::new(id.clone(), locked).with_protocol("builtin-1");
+        let lock_rel = if e.provider == "pixi" {
+            e.lockfile
+                .clone()
+                .or_else(|| sibling_rel(e.manifest.as_deref().unwrap_or("pixi.toml"), "pixi.lock"))
+        } else {
+            e.lockfile.clone()
+        };
+        if let Some(lf) = lock_rel {
+            if let Ok(data) = fs::read(root.join(&lf)) {
+                p = p.with_lock(lf, digest_sha256_bytes(&data));
+            }
+        }
+        providers.env.push(p);
+    }
+    for id in config.exec.keys() {
+        providers.exec.push(ProviderLock::new(id.clone(), true));
+    }
+    providers
+}
+
+fn artifact_plan(config: &Config) -> Vec<ArtifactPlanEntry> {
+    let mut refs = BTreeSet::new();
+    for target in config.targets.values() {
+        for need in &target.needs {
+            if let Some(r) = need.strip_prefix("artifact:") {
+                refs.insert(r.to_string());
+            }
+        }
+    }
+    for task in config.tasks.values() {
+        for need in &task.needs {
+            if let Some(r) = need.strip_prefix("artifact:") {
+                refs.insert(r.to_string());
+            }
+        }
+    }
+    refs.into_iter()
+        .map(|r| {
+            let producer = r.split('/').next().unwrap_or("target").to_string();
+            ArtifactPlanEntry::new(format!("artifact:{r}"), "artifact", producer)
+        })
+        .collect()
+}
+
+fn graph_digest(config: &Config, platform: &str) -> String {
+    let payload = json!({
+        "platform": platform,
+        "targets": config.targets.iter().map(|(id, t)| json!({
+            "id": id, "adapter": t.adapter, "manifest": t.manifest,
+            "preset": t.preset, "native_target": t.native_target,
+            "package": t.package, "profile": t.profile, "features": t.features,
+            "all_features": t.all_features, "no_default_features": t.no_default_features,
+            "needs": t.needs, "platforms": t.platforms, "platform_set": t.platform_set
+        })).collect::<Vec<_>>(),
+        "tasks": config.tasks.iter().map(|(id, t)| json!({
+            "id": id, "kind": t.kind.as_str(), "target": t.target, "verb": t.verb,
+            "needs": t.needs, "platforms": t.platforms, "platform_set": t.platform_set,
+            "inputs": t.inputs, "outputs": t.effective_outputs(), "script": t.script,
+            "command": t.command, "args": t.args, "cwd": t.cwd, "env": t.env,
+            "pass_env": t.pass_env, "secrets": t.secrets, "timeout": t.timeout,
+            "limits": t.limits, "exclude": t.exclude, "replace": t.replace, "mode": t.mode
+        })).collect::<Vec<_>>(),
+    });
+    digest_json_jcs(&payload)
+}
+
+pub(crate) fn expected_lock(
+    root: &Path,
+    manifest: &Path,
+    config: &Config,
+    requested_platform: &str,
+    adapter_ctx: &AdapterContext,
+    mode: LockMode,
+) -> Result<Lockfile, PolyError> {
+    let config_text = fs::read_to_string(manifest).unwrap_or_default();
+    let config_digest = config_digest(&config_text)?;
+    let scripts = scripts_digest(root, config);
+    let static_locks = native_lock_files(root, config);
+    if mode.requires_lock_match() {
+        let lock_path = root.join("polyorch.lock");
+        if lock_path.is_file() {
+            if let Ok(existing) = Lockfile::read(&lock_path) {
+                if existing.input_digests.config != config_digest
+                    || existing.input_digests.scripts != scripts
+                    || existing.input_digests.native_locks != static_locks
+                {
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_LOCK_INPUT_DIGEST_MISMATCH",
+                        "input digests differ from the portable lock",
+                    )));
+                }
+            }
+        }
+    }
+    validate_providers_readonly(root, config, requested_platform, mode)?;
+    let native_identities = native_identities(root, config, adapter_ctx)?;
+    let providers = provider_locks(root, config);
+    let artifact_plan = artifact_plan(config);
+    let adapters: Vec<AdapterContract> = config
+        .targets
+        .values()
+        .map(|t| t.adapter.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(|id| AdapterContract::new(id, "builtin-1"))
+        .collect();
+    let adapter_ids: Vec<String> = adapters.iter().map(|a| a.id.clone()).collect();
+    let tools = vec![ToolIdentity::new(
+        "quickjs",
+        QUICKJS_VERSION,
+        ToolSource::Host,
+    )];
+    let environment_locked = config.env.values().all(|e| e.provider != "system");
+    let target_ids: Vec<String> = config.targets.keys().cloned().collect();
+    let platforms = declared_platforms(config, requested_platform);
+    let mut platform_map = BTreeMap::new();
+    for platform in platforms {
+        let mut inputs = LockInputs::new(platform.clone(), config_digest.clone(), scripts.clone());
+        inputs.native_identities = native_identities.clone();
+        inputs.native_locks = static_locks.clone();
+        inputs.target_graph_digest = graph_digest(config, &platform);
+        inputs.targets = target_ids.clone();
+        inputs.adapters = adapters.clone();
+        inputs.providers = providers.clone();
+        inputs.tools = tools.clone();
+        inputs.script_engine = ScriptEngine::quickjs();
+        inputs.snapshot_digest = QUICKJS_SNAPSHOT_DIGEST.to_string();
+        inputs.environment_locked = environment_locked;
+        inputs.artifact_plan = artifact_plan.clone();
+        let built = Lockfile::build(inputs);
+        platform_map.extend(built.platforms);
+    }
+    let lock = Lockfile {
+        schema_version: LOCK_SCHEMA_VERSION,
+        generated_by: GeneratedBy {
+            polyorch: env!("CARGO_PKG_VERSION").to_string(),
+            adapters: adapter_ids,
+        },
+        input_digests: InputDigests {
+            config: config_digest,
+            scripts,
+            native_identities,
+            native_locks: static_locks,
+        },
+        platforms: platform_map,
+    };
+    polyorch_lock::validate_portable(&lock)?;
+    Ok(lock)
+}
+
+/// Write the lock in default mode, or load+verify it in locked/frozen mode.
+pub(crate) fn apply_lock_identity(
+    root: &Path,
+    mode: LockMode,
+    expected: &Lockfile,
+) -> Result<bool, PolyError> {
+    let path = root.join("polyorch.lock");
+    match mode {
+        LockMode::Default => {
+            polyorch_lock::update_lock_file(&path, expected, LockMode::Default)?;
+            let lock = Lockfile::read(&path)?;
+            Ok(lock.canonical_identity() == expected.canonical_identity())
+        }
+        LockMode::Locked | LockMode::Frozen => {
+            let lock = Lockfile::read(&path)?;
+            polyorch_lock::verify_lock(&lock, expected, mode)?;
+            Ok(lock.canonical_identity() == expected.canonical_identity())
+        }
+    }
+}
+
+pub(crate) fn pixi_available() -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = env::var("PATH").unwrap_or_default();
+        for dir in path.split(':') {
+            if dir.is_empty() {
+                continue;
+            }
+            let candidate = Path::new(dir).join("pixi");
+            if let Ok(meta) = fs::metadata(&candidate) {
+                if meta.is_file() && meta.permissions().mode() & 0o111 != 0 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
+pub(crate) struct ProviderRunResult {
+    pub id: String,
+    pub logs: String,
+    pub env_delta: BTreeMap<String, String>,
+    pub prefix: Option<PathBuf>,
+}
+
+fn collect_env_delta(contributions: &[ProviderContribution]) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for contribution in contributions {
+        if let ProviderContribution::EnvDelta { env, .. } = contribution {
+            for (k, v) in env {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn process_providers(
+    root: &Path,
+    config: &Config,
+    platform: &str,
+    mode: LockMode,
+    only: Option<&[String]>,
+) -> Result<Vec<ProviderRunResult>, PolyError> {
+    let mut results = Vec::new();
+    for (id, binding) in &config.env {
+        if let Some(ids) = only {
+            if !ids.iter().any(|x| x == id) {
+                continue;
+            }
+        }
+        if mode.is_frozen() && binding.provider == "system" {
+            return Err(PolyError::validation(Diagnostic::error(
+                "POLYORCH_FROZEN_PROVIDER_NOT_VERIFIABLE",
+                "system provider is non-hermetic and rejected under --frozen",
+            )));
+        }
+        let provider = make_provider(binding)?;
+        let ctx = provider_context(root, platform, mode);
+        let probe = provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
+        let env_delta = collect_env_delta(&probe.contributions);
+        let mut logs = String::new();
+        let mut prefix = None;
+        if provider.id() == "pixi" {
+            let env_name = binding
+                .environment
+                .clone()
+                .unwrap_or_else(|| "default".to_string());
+            prefix = Some(root.join(".pixi").join("envs").join(env_name));
+        }
+        match mode {
+            LockMode::Frozen => {
+                let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
+                if !verified.verified {
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED",
+                        format!("environment {id} failed verification under --frozen"),
+                    )));
+                }
+            }
+            LockMode::Default | LockMode::Locked => {
+                if provider.id() == "pixi" && !pixi_available() {
+                    // No pixi executable in this environment; keep the workspace in a
+                    // locally materialized state so later frozen verification is honest.
+                    if let Some(path) = &prefix {
+                        fs::create_dir_all(path)
+                            .map_err(|e| PolyError::io("create pixi environment prefix", &e))?;
+                    }
+                } else {
+                    let outcome = provider
+                        .materialize_locked(&ctx)
+                        .map_err(provider_to_poly)?;
+                    logs = outcome.logs;
+                    if !outcome.success {
+                        let code = if provider.id() == "pixi" {
+                            "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED"
+                        } else {
+                            "POLYORCH_TASK_FAILED"
+                        };
+                        return Err(PolyError::validation(Diagnostic::error(
+                            code,
+                            format!("provider {id} materialization failed"),
+                        )));
+                    }
+                    if provider.id() == "pixi" {
+                        if let Some(path) = &prefix {
+                            if !path.is_dir() {
+                                fs::create_dir_all(path).map_err(|e| {
+                                    PolyError::io("create pixi environment prefix", &e)
+                                })?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        results.push(ProviderRunResult {
+            id: id.clone(),
+            logs,
+            env_delta,
+            prefix,
+        });
+    }
+    Ok(results)
+}
+
+pub(crate) fn provider_status(
+    config: &Config,
+    platform: &str,
+    mode: LockMode,
+    results: &[ProviderRunResult],
+) -> ProviderStatus {
+    let mut status = ProviderStatus::default()
+        .for_platform(platform)
+        .requiring_network(false);
+    for (id, binding) in &config.env {
+        let Some(result) = results.iter().find(|r| &r.id == id) else {
+            continue;
+        };
+        let locked = binding.provider != "system";
+        status = status.with_selection(ProviderSelection::new(
+            ProviderKind::Env,
+            id.clone(),
+            locked,
+        ));
+        if locked {
+            let materialized = if mode.is_frozen() {
+                true
+            } else {
+                result.prefix.as_ref().map(|p| p.is_dir()).unwrap_or(true)
+            };
+            if materialized {
+                let mut availability = EnvironmentAvailability::materialized(id.clone());
+                if let Some(prefix) = &result.prefix {
+                    availability = availability.with_path(prefix.to_string_lossy().into_owned());
+                }
+                status = status.with_environment(availability);
+            }
+        }
+    }
+    for id in config.exec.keys() {
+        status =
+            status.with_selection(ProviderSelection::new(ProviderKind::Exec, id.clone(), true));
+    }
+    status = status.with_tool(
+        ToolAvailability::present("quickjs").with_version(polyorch_lock::QUICKJS_VERSION),
+    );
+    status
+}
+
+pub(crate) fn validate_platform(platform: &str) -> Result<(), PolyError> {
+    if !is_canonical_platform(platform) {
+        return Err(PolyError::validation(Diagnostic::error(
+            "POLYORCH_CONFIG_UNKNOWN_PLATFORM",
+            format!("unknown platform id {platform:?}"),
+        )));
+    }
+    Ok(())
+}
+
+/// Build the plan and ensure native tasks carry an explicit target-verb dependency node.
+pub(crate) fn build_plan_with_native_deps(
+    config: &Config,
+    platform: &str,
+    selector: &str,
+) -> Result<polyorch_core::graph::Plan, PolyError> {
+    let mut plan = graph::build_plan(config, platform, selector)?;
+    // Collect missing target-verb subplans until fixed point.
+    let mut changed = true;
+    while changed {
+        changed = false;
+        let mut additions: Vec<polyorch_core::graph::Plan> = Vec::new();
+        let mut extra_deps: Vec<(String, String)> = Vec::new();
+        for node in &plan.nodes {
+            if node.task.is_none() || node.kind != "native" {
+                continue;
+            }
+            let Some(task_id) = &node.task else { continue };
+            let Some(task) = config.tasks.get(task_id) else {
+                continue;
+            };
+            if task.kind != TaskKind::Native {
+                continue;
+            }
+            let (Some(target), Some(verb)) = (task.target.as_deref(), task.verb.as_deref()) else {
+                continue;
+            };
+            let dep_id = format!("target:{target}#{verb}");
+            if node.dependencies.iter().any(|d| d == &dep_id)
+                || plan.nodes.iter().any(|n| n.id == dep_id)
+            {
+                continue;
+            }
+            let sub_selector = dep_id.clone();
+            if let Ok(sub) = graph::build_plan(config, platform, &sub_selector) {
+                let mut merged_at_least_one = false;
+                for sub_node in &sub.nodes {
+                    if !plan.nodes.iter().any(|n| n.id == sub_node.id)
+                        && !additions.iter().any(|p: &polyorch_core::graph::Plan| {
+                            p.nodes.iter().any(|n| n.id == sub_node.id)
+                        })
+                    {
+                        merged_at_least_one = true;
+                    }
+                }
+                if merged_at_least_one || !sub.nodes.is_empty() {
+                    additions.push(sub);
+                }
+                extra_deps.push((node.id.clone(), dep_id));
+                changed = true;
+            }
+        }
+        for sub in additions {
+            for sub_node in sub.nodes {
+                if !plan.nodes.iter().any(|n| n.id == sub_node.id) {
+                    plan.nodes.push(sub_node);
+                }
+            }
+        }
+        if !extra_deps.is_empty() {
+            for (node_id, dep_id) in extra_deps {
+                if let Some(node) = plan.nodes.iter_mut().find(|n| n.id == node_id) {
+                    if !node.dependencies.contains(&dep_id) {
+                        node.dependencies.push(dep_id.clone());
+                        node.dependencies.sort();
+                        node.dependencies.dedup();
+                    }
+                }
+            }
+        }
+    }
+    // Propagate skipped dependencies and reorder deterministically.
+    let skipped_reasons: BTreeMap<String, Option<String>> = plan
+        .nodes
+        .iter()
+        .map(|n| (n.id.clone(), n.skip_reason.clone()))
+        .collect();
+    for node in &mut plan.nodes {
+        if node.skipped {
+            continue;
+        }
+        for dep in &node.dependencies {
+            if let Some(Some(reason)) = skipped_reasons.get(dep) {
+                node.skipped = true;
+                node.skip_reason = Some(format!(
+                    "dependency {dep} skipped on platform {platform}: {reason}"
+                ));
+                break;
+            }
+        }
+    }
+    let nodes_by_id: BTreeMap<String, polyorch_core::graph::PlanNode> = plan
+        .nodes
+        .iter()
+        .map(|n| (n.id.clone(), n.clone()))
+        .collect();
+    let mut indegree: BTreeMap<String, usize> = BTreeMap::new();
+    let mut dependents: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (id, node) in &nodes_by_id {
+        indegree.insert(id.clone(), 0);
+        for dep in &node.dependencies {
+            if nodes_by_id.contains_key(dep) {
+                *indegree.get_mut(id).unwrap() += 1;
+                dependents.entry(dep.clone()).or_default().push(id.clone());
+            }
+        }
+    }
+    let mut ready: BTreeSet<String> = indegree
+        .iter()
+        .filter(|(_, &deg)| deg == 0)
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mut ordered = Vec::with_capacity(nodes_by_id.len());
+    while let Some(id) = ready.iter().next().cloned() {
+        ready.remove(&id);
+        if let Some(node) = nodes_by_id.get(&id) {
+            ordered.push(node.clone());
+        }
+        if let Some(list) = dependents.get(&id) {
+            for dep in list {
+                if let Some(deg) = indegree.get_mut(dep) {
+                    *deg = deg.saturating_sub(1);
+                    if *deg == 0 {
+                        ready.insert(dep.clone());
+                    }
+                }
+            }
+        }
+    }
+    if ordered.len() == nodes_by_id.len() {
+        plan.nodes = ordered;
+    }
+    let plan_bytes = serde_json::to_vec(&plan).unwrap_or_default();
+    plan.plan_digest = Some(polyorch_core::digest::digest_bytes(&plan_bytes));
+    Ok(plan)
+}

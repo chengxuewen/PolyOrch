@@ -49,16 +49,41 @@ pub fn extract_tar_reader<R: Read>(
     mut reader: R,
     limits: &ArchiveLimits,
 ) -> Result<Vec<String>> {
+    let mut created = Vec::new();
+    let result = extract_tar_reader_inner(root, dest, &mut reader, limits, &mut created);
+    if result.is_err() {
+        for path in created.iter().rev() {
+            match root.stat(path) {
+                Ok(st) if st.is_dir() => {
+                    let _ = root.remove_dir_all(path);
+                }
+                Ok(_) => {
+                    let _ = root.remove(path);
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    result
+}
+
+fn extract_tar_reader_inner<R: Read>(
+    root: &FsRoot,
+    dest: &str,
+    reader: &mut R,
+    limits: &ArchiveLimits,
+    created: &mut Vec<String>,
+) -> Result<Vec<String>> {
     let dest_comps = root
         .components(dest)
         .map_err(|err| unsafe_error(&err.diagnostic.message))?;
-    root.mkdir(dest, true)?;
+    ensure_dir_tracked(root, dest, created)?;
     let mut extracted = Vec::new();
     let mut total_bytes: u64 = 0;
     let mut entry_count: usize = 0;
     let mut header = [0u8; 512];
     loop {
-        match read_block(&mut reader, &mut header)? {
+        match read_block(reader, &mut header)? {
             ReadBlock::Eof => break,
             ReadBlock::Partial => return Err(unsafe_error("truncated tar header")),
             ReadBlock::Full => {}
@@ -102,7 +127,7 @@ pub fn extract_tar_reader<R: Read>(
             }
         };
         if is_dir && (raw_name == "." || raw_name == "./") {
-            skip_padding(&mut reader, size)?;
+            skip_padding(reader, size)?;
             continue;
         }
         let entry_rel = normalize_entry_path(&raw_name)?;
@@ -111,23 +136,42 @@ pub fn extract_tar_reader<R: Read>(
         }
         let full_rel = join_dest(&dest_comps, &entry_rel);
         if is_dir {
-            root.mkdir(&full_rel, true)?;
-            skip_padding(&mut reader, size)?;
+            ensure_dir_tracked(root, &full_rel, created)?;
+            skip_padding(reader, size)?;
         } else {
             let mut data = vec![0u8; size as usize];
             reader
                 .read_exact(&mut data)
                 .map_err(|err| unsafe_error(&format!("truncated archive entry data: {err}")))?;
-            skip_padding(&mut reader, size)?;
+            skip_padding(reader, size)?;
             if let Some((parent, _)) = full_rel.rsplit_once('/') {
-                root.mkdir(parent, true)?;
+                ensure_dir_tracked(root, parent, created)?;
             }
             let file_mode = if mode & 0o111 != 0 { 0o755 } else { 0o644 };
             root.write_file_with_mode(&full_rel, &data, file_mode, true)?;
+            created.push(full_rel);
         }
         extracted.push(entry_rel);
     }
     Ok(extracted)
+}
+
+fn ensure_dir_tracked(root: &FsRoot, rel: &str, created: &mut Vec<String>) -> Result<()> {
+    let comps = root
+        .components(rel)
+        .map_err(|err| unsafe_error(&err.diagnostic.message))?;
+    let mut prefix = String::new();
+    for comp in comps {
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(&comp);
+        if !root.exists(&prefix) {
+            root.mkdir(&prefix, false)?;
+            created.push(prefix.clone());
+        }
+    }
+    Ok(())
 }
 
 fn join_dest(dest_comps: &[String], entry: &str) -> String {
@@ -411,6 +455,35 @@ mod tests {
         // Verify no unsafe files escaped or appeared.
         assert!(!dir.join("evil").exists());
         assert!(!root.exists("out/evil"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn failed_extraction_removes_partial_entries() {
+        let dir = temp_ws("cleanup");
+        let root = FsRoot::open(&dir).unwrap();
+        let tar = build_tar(&[
+            ("nested/ok.txt", 0o644, b'0', b"partial"),
+            ("bad-link", 0o777, b'2', b""),
+        ]);
+        let err = extract_tar(&root, "out", &tar, &ArchiveLimits::default()).unwrap_err();
+        assert_eq!(err.code(), "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY");
+        assert!(!root.exists("out/nested/ok.txt"));
+        assert!(!root.exists("out/nested"));
+        assert!(!root.exists("out"));
+
+        // Preexisting destination content is preserved while new entries are cleaned up.
+        root.mkdir("out2", true).unwrap();
+        root.write_file("out2/keep.txt", b"keep").unwrap();
+        let tar = build_tar(&[
+            ("new/ok.txt", 0o644, b'0', b"partial"),
+            ("suid", 0o4755, b'0', b"x"),
+        ]);
+        let err = extract_tar(&root, "out2", &tar, &ArchiveLimits::default()).unwrap_err();
+        assert_eq!(err.code(), "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY");
+        assert!(!root.exists("out2/new/ok.txt"));
+        assert!(!root.exists("out2/new"));
+        assert_eq!(root.read_file("out2/keep.txt").unwrap(), b"keep");
         std::fs::remove_dir_all(&dir).ok();
     }
 

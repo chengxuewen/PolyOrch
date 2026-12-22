@@ -5,15 +5,16 @@
 
 mod redact;
 
+use polyorch_core::fs::{validate_rel_path, CopyOptions, FsRoot, LinkMode, LinkOptions};
+use polyorch_core::PolyError;
 use redact::{redact_text, LogCollector};
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
-use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Read, Write};
+use std::fs;
+use std::io::{Read, Write};
 use std::os::raw::{c_char, c_int, c_void};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -452,11 +453,10 @@ unsafe fn set_out_bytes(
 }
 
 struct HostState {
-    root: PathBuf,
+    root: FsRoot,
     declared_outputs: Vec<String>,
     logs: Option<LogCollector>,
     log_exceeded: bool,
-    temp_counter: u64,
 }
 
 impl HostState {
@@ -480,45 +480,6 @@ impl HostState {
         }
     }
 
-    fn next_temp_path(&mut self, parent: &Path) -> PathBuf {
-        loop {
-            self.temp_counter += 1;
-            let candidate = parent.join(format!(
-                ".polyorch-tmp-{}-{}",
-                std::process::id(),
-                self.temp_counter
-            ));
-            if fs::symlink_metadata(&candidate).is_err() {
-                return candidate;
-            }
-        }
-    }
-
-    fn relative_target(&self, from_dir: &str, to: &str) -> String {
-        let from: Vec<&str> = if from_dir.is_empty() || from_dir == "." {
-            Vec::new()
-        } else {
-            from_dir.split('/').collect()
-        };
-        let target: Vec<&str> = to.split('/').collect();
-        let mut common = 0;
-        while common < from.len() && common < target.len() && from[common] == target[common] {
-            common += 1;
-        }
-        let mut parts: Vec<String> = Vec::new();
-        for _ in common..from.len() {
-            parts.push("..".to_string());
-        }
-        for comp in &target[common..] {
-            parts.push((*comp).to_string());
-        }
-        if parts.is_empty() {
-            ".".to_string()
-        } else {
-            parts.join("/")
-        }
-    }
-
     fn split_last_rel(rel: &str) -> Result<(&str, &str), ScriptFailure> {
         if rel == "." {
             return Err(ScriptFailure::new(
@@ -532,179 +493,80 @@ impl HostState {
         }
     }
 
-    fn ensure_dir_chain(&self, rel: &str, recursive: bool) -> Result<(), ScriptFailure> {
-        let comps: Vec<&str> = rel
-            .split('/')
-            .filter(|c| !c.is_empty() && *c != ".")
-            .collect();
-        if comps.is_empty() {
-            return Ok(());
-        }
-        let mut cur = self.root.clone();
-        for (idx, comp) in comps.iter().enumerate() {
-            if !recursive && idx + 1 == comps.len() {
-                let next = cur.join(comp);
-                fs::create_dir(&next).map_err(|e| {
-                    ScriptFailure::new(
-                        CODE_SCRIPT_FAILED,
-                        format!("cannot create directory '{rel}': {e}"),
-                    )
-                })?;
-                return Ok(());
-            }
-            let next = cur.join(comp);
-            match fs::symlink_metadata(&next) {
-                Ok(meta) => {
-                    if meta.file_type().is_symlink() {
-                        let canon = fs::canonicalize(&next).map_err(|e| {
-                            ScriptFailure::new(
-                                CODE_FS_ESCAPE,
-                                format!("cannot resolve directory symlink: {e}"),
-                            )
-                        })?;
-                        if !canon.starts_with(&self.root) {
-                            return Err(ScriptFailure::new(
-                                CODE_FS_ESCAPE,
-                                "directory symlink escapes workspace",
-                            ));
-                        }
-                        if !canon.is_dir() {
-                            return Err(ScriptFailure::new(
-                                CODE_SCRIPT_FAILED,
-                                "path component is not a directory",
-                            ));
-                        }
-                        cur = canon;
-                    } else if meta.is_dir() {
-                        cur = next;
-                    } else {
-                        return Err(ScriptFailure::new(
-                            CODE_SCRIPT_FAILED,
-                            "path component is not a directory",
-                        ));
-                    }
-                }
-                Err(e) if e.kind() == ErrorKind::NotFound => {
-                    fs::create_dir(&next).map_err(|e| {
-                        ScriptFailure::new(
-                            CODE_SCRIPT_FAILED,
-                            format!("cannot create directory: {e}"),
-                        )
-                    })?;
-                    let canon = fs::canonicalize(&next).map_err(|e| {
-                        ScriptFailure::new(
-                            CODE_SCRIPT_FAILED,
-                            format!("cannot resolve directory: {e}"),
-                        )
-                    })?;
-                    if !canon.starts_with(&self.root) {
-                        return Err(ScriptFailure::new(
-                            CODE_FS_ESCAPE,
-                            "directory escapes workspace",
-                        ));
-                    }
-                    cur = canon;
-                }
-                Err(e) => {
-                    return Err(ScriptFailure::new(
-                        CODE_SCRIPT_FAILED,
-                        format!("cannot inspect directory: {e}"),
-                    ))
-                }
-            }
+    fn ensure_parent_dir(&self, rel: &str) -> Result<(), ScriptFailure> {
+        let (parent_rel, _) = Self::split_last_rel(rel)?;
+        if !parent_rel.is_empty() && parent_rel != "." {
+            self.root.mkdir(parent_rel, true).map_err(poly_failure)?;
         }
         Ok(())
     }
 
-    fn ensure_parent_dirs(&self, rel: &str) -> Result<(PathBuf, String), ScriptFailure> {
-        let (parent_rel, name) = Self::split_last_rel(rel)?;
-        if !parent_rel.is_empty() {
-            self.ensure_dir_chain(parent_rel, true)?;
-        }
-        let parent_path = if parent_rel.is_empty() {
-            self.root.clone()
-        } else {
-            self.root.join(parent_rel)
-        };
-        let canon = fs::canonicalize(&parent_path).map_err(|e| {
-            ScriptFailure::new(
-                CODE_SCRIPT_FAILED,
-                format!("cannot resolve parent directory: {e}"),
-            )
-        })?;
-        if !canon.starts_with(&self.root) {
-            return Err(ScriptFailure::new(
-                CODE_FS_ESCAPE,
-                "parent directory escapes workspace",
-            ));
-        }
-        Ok((canon, name.to_string()))
-    }
-
-    fn confined_parent_existing(&self, rel: &str) -> Result<(PathBuf, String), ScriptFailure> {
-        let (parent_rel, name) = Self::split_last_rel(rel)?;
-        let parent_path = if parent_rel.is_empty() {
-            self.root.clone()
-        } else {
-            self.root.join(parent_rel)
-        };
-        let canon = fs::canonicalize(&parent_path).map_err(|e| {
-            ScriptFailure::new(
-                CODE_SCRIPT_FAILED,
-                format!("cannot resolve parent directory: {e}"),
-            )
-        })?;
-        if !canon.starts_with(&self.root) {
-            return Err(ScriptFailure::new(
-                CODE_FS_ESCAPE,
-                "parent directory escapes workspace",
-            ));
-        }
-        Ok((canon, name.to_string()))
-    }
-
-    fn confined_existing(&self, rel: &str) -> Result<PathBuf, ScriptFailure> {
-        if rel == "." {
-            return Ok(self.root.clone());
-        }
-        let (parent, name) = self.confined_parent_existing(rel)?;
-        let candidate = parent.join(&name);
-        let meta = fs::symlink_metadata(&candidate).map_err(|e| {
-            ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot access '{rel}': {e}"))
-        })?;
-        if meta.file_type().is_symlink() {
-            let canon = fs::canonicalize(&candidate).map_err(|e| {
+    /// Resolve in-workspace symlink hops lexically before handing the path to
+    /// `FsRoot`; the actual data access is still fd-relative and confined.
+    fn resolve_follow(&self, rel: &str) -> Result<String, ScriptFailure> {
+        let mut current = normalize_rel(rel)?;
+        for _ in 0..40 {
+            if current == "." {
+                return Ok(current);
+            }
+            let st = self.root.stat(&current).map_err(poly_failure)?;
+            if !st.is_symlink() {
+                return Ok(current);
+            }
+            let link_path = self.root.root_path().join(&current);
+            let target = fs::read_link(&link_path).map_err(|e| {
                 ScriptFailure::new(
                     CODE_FS_ESCAPE,
-                    format!("cannot resolve symlink '{rel}': {e}"),
+                    format!("cannot resolve symlink '{current}': {e}"),
                 )
             })?;
-            if !canon.starts_with(&self.root) {
+            let target_str = target.to_str().ok_or_else(|| {
+                ScriptFailure::new(
+                    CODE_FS_ESCAPE,
+                    format!("symlink target is not UTF-8: '{current}'"),
+                )
+            })?;
+            if target_str.starts_with('/') || target_str.contains('\0') {
                 return Err(ScriptFailure::new(
                     CODE_FS_ESCAPE,
-                    format!("symlink escapes workspace: '{rel}'"),
+                    format!("symlink escapes workspace: '{current}'"),
                 ));
             }
-            Ok(canon)
-        } else {
-            Ok(candidate)
+            let parent = current.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+            let mut parts: Vec<&str> = if parent.is_empty() {
+                Vec::new()
+            } else {
+                parent.split('/').collect()
+            };
+            for comp in target_str.split('/') {
+                match comp {
+                    "" | "." => {}
+                    ".." => {
+                        if parts.pop().is_none() {
+                            return Err(ScriptFailure::new(
+                                CODE_FS_ESCAPE,
+                                format!("symlink escapes workspace: '{current}'"),
+                            ));
+                        }
+                    }
+                    other => parts.push(other),
+                }
+            }
+            current = if parts.is_empty() {
+                ".".to_string()
+            } else {
+                parts.join("/")
+            };
         }
+        Err(ScriptFailure::new(
+            CODE_FS_ESCAPE,
+            format!("too many symlink levels: '{rel}'"),
+        ))
     }
 
     fn read_file_bytes(&self, rel: &str) -> Result<Vec<u8>, ScriptFailure> {
-        let canon = self.confined_existing(rel)?;
-        let meta = fs::metadata(&canon).map_err(|e| {
-            ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot stat '{rel}': {e}"))
-        })?;
-        if !meta.is_file() {
-            return Err(ScriptFailure::new(
-                CODE_FS_SPECIAL_FILE,
-                format!("not a regular file: '{rel}'"),
-            ));
-        }
-        fs::read(&canon).map_err(|e| {
-            ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot read '{rel}': {e}"))
-        })
+        let resolved = self.resolve_follow(rel)?;
+        self.root.read_file(&resolved).map_err(poly_failure)
     }
 
     fn resolve_module(&self, base: &str, spec: &str) -> Result<String, ScriptFailure> {
@@ -755,17 +617,16 @@ impl HostState {
             ));
         }
         let rel = parts.join("/");
-        let candidate = self.root.join(&rel);
-        let canon = fs::canonicalize(&candidate)
-            .map_err(|e| forbidden(format!("module not found '{rel}': {e}")))?;
-        if !canon.starts_with(&self.root) {
-            return Err(forbidden(format!(
-                "module resolves outside workspace: '{rel}'"
-            )));
-        }
-        let meta = fs::metadata(&canon)
-            .map_err(|e| forbidden(format!("module not accessible '{rel}': {e}")))?;
-        if !meta.is_file() {
+        let resolved = self
+            .resolve_follow(&rel)
+            .map_err(|e| forbidden(format!("module rejected '{rel}': {}", e.message)))?;
+        let st = self.root.stat(&resolved).map_err(|e| {
+            forbidden(format!(
+                "module not found '{rel}': {}",
+                e.diagnostic.message
+            ))
+        })?;
+        if !st.is_file() {
             return Err(forbidden(format!("module is not a regular file: '{rel}'")));
         }
         Ok(rel)
@@ -785,35 +646,25 @@ impl HostState {
                 "module path is not allowed",
             ));
         }
-        let candidate = self.root.join(&norm);
-        let canon = fs::canonicalize(&candidate).map_err(|e| {
+        let resolved = self
+            .resolve_follow(&norm)
+            .map_err(|e| ScriptFailure::new(CODE_SCRIPT_MODULE_FORBIDDEN, e.message))?;
+        let st = self.root.stat(&resolved).map_err(|e| {
             ScriptFailure::new(
                 CODE_SCRIPT_MODULE_FORBIDDEN,
-                format!("cannot load module '{norm}': {e}"),
+                format!("cannot stat module '{norm}': {}", e.diagnostic.message),
             )
         })?;
-        if !canon.starts_with(&self.root) {
-            return Err(ScriptFailure::new(
-                CODE_SCRIPT_MODULE_FORBIDDEN,
-                format!("module escapes workspace: '{norm}'"),
-            ));
-        }
-        let meta = fs::metadata(&canon).map_err(|e| {
-            ScriptFailure::new(
-                CODE_SCRIPT_MODULE_FORBIDDEN,
-                format!("cannot stat module '{norm}': {e}"),
-            )
-        })?;
-        if !meta.is_file() {
+        if !st.is_file() {
             return Err(ScriptFailure::new(
                 CODE_SCRIPT_MODULE_FORBIDDEN,
                 format!("module is not a regular file: '{norm}'"),
             ));
         }
-        fs::read(&canon).map_err(|e| {
+        self.root.read_file(&resolved).map_err(|e| {
             ScriptFailure::new(
                 CODE_SCRIPT_MODULE_FORBIDDEN,
-                format!("cannot read module '{norm}': {e}"),
+                format!("cannot read module '{norm}': {}", e.diagnostic.message),
             )
         })
     }
@@ -845,84 +696,22 @@ impl HostState {
             "writeFile" => {
                 let rel = normalize_rel(p1)?;
                 self.require_output(&rel)?;
-                let (parent, name) = self.ensure_parent_dirs(&rel)?;
-                let target = parent.join(&name);
-                if let Ok(meta) = fs::symlink_metadata(&target) {
-                    if meta.is_dir() {
-                        return Err(ScriptFailure::new(
-                            CODE_FS_SPECIAL_FILE,
-                            format!("cannot overwrite directory: '{rel}'"),
-                        ));
-                    }
-                    if meta.file_type().is_symlink() {
-                        let canon = fs::canonicalize(&target).map_err(|e| {
-                            ScriptFailure::new(
-                                CODE_FS_ESCAPE,
-                                format!("cannot resolve target symlink: {e}"),
-                            )
-                        })?;
-                        if !canon.starts_with(&self.root) {
-                            return Err(ScriptFailure::new(
-                                CODE_FS_ESCAPE,
-                                "target symlink escapes workspace",
-                            ));
-                        }
-                    }
-                }
-                let temp = self.next_temp_path(&parent);
-                let write_result = (|| -> std::io::Result<()> {
-                    let mut f = OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(&temp)?;
-                    f.write_all(data)?;
-                    f.flush()?;
-                    Ok(())
-                })();
-                if let Err(e) = write_result {
-                    let _ = fs::remove_file(&temp);
-                    return Err(ScriptFailure::new(
-                        CODE_SCRIPT_FAILED,
-                        format!("cannot write '{rel}': {e}"),
-                    ));
-                }
-                if let Err(e) = fs::rename(&temp, &target) {
-                    let _ = fs::remove_file(&temp);
-                    return Err(ScriptFailure::new(
-                        CODE_SCRIPT_FAILED,
-                        format!("cannot replace '{rel}': {e}"),
-                    ));
-                }
+                self.ensure_parent_dir(&rel)?;
+                self.root.write_file(&rel, data).map_err(poly_failure)?;
                 Ok((Vec::new(), 3))
             }
             "mkdir" => {
                 let rel = normalize_rel(p1)?;
                 self.require_output(&rel)?;
-                self.ensure_dir_chain(&rel, flags & 2 != 0)?;
+                self.root
+                    .mkdir(&rel, flags & 2 != 0)
+                    .map_err(poly_failure)?;
                 Ok((Vec::new(), 3))
             }
             "readDir" => {
                 let rel = normalize_rel(p1)?;
-                let path = self.confined_existing(&rel)?;
-                let meta = fs::metadata(&path).map_err(|e| {
-                    ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot stat '{rel}': {e}"))
-                })?;
-                if !meta.is_dir() {
-                    return Err(ScriptFailure::new(
-                        CODE_SCRIPT_FAILED,
-                        format!("not a directory: '{rel}'"),
-                    ));
-                }
-                let mut names: Vec<String> = Vec::new();
-                for entry in fs::read_dir(&path).map_err(|e| {
-                    ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot read dir '{rel}': {e}"))
-                })? {
-                    let entry = entry.map_err(|e| {
-                        ScriptFailure::new(CODE_SCRIPT_FAILED, format!("read_dir failed: {e}"))
-                    })?;
-                    names.push(entry.file_name().to_string_lossy().into_owned());
-                }
-                names.sort();
+                let entries = self.root.read_dir(&rel).map_err(poly_failure)?;
+                let names: Vec<String> = entries.into_iter().map(|e| e.name).collect();
                 let json = serde_json::to_vec(&names).map_err(|e| {
                     ScriptFailure::new(CODE_SCRIPT_FAILED, format!("serialize readDir: {e}"))
                 })?;
@@ -930,46 +719,15 @@ impl HostState {
             }
             "stat" => {
                 let rel = normalize_rel(p1)?;
-                let (parent, name) = if rel == "." {
-                    (self.root.clone(), String::new())
-                } else {
-                    self.confined_parent_existing(&rel)?
-                };
-                let candidate = if name.is_empty() {
-                    parent.clone()
-                } else {
-                    parent.join(&name)
-                };
-                let lmeta = fs::symlink_metadata(&candidate).map_err(|e| {
-                    ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot stat '{rel}': {e}"))
-                })?;
-                let is_symlink = lmeta.file_type().is_symlink();
-                let meta = if is_symlink {
-                    let canon = fs::canonicalize(&candidate).map_err(|e| {
-                        ScriptFailure::new(
-                            CODE_FS_ESCAPE,
-                            format!("cannot resolve symlink '{rel}': {e}"),
-                        )
-                    })?;
-                    if !canon.starts_with(&self.root) {
-                        return Err(ScriptFailure::new(
-                            CODE_FS_ESCAPE,
-                            format!("symlink escapes workspace: '{rel}'"),
-                        ));
-                    }
-                    fs::metadata(&canon).map_err(|e| {
-                        ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot stat '{rel}': {e}"))
-                    })?
-                } else {
-                    lmeta
-                };
+                let st = self.root.stat(&rel).map_err(poly_failure)?;
+                let is_symlink = st.is_symlink();
                 let json = serde_json::json!({
-                    "isFile": meta.is_file(),
-                    "isDirectory": meta.is_dir(),
+                    "isFile": st.is_file(),
+                    "isDirectory": st.is_dir(),
                     "isSymbolicLink": is_symlink,
                     "isSymlink": is_symlink,
-                    "size": meta.len(),
-                    "mode": meta.mode(),
+                    "size": st.size,
+                    "mode": st.mode,
                 });
                 Ok((
                     serde_json::to_vec(&json).map_err(|e| {
@@ -981,34 +739,10 @@ impl HostState {
             "remove" => {
                 let rel = normalize_rel(p1)?;
                 self.require_output(&rel)?;
-                let (parent, name) = self.confined_parent_existing(&rel)?;
-                let candidate = parent.join(&name);
-                let meta = fs::symlink_metadata(&candidate).map_err(|e| {
-                    ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot remove '{rel}': {e}"))
-                })?;
-                if meta.file_type().is_dir() {
-                    if flags & 2 != 0 {
-                        fs::remove_dir_all(&candidate).map_err(|e| {
-                            ScriptFailure::new(
-                                CODE_SCRIPT_FAILED,
-                                format!("cannot remove directory '{rel}': {e}"),
-                            )
-                        })?;
-                    } else {
-                        fs::remove_dir(&candidate).map_err(|e| {
-                            ScriptFailure::new(
-                                CODE_SCRIPT_FAILED,
-                                format!("cannot remove directory '{rel}': {e}"),
-                            )
-                        })?;
-                    }
+                if flags & 2 != 0 {
+                    self.root.remove_dir_all(&rel).map_err(poly_failure)?;
                 } else {
-                    fs::remove_file(&candidate).map_err(|e| {
-                        ScriptFailure::new(
-                            CODE_SCRIPT_FAILED,
-                            format!("cannot remove '{rel}': {e}"),
-                        )
-                    })?;
+                    self.root.remove(&rel).map_err(poly_failure)?;
                 }
                 Ok((Vec::new(), 3))
             }
@@ -1017,103 +751,36 @@ impl HostState {
                 let to_rel = normalize_rel(p2)?;
                 self.require_output(&from_rel)?;
                 self.require_output(&to_rel)?;
-                let (from_parent, from_name) = self.confined_parent_existing(&from_rel)?;
-                let from = from_parent.join(&from_name);
-                fs::symlink_metadata(&from).map_err(|e| {
-                    ScriptFailure::new(
-                        CODE_SCRIPT_FAILED,
-                        format!("cannot rename '{from_rel}': {e}"),
-                    )
-                })?;
-                let (to_parent, to_name) = self.ensure_parent_dirs(&to_rel)?;
-                let to = to_parent.join(&to_name);
-                fs::rename(&from, &to).map_err(|e| {
-                    ScriptFailure::new(
-                        CODE_SCRIPT_FAILED,
-                        format!("cannot rename '{from_rel}' to '{to_rel}': {e}"),
-                    )
-                })?;
+                self.ensure_parent_dir(&to_rel)?;
+                let replace = flags & 1 != 0;
+                self.root
+                    .rename(&from_rel, &to_rel, replace)
+                    .map_err(poly_failure)?;
                 Ok((Vec::new(), 3))
             }
             "copy" => {
                 let from_rel = normalize_rel(p1)?;
                 let to_rel = normalize_rel(p2)?;
                 self.require_output(&to_rel)?;
-                let from = self.confined_existing(&from_rel)?;
-                let meta = fs::metadata(&from).map_err(|e| {
-                    ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot stat '{from_rel}': {e}"))
-                })?;
-                if !meta.is_file() {
-                    return Err(ScriptFailure::new(
-                        CODE_FS_SPECIAL_FILE,
-                        format!("copy source is not a regular file: '{from_rel}'"),
-                    ));
-                }
-                if meta.nlink() > 1 {
-                    return Err(ScriptFailure::new(
-                        CODE_FS_MULTI_LINK,
-                        format!("copy source has multiple links: '{from_rel}'"),
-                    ));
-                }
-                let (to_parent, to_name) = self.ensure_parent_dirs(&to_rel)?;
-                let to = to_parent.join(&to_name);
-                let temp = self.next_temp_path(&to_parent);
-                if let Err(e) = fs::copy(&from, &temp) {
-                    let _ = fs::remove_file(&temp);
-                    return Err(ScriptFailure::new(
-                        CODE_SCRIPT_FAILED,
-                        format!("cannot copy '{from_rel}': {e}"),
-                    ));
-                }
-                let mode = meta.permissions().mode() & 0o777;
-                let _ = fs::set_permissions(&temp, fs::Permissions::from_mode(mode));
-                if let Err(e) = fs::rename(&temp, &to) {
-                    let _ = fs::remove_file(&temp);
-                    return Err(ScriptFailure::new(
-                        CODE_SCRIPT_FAILED,
-                        format!("cannot place copy '{to_rel}': {e}"),
-                    ));
-                }
+                self.ensure_parent_dir(&to_rel)?;
+                let replace = flags & 1 != 0;
+                let options = CopyOptions::new([from_rel], to_rel).replace(replace);
+                self.root.copy(&options).map_err(poly_failure)?;
                 Ok((Vec::new(), 3))
             }
             "link" => {
                 let from_rel = normalize_rel(p1)?;
                 let to_rel = normalize_rel(p2)?;
                 self.require_output(&to_rel)?;
-                let from = self.confined_existing(&from_rel)?;
-                let meta = fs::metadata(&from).map_err(|e| {
-                    ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot stat '{from_rel}': {e}"))
-                })?;
-                let (to_parent, to_name) = self.ensure_parent_dirs(&to_rel)?;
-                let to = to_parent.join(&to_name);
-                let temp = self.next_temp_path(&to_parent);
-                if flags & 4 != 0 {
-                    let parent_rel = match to_rel.rsplit_once('/') {
-                        Some((p, _)) => p,
-                        None => "",
-                    };
-                    let target = self.relative_target(parent_rel, &from_rel);
-                    std::os::unix::fs::symlink(&target, &temp).map_err(|e| {
-                        ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot create link: {e}"))
-                    })?;
+                self.ensure_parent_dir(&to_rel)?;
+                let mode = if flags & 4 != 0 {
+                    LinkMode::Symlink
                 } else {
-                    if !meta.is_file() {
-                        return Err(ScriptFailure::new(
-                            CODE_FS_SPECIAL_FILE,
-                            format!("hardlink source is not a regular file: '{from_rel}'"),
-                        ));
-                    }
-                    fs::hard_link(&from, &temp).map_err(|e| {
-                        ScriptFailure::new(CODE_SCRIPT_FAILED, format!("cannot hardlink: {e}"))
-                    })?;
-                }
-                if let Err(e) = fs::rename(&temp, &to) {
-                    let _ = fs::remove_file(&temp);
-                    return Err(ScriptFailure::new(
-                        CODE_SCRIPT_FAILED,
-                        format!("cannot place link '{to_rel}': {e}"),
-                    ));
-                }
+                    LinkMode::Hardlink
+                };
+                let replace = flags & 1 != 0;
+                let options = LinkOptions::new(mode, from_rel, to_rel).replace(replace);
+                self.root.link(&options).map_err(poly_failure)?;
                 Ok((Vec::new(), 3))
             }
             other => Err(ScriptFailure::new(
@@ -1124,33 +791,19 @@ impl HostState {
     }
 }
 
+fn poly_failure(err: PolyError) -> ScriptFailure {
+    ScriptFailure::new(err.code(), err.diagnostic.message.clone())
+}
+
 fn normalize_rel(raw: &str) -> Result<String, ScriptFailure> {
-    if raw.is_empty() || raw.contains('\0') {
-        return Err(ScriptFailure::new(CODE_FS_ESCAPE, "empty or invalid path"));
+    if raw.is_empty() {
+        return Err(ScriptFailure::new(CODE_FS_ESCAPE, "empty path"));
     }
-    if raw.starts_with('/') || Path::new(raw).is_absolute() {
-        return Err(ScriptFailure::new(
-            CODE_FS_ESCAPE,
-            format!("absolute path not allowed: '{raw}'"),
-        ));
-    }
-    let mut parts: Vec<&str> = Vec::new();
-    for comp in raw.split('/') {
-        match comp {
-            "" | "." => {}
-            ".." => {
-                return Err(ScriptFailure::new(
-                    CODE_FS_ESCAPE,
-                    format!("path traversal not allowed: '{raw}'"),
-                ))
-            }
-            other => parts.push(other),
-        }
-    }
-    if parts.is_empty() {
+    let comps = validate_rel_path(raw).map_err(poly_failure)?;
+    if comps.is_empty() {
         Ok(".".to_string())
     } else {
-        Ok(parts.join("/"))
+        Ok(comps.join("/"))
     }
 }
 
@@ -1530,14 +1183,15 @@ fn run_script_inner(
         }
     };
 
-    let root = match fs::canonicalize(&spec.workspace_root) {
-        Ok(p) => p,
+    let root = match FsRoot::open(&spec.workspace_root) {
+        Ok(r) => r,
         Err(e) => {
             return Err(fail_early(
-                CODE_SCRIPT_FAILED,
+                e.code(),
                 format!(
-                    "workspace root '{}' unavailable: {e}",
-                    spec.workspace_root.display()
+                    "workspace root '{}' unavailable: {}",
+                    spec.workspace_root.display(),
+                    e.diagnostic.message
                 ),
             ))
         }
@@ -1556,11 +1210,10 @@ fn run_script_inner(
     };
 
     let mut host = Box::new(HostState {
-        root: root.clone(),
+        root,
         declared_outputs,
         logs: Some(LogCollector::new(&secrets, spec.limits.log_buffer_bytes)),
         log_exceeded: false,
-        temp_counter: 0,
     });
 
     let source_bytes: Vec<u8> = match &spec.source {
@@ -1790,8 +1443,15 @@ declare namespace Polyorch {
   interface RemoveOptions {
     recursive?: boolean;
   }
+  interface CopyOptions {
+    replace?: boolean;
+  }
+  interface RenameOptions {
+    replace?: boolean;
+  }
   interface LinkOptions {
-    mode: "symlink" | "hardlink";
+    mode?: "symlink" | "hardlink";
+    replace?: boolean;
   }
   interface Fs {
     readFile(path: string, options?: ReadFileOptions | "binary" | "bytes" | boolean): string | Uint8Array;
@@ -1800,9 +1460,9 @@ declare namespace Polyorch {
     readDir(path: string): string[];
     stat(path: string): StatResult;
     remove(path: string, options?: RemoveOptions | boolean): void;
-    rename(from: string, to: string): void;
-    copy(from: string, to: string): void;
-    link(from: string, to: string, options?: LinkOptions | "symlink" | "hardlink"): void;
+    rename(from: string, to: string, options?: RenameOptions | false): void;
+    copy(from: string, to: string, options?: CopyOptions | true): void;
+    link(from: string, to: string, options?: LinkOptions | "symlink" | "hardlink" | true): void;
   }
   interface Polyorch {
     readonly task: TaskContext;
@@ -1896,23 +1556,10 @@ pub fn run_runner(spec_json_path: &str) -> i32 {
     exit_code
 }
 
-/// Runner hook for CLI: honors `POLYORCH_SCRIPT_RUNNER_SPEC` or an explicit
-/// `__script-runner <spec-json-path>` argument. Returns `None` when not invoked
-/// for the embedded runner.
+/// Compatibility hook for the CLI front door. Runner dispatch is restricted to
+/// the explicit `__script-runner <spec-json-path>` subcommand handled by the
+/// CLI; ambient environment variables never select the runner.
 pub fn run_runner_from_env() -> Option<i32> {
-    if let Ok(path) = std::env::var("POLYORCH_SCRIPT_RUNNER_SPEC") {
-        if !path.is_empty() {
-            return Some(run_runner(&path));
-        }
-    }
-    let args: Vec<String> = std::env::args().collect();
-    if let Some(pos) = args.iter().position(|a| a == "__script-runner") {
-        let path = args
-            .get(pos + 1)
-            .cloned()
-            .unwrap_or_else(|| "-".to_string());
-        return Some(run_runner(&path));
-    }
     None
 }
 

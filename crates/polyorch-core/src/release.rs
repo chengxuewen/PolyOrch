@@ -115,7 +115,12 @@ impl ReleaseGuard {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        self.protected_paths = paths.into_iter().map(Into::into).collect();
+        for path in paths {
+            let path = path.into();
+            if !self.protected_paths.contains(&path) {
+                self.protected_paths.push(path);
+            }
+        }
         self
     }
 
@@ -189,6 +194,13 @@ impl ReleaseGuard {
             if entry.kind == StatusKind::Ignored {
                 continue;
             }
+            if self.is_protected(&entry.path) {
+                return Err(release_error(
+                    "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED",
+                    format!("tracked config/lock/script changed: {}", entry.path),
+                    &entry.path,
+                ));
+            }
             if is_ignored_path(&entry.path, declared_outputs) {
                 continue;
             }
@@ -203,13 +215,6 @@ impl ReleaseGuard {
                 return Err(release_error(
                     "POLYORCH_RELEASE_UNTRACKED_FILE",
                     format!("untracked non-ignored file: {}", entry.path),
-                    &entry.path,
-                ));
-            }
-            if self.is_protected(&entry.path) {
-                return Err(release_error(
-                    "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED",
-                    format!("tracked config/lock/script changed: {}", entry.path),
                     &entry.path,
                 ));
             }
@@ -439,6 +444,8 @@ mod tests {
         fs::write(dir.join("polyorch.toml"), "a = 1\n").unwrap();
         fs::write(dir.join("polyorch.lock"), "{}\n").unwrap();
         fs::write(dir.join("tracked.txt"), "v1\n").unwrap();
+        fs::create_dir_all(dir.join("scripts")).unwrap();
+        fs::write(dir.join("scripts/gen.js"), "// v1\n").unwrap();
         run_git(&dir, &["add", "."]);
         run_git(&dir, &["commit", "-q", "-m", "init"]);
         dir
@@ -566,6 +573,51 @@ u UU N... 100644 100644 100644 100644 abc abc abc conflict.txt\0\
         fs::create_dir_all(dir.join(".polyorch/runs/r1")).unwrap();
         fs::write(dir.join(".polyorch/runs/r1/log"), "x").unwrap();
         assert!(guard.check_end(&[]).unwrap().is_empty());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn task_script_changes_are_protected_and_end_check_excludes_outputs() {
+        if !git_available() {
+            return;
+        }
+        let dir = temp_repo("scripts");
+        let guard = ReleaseGuard::new(&dir).with_protected_paths(["scripts/gen.js"]);
+        assert!(guard.check_start().unwrap().is_empty());
+
+        // Task script modification is reported as a protected input change.
+        fs::write(dir.join("scripts/gen.js"), "// v2\n").unwrap();
+        assert_eq!(
+            guard.check_start().unwrap_err().code(),
+            "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED"
+        );
+        assert_eq!(
+            guard.check_end(&[]).unwrap_err().code(),
+            "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED"
+        );
+        // Protected paths are not bypassed by declaring them as outputs.
+        assert_eq!(
+            guard.check_end(&["scripts".into()]).unwrap_err().code(),
+            "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED"
+        );
+        fs::write(dir.join("scripts/gen.js"), "// v1\n").unwrap();
+
+        // with_protected_paths keeps the default protected paths as well.
+        fs::write(dir.join("polyorch.toml"), "a = 2\n").unwrap();
+        assert_eq!(
+            guard.check_start().unwrap_err().code(),
+            "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED"
+        );
+        fs::write(dir.join("polyorch.toml"), "a = 1\n").unwrap();
+
+        // check_end ignores declared outputs, .polyorch/, and gitignored files.
+        fs::create_dir_all(dir.join("out/nested")).unwrap();
+        fs::write(dir.join("out/generated.txt"), "generated").unwrap();
+        fs::write(dir.join("out/nested/extra.txt"), "generated").unwrap();
+        fs::write(dir.join("ignored.txt"), "ignored").unwrap();
+        fs::create_dir_all(dir.join(".polyorch/runs/r2")).unwrap();
+        fs::write(dir.join(".polyorch/runs/r2/log"), "log").unwrap();
+        assert!(guard.check_end(&["out".into()]).unwrap().is_empty());
         fs::remove_dir_all(&dir).ok();
     }
 
