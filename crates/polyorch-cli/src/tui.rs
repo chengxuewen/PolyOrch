@@ -214,6 +214,7 @@ pub(crate) fn render_target_tree(
 
     // A node left unvisited from the roots is in a cycle; fall back flat.
     let mut visited = BTreeSet::new();
+    #[allow(clippy::too_many_arguments)]
     fn visit(
         id: &str,
         prefix: &str,
@@ -467,7 +468,7 @@ pub(crate) fn serve(flags: &Flags) -> i32 {
     if writeln!(
         stdout,
         "{}",
-        render_dashboard_with_disabled(flags, disabled.as_deref())
+        render_dashboard_with_disabled(flags, disabled)
     )
     .is_err()
         || stdout.flush().is_err()
@@ -479,7 +480,7 @@ pub(crate) fn serve(flags: &Flags) -> i32 {
             Ok(line) => line,
             Err(_) => return 1,
         };
-        match crate::tui_exec::classify_line(&line, flags, disabled.as_deref()) {
+        match crate::tui_exec::classify_line(&line, flags, disabled) {
             crate::tui_exec::TuiAction::None => {}
             crate::tui_exec::TuiAction::Quit => {
                 if writeln!(stdout, "bye").is_err() || stdout.flush().is_err() {
@@ -669,8 +670,10 @@ mod tests {
             "{disabled}"
         );
 
-        let mut flags = Flags::default();
-        flags.manifest = Some("/definitely/missing/polyorch.toml".into());
+        let flags = Flags {
+            manifest: Some("/definitely/missing/polyorch.toml".into()),
+            ..Flags::default()
+        };
         let dashboard = render_dashboard_with_disabled(&flags, Some("dry-run"));
         assert!(dashboard.contains("error list:"), "{dashboard}");
         assert!(dashboard.contains("PolyOrch TUI (thin frontend)"));
