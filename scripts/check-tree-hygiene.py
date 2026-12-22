@@ -10,7 +10,7 @@ import argparse, pathlib, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROOT_ALLOWED = {
     ".agents", ".gitattributes", ".github", ".gitignore", ".gitmodules", ".mcp.json", ".omo", ".polyorch-version",
-    ".opencode", "AGENTS.md", "CONSTRAINTS.md", "Cargo.lock", "Cargo.toml", "LICENSE",
+    ".opencode", "AGENTS.md", "CONSTRAINTS.md", "Cargo.lock", "Cargo.toml", "examples", "LICENSE",
     "LICENSE-APACHE", "LICENSE-MIT", "README.md", "README_zh.md", "SKILL.md",
     "THIRD_PARTY_NOTICES", "CONTRIBUTING.md", "SECURITY.md", "benchmarks", "bootstrap.sh",
     "clippy.toml", "crates", "docs", "package-lock.json", "package.json", "polyorch.sh",
@@ -44,7 +44,7 @@ def scan(paths):
 
 def self_test():
     clean = ["Cargo.toml", ".gitmodules", "tools/AgentsKit", "scripts/check.sh",
-             "tests/fixtures/a.txt", "crates/core/src/lib.rs"]
+             "tests/fixtures/a.txt", "crates/core/src/lib.rs", "examples/README.md"]
     if scan(clean):
         print("check-tree-hygiene self-test FAIL: clean list rejected: %s" % scan(clean))
         return 1

@@ -23,7 +23,8 @@
 | [Whitepaper](./whitepaper.md) | **Frozen v1.0 record** -- historical snapshot for brand naming, historical decisions, system architecture, and technical positioning. Not the working authority |
 | [This index](./README.md) | Documentation index, navigation table, and reading paths for three audience types |
 | [Architecture Design](./architecture.md) | **Target design baseline (D56-D65)**: invariants, system overview, core/embedded QuickJS/operation registry, four extension faces, config authority, platforms/Linux compatibility, lock/frozen/provenance, contributor bootstrap, security, phases, superseded whitepaper statements |
-| [Tutorials](./tutorials.md) | Workflow learning path: v1 CLI/config/tasks/JS scripts/lock/frozen/platform prerequisites (G1a passed; Phase 1b pending) |
+| [Tutorials](./tutorials.md) | Workflow learning path: v1 CLI/config/tasks/JS scripts/lock/frozen/platform prerequisites, public five-stack example workspace, self-hosting dogfood config, and executable TUI (G1a passed; Phase 1b pending) |
+| [Examples](../examples/README.md) | Tracked public example workspaces for the five core stacks and deferred-language scope |
 | [Module Reference](./modules/00-overview.md) | Target module/crate internals reference: contracts, dependency workflow, error model, testing strategy, planned surface inventory, external providers/third-party face |
 | [Adapters and Providers](./derived/adapters.md) | Working product surface: four extension faces, v1/Phase 2 adapters/providers, built-in ops vs native packaging |
 | [Environment, Platforms, Dependencies](./derived/environment.md) | Embedded QuickJS script stack, Pixi/host-first tool discovery, narrow managed store, contributor bootstrap/onboarding, platform IDs + structured prerequisites, Linux binary compatibility, DependencyProvider |
@@ -62,7 +63,7 @@ source its external facts** -- see `.agents/memorys/conventions.md` C2.
 | :--- | :--- | :--- |
 | Newcomer (what is this project?) | Whitepaper (historical) -> Architecture Design -> Project Outline -> Naming -> CLI -> (optional) Environment & Dependencies -> (optional) Competitive Analysis | Build a holistic understanding of PolyOrch's positioning and target workflow |
 | Architect (evaluating system design) | Architecture Design -> Next-Generation Architecture -> Next-Generation Design -> Adapters -> Environment & Dependencies -> Next-Generation Plan | Evaluate invariants, extension faces, embedded QuickJS script stack, platform/Linux compatibility, lock/frozen, and phase boundaries |
-| Contributor (joining development) | Architecture Design -> Module Reference -> CLI -> Tutorials (including D65 bootstrap contract) -> Next-Generation Design -> Next-Generation Plan (Phase 0/1 acceptance) | Understand target contracts, planned surfaces, and implementation sequence before coding on branch `next` |
+| Contributor (joining development) | Architecture Design -> Module Reference -> CLI -> Tutorials (including D65 bootstrap contract and example workspace) -> Examples -> Next-Generation Design -> Next-Generation Plan (Phase 0/1 acceptance) | Understand target contracts, planned surfaces, and implementation sequence before coding on branch `next` |
 
 ---
 
