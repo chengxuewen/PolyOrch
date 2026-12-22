@@ -8,10 +8,10 @@
   ],
   "pin_in_remote": false,
   "fetch_check": "not remote-fetchable: pin 8002e14 is local-only (origin/main 833fc3b); covered by user-approved carry policy 2026-12-21",
-  "license": "UNLICENSED (per D66 survey; pyproject/README confirmation pending owner)",
-  "license_status": "internal-use-confirmed",
-  "public_distribution_allowed": false,
-  "archiving_allowed": false,
+  "license": "MIT (owner ruling 2026-12-22; same author)",
+  "license_status": "confirmed",
+  "public_distribution_allowed": true,
+  "archiving_allowed": true,
   "pack_copy_allowed": false,
   "carry_policy": {
     "approved_by_user": true,
@@ -19,12 +19,12 @@
     "record": "User instruction 2026-12-21: do not push; commit locally only. Local upstream commits a27213d/8002e14 and submodule pin 8002e14 are carried as an explicitly user-approved carry policy (no remote push)."
   },
   "open_items": [
-    "public distribution, archiving/exposure and pack/template copies remain blocked until AgentsKit license is confirmed for public distribution (separate owner confirmation)",
-    "future opt-in AgentsKit packs need a new ruling and NOTICE/license review",
+    "future opt-in AgentsKit packs/template copies still require a new ruling and NOTICE/license review (pack_copy_allowed remains false)",
+    "Add upstream AgentsKit MIT LICENSE/pyproject/README license metadata when authorized (pin 8002e14 remains local-only carry; no push unless separately authorized)",
     "later AgentsKit MCP launcher/catalog and codegraph 1.6.7 evaluation"
   ],
   "owner": "PolyOrch maintainer",
-  "checked": "2026-12-21",
+  "checked": "2026-12-22",
   "internal_use_allowed": true,
   "user_rulings": [
     {
@@ -36,6 +36,11 @@
       "date": "2026-12-21",
       "topic": "license",
       "ruling": "internal use confirmed sufficient; public distribution/archiving/exposure and pack/template copies still require separate license confirmation"
+    },
+    {
+      "date": "2026-12-22",
+      "topic": "license",
+      "ruling": "User adjudication 1 (A): same author, use MIT; public distribution and archiving allowed; pack/template copies remain a separate ruling"
     }
   ],
   "allowed_pre_existing_overlap": {
