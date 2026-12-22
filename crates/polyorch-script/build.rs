@@ -24,7 +24,7 @@ fn main() {
         .expect("read vendor/quickjs/VERSION")
         .trim()
         .to_string();
-    println!("cargo:rustc-env=QJS_VERSION={version}");
+    println!("cargo:rustc-env=POLYORCH_QUICKJS_VERSION={version}");
     build
         .include(&vendor)
         .include(&csrc)

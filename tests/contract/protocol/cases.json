@@ -1,22 +1,103 @@
 {
   "schemaVersion": 1,
   "cases": [
-    {"name": "positive-four-faces", "faces": ["adapter", "environment", "dependency", "execution"], "expect": "initialize/probe/shutdown/exit ok"},
-    {"name": "batch-rejected", "face": "adapter", "expect": "-32600"},
-    {"name": "reverse-request-rejected", "face": "adapter", "mode": "reverse", "expect": "-32601"},
-    {"name": "pre-init-request", "face": "environment", "expect": "-32003"},
-    {"name": "version-mismatch", "face": "dependency", "expect": "-32002"},
-    {"name": "malformed-json", "face": "execution", "mode": "malformed", "expect": "-32700"},
-    {"name": "invalid-utf8", "face": "execution", "mode": "invalid_utf8", "expect": "-32700"},
-    {"name": "embedded-raw-newline", "face": "execution", "mode": "raw_newline", "expect": "-32700"},
-    {"name": "oversize-line", "face": "adapter", "mode": "oversize", "expect": "protocol violation/oversize"},
-    {"name": "timeout", "face": "adapter", "mode": "hang", "expect": "local timeout"},
-    {"name": "crash", "face": "adapter", "mode": "crash", "expect": "plugin crashed"},
-    {"name": "eof", "face": "adapter", "mode": "eof", "expect": "eof"},
-    {"name": "cancel-race", "face": "adapter", "mode": "cancel_race", "expect": "single response"},
-    {"name": "cancel-ignore-request-cancelled", "face": "adapter", "mode": "cancel_ignore", "expect": "-32001"},
-    {"name": "error-mapping-pluginCode", "face": "adapter", "mode": "error", "expect": "-32005 + pluginCode"},
-    {"name": "exit-without-shutdown", "face": "adapter", "expect": "exit code 1"},
-    {"name": "unknown-method-capability", "face": "execution", "expect": "-32004/-32601"}
+    {
+      "name": "positive-four-faces",
+      "faces": [
+        "adapter",
+        "environment",
+        "dependency",
+        "execution"
+      ],
+      "expect": "initialize/probe/shutdown/exit ok"
+    },
+    {
+      "name": "batch-rejected",
+      "face": "adapter",
+      "expect": "-32600"
+    },
+    {
+      "name": "reverse-request-rejected",
+      "face": "adapter",
+      "mode": "reverse",
+      "expect": "-32601"
+    },
+    {
+      "name": "pre-init-request",
+      "face": "environment",
+      "expect": "-32003"
+    },
+    {
+      "name": "version-mismatch",
+      "face": "dependency",
+      "expect": "-32002"
+    },
+    {
+      "name": "malformed-json",
+      "face": "execution",
+      "expect": "-32700"
+    },
+    {
+      "name": "invalid-utf8",
+      "face": "execution",
+      "expect": "-32700"
+    },
+    {
+      "name": "embedded-raw-newline",
+      "face": "execution",
+      "expect": "-32700"
+    },
+    {
+      "name": "oversize-line",
+      "face": "adapter",
+      "mode": "oversize",
+      "expect": "protocol violation/oversize"
+    },
+    {
+      "name": "timeout",
+      "face": "adapter",
+      "mode": "hang",
+      "expect": "local timeout"
+    },
+    {
+      "name": "crash",
+      "face": "adapter",
+      "mode": "crash",
+      "expect": "plugin crashed"
+    },
+    {
+      "name": "eof",
+      "face": "adapter",
+      "mode": "eof",
+      "expect": "eof"
+    },
+    {
+      "name": "cancel-race",
+      "face": "adapter",
+      "mode": "cancel_race",
+      "expect": "single response"
+    },
+    {
+      "name": "cancel-ignore-request-cancelled",
+      "face": "adapter",
+      "mode": "cancel_ignore",
+      "expect": "-32001"
+    },
+    {
+      "name": "error-mapping-pluginCode",
+      "face": "adapter",
+      "mode": "error",
+      "expect": "-32603 + pluginCode"
+    },
+    {
+      "name": "exit-without-shutdown",
+      "face": "adapter",
+      "expect": "exit code 1"
+    },
+    {
+      "name": "unknown-method-capability",
+      "face": "execution",
+      "expect": "-32601 unknown + -32004 capability"
+    }
   ]
 }

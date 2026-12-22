@@ -1,0 +1,5 @@
+{
+  "bad-scenario.json": "value 'targets-7' not in enum",
+  "missing-context.json": "missing required key context",
+  "repeats-mismatch.json": "repeats (6) must equal len(measurements) (5)"
+}

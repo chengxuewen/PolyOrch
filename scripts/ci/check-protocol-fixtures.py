@@ -15,6 +15,7 @@ TABLES = ROOT / "tests/contract/protocol/tables.json"
 CASES = ROOT / "tests/contract/protocol/cases.json"
 PLUGINS = ROOT / "tests/contract/plugins"
 MAXLEN = 16777216
+PREFIX = {"adapter": "adapter", "environment": "env", "dependency": "dep", "execution": "exec"}
 
 
 class Oversize(Exception):
@@ -26,21 +27,23 @@ class Timeout(Exception):
 
 
 class Peer:
-    def __init__(self, face, mode="ok"):
-        self.face = face
+    def __init__(self, face, mode="ok", plugins=None):
         self.proc = subprocess.Popen(
-            [sys.executable, str(PLUGINS / ("%s.py" % face)), mode],
+            [sys.executable, str((plugins or PLUGINS) / ("%s.py" % face)), mode],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.buf = b""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
 
     def send(self, obj):
         data = obj if isinstance(obj, bytes) else (json.dumps(obj) + "\n").encode("utf-8")
         if not data.endswith(b"\n"):
             data += b"\n"
-        self.proc.stdin.write(data)
-        self.proc.stdin.flush()
-
-    def send_raw(self, data):
         self.proc.stdin.write(data)
         self.proc.stdin.flush()
 
@@ -57,7 +60,7 @@ class Peer:
             r, _, _ = select.select([fd], [], [], remaining)
             if not r:
                 raise Timeout()
-            chunk = os.read(fd, 4096)
+            chunk = os.read(fd, 65536)
             if not chunk:
                 return b""
             self.buf += chunk
@@ -79,22 +82,18 @@ class Peer:
             pass
 
 
-def init(peer):
-    peer.send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-               "params": {"clientInfo": {"name": "polyorch", "version": "0.1.0"},
-                          "supportedProtocolVersions": ["1.0"], "capabilities": {}}})
-    resp = peer.read_msg()
+def init(p):
+    p.send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"clientInfo": {"name": "polyorch", "version": "0.1.0"},
+                       "supportedProtocolVersions": ["1.0"], "capabilities": {}}})
+    resp = p.read_msg()
     assert resp["id"] == 1 and resp["result"]["protocolVersion"] == "1.0", resp
-    peer.send({"jsonrpc": "2.0", "method": "initialized"})
+    p.send({"jsonrpc": "2.0", "method": "initialized"})
     return resp
 
 
-PREFIX = {"adapter": "adapter", "environment": "env", "dependency": "dep", "execution": "exec"}
-
-
 def positive(face):
-    p = Peer(face)
-    try:
+    with Peer(face) as p:
         init(p)
         p.send({"jsonrpc": "2.0", "id": 2, "method": PREFIX[face] + "/probe", "params": {}})
         ev = p.read_msg()
@@ -105,26 +104,130 @@ def positive(face):
         assert p.read_msg()["result"] is None
         p.send({"jsonrpc": "2.0", "method": "exit"})
         assert p.proc.wait(timeout=2) == 0
-    finally:
-        p.close()
 
 
-def expect_error(face, mode, setup, code, send_what):
-    p = Peer(face, mode)
-    try:
-        setup(p)
-        send_what(p)
-        resp = p.read_msg(timeout=2.0)
-        assert resp is not None and resp.get("error", {}).get("code") == code, (face, mode, resp)
-        return resp
-    finally:
-        p.close()
+def run_case(name):
+    if name == "positive-four-faces":
+        for f in ("adapter", "environment", "dependency", "execution"):
+            positive(f)
+        return
+    if name == "batch-rejected":
+        with Peer("adapter") as p:
+            p.send([{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}])
+            assert p.read_msg()["error"]["code"] == -32600
+        return
+    if name == "reverse-request-rejected":
+        with Peer("adapter", "reverse") as p:
+            init(p)
+            req = p.read_msg()
+            assert req.get("method") == "core/ping" and req.get("id") == "rev1", req
+            p.send({"jsonrpc": "2.0", "id": "rev1", "error": {"code": -32601, "message": "Method not found"}})
+            assert p.proc.wait(timeout=2) == 0
+        return
+    if name == "pre-init-request":
+        with Peer("environment") as p:
+            p.send({"jsonrpc": "2.0", "id": 1, "method": "env/probe", "params": {}})
+            assert p.read_msg()["error"]["code"] == -32003
+        return
+    if name == "version-mismatch":
+        with Peer("dependency") as p:
+            p.send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": {"clientInfo": {"name": "p", "version": "0"},
+                               "supportedProtocolVersions": ["9.9"], "capabilities": {}}})
+            resp = p.read_msg()
+            assert resp["error"]["code"] == -32002, resp
+            assert resp["error"]["data"]["supportedProtocolVersions"] == ["1.0"], resp
+            assert p.proc.wait(timeout=2) == 0
+        return
+    if name in ("malformed-json", "invalid-utf8", "embedded-raw-newline"):
+        with Peer("execution") as p:
+            init(p)
+            bad = {
+                "malformed-json": b"{not json\n",
+                "invalid-utf8": b"\xff\xfe\n",
+                "embedded-raw-newline": b'{"jsonrpc":"2.0","id":2,"method":"exec/probe","params":{"x":"a\nb"}}\n',
+            }[name]
+            p.send(bad)
+            resp = p.read_msg()
+            assert resp is not None and resp["error"]["code"] == -32700, resp
+        return
+    if name == "oversize-line":
+        with Peer("adapter", "oversize") as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
+            try:
+                p.read_msg(timeout=8.0)
+                raise AssertionError("oversize line accepted")
+            except Oversize:
+                pass
+        return
+    if name == "timeout":
+        with Peer("adapter", "hang") as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
+            try:
+                p.read_msg(timeout=0.3)
+                raise AssertionError("hang did not time out")
+            except Timeout:
+                pass
+        return
+    if name in ("crash", "eof"):
+        with Peer("adapter", name) as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
+            msg = p.read_msg(timeout=2.0)
+            assert msg is None, msg
+            rc = p.proc.wait(timeout=2)
+            assert (rc != 0) if name == "crash" else (rc == 0), rc
+        return
+    if name in ("cancel-race", "cancel-ignore-request-cancelled"):
+        mode = "cancel_race" if name == "cancel-race" else "cancel_ignore"
+        with Peer("adapter", mode) as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
+            p.send({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": 2}})
+            msg = p.read_msg(timeout=2.0)
+            assert msg is not None and msg.get("id") == 2, msg
+            if name == "cancel-ignore-request-cancelled":
+                assert msg["error"]["code"] == -32001, msg
+            else:
+                assert "result" in msg or msg["error"]["code"] == -32001, msg
+            try:
+                assert p.read_line(timeout=0.2) == b""
+            except Timeout:
+                pass
+        return
+    if name == "error-mapping-pluginCode":
+        registry = {e["code"] for e in json.loads((ROOT / "schemas/diagnostics.json").read_text(encoding="utf-8"))["codes"]}
+        with Peer("adapter", "error") as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
+            resp = p.read_msg()
+            assert resp["error"]["code"] == -32603, resp
+            assert resp["error"]["data"]["pluginCode"] == "E_CUSTOM", resp
+            assert resp["error"]["data"]["diagnostic"]["code"] in registry, resp
+        return
+    if name == "exit-without-shutdown":
+        with Peer("adapter") as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "method": "exit"})
+            assert p.proc.wait(timeout=2) == 1
+        return
+    if name == "unknown-method-capability":
+        with Peer("execution") as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "id": 2, "method": "exec/unknown", "params": {}})
+            assert p.read_msg()["error"]["code"] == -32601
+            p.send({"jsonrpc": "2.0", "id": 3, "method": "adapter/probe", "params": {}})
+            assert p.read_msg()["error"]["code"] == -32004
+        return
+    raise AssertionError("unhandled case " + name)
 
 
 def self_test():
-    # plant a wrong plugin: expects positive initialize to fail when server returns wrong protocol
     with tempfile.TemporaryDirectory(prefix="polyorch-proto-") as tmp:
         t = pathlib.Path(tmp)
+        # planted wrong positive response
         (t / "adapter.py").write_text(
             "import json,sys\n"
             "for line in sys.stdin:\n"
@@ -141,147 +244,26 @@ def self_test():
                 return 1
             except (AssertionError, KeyError):
                 pass
+            # planted wrong negative response: returns result instead of -32601
+            (t / "execution.py").write_text(
+                "import json,sys\n"
+                "for line in sys.stdin:\n"
+                "  m=json.loads(line)\n"
+                "  if m.get('method')=='initialize':\n"
+                "    print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':{'protocolVersion':'1.0','serverInfo':{},'capabilities':{}}}), flush=True)\n"
+                "  elif m.get('id')==2:\n"
+                "    print(json.dumps({'jsonrpc':'2.0','id':2,'result':{}}), flush=True)\n",
+                encoding="utf-8")
+            try:
+                run_case("unknown-method-capability")
+                print("check-protocol-fixtures self-test FAIL: wrong negative response accepted")
+                return 1
+            except (AssertionError, KeyError):
+                pass
         finally:
             globals()["PLUGINS"] = old
-    print("check-protocol-fixtures self-test ok: planted violation red")
+    print("check-protocol-fixtures self-test ok: planted positive/negative violations red")
     return 0
-
-
-def run_case(name, data):
-    faces = ["adapter", "environment", "dependency", "execution"]
-    if name == "positive-four-faces":
-        for f in faces:
-            positive(f)
-        return
-    if name == "batch-rejected":
-        p = Peer("adapter")
-        try:
-            p.send([{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}])
-            assert p.read_msg()["error"]["code"] == -32600
-        finally:
-            p.close(); return
-    if name == "reverse-request-rejected":
-        p = Peer("adapter", "reverse")
-        try:
-            init(p)
-            req = p.read_msg()
-            assert req.get("method") == "core/ping" and req.get("id") == "rev1", req
-            p.send({"jsonrpc": "2.0", "id": "rev1", "error": {"code": -32601, "message": "Method not found"}})
-            assert p.proc.wait(timeout=2) == 0
-        finally:
-            p.close(); return
-    if name == "pre-init-request":
-        expect_error("environment", "ok", lambda p: None,
-                     -32003, lambda p: p.send({"jsonrpc": "2.0", "id": 1, "method": "env/probe", "params": {}}))
-        return
-    if name == "version-mismatch":
-        p = Peer("dependency")
-        try:
-            p.send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                    "params": {"clientInfo": {"name": "p", "version": "0"}, "supportedProtocolVersions": ["9.9"], "capabilities": {}}})
-            resp = p.read_msg()
-            assert resp["error"]["code"] == -32002 and resp["error"]["data"]["supportedProtocolVersions"] == ["1.0"], resp
-            assert p.proc.wait(timeout=2) == 0
-        finally:
-            p.close(); return
-    if name in ("malformed-json", "invalid-utf8", "embedded-raw-newline"):
-        mode = {"malformed-json": "malformed", "invalid-utf8": "invalid_utf8",
-                "embedded-raw-newline": "raw_newline"}[name]
-        p = Peer("execution", mode)
-        try:
-            init(p)
-            p.send({"jsonrpc": "2.0", "id": 2, "method": "exec/probe", "params": {}})
-            try:
-                msg = p.read_msg()
-                assert msg is None or msg.get("error", {}).get("code") == -32700, msg
-            except (ValueError, UnicodeDecodeError):
-                pass  # malformed peer output is a detected protocol failure
-            # peer may emit one bad line; ensure harness doesn't accept a valid result
-        finally:
-            p.close(); return
-    if name == "oversize-line":
-        p = Peer("adapter", "oversize")
-        try:
-            init(p)
-            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
-            try:
-                p.read_msg(timeout=3.0)
-                raise AssertionError("oversize line accepted")
-            except Oversize:
-                pass
-        finally:
-            p.close(); return
-    if name == "timeout":
-        p = Peer("adapter", "hang")
-        try:
-            init(p)
-            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
-            try:
-                p.read_msg(timeout=0.3)
-                raise AssertionError("hang did not time out")
-            except Timeout:
-                pass
-        finally:
-            p.close(); return
-    if name in ("crash", "eof"):
-        p = Peer("adapter", name)
-        try:
-            init(p)
-            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
-            msg = p.read_msg(timeout=2.0)
-            assert msg is None, msg
-            rc = p.proc.wait(timeout=2)
-            assert (rc != 0) if name == "crash" else (rc == 0), rc
-        finally:
-            p.close(); return
-    if name in ("cancel-race", "cancel-ignore-request-cancelled"):
-        p = Peer("adapter", "cancel_race" if name == "cancel-race" else "cancel_ignore")
-        try:
-            init(p)
-            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
-            p.send({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": 2}})
-            responses = []
-            deadline = time.time() + 2
-            while time.time() < deadline and not responses:
-                try:
-                    msg = p.read_msg(timeout=0.5)
-                except Timeout:
-                    continue
-                if msg and msg.get("id") == 2:
-                    responses.append(msg)
-            assert len(responses) == 1, responses
-            if name == "cancel-ignore-request-cancelled":
-                assert responses[0].get("error", {}).get("code") == -32001, responses[0]
-        finally:
-            p.close(); return
-    if name == "error-mapping-pluginCode":
-        p = Peer("adapter", "error")
-        try:
-            init(p)
-            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
-            resp = p.read_msg()
-            assert resp["error"]["code"] == -32005, resp
-            assert resp["error"]["data"]["pluginCode"] == "E_CUSTOM", resp
-            assert resp["error"]["data"]["diagnostic"]["code"].startswith("POLYORCH_"), resp
-        finally:
-            p.close(); return
-    if name == "exit-without-shutdown":
-        p = Peer("adapter")
-        try:
-            init(p)
-            p.send({"jsonrpc": "2.0", "method": "exit"})
-            assert p.proc.wait(timeout=2) == 1
-        finally:
-            p.close(); return
-    if name == "unknown-method-capability":
-        p = Peer("execution")
-        try:
-            init(p)
-            p.send({"jsonrpc": "2.0", "id": 2, "method": "exec/unknown", "params": {}})
-            assert p.read_msg()["error"]["code"] in (-32004, -32601)
-        finally:
-            p.close(); return
-    raise AssertionError("unhandled case " + name)
 
 
 def main(argv):
@@ -292,8 +274,17 @@ def main(argv):
     assert tables["errors"]["requestCancelled"] == -32001
     assert tables["limits"]["maxMessageBytes"] == 16777216
     cases = json.loads(CASES.read_text(encoding="utf-8"))["cases"]
+    names = set()
     for c in cases:
-        run_case(c["name"], c)
+        assert c.get("name") and c.get("expect"), c
+        names.add(c["name"])
+        run_case(c["name"])
+    known = {"positive-four-faces", "batch-rejected", "reverse-request-rejected",
+             "pre-init-request", "version-mismatch", "malformed-json", "invalid-utf8",
+             "embedded-raw-newline", "oversize-line", "timeout", "crash", "eof",
+             "cancel-race", "cancel-ignore-request-cancelled", "error-mapping-pluginCode",
+             "exit-without-shutdown", "unknown-method-capability"}
+    assert names == known, (names ^ known)
     print("check-protocol-fixtures: ok (%d skeleton cases, four faces, pre-freeze)" % len(cases))
     return 0
 

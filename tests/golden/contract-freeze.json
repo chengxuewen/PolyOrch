@@ -88,5 +88,27 @@
       "optional related ids"
     ],
     "detail": {}
+  },
+  "queryObject": {
+    "schemaVersion": 1,
+    "command": "list",
+    "data": {
+      "targets": [
+        "host"
+      ],
+      "tasks": [
+        "gen_bindings"
+      ]
+    },
+    "diagnostics": []
+  },
+  "eventObject": {
+    "schemaVersion": 1,
+    "seq": 1,
+    "type": "taskLog",
+    "timestamp": "2026-12-21T00:00:00Z",
+    "taskId": "host",
+    "stream": "stdout",
+    "text": "redacted output"
   }
 }

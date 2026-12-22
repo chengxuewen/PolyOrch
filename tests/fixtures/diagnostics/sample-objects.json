@@ -1,0 +1,593 @@
+{
+  "schemaVersion": 1,
+  "objects": [
+    {
+      "code": "POLYORCH_ADAPTER_ARTIFACT_LOCATOR_INVALID",
+      "severity": "error",
+      "message": "Artifact locator is invalid or unsafe.",
+      "help": "Artifact locator is invalid or unsafe. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE",
+      "severity": "error",
+      "message": "Adapter does not support the requested verb.",
+      "help": "Adapter does not support the requested verb. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
+      "severity": "error",
+      "message": "Native Cargo build failed.",
+      "help": "Native Cargo build failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CARGO_METADATA_FAILED",
+      "severity": "error",
+      "message": "cargo metadata failed.",
+      "help": "cargo metadata failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CMAKE_BINARY_DIR_IN_SOURCE",
+      "severity": "error",
+      "message": "CMake binaryDir resolves inside the source directory.",
+      "help": "CMake binaryDir resolves inside the source directory. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CMAKE_BUILD_FAILED",
+      "severity": "error",
+      "message": "Native CMake build failed.",
+      "help": "Native CMake build failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED",
+      "severity": "error",
+      "message": "Native CMake configure failed.",
+      "help": "Native CMake configure failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_PROBE_NEEDS_CONFIGURE",
+      "severity": "error",
+      "message": "Read-only probe cannot complete without an explicit configure step.",
+      "help": "Read-only probe cannot complete without an explicit configure step. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_PROCESS_EXEC_FAILED",
+      "severity": "error",
+      "message": "Process adapter command failed.",
+      "help": "Process adapter command failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
+      "severity": "error",
+      "message": "Adapter selector is not a valid native name or raw flag was supplied.",
+      "help": "Adapter selector is not a valid native name or raw flag was supplied. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_AMBIGUOUS_SELECTOR",
+      "severity": "error",
+      "message": "Bare selector matches more than one target or task.",
+      "help": "Bare selector matches more than one target or task. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_CYCLE",
+      "severity": "error",
+      "message": "Configuration dependency graph contains a cycle.",
+      "help": "Configuration dependency graph contains a cycle. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_DUPLICATE_EDGE",
+      "severity": "error",
+      "message": "Configuration declares a duplicate normalized dependency edge.",
+      "help": "Configuration declares a duplicate normalized dependency edge. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_DUPLICATE_ID",
+      "severity": "error",
+      "message": "Configuration declares a duplicate id.",
+      "help": "Configuration declares a duplicate id. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_INVALID_PATH",
+      "severity": "error",
+      "message": "Configuration path is absolute or escapes the workspace.",
+      "help": "Configuration path is absolute or escapes the workspace. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_INVALID_SYNTAX",
+      "severity": "error",
+      "message": "Configuration file is not valid TOML.",
+      "help": "Configuration file is not valid TOML. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_INVALID_TYPE",
+      "severity": "error",
+      "message": "Configuration value has the wrong type.",
+      "help": "Configuration value has the wrong type. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_INVALID_VALUE",
+      "severity": "error",
+      "message": "Configuration value is outside its allowed domain.",
+      "help": "Configuration value is outside its allowed domain. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_MISSING_KEY",
+      "severity": "error",
+      "message": "Configuration is missing a required key.",
+      "help": "Configuration is missing a required key. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_MULTIPLE_PRIMARY_ADAPTER",
+      "severity": "error",
+      "message": "Target declares more than one primary adapter.",
+      "help": "Target declares more than one primary adapter. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED",
+      "severity": "error",
+      "message": "CLI version does not satisfy the workspace polyorch requirement.",
+      "help": "CLI version does not satisfy the workspace polyorch requirement. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_PROVIDER_FALLBACK_FORBIDDEN",
+      "severity": "error",
+      "message": "Multiple providers or fallback lists are not allowed.",
+      "help": "Multiple providers or fallback lists are not allowed. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_UNKNOWN_KEY",
+      "severity": "error",
+      "message": "Configuration contains an unknown key.",
+      "help": "Configuration contains an unknown key. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_UNKNOWN_PLATFORM",
+      "severity": "error",
+      "message": "Platform id is not a canonical PolyOrch platform.",
+      "help": "Platform id is not a canonical PolyOrch platform. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_UNKNOWN_REF",
+      "severity": "error",
+      "message": "Configuration references an undefined id.",
+      "help": "Configuration references an undefined id. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_UNSUPPORTED_SCHEMA",
+      "severity": "error",
+      "message": "Configuration schema version is not supported.",
+      "help": "Configuration schema version is not supported. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_FROZEN_DEV_OVERRIDE_REJECTED",
+      "severity": "error",
+      "message": "Dev override is not allowed under locked/frozen mode.",
+      "help": "Dev override is not allowed under locked/frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
+    },
+    {
+      "code": "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED",
+      "severity": "error",
+      "message": "Locked environment is not materialized under frozen mode.",
+      "help": "Locked environment is not materialized under frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
+    },
+    {
+      "code": "POLYORCH_FROZEN_NETWORK_FORBIDDEN",
+      "severity": "error",
+      "message": "Operation requires network access under frozen mode.",
+      "help": "Operation requires network access under frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
+    },
+    {
+      "code": "POLYORCH_FROZEN_PROVIDER_NOT_VERIFIABLE",
+      "severity": "error",
+      "message": "Selected provider has no verifiable locked identity under --frozen.",
+      "help": "Selected provider has no verifiable locked identity under --frozen. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
+    },
+    {
+      "code": "POLYORCH_FROZEN_SYSTEM_SUBSTITUTION_REJECTED",
+      "severity": "error",
+      "message": "System provider cannot be silently substituted under locked/frozen mode.",
+      "help": "System provider cannot be silently substituted under locked/frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
+    },
+    {
+      "code": "POLYORCH_FROZEN_TOOL_MISSING",
+      "severity": "error",
+      "message": "Locked tool is not present on this host under frozen mode.",
+      "help": "Locked tool is not present on this host under frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
+    },
+    {
+      "code": "POLYORCH_INTERNAL_IO_ERROR",
+      "severity": "error",
+      "message": "Internal I/O error.",
+      "help": "Internal I/O error. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
+    },
+    {
+      "code": "POLYORCH_INTERNAL_PANIC",
+      "severity": "error",
+      "message": "Internal panic was mapped to a stable diagnostic.",
+      "help": "Internal panic was mapped to a stable diagnostic. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
+    },
+    {
+      "code": "POLYORCH_INTERNAL_UNSUPPORTED",
+      "severity": "error",
+      "message": "Unsupported internal capability.",
+      "help": "Unsupported internal capability. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
+    },
+    {
+      "code": "POLYORCH_LOCK_ADAPTER_CONTRACT_MISMATCH",
+      "severity": "error",
+      "message": "Adapter contract version differs from the portable lock.",
+      "help": "Adapter contract version differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_HOST_PATH_FORBIDDEN",
+      "severity": "error",
+      "message": "Portable lock contains a host-specific path.",
+      "help": "Portable lock contains a host-specific path. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_INPUT_DIGEST_MISMATCH",
+      "severity": "error",
+      "message": "Input digest differs from the portable lock.",
+      "help": "Input digest differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_MISMATCH",
+      "severity": "error",
+      "message": "Portable lock does not match the resolved workspace.",
+      "help": "Portable lock does not match the resolved workspace. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_MISSING",
+      "severity": "error",
+      "message": "Portable lockfile is missing.",
+      "help": "Portable lockfile is missing. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_OUTPUT_DIGEST_FORBIDDEN",
+      "severity": "error",
+      "message": "Portable lock contains an output content digest.",
+      "help": "Portable lock contains an output content digest. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_PROVIDER_MISMATCH",
+      "severity": "error",
+      "message": "Provider identity differs from the portable lock.",
+      "help": "Provider identity differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_QUICKJS_SNAPSHOT_MISMATCH",
+      "severity": "error",
+      "message": "Embedded QuickJS snapshot digest differs from the portable lock.",
+      "help": "Embedded QuickJS snapshot digest differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_QUICKJS_VERSION_MISMATCH",
+      "severity": "error",
+      "message": "Embedded QuickJS version differs from the portable lock.",
+      "help": "Embedded QuickJS version differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_TARGET_GRAPH_MISMATCH",
+      "severity": "error",
+      "message": "Target graph differs from the portable lock.",
+      "help": "Target graph differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_PLATFORM_NON_ELF_REJECTED",
+      "severity": "error",
+      "message": "Binary format is not ELF where ELF inspection was required.",
+      "help": "Binary format is not ELF where ELF inspection was required. Run on a host satisfying the declared platform prerequisites or adjust the target's capability/platform declaration."
+    },
+    {
+      "code": "POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED",
+      "severity": "error",
+      "message": "Host does not satisfy a required platform prerequisite.",
+      "help": "Host does not satisfy a required platform prerequisite. Run on a host satisfying the declared platform prerequisites or adjust the target's capability/platform declaration."
+    },
+    {
+      "code": "POLYORCH_PLATFORM_UNSUPPORTED_CAPABILITY",
+      "severity": "error",
+      "message": "Requested work is valid but unsupported on this platform.",
+      "help": "Requested work is valid but unsupported on this platform. Run on a host satisfying the declared platform prerequisites or adjust the target's capability/platform declaration."
+    },
+    {
+      "code": "POLYORCH_PROVENANCE_DIGEST_MISMATCH",
+      "severity": "error",
+      "message": "Recomputed digest differs from reported digest.",
+      "help": "Recomputed digest differs from reported digest. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
+    },
+    {
+      "code": "POLYORCH_PROVENANCE_SPOOFED_REPORT",
+      "severity": "warning",
+      "message": "Adapter or plugin reported digest was recomputed by core.",
+      "help": "Adapter or plugin reported digest was recomputed by core. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
+    },
+    {
+      "code": "POLYORCH_PROVENANCE_WRITE_FAILED",
+      "severity": "error",
+      "message": "Failed to write provenance or artifact records.",
+      "help": "Failed to write provenance or artifact records. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_AMBIENT_ENV_FORBIDDEN",
+      "severity": "error",
+      "message": "Ambient host environment is excluded unless explicitly allowed.",
+      "help": "Ambient host environment is excluded unless explicitly allowed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT",
+      "severity": "error",
+      "message": "Providers produced conflicting contribution values.",
+      "help": "Providers produced conflicting contribution values. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED",
+      "severity": "error",
+      "message": "Pixi install/materialize command failed.",
+      "help": "Pixi install/materialize command failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_PIXI_LOCK_INVALID",
+      "severity": "error",
+      "message": "Pixi lockfile is missing or invalid.",
+      "help": "Pixi lockfile is missing or invalid. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_PIXI_MANIFEST_INVALID",
+      "severity": "error",
+      "message": "Pixi manifest is missing or invalid.",
+      "help": "Pixi manifest is missing or invalid. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED",
+      "severity": "error",
+      "message": "Pixi locked environment verification failed.",
+      "help": "Pixi locked environment verification failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_RELEASE_DEV_OVERRIDE",
+      "severity": "error",
+      "message": "Release guard rejected a dev override.",
+      "help": "Release guard rejected a dev override. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+    },
+    {
+      "code": "POLYORCH_RELEASE_DIRTY_WORKTREE",
+      "severity": "error",
+      "message": "Release guard requires a clean git worktree.",
+      "help": "Release guard requires a clean git worktree. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+    },
+    {
+      "code": "POLYORCH_RELEASE_LOCK_MISMATCH",
+      "severity": "error",
+      "message": "Release guard detected a lock mismatch.",
+      "help": "Release guard detected a lock mismatch. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+    },
+    {
+      "code": "POLYORCH_RELEASE_NOT_TAGGED",
+      "severity": "error",
+      "message": "Release requires an exact tagged commit.",
+      "help": "Release requires an exact tagged commit. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+    },
+    {
+      "code": "POLYORCH_RELEASE_NO_GIT",
+      "severity": "warning",
+      "message": "No git repository; provenance is marked unverified.",
+      "help": "No git repository; provenance is marked unverified. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+    },
+    {
+      "code": "POLYORCH_RELEASE_SUBMODULE_DIRTY",
+      "severity": "error",
+      "message": "Release guard found a modified or untracked submodule.",
+      "help": "Release guard found a modified or untracked submodule. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+    },
+    {
+      "code": "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED",
+      "severity": "error",
+      "message": "Release guard detected a tracked config/lock/script change.",
+      "help": "Release guard detected a tracked config/lock/script change. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+    },
+    {
+      "code": "POLYORCH_RELEASE_UNTRACKED_FILE",
+      "severity": "error",
+      "message": "Release guard found an untracked non-ignored file.",
+      "help": "Release guard found an untracked non-ignored file. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+    },
+    {
+      "code": "POLYORCH_TASK_CANCELLED",
+      "severity": "error",
+      "message": "Task was cancelled.",
+      "help": "Task was cancelled. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_COPY_FAILED",
+      "severity": "error",
+      "message": "Built-in copy operation failed.",
+      "help": "Built-in copy operation failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FAILED",
+      "severity": "error",
+      "message": "Task failed.",
+      "help": "Task failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED",
+      "severity": "error",
+      "message": "Atomic replacement is not supported for this entry type.",
+      "help": "Atomic replacement is not supported for this entry type. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FS_ESCAPE",
+      "severity": "error",
+      "message": "Filesystem operation escapes the workspace sandbox.",
+      "help": "Filesystem operation escapes the workspace sandbox. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FS_MULTI_LINK",
+      "severity": "error",
+      "message": "Multi-link source file is not allowed.",
+      "help": "Multi-link source file is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FS_NON_EMPTY_DIR",
+      "severity": "error",
+      "message": "Atomic replacement of a non-empty directory is not allowed.",
+      "help": "Atomic replacement of a non-empty directory is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FS_SPECIAL_FILE",
+      "severity": "error",
+      "message": "Special file is not allowed.",
+      "help": "Special file is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_GLOB_ESCAPE",
+      "severity": "error",
+      "message": "Glob pattern escapes the workspace.",
+      "help": "Glob pattern escapes the workspace. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_GLOB_INVALID",
+      "severity": "error",
+      "message": "Glob pattern is invalid.",
+      "help": "Glob pattern is invalid. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_LINK_FAILED",
+      "severity": "error",
+      "message": "Built-in link operation failed.",
+      "help": "Built-in link operation failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_LOG_LIMIT_EXCEEDED",
+      "severity": "error",
+      "message": "Task log exceeded its configured buffer.",
+      "help": "Task log exceeded its configured buffer. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_PASS_ENV_MISSING",
+      "severity": "error",
+      "message": "A declared pass_env variable is not set.",
+      "help": "A declared pass_env variable is not set. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_SCRIPT_ERROR",
+      "severity": "error",
+      "message": "JavaScript task threw an error.",
+      "help": "JavaScript task threw an error. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_SCRIPT_FAILED",
+      "severity": "error",
+      "message": "JavaScript task failed.",
+      "help": "JavaScript task failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_SCRIPT_LIMIT_EXCEEDED",
+      "severity": "error",
+      "message": "JavaScript task exceeded a resource limit.",
+      "help": "JavaScript task exceeded a resource limit. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_SCRIPT_MODULE_FORBIDDEN",
+      "severity": "error",
+      "message": "JavaScript module specifier is not allowed.",
+      "help": "JavaScript module specifier is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_SCRIPT_WRITE_FORBIDDEN",
+      "severity": "error",
+      "message": "JavaScript host write outside declared outputs.",
+      "help": "JavaScript host write outside declared outputs. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_SECRET_MISSING",
+      "severity": "error",
+      "message": "A declared secret is not set.",
+      "help": "A declared secret is not set. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_SKIPPED",
+      "severity": "warning",
+      "message": "Task was skipped.",
+      "help": "Task was skipped. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_TIMEOUT",
+      "severity": "error",
+      "message": "Task exceeded its timeout.",
+      "help": "Task exceeded its timeout. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TOOL_ARCHIVE_TOO_LARGE",
+      "severity": "error",
+      "message": "Archive exceeds extraction limits and was rejected.",
+      "help": "Archive exceeds extraction limits and was rejected. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+    },
+    {
+      "code": "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY",
+      "severity": "error",
+      "message": "Archive contains an unsafe entry and was rejected.",
+      "help": "Archive contains an unsafe entry and was rejected. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+    },
+    {
+      "code": "POLYORCH_TOOL_DIGEST_MISMATCH",
+      "severity": "error",
+      "message": "Tool or archive digest does not match the pinned digest.",
+      "help": "Tool or archive digest does not match the pinned digest. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+    },
+    {
+      "code": "POLYORCH_TOOL_MISSING",
+      "severity": "error",
+      "message": "Required tool was not found.",
+      "help": "Required tool was not found. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+    },
+    {
+      "code": "POLYORCH_TOOL_VERSION_MISMATCH",
+      "severity": "error",
+      "message": "Detected tool version does not match the locked version.",
+      "help": "Detected tool version does not match the locked version. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+    },
+    {
+      "code": "POLYORCH_USAGE_CONFLICTING_FLAGS",
+      "severity": "error",
+      "message": "Mutually exclusive CLI flags were combined.",
+      "help": "Mutually exclusive CLI flags were combined. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
+    },
+    {
+      "code": "POLYORCH_USAGE_INVALID_ARGUMENT",
+      "severity": "error",
+      "message": "Invalid CLI argument.",
+      "help": "Invalid CLI argument. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
+    },
+    {
+      "code": "POLYORCH_USAGE_MANIFEST_NOT_FOUND",
+      "severity": "error",
+      "message": "polyorch.toml manifest was not found.",
+      "help": "polyorch.toml manifest was not found. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
+    },
+    {
+      "code": "POLYORCH_USAGE_MISSING_OPERAND",
+      "severity": "error",
+      "message": "Required CLI operand is missing.",
+      "help": "Required CLI operand is missing. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
+    },
+    {
+      "code": "POLYORCH_USAGE_UNKNOWN_COMMAND",
+      "severity": "error",
+      "message": "Unknown CLI command.",
+      "help": "Unknown CLI command. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
+    },
+    {
+      "code": "POLYORCH_USAGE_UNKNOWN_SELECTOR",
+      "severity": "error",
+      "message": "Selector does not match a target, task, or artifact.",
+      "help": "Selector does not match a target, task, or artifact. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
+    },
+    {
+      "code": "POLYORCH_USAGE_UNSUPPORTED_FLAG",
+      "severity": "error",
+      "message": "CLI flag is not supported in this phase.",
+      "help": "CLI flag is not supported in this phase. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
+    }
+  ]
+}

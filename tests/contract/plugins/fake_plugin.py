@@ -11,6 +11,7 @@ METHODS = {
     "dependency": {"dep/probe", "dep/resolve", "dep/materialize", "dep/lockIdentity", "dep/explain"},
     "execution": {"exec/probe", "exec/run", "exec/cancel"},
 }
+ALL_FACE_METHODS = set().union(*METHODS.values())
 
 
 def send(obj):
@@ -38,18 +39,6 @@ def main():
     shutdown = False
     pending = {}
     for raw in sys.stdin.buffer:
-        if mode == "malformed":
-            sys.stdout.write("{not json\n")
-            sys.stdout.flush()
-            continue
-        if mode == "invalid_utf8":
-            sys.stdout.buffer.write(b"\xff\xfe\n")
-            sys.stdout.buffer.flush()
-            continue
-        if mode == "raw_newline":
-            sys.stdout.write('{"jsonrpc":"2.0","id":1,"result":{"text":"a\nb"}}\n')
-            sys.stdout.flush()
-            continue
         try:
             msg = json.loads(raw.decode("utf-8"))
         except Exception:
@@ -59,7 +48,6 @@ def main():
             error(None, -32600, "Batch requests are not allowed")
             continue
         if isinstance(msg, dict) and "method" not in msg:
-            # response to a reverse request from the plugin
             if mode == "reverse":
                 return 0
             continue
@@ -67,14 +55,6 @@ def main():
         mid = msg.get("id")
         params = msg.get("params") or {}
         is_notification = "id" not in msg
-        if mode == "crash" and mid is not None:
-            return 3
-        if mode == "eof" and mid is not None:
-            sys.stdout.close()
-            return 0
-        if mode == "hang" and mid is not None:
-            time.sleep(10)
-            return 0
         if is_notification:
             if method == "initialized":
                 initialized = True
@@ -115,15 +95,21 @@ def main():
             send({"jsonrpc": "2.0", "id": mid, "result": {"ok": True}})
             continue
         if method in METHODS[face]:
+            if mode == "crash":
+                return 3
+            if mode == "eof":
+                sys.stdout.close()
+                return 0
+            if mode == "hang":
+                time.sleep(10)
+                return 0
             if mode == "error":
-                error(mid, -32005, "Timeout", {"pluginCode": "E_CUSTOM", "retryable": True,
-                                                 "diagnostic": {"code": "POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT",
-                                                                "severity": "error", "message": "plugin failure"}})
+                error(mid, -32603, "Internal error",
+                      {"pluginCode": "E_CUSTOM", "retryable": True,
+                       "diagnostic": {"code": "POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT",
+                                      "severity": "error", "message": "plugin failure"}})
                 continue
-            if mode == "cancel_ignore":
-                pending[mid] = True
-                continue
-            if mode == "cancel_race":
+            if mode in ("cancel_ignore", "cancel_race"):
                 pending[mid] = True
                 continue
             if mode == "oversize":
@@ -131,7 +117,6 @@ def main():
                 sys.stdout.write('{"jsonrpc":"2.0","id":1,"result":{"blob":"' + blob + '"}}\n')
                 sys.stdout.flush()
                 continue
-            # emit one correlated plugin event before the response
             send({"jsonrpc": "2.0", "method": "$/event",
                   "params": {"requestId": mid,
                              "event": {"type": "taskLog", "taskId": "fake",
@@ -141,7 +126,10 @@ def main():
                 "capabilities": {"readonlyProbe": True},
             }})
             continue
-        error(mid, -32004, "CapabilityUnavailable")
+        if method in ALL_FACE_METHODS:
+            error(mid, -32004, "CapabilityUnavailable")
+        else:
+            error(mid, -32601, "Method not found")
     return 0
 
 

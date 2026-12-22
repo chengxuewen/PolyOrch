@@ -21,7 +21,17 @@ def load_validator():
 def validate_record(record):
     vs = load_validator()
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
-    return vs.validate(record, schema)
+    errs = vs.validate(record, schema)
+    if isinstance(record, dict) and "measurements" in record:
+        if record.get("repeats") != len(record.get("measurements", [])):
+            errs.append("repeats (%r) must equal len(measurements) (%d)" % (
+                record.get("repeats"), len(record.get("measurements", []))))
+        if record.get("placeholderRecord") is True:
+            for m in record.get("measurements", []):
+                if m.get("graphMs") != 0 or m.get("planMs") != 0 or m.get("peakMemoryBytes") != 0:
+                    errs.append("placeholderRecord measurements must be zero")
+                    break
+    return errs
 
 
 def placeholder_record():

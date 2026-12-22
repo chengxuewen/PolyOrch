@@ -51,3 +51,15 @@ query: graph | list | describe | plan | doctor | env-show | artifacts | explain 
 {"code": "POLYORCH_CONFIG_UNKNOWN_KEY", "detail": {}, "help": "optional remediation", "message": "human-editable message", "related": ["optional related ids"], "severity": "error", "target": "optional target id", "task": "optional task id"}
 ```
 
+## Query Object Golden
+
+```json
+{"command": "list", "data": {"targets": ["host"], "tasks": ["gen_bindings"]}, "diagnostics": [], "schemaVersion": 1}
+```
+
+## Event Object Golden
+
+```json
+{"schemaVersion": 1, "seq": 1, "stream": "stdout", "taskId": "host", "text": "redacted output", "timestamp": "2026-12-21T00:00:00Z", "type": "taskLog"}
+```
+

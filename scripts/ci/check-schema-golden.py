@@ -50,6 +50,7 @@ def build_export(root, vs):
         },
         "fixtures": counts,
         "totalFixtures": sum(v["valid"] + v["invalid"] for v in counts.values()),
+        "expectedErrorsSha256": hashlib.sha256((root / EXPECT).read_bytes()).hexdigest(),
     }
 
 
@@ -75,40 +76,69 @@ def check_expected(root, vs):
             if not errs:
                 bad.append("%s validated but is in invalid/" % rel)
                 continue
-            if not any(expected[rel] in e for e in errs):
+            if not any(expected[rel] == e for e in errs):
                 bad.append("%s expected %r, got %r" % (rel, expected[rel], errs[0]))
+    invalid_files = {"%s/%s" % (stem, f.relative_to(fixtures / stem).as_posix())
+                     for stem in STEMS for f in (fixtures / stem / "invalid").glob("*.json")}
+    for extra in sorted(set(expected) - invalid_files):
+        bad.append("expected-errors.json lists missing fixture %s" % extra)
+    return bad
+
+
+def check_all(root):
+    vs = load_validator(root)
+    bad = vs.run(root)
+    bad += check_expected(root, vs)
+    gp = root / GOLDEN
+    if not gp.is_file():
+        bad.append("missing %s" % GOLDEN)
+    else:
+        cur = build_export(root, vs)
+        if json.loads(gp.read_text(encoding="utf-8")) != cur:
+            bad.append("schema-freeze golden drift")
     return bad
 
 
 def self_test():
+    import shutil
     with tempfile.TemporaryDirectory(prefix="polyorch-golden-") as tmp:
         t = pathlib.Path(tmp)
-        vs = load_validator(ROOT)
-        bad = check_expected(ROOT, vs)
-        if bad:
-            print("check-schema-golden self-test FAIL: real expectations broken: %s" % bad[:3])
+        for rel in ("schemas", "tests/fixtures/schema", "tests/golden/schema-freeze.json",
+                    "scripts/ci/validate-schemas.py"):
+            src = ROOT / rel
+            dst = t / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if src.is_dir():
+                shutil.copytree(src, dst)
+            else:
+                shutil.copy2(src, dst)
+        if check_all(t):
+            print("check-schema-golden self-test FAIL: clean copy rejected: %s" % check_all(t)[:3])
             return 1
-        # plant a stale golden and verify red
-        (t / "schemas").mkdir()
-        (t / "schemas/diagnostics.json").write_text('{"schemaVersion":1,"codes":[{"code":"POLYORCH_CONFIG_UNKNOWN_KEY"}]}', encoding="utf-8")
-        for stem in STEMS:
-            (t / "schemas" / f"{stem}.schema.json").write_text("{}", encoding="utf-8")
-        (t / "tests/golden").mkdir(parents=True)
-        (t / "tests/fixtures/schema/expected-errors.json").parent.mkdir(parents=True)
-        (t / "tests/fixtures/schema/expected-errors.json").write_text("{}", encoding="utf-8")
-        # cannot easily fabricate all fixtures; verify export hash change detection instead
-        export_a = build_export(ROOT, vs)
-        (t / "tests/golden/schema-freeze.json").write_text(json.dumps(export_a), encoding="utf-8")
-        if json.loads((t / "tests/golden/schema-freeze.json").read_text()) != export_a:
-            print("check-schema-golden self-test FAIL: export not stable")
+        gp = t / GOLDEN
+        data = json.loads(gp.read_text())
+        data["totalFixtures"] += 1
+        gp.write_text(json.dumps(data), encoding="utf-8")
+        if not any("golden drift" in x for x in check_all(t)):
+            print("check-schema-golden self-test FAIL: stale golden not caught")
             return 1
-        export_a["totalFixtures"] += 1
-        if export_a == build_export(ROOT, vs):
-            print("check-schema-golden self-test FAIL: drift not detected")
+        shutil.copy2(ROOT / GOLDEN, gp)
+        ep = t / EXPECT
+        orig = ep.read_text()
+        exp = json.loads(orig)
+        exp.pop(sorted(exp)[0])
+        ep.write_text(json.dumps(exp), encoding="utf-8")
+        if not check_all(t):
+            print("check-schema-golden self-test FAIL: missing expectation not caught")
             return 1
-        print("check-schema-golden self-test ok: expectations/export drift red, real golden green")
+        ep.write_text(orig, encoding="utf-8")
+        ip = t / "tests/fixtures/schema/polyorch/invalid/unknown-key.json"
+        ip.write_text('{"workspace":{"name":"acme","schema":1,"polyorch":"0.1"}}', encoding="utf-8")
+        if not check_all(t):
+            print("check-schema-golden self-test FAIL: invalid fixture that validates not caught")
+            return 1
+        print("check-schema-golden self-test ok: stale golden/missing expectation/invalid-validates red")
         return 0
-
 
 def main(argv):
     ap = argparse.ArgumentParser()
@@ -122,26 +152,14 @@ def main(argv):
         return 0
     if args.self_test:
         return self_test()
-    bad = vs.run(ROOT)
+    bad = check_all(ROOT)
     if bad:
-        for b in bad[:30]:
-            print("validate-schemas: " + b)
-        return 1
-    bad = check_expected(ROOT, vs)
-    if bad:
-        print("check-schema-golden: %d expectation finding(s)" % len(bad))
-        for b in bad:
+        print("check-schema-golden: %d finding(s)" % len(bad))
+        for b in bad[:40]:
             print("  " + b)
         return 1
     current = build_export(ROOT, vs)
-    gp = ROOT / GOLDEN
-    if not gp.is_file():
-        print("check-schema-golden: missing %s (run --write)" % GOLDEN)
-        return 1
-    if json.loads(gp.read_text(encoding="utf-8")) != current:
-        print("check-schema-golden: golden drift (run --write after intentional freeze change)")
-        return 1
-    print("check-schema-golden: ok (6 schemas, %d fixtures, expected-errors + golden fresh)" % current["totalFixtures"])
+    print("check-schema-golden: ok (6 schemas, %d fixtures, exact expected-errors + golden fresh)" % current["totalFixtures"])
     return 0
 
 

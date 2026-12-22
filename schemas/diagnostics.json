@@ -6,784 +6,784 @@
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration file is not valid TOML.",
-      "explanation": "Configuration file is not valid TOML. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Configuration file is not valid TOML. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration file is not valid TOML. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_UNKNOWN_KEY",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration contains an unknown key.",
-      "explanation": "Configuration contains an unknown key. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Configuration contains an unknown key. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration contains an unknown key. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_MISSING_KEY",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration is missing a required key.",
-      "explanation": "Configuration is missing a required key. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Configuration is missing a required key. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration is missing a required key. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_INVALID_TYPE",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration value has the wrong type.",
-      "explanation": "Configuration value has the wrong type. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Configuration value has the wrong type. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration value has the wrong type. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_INVALID_VALUE",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration value is outside its allowed domain.",
-      "explanation": "Configuration value is outside its allowed domain. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Configuration value is outside its allowed domain. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration value is outside its allowed domain. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_INVALID_PATH",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration path is absolute or escapes the workspace.",
-      "explanation": "Configuration path is absolute or escapes the workspace. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Configuration path is absolute or escapes the workspace. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration path is absolute or escapes the workspace. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_UNKNOWN_REF",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration references an undefined id.",
-      "explanation": "Configuration references an undefined id. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Configuration references an undefined id. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration references an undefined id. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_DUPLICATE_ID",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration declares a duplicate id.",
-      "explanation": "Configuration declares a duplicate id. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Configuration declares a duplicate id. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration declares a duplicate id. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_DUPLICATE_EDGE",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration declares a duplicate normalized dependency edge.",
-      "explanation": "Configuration declares a duplicate normalized dependency edge. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Configuration declares a duplicate normalized dependency edge. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration declares a duplicate normalized dependency edge. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_CYCLE",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration dependency graph contains a cycle.",
-      "explanation": "Configuration dependency graph contains a cycle. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Configuration dependency graph contains a cycle. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration dependency graph contains a cycle. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_AMBIGUOUS_SELECTOR",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Bare selector matches more than one target or task.",
-      "explanation": "Bare selector matches more than one target or task. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Bare selector matches more than one target or task. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Bare selector matches more than one target or task. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_MULTIPLE_PRIMARY_ADAPTER",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Target declares more than one primary adapter.",
-      "explanation": "Target declares more than one primary adapter. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Target declares more than one primary adapter. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Target declares more than one primary adapter. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_PROVIDER_FALLBACK_FORBIDDEN",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Multiple providers or fallback lists are not allowed.",
-      "explanation": "Multiple providers or fallback lists are not allowed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Multiple providers or fallback lists are not allowed. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Multiple providers or fallback lists are not allowed. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_UNSUPPORTED_SCHEMA",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration schema version is not supported.",
-      "explanation": "Configuration schema version is not supported. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Configuration schema version is not supported. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration schema version is not supported. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED",
       "severity": "error",
       "area": "CONFIG",
       "summary": "CLI version does not satisfy the workspace polyorch requirement.",
-      "explanation": "CLI version does not satisfy the workspace polyorch requirement. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "CLI version does not satisfy the workspace polyorch requirement. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "CLI version does not satisfy the workspace polyorch requirement. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Adapter selector is not a valid native name or raw flag was supplied.",
-      "explanation": "Adapter selector is not a valid native name or raw flag was supplied. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Adapter selector is not a valid native name or raw flag was supplied. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Adapter selector is not a valid native name or raw flag was supplied. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_UNKNOWN_PLATFORM",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Platform id is not a canonical PolyOrch platform.",
-      "explanation": "Platform id is not a canonical PolyOrch platform. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Platform id is not a canonical PolyOrch platform. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Platform id is not a canonical PolyOrch platform. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_LOCK_MISSING",
       "severity": "error",
       "area": "LOCK",
       "summary": "Portable lockfile is missing.",
-      "explanation": "Portable lockfile is missing. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Portable lockfile is missing. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Portable lockfile is missing. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
     },
     {
       "code": "POLYORCH_LOCK_MISMATCH",
       "severity": "error",
       "area": "LOCK",
       "summary": "Portable lock does not match the resolved workspace.",
-      "explanation": "Portable lock does not match the resolved workspace. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Portable lock does not match the resolved workspace. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Portable lock does not match the resolved workspace. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
     },
     {
       "code": "POLYORCH_LOCK_INPUT_DIGEST_MISMATCH",
       "severity": "error",
       "area": "LOCK",
       "summary": "Input digest differs from the portable lock.",
-      "explanation": "Input digest differs from the portable lock. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Input digest differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Input digest differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
     },
     {
       "code": "POLYORCH_LOCK_TARGET_GRAPH_MISMATCH",
       "severity": "error",
       "area": "LOCK",
       "summary": "Target graph differs from the portable lock.",
-      "explanation": "Target graph differs from the portable lock. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Target graph differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Target graph differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
     },
     {
       "code": "POLYORCH_LOCK_ADAPTER_CONTRACT_MISMATCH",
       "severity": "error",
       "area": "LOCK",
       "summary": "Adapter contract version differs from the portable lock.",
-      "explanation": "Adapter contract version differs from the portable lock. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Adapter contract version differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Adapter contract version differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
     },
     {
       "code": "POLYORCH_LOCK_PROVIDER_MISMATCH",
       "severity": "error",
       "area": "LOCK",
       "summary": "Provider identity differs from the portable lock.",
-      "explanation": "Provider identity differs from the portable lock. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Provider identity differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Provider identity differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
     },
     {
       "code": "POLYORCH_LOCK_QUICKJS_VERSION_MISMATCH",
       "severity": "error",
       "area": "LOCK",
       "summary": "Embedded QuickJS version differs from the portable lock.",
-      "explanation": "Embedded QuickJS version differs from the portable lock. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Embedded QuickJS version differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Embedded QuickJS version differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
     },
     {
       "code": "POLYORCH_LOCK_QUICKJS_SNAPSHOT_MISMATCH",
       "severity": "error",
       "area": "LOCK",
       "summary": "Embedded QuickJS snapshot digest differs from the portable lock.",
-      "explanation": "Embedded QuickJS snapshot digest differs from the portable lock. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Embedded QuickJS snapshot digest differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Embedded QuickJS snapshot digest differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
     },
     {
       "code": "POLYORCH_LOCK_HOST_PATH_FORBIDDEN",
       "severity": "error",
       "area": "LOCK",
       "summary": "Portable lock contains a host-specific path.",
-      "explanation": "Portable lock contains a host-specific path. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Portable lock contains a host-specific path. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Portable lock contains a host-specific path. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
     },
     {
       "code": "POLYORCH_LOCK_OUTPUT_DIGEST_FORBIDDEN",
       "severity": "error",
       "area": "LOCK",
       "summary": "Portable lock contains an output content digest.",
-      "explanation": "Portable lock contains an output content digest. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Portable lock contains an output content digest. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Portable lock contains an output content digest. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
     },
     {
       "code": "POLYORCH_FROZEN_PROVIDER_NOT_VERIFIABLE",
       "severity": "error",
       "area": "FROZEN",
       "summary": "Selected provider has no verifiable locked identity under --frozen.",
-      "explanation": "Selected provider has no verifiable locked identity under --frozen. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Selected provider has no verifiable locked identity under --frozen. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Selected provider has no verifiable locked identity under --frozen. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
     },
     {
       "code": "POLYORCH_FROZEN_SYSTEM_SUBSTITUTION_REJECTED",
       "severity": "error",
       "area": "FROZEN",
       "summary": "System provider cannot be silently substituted under locked/frozen mode.",
-      "explanation": "System provider cannot be silently substituted under locked/frozen mode. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "System provider cannot be silently substituted under locked/frozen mode. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
+      "help": "System provider cannot be silently substituted under locked/frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
     },
     {
       "code": "POLYORCH_FROZEN_DEV_OVERRIDE_REJECTED",
       "severity": "error",
       "area": "FROZEN",
       "summary": "Dev override is not allowed under locked/frozen mode.",
-      "explanation": "Dev override is not allowed under locked/frozen mode. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Dev override is not allowed under locked/frozen mode. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Dev override is not allowed under locked/frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
     },
     {
       "code": "POLYORCH_FROZEN_TOOL_MISSING",
       "severity": "error",
       "area": "FROZEN",
       "summary": "Locked tool is not present on this host under frozen mode.",
-      "explanation": "Locked tool is not present on this host under frozen mode. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Locked tool is not present on this host under frozen mode. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Locked tool is not present on this host under frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
     },
     {
       "code": "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED",
       "severity": "error",
       "area": "FROZEN",
       "summary": "Locked environment is not materialized under frozen mode.",
-      "explanation": "Locked environment is not materialized under frozen mode. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Locked environment is not materialized under frozen mode. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Locked environment is not materialized under frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
     },
     {
       "code": "POLYORCH_FROZEN_NETWORK_FORBIDDEN",
       "severity": "error",
       "area": "FROZEN",
       "summary": "Operation requires network access under frozen mode.",
-      "explanation": "Operation requires network access under frozen mode. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Operation requires network access under frozen mode. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Operation requires network access under frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
     },
     {
       "code": "POLYORCH_TOOL_MISSING",
       "severity": "error",
       "area": "TOOL",
       "summary": "Required tool was not found.",
-      "explanation": "Required tool was not found. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Required tool was not found. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Required tool was not found. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
     },
     {
       "code": "POLYORCH_TOOL_VERSION_MISMATCH",
       "severity": "error",
       "area": "TOOL",
       "summary": "Detected tool version does not match the locked version.",
-      "explanation": "Detected tool version does not match the locked version. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Detected tool version does not match the locked version. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Detected tool version does not match the locked version. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
     },
     {
       "code": "POLYORCH_TOOL_DIGEST_MISMATCH",
       "severity": "error",
       "area": "TOOL",
       "summary": "Tool or archive digest does not match the pinned digest.",
-      "explanation": "Tool or archive digest does not match the pinned digest. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Tool or archive digest does not match the pinned digest. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Tool or archive digest does not match the pinned digest. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
     },
     {
       "code": "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY",
       "severity": "error",
       "area": "TOOL",
       "summary": "Archive contains an unsafe entry and was rejected.",
-      "explanation": "Archive contains an unsafe entry and was rejected. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Archive contains an unsafe entry and was rejected. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Archive contains an unsafe entry and was rejected. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
     },
     {
       "code": "POLYORCH_TOOL_ARCHIVE_TOO_LARGE",
       "severity": "error",
       "area": "TOOL",
       "summary": "Archive exceeds extraction limits and was rejected.",
-      "explanation": "Archive exceeds extraction limits and was rejected. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Archive exceeds extraction limits and was rejected. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Archive exceeds extraction limits and was rejected. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
     },
     {
       "code": "POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED",
       "severity": "error",
       "area": "PLATFORM",
       "summary": "Host does not satisfy a required platform prerequisite.",
-      "explanation": "Host does not satisfy a required platform prerequisite. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Host does not satisfy a required platform prerequisite. Area: PLATFORM. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Host does not satisfy a required platform prerequisite. Run on a host satisfying the declared platform prerequisites or adjust the target's capability/platform declaration."
     },
     {
       "code": "POLYORCH_PLATFORM_UNSUPPORTED_CAPABILITY",
       "severity": "error",
       "area": "PLATFORM",
       "summary": "Requested work is valid but unsupported on this platform.",
-      "explanation": "Requested work is valid but unsupported on this platform. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Requested work is valid but unsupported on this platform. Area: PLATFORM. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Requested work is valid but unsupported on this platform. Run on a host satisfying the declared platform prerequisites or adjust the target's capability/platform declaration."
     },
     {
       "code": "POLYORCH_PLATFORM_NON_ELF_REJECTED",
       "severity": "error",
       "area": "PLATFORM",
       "summary": "Binary format is not ELF where ELF inspection was required.",
-      "explanation": "Binary format is not ELF where ELF inspection was required. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Binary format is not ELF where ELF inspection was required. Area: PLATFORM. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Binary format is not ELF where ELF inspection was required. Run on a host satisfying the declared platform prerequisites or adjust the target's capability/platform declaration."
     },
     {
       "code": "POLYORCH_ADAPTER_PROBE_NEEDS_CONFIGURE",
       "severity": "error",
       "area": "ADAPTER",
       "summary": "Read-only probe cannot complete without an explicit configure step.",
-      "explanation": "Read-only probe cannot complete without an explicit configure step. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Read-only probe cannot complete without an explicit configure step. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Read-only probe cannot complete without an explicit configure step. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
       "code": "POLYORCH_ADAPTER_CMAKE_BINARY_DIR_IN_SOURCE",
       "severity": "error",
       "area": "ADAPTER",
       "summary": "CMake binaryDir resolves inside the source directory.",
-      "explanation": "CMake binaryDir resolves inside the source directory. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "CMake binaryDir resolves inside the source directory. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "CMake binaryDir resolves inside the source directory. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
       "code": "POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED",
       "severity": "error",
       "area": "ADAPTER",
       "summary": "Native CMake configure failed.",
-      "explanation": "Native CMake configure failed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Native CMake configure failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Native CMake configure failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
       "code": "POLYORCH_ADAPTER_CMAKE_BUILD_FAILED",
       "severity": "error",
       "area": "ADAPTER",
       "summary": "Native CMake build failed.",
-      "explanation": "Native CMake build failed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Native CMake build failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Native CMake build failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
       "code": "POLYORCH_ADAPTER_CARGO_METADATA_FAILED",
       "severity": "error",
       "area": "ADAPTER",
       "summary": "cargo metadata failed.",
-      "explanation": "cargo metadata failed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "cargo metadata failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "cargo metadata failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
       "code": "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
       "severity": "error",
       "area": "ADAPTER",
       "summary": "Native Cargo build failed.",
-      "explanation": "Native Cargo build failed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Native Cargo build failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Native Cargo build failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
       "code": "POLYORCH_ADAPTER_PROCESS_EXEC_FAILED",
       "severity": "error",
       "area": "ADAPTER",
       "summary": "Process adapter command failed.",
-      "explanation": "Process adapter command failed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Process adapter command failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Process adapter command failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
       "code": "POLYORCH_ADAPTER_ARTIFACT_LOCATOR_INVALID",
       "severity": "error",
       "area": "ADAPTER",
       "summary": "Artifact locator is invalid or unsafe.",
-      "explanation": "Artifact locator is invalid or unsafe. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Artifact locator is invalid or unsafe. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Artifact locator is invalid or unsafe. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
       "code": "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE",
       "severity": "error",
       "area": "ADAPTER",
       "summary": "Adapter does not support the requested verb.",
-      "explanation": "Adapter does not support the requested verb. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Adapter does not support the requested verb. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Adapter does not support the requested verb. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
       "code": "POLYORCH_PROVIDER_PIXI_MANIFEST_INVALID",
       "severity": "error",
       "area": "PROVIDER",
       "summary": "Pixi manifest is missing or invalid.",
-      "explanation": "Pixi manifest is missing or invalid. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Pixi manifest is missing or invalid. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Pixi manifest is missing or invalid. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
     },
     {
       "code": "POLYORCH_PROVIDER_PIXI_LOCK_INVALID",
       "severity": "error",
       "area": "PROVIDER",
       "summary": "Pixi lockfile is missing or invalid.",
-      "explanation": "Pixi lockfile is missing or invalid. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Pixi lockfile is missing or invalid. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Pixi lockfile is missing or invalid. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
     },
     {
       "code": "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED",
       "severity": "error",
       "area": "PROVIDER",
       "summary": "Pixi install/materialize command failed.",
-      "explanation": "Pixi install/materialize command failed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Pixi install/materialize command failed. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Pixi install/materialize command failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
     },
     {
       "code": "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED",
       "severity": "error",
       "area": "PROVIDER",
       "summary": "Pixi locked environment verification failed.",
-      "explanation": "Pixi locked environment verification failed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Pixi locked environment verification failed. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Pixi locked environment verification failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
     },
     {
       "code": "POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT",
       "severity": "error",
       "area": "PROVIDER",
       "summary": "Providers produced conflicting contribution values.",
-      "explanation": "Providers produced conflicting contribution values. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Providers produced conflicting contribution values. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Providers produced conflicting contribution values. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
     },
     {
       "code": "POLYORCH_PROVIDER_AMBIENT_ENV_FORBIDDEN",
       "severity": "error",
       "area": "PROVIDER",
       "summary": "Ambient host environment is excluded unless explicitly allowed.",
-      "explanation": "Ambient host environment is excluded unless explicitly allowed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Ambient host environment is excluded unless explicitly allowed. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Ambient host environment is excluded unless explicitly allowed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
     },
     {
       "code": "POLYORCH_TASK_FAILED",
       "severity": "error",
       "area": "TASK",
       "summary": "Task failed.",
-      "explanation": "Task failed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Task failed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Task failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_TIMEOUT",
       "severity": "error",
       "area": "TASK",
       "summary": "Task exceeded its timeout.",
-      "explanation": "Task exceeded its timeout. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Task exceeded its timeout. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Task exceeded its timeout. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_CANCELLED",
       "severity": "error",
       "area": "TASK",
       "summary": "Task was cancelled.",
-      "explanation": "Task was cancelled. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Task was cancelled. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Task was cancelled. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_SKIPPED",
       "severity": "warning",
       "area": "TASK",
       "summary": "Task was skipped.",
-      "explanation": "Task was skipped. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Task was skipped. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Task was skipped. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_LOG_LIMIT_EXCEEDED",
       "severity": "error",
       "area": "TASK",
       "summary": "Task log exceeded its configured buffer.",
-      "explanation": "Task log exceeded its configured buffer. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Task log exceeded its configured buffer. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Task log exceeded its configured buffer. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_SECRET_MISSING",
       "severity": "error",
       "area": "TASK",
       "summary": "A declared secret is not set.",
-      "explanation": "A declared secret is not set. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "A declared secret is not set. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "A declared secret is not set. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_PASS_ENV_MISSING",
       "severity": "error",
       "area": "TASK",
       "summary": "A declared pass_env variable is not set.",
-      "explanation": "A declared pass_env variable is not set. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "A declared pass_env variable is not set. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "A declared pass_env variable is not set. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_SCRIPT_FAILED",
       "severity": "error",
       "area": "TASK",
       "summary": "JavaScript task failed.",
-      "explanation": "JavaScript task failed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "JavaScript task failed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "JavaScript task failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_SCRIPT_LIMIT_EXCEEDED",
       "severity": "error",
       "area": "TASK",
       "summary": "JavaScript task exceeded a resource limit.",
-      "explanation": "JavaScript task exceeded a resource limit. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "JavaScript task exceeded a resource limit. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "JavaScript task exceeded a resource limit. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_SCRIPT_MODULE_FORBIDDEN",
       "severity": "error",
       "area": "TASK",
       "summary": "JavaScript module specifier is not allowed.",
-      "explanation": "JavaScript module specifier is not allowed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "JavaScript module specifier is not allowed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "JavaScript module specifier is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_SCRIPT_WRITE_FORBIDDEN",
       "severity": "error",
       "area": "TASK",
       "summary": "JavaScript host write outside declared outputs.",
-      "explanation": "JavaScript host write outside declared outputs. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "JavaScript host write outside declared outputs. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "JavaScript host write outside declared outputs. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_SCRIPT_ERROR",
       "severity": "error",
       "area": "TASK",
       "summary": "JavaScript task threw an error.",
-      "explanation": "JavaScript task threw an error. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "JavaScript task threw an error. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "JavaScript task threw an error. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_COPY_FAILED",
       "severity": "error",
       "area": "TASK",
       "summary": "Built-in copy operation failed.",
-      "explanation": "Built-in copy operation failed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Built-in copy operation failed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Built-in copy operation failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_LINK_FAILED",
       "severity": "error",
       "area": "TASK",
       "summary": "Built-in link operation failed.",
-      "explanation": "Built-in link operation failed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Built-in link operation failed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Built-in link operation failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_FS_ESCAPE",
       "severity": "error",
       "area": "TASK",
       "summary": "Filesystem operation escapes the workspace sandbox.",
-      "explanation": "Filesystem operation escapes the workspace sandbox. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Filesystem operation escapes the workspace sandbox. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Filesystem operation escapes the workspace sandbox. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_FS_SPECIAL_FILE",
       "severity": "error",
       "area": "TASK",
       "summary": "Special file is not allowed.",
-      "explanation": "Special file is not allowed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Special file is not allowed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Special file is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_FS_MULTI_LINK",
       "severity": "error",
       "area": "TASK",
       "summary": "Multi-link source file is not allowed.",
-      "explanation": "Multi-link source file is not allowed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Multi-link source file is not allowed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Multi-link source file is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_FS_NON_EMPTY_DIR",
       "severity": "error",
       "area": "TASK",
       "summary": "Atomic replacement of a non-empty directory is not allowed.",
-      "explanation": "Atomic replacement of a non-empty directory is not allowed. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Atomic replacement of a non-empty directory is not allowed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Atomic replacement of a non-empty directory is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED",
       "severity": "error",
       "area": "TASK",
       "summary": "Atomic replacement is not supported for this entry type.",
-      "explanation": "Atomic replacement is not supported for this entry type. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Atomic replacement is not supported for this entry type. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Atomic replacement is not supported for this entry type. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_GLOB_INVALID",
       "severity": "error",
       "area": "TASK",
       "summary": "Glob pattern is invalid.",
-      "explanation": "Glob pattern is invalid. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Glob pattern is invalid. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Glob pattern is invalid. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_GLOB_ESCAPE",
       "severity": "error",
       "area": "TASK",
       "summary": "Glob pattern escapes the workspace.",
-      "explanation": "Glob pattern escapes the workspace. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Glob pattern escapes the workspace. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Glob pattern escapes the workspace. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_PROVENANCE_WRITE_FAILED",
       "severity": "error",
       "area": "PROVENANCE",
       "summary": "Failed to write provenance or artifact records.",
-      "explanation": "Failed to write provenance or artifact records. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Failed to write provenance or artifact records. Area: PROVENANCE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Failed to write provenance or artifact records. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
     },
     {
       "code": "POLYORCH_PROVENANCE_DIGEST_MISMATCH",
       "severity": "error",
       "area": "PROVENANCE",
       "summary": "Recomputed digest differs from reported digest.",
-      "explanation": "Recomputed digest differs from reported digest. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Recomputed digest differs from reported digest. Area: PROVENANCE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Recomputed digest differs from reported digest. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
     },
     {
       "code": "POLYORCH_PROVENANCE_SPOOFED_REPORT",
       "severity": "warning",
       "area": "PROVENANCE",
       "summary": "Adapter or plugin reported digest was recomputed by core.",
-      "explanation": "Adapter or plugin reported digest was recomputed by core. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Adapter or plugin reported digest was recomputed by core. Area: PROVENANCE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Adapter or plugin reported digest was recomputed by core. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
     },
     {
       "code": "POLYORCH_RELEASE_DIRTY_WORKTREE",
       "severity": "error",
       "area": "RELEASE",
       "summary": "Release guard requires a clean git worktree.",
-      "explanation": "Release guard requires a clean git worktree. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Release guard requires a clean git worktree. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Release guard requires a clean git worktree. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
     },
     {
       "code": "POLYORCH_RELEASE_UNTRACKED_FILE",
       "severity": "error",
       "area": "RELEASE",
       "summary": "Release guard found an untracked non-ignored file.",
-      "explanation": "Release guard found an untracked non-ignored file. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Release guard found an untracked non-ignored file. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Release guard found an untracked non-ignored file. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
     },
     {
       "code": "POLYORCH_RELEASE_SUBMODULE_DIRTY",
       "severity": "error",
       "area": "RELEASE",
       "summary": "Release guard found a modified or untracked submodule.",
-      "explanation": "Release guard found a modified or untracked submodule. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Release guard found a modified or untracked submodule. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Release guard found a modified or untracked submodule. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
     },
     {
       "code": "POLYORCH_RELEASE_DEV_OVERRIDE",
       "severity": "error",
       "area": "RELEASE",
       "summary": "Release guard rejected a dev override.",
-      "explanation": "Release guard rejected a dev override. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Release guard rejected a dev override. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Release guard rejected a dev override. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
     },
     {
       "code": "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED",
       "severity": "error",
       "area": "RELEASE",
       "summary": "Release guard detected a tracked config/lock/script change.",
-      "explanation": "Release guard detected a tracked config/lock/script change. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Release guard detected a tracked config/lock/script change. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Release guard detected a tracked config/lock/script change. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
     },
     {
       "code": "POLYORCH_RELEASE_LOCK_MISMATCH",
       "severity": "error",
       "area": "RELEASE",
       "summary": "Release guard detected a lock mismatch.",
-      "explanation": "Release guard detected a lock mismatch. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Release guard detected a lock mismatch. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Release guard detected a lock mismatch. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
     },
     {
       "code": "POLYORCH_RELEASE_NOT_TAGGED",
       "severity": "error",
       "area": "RELEASE",
       "summary": "Release requires an exact tagged commit.",
-      "explanation": "Release requires an exact tagged commit. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Release requires an exact tagged commit. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Release requires an exact tagged commit. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
     },
     {
       "code": "POLYORCH_RELEASE_NO_GIT",
       "severity": "warning",
       "area": "RELEASE",
       "summary": "No git repository; provenance is marked unverified.",
-      "explanation": "No git repository; provenance is marked unverified. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "No git repository; provenance is marked unverified. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "No git repository; provenance is marked unverified. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
     },
     {
       "code": "POLYORCH_USAGE_UNKNOWN_COMMAND",
       "severity": "error",
       "area": "USAGE",
       "summary": "Unknown CLI command.",
-      "explanation": "Unknown CLI command. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Unknown CLI command. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Unknown CLI command. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
     },
     {
       "code": "POLYORCH_USAGE_INVALID_ARGUMENT",
       "severity": "error",
       "area": "USAGE",
       "summary": "Invalid CLI argument.",
-      "explanation": "Invalid CLI argument. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Invalid CLI argument. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Invalid CLI argument. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
     },
     {
       "code": "POLYORCH_USAGE_CONFLICTING_FLAGS",
       "severity": "error",
       "area": "USAGE",
       "summary": "Mutually exclusive CLI flags were combined.",
-      "explanation": "Mutually exclusive CLI flags were combined. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Mutually exclusive CLI flags were combined. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Mutually exclusive CLI flags were combined. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
     },
     {
       "code": "POLYORCH_USAGE_MISSING_OPERAND",
       "severity": "error",
       "area": "USAGE",
       "summary": "Required CLI operand is missing.",
-      "explanation": "Required CLI operand is missing. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Required CLI operand is missing. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Required CLI operand is missing. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
     },
     {
       "code": "POLYORCH_USAGE_UNSUPPORTED_FLAG",
       "severity": "error",
       "area": "USAGE",
       "summary": "CLI flag is not supported in this phase.",
-      "explanation": "CLI flag is not supported in this phase. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "CLI flag is not supported in this phase. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "CLI flag is not supported in this phase. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
     },
     {
       "code": "POLYORCH_USAGE_MANIFEST_NOT_FOUND",
       "severity": "error",
       "area": "USAGE",
       "summary": "polyorch.toml manifest was not found.",
-      "explanation": "polyorch.toml manifest was not found. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "polyorch.toml manifest was not found. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "polyorch.toml manifest was not found. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
     },
     {
       "code": "POLYORCH_USAGE_UNKNOWN_SELECTOR",
       "severity": "error",
       "area": "USAGE",
       "summary": "Selector does not match a target, task, or artifact.",
-      "explanation": "Selector does not match a target, task, or artifact. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Selector does not match a target, task, or artifact. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Selector does not match a target, task, or artifact. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
     },
     {
       "code": "POLYORCH_INTERNAL_PANIC",
       "severity": "error",
       "area": "INTERNAL",
       "summary": "Internal panic was mapped to a stable diagnostic.",
-      "explanation": "Internal panic was mapped to a stable diagnostic. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Internal panic was mapped to a stable diagnostic. Area: INTERNAL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Internal panic was mapped to a stable diagnostic. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
     },
     {
       "code": "POLYORCH_INTERNAL_IO_ERROR",
       "severity": "error",
       "area": "INTERNAL",
       "summary": "Internal I/O error.",
-      "explanation": "Internal I/O error. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Internal I/O error. Area: INTERNAL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Internal I/O error. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
     },
     {
       "code": "POLYORCH_INTERNAL_UNSUPPORTED",
       "severity": "error",
       "area": "INTERNAL",
       "summary": "Unsupported internal capability.",
-      "explanation": "Unsupported internal capability. This code is immutable once issued; remediation is provided by the command help and schema diagnostics.",
-      "help": "Inspect the reported configuration/lock/CLI condition and rerun the command or `polyorch doctor`; see DESIGN \u00a712.4 and the command help for remediation."
+      "explanation": "Unsupported internal capability. Area: INTERNAL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Unsupported internal capability. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
     }
   ]
 }

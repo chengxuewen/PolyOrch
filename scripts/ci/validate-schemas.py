@@ -131,9 +131,23 @@ def validate(instance, schema, root=None, path="$"):
         elif "else" in schema:
             errs.extend(validate(instance, schema["else"], root, path))
     if "oneOf" in schema:
-        matches = sum(1 for sub in schema["oneOf"] if not validate(instance, sub, root, path))
+        branch_errs = []
+        matches = 0
+        for sub in schema["oneOf"]:
+            sub_errs = validate(instance, sub, root, path)
+            if not sub_errs:
+                matches += 1
+            else:
+                branch_errs.append(sub_errs[0])
         if matches != 1:
-            errs.append("%s: expected exactly one oneOf branch, got %d" % (path, matches))
+            detail = ""
+            if branch_errs:
+                uniq = []
+                for e in branch_errs:
+                    if e not in uniq:
+                        uniq.append(e)
+                detail = "; branches: " + " | ".join(uniq[:4])
+            errs.append("%s: expected exactly one oneOf branch, got %d%s" % (path, matches, detail))
     return errs
 
 

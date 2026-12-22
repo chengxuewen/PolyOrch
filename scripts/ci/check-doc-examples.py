@@ -102,7 +102,19 @@ def parse_toml(text):
         if not line:
             continue
         if line.startswith("[[") and line.endswith("]]"):
-            raise ValueError("line %d: array-of-tables unsupported in config examples" % lineno)
+            parts = [x.strip() for x in line[2:-2].split(".")]
+            cur = root
+            for part in parts[:-1]:
+                cur = cur.setdefault(part, {})
+                if not isinstance(cur, dict):
+                    raise ValueError("line %d: table conflicts with value" % lineno)
+            arr = cur.setdefault(parts[-1], [])
+            if not isinstance(arr, list):
+                raise ValueError("line %d: array-of-tables conflicts with value" % lineno)
+            entry = {}
+            arr.append(entry)
+            cur = entry
+            continue
         if line.startswith("[") and line.endswith("]"):
             cur = root
             for part in line[1:-1].split("."):

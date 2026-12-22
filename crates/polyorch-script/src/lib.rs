@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn engine_reports_pinned_snapshot() {
-        assert_eq!(engine_version(), env!("QJS_VERSION"));
+        assert_eq!(engine_version(), env!("POLYORCH_QUICKJS_VERSION"));
     }
 
     #[test]

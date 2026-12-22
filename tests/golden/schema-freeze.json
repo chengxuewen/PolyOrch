@@ -1,4 +1,5 @@
 {
+  "expectedErrorsSha256": "1d84e8717984a3048ff6a20b64bbf746f04a9b1323c8401e4b776e3c2c495ee1",
   "fixtures": {
     "diagnostics": {
       "invalid": 3,
@@ -9,8 +10,8 @@
       "valid": 7
     },
     "polyorch": {
-      "invalid": 14,
-      "valid": 3
+      "invalid": 21,
+      "valid": 4
     },
     "polyorch-lock": {
       "invalid": 7,
@@ -29,16 +30,16 @@
     "codes": 98,
     "file": "diagnostics.json",
     "schemaVersion": 1,
-    "sha256": "0d275070676d7ec378dae3f5a575c23230bf0ce51a9f4db65d365effce681014"
+    "sha256": "e5acb9f9cf1d913076de97e6a31db7bac41aed76e4caba69678e53ae02cdaa6b"
   },
   "schemaVersion": 1,
   "schemas": {
     "diagnostics.schema.json": "0a531e37ad8be1c1b954984b701077a5c7be8c1ca9ef6300319b00e50ec54ab4",
     "events.schema.json": "b1d70ed194f7d4d16af00c85df8dc496e982293effb7fee6d21271374faff9a0",
     "polyorch-lock.schema.json": "345320ffdfdb06dbdd749fbdb41e6af2ef26935fbad42e1566968ee2f3cd8953",
-    "polyorch.schema.json": "4d9b93d6fabd966667b38c3deafb5eba1028d962c51c985828c5c51e27f2155b",
+    "polyorch.schema.json": "de4bd126d7e76867ed14e21d9a13c0bffa0c4784401602ff664ca2881f7b1ec6",
     "provenance.schema.json": "bb8c5ccb0c309f3ef3b497115fe51239f476c3685528fe2ff4ac89f92d347030",
     "query.schema.json": "00ed9ca1398d315931ac05f762cd0a899e976d045349e37810e68bec4f320ce3"
   },
-  "totalFixtures": 66
+  "totalFixtures": 74
 }

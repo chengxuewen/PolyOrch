@@ -49,6 +49,14 @@ workflows keep least-privilege `permissions: contents: read`.
   non-floating runner labels, container digest pins, and pins.json/toolchain consistency.
 - `scripts/ci/check-tests-layout.py`: enforces `tests/{contract,fixtures,negative,golden}`
   plus `tests/quarantine.toml`.
-- `scripts/ci/check-licenses.py`: dual license files + workspace license metadata.
+- `scripts/ci/check-schema-golden.py`: expected-error golden + schema-freeze export check.
+- `scripts/ci/check-diagnostics.py`: diagnostic registry/owner coverage/sample objects,
+  contract version tables, generated registry/contract docs, ad-hoc code scan.
+- `scripts/ci/check-protocol-fixtures.py`: four-face JSON-RPC skeleton fixture harness
+  (pre-freeze; final protocol freeze at G2a1).
+- `scripts/ci/validate-workspace-fixtures.py`: minimal workspace fixture, negative config
+  corpus, and benchmark protocol schema/fixtures/placeholder validation.
+- `scripts/ci/check-licenses.py`: dual license files + workspace license metadata
+  (dependency license inventory is T1B-1).
 
 All checks include `--self-test` planted-violation negative proofs in isolated temp dirs.

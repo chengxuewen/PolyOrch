@@ -1,0 +1,56 @@
+{
+  "workspace": {
+    "name": "acme",
+    "schema": 1,
+    "polyorch": ">=0.1,<0.2"
+  },
+  "defaults": {
+    "env": "dev",
+    "exec": "host"
+  },
+  "env": {
+    "dev": {
+      "provider": "pixi"
+    }
+  },
+  "exec": {
+    "host": {
+      "provider": "host"
+    }
+  },
+  "targets": {
+    "proc": {
+      "adapter": "process",
+      "manifest": "native/process.toml",
+      "requires_host": "linux-x64",
+      "env": "dev",
+      "exec": "host"
+    },
+    "rust": {
+      "adapter": "cargo",
+      "manifest": "crates/x/Cargo.toml",
+      "package": "x"
+    }
+  },
+  "tasks": {
+    "cmd": {
+      "kind": "exec",
+      "command": [
+        "echo",
+        "hi"
+      ],
+      "cwd": ".",
+      "secrets": [
+        "TOKEN"
+      ],
+      "timeout": "30s",
+      "exclusive": "yes"
+    },
+    "grp": {
+      "kind": "group",
+      "needs": [
+        "task:cmd"
+      ]
+    }
+  }
+}

@@ -1,6 +1,5 @@
 {
   "schemaVersion": 1,
-  "placeholder": false,
   "scenario": "targets-7",
   "mode": "cold",
   "repeats": 5,
