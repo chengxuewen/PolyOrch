@@ -37,6 +37,28 @@ def scan(root):
     vs = load_mod("vs", root / "scripts/ci/validate-schemas.py")
     doc = load_mod("cde", root / "scripts/ci/check-doc-examples.py")
     schema = json.loads((root / "schemas/polyorch.schema.json").read_text(encoding="utf-8"))
+    # D78 root dogfood configuration: schema-validated, explicit system env.
+    root_toml = root / "polyorch.toml"
+    if not root_toml.is_file():
+        bad.append("root polyorch.toml missing")
+    else:
+        try:
+            root_cfg = doc.parse_toml(root_toml.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            bad.append("root polyorch.toml parse error: %s" % exc)
+        else:
+            for e in vs.validate(root_cfg, schema):
+                bad.append("root polyorch.toml: " + e)
+            self_cfg = root_cfg.get("targets", {}).get("self", {})
+            if self_cfg.get("adapter") != "cargo":
+                bad.append("root polyorch.toml self adapter must be cargo")
+            if self_cfg.get("manifest") != "Cargo.toml":
+                bad.append("root polyorch.toml self manifest must be Cargo.toml")
+            if root_cfg.get("env", {}).get("host", {}).get("provider") != "system":
+                bad.append("root polyorch.toml env.host must use system provider")
+            manifest_rel = self_cfg.get("manifest")
+            if isinstance(manifest_rel, str) and not (root / manifest_rel).is_file():
+                bad.append("root polyorch.toml manifest missing: %s" % manifest_rel)
     ws = root / "tests/fixtures/workspace-min"
     toml = ws / "polyorch.toml"
     if not toml.is_file():
@@ -276,7 +298,7 @@ def self_test():
         for rel in ("schemas", "tests/fixtures/workspace-min", "tests/negative/config",
                     "tests/fixtures/bench", "tools/bench", "tests/fixtures/metrics",
                     "tools/metrics", "scripts/ci/validate-schemas.py",
-                    "scripts/ci/check-doc-examples.py"):
+                    "scripts/ci/check-doc-examples.py", "polyorch.toml", "Cargo.toml"):
             src = ROOT / rel
             dst = t / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -381,6 +403,12 @@ def self_test():
             p.write_text(orig.replace('"status":"skipped"', '"status":"success"'))
             return lambda: p.write_text(orig)
         mutations.append(("metrics non-success filter drift", mut_metrics_status))
+        def mut_root_manifest():
+            p = t / "polyorch.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('manifest = "Cargo.toml"', 'manifest = "missing.toml"', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("root dogfood manifest missing", mut_root_manifest))
         for name, fn in mutations:
             restore = fn()
             try:
@@ -389,7 +417,7 @@ def self_test():
                     return 1
             finally:
                 restore()
-        print("validate-workspace-fixtures self-test ok: planted preset/JS/bench/metrics/expectation red")
+        print("validate-workspace-fixtures self-test ok: planted preset/JS/bench/metrics/root/expectation red")
         return 0
 
 

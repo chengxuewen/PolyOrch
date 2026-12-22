@@ -1,0 +1,23 @@
+[workspace]
+name = "polyorch"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "host"
+exec = "host"
+platform_set = "linux"
+
+[platform_sets.linux]
+platforms = ["linux-x64"]
+
+[env.host]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.self]
+adapter = "cargo"
+manifest = "Cargo.toml"
+profile = "dev"
