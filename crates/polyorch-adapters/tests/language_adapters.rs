@@ -1,0 +1,582 @@
+mod common;
+
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use common::{copy_dir, host_env_context, write_executable, TempDir};
+use polyorch_adapters::{
+    BuildAdapter, LanguageAdapter, LanguageKind, LanguageSelector, Mode, Verb,
+};
+
+const KINDS: [LanguageKind; 7] = [
+    LanguageKind::Python,
+    LanguageKind::Node,
+    LanguageKind::Dotnet,
+    LanguageKind::Gradle,
+    LanguageKind::Flutter,
+    LanguageKind::Swiftpm,
+    LanguageKind::Colcon,
+];
+
+fn repo_fixture(kind: LanguageKind) -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/languages")
+        .join(kind.id())
+}
+
+fn copy_fixture(workspace: &Path, kind: LanguageKind) {
+    copy_dir(&repo_fixture(kind), &workspace.join(kind.id()));
+}
+
+fn manifest_for(kind: LanguageKind) -> &'static str {
+    match kind {
+        LanguageKind::Python => "python/pyproject.toml",
+        LanguageKind::Node => "node/package.json",
+        LanguageKind::Dotnet => "dotnet/Fixture.csproj",
+        LanguageKind::Gradle => "gradle/build.gradle",
+        LanguageKind::Flutter => "flutter/pubspec.yaml",
+        LanguageKind::Swiftpm => "swiftpm/Package.swift",
+        LanguageKind::Colcon => "colcon/package.xml",
+    }
+}
+
+fn selector_for(kind: LanguageKind) -> LanguageSelector {
+    match kind {
+        LanguageKind::Python => LanguageSelector::default(),
+        LanguageKind::Node => LanguageSelector {
+            package: Some("@fixture/core".into()),
+            ..LanguageSelector::default()
+        },
+        LanguageKind::Dotnet => LanguageSelector {
+            profile: Some("Release".into()),
+            native_target: Some("net8.0".into()),
+            ..LanguageSelector::default()
+        },
+        LanguageKind::Gradle => LanguageSelector {
+            package: Some("app".into()),
+            ..LanguageSelector::default()
+        },
+        LanguageKind::Flutter => LanguageSelector {
+            package: Some("polyorch_flutter_fixture".into()),
+            profile: Some("release".into()),
+            native_target: Some("web".into()),
+        },
+        LanguageKind::Swiftpm => LanguageSelector {
+            package: Some("PolyOrchSwiftFixture".into()),
+            profile: Some("release".into()),
+            native_target: Some("fixture".into()),
+        },
+        LanguageKind::Colcon => LanguageSelector {
+            package: Some("polyorch_colcon_fixture".into()),
+            profile: Some("release".into()),
+            ..LanguageSelector::default()
+        },
+    }
+}
+
+fn adapter_for(kind: LanguageKind) -> LanguageAdapter {
+    LanguageAdapter::new(kind, kind.id(), manifest_for(kind), selector_for(kind)).expect("adapter")
+}
+
+fn fixture_workspace(kind: LanguageKind) -> TempDir {
+    let workspace = TempDir::new(&format!("lang-{}", kind.id()));
+    copy_fixture(&workspace.path, kind);
+    workspace
+}
+
+fn verb_name(verb: Verb) -> &'static str {
+    match verb {
+        Verb::Build => "build",
+        Verb::Test => "test",
+        Verb::Pack => "pack",
+        Verb::Clean => "clean",
+        Verb::Run => "run",
+    }
+}
+
+fn shell_quote(path: &Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
+}
+
+fn fake_tool_script(kind: LanguageKind, trace: &Path, env_dump: &Path, workspace: &Path) -> String {
+    let mut script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\nprintf '%s' \"${{AWS_SECRET_ACCESS_KEY:-}}\" > {}\necho 'token=supersecret'\nif [ -f {} ]; then echo boom >&2; exit 3; fi\nif [ -f {} ]; then sleep 5 & echo $! > {}; wait; fi\n",
+        shell_quote(trace),
+        shell_quote(env_dump),
+        shell_quote(&workspace.join("fail")),
+        shell_quote(&workspace.join("hang")),
+        shell_quote(&workspace.join("child.pid")),
+    );
+    let writer = match kind {
+        LanguageKind::Python => {
+            r#"out=''
+while [ $# -gt 0 ]; do
+  case "$1" in --out-dir) shift; out="$1";; esac
+  shift
+done
+if [ -n "$out" ]; then mkdir -p "$out"; : > "$out/polyorch_python_fixture-0.1.0-py3-none-any.whl"; fi
+"#
+        }
+        LanguageKind::Node => {
+            r#"out=''
+while [ $# -gt 0 ]; do
+  case "$1" in --pack-destination) shift; out="$1";; esac
+  shift
+done
+if [ -n "$out" ]; then mkdir -p "$out"; : > "$out/fixture-core-0.1.0.tgz"; fi
+"#
+        }
+        LanguageKind::Dotnet => {
+            r#"out=''
+while [ $# -gt 0 ]; do
+  case "$1" in --output) shift; out="$1";; esac
+  shift
+done
+if [ -n "$out" ]; then mkdir -p "$out"; : > "$out/Fixture.dll"; fi
+"#
+        }
+        LanguageKind::Gradle => {
+            r#"out=''
+for arg in "$@"; do
+  case "$arg" in -PpolyorchBuildDir=*) out="${arg#-PpolyorchBuildDir=}";; esac
+done
+if [ -n "$out" ]; then mkdir -p "$out/libs"; : > "$out/libs/app.jar"; fi
+"#
+        }
+        LanguageKind::Flutter => {
+            r#"out=''
+while [ $# -gt 0 ]; do
+  case "$1" in --output) shift; out="$1";; esac
+  shift
+done
+if [ -n "$out" ]; then mkdir -p "$out"; : > "$out/index.html"; fi
+"#
+        }
+        LanguageKind::Swiftpm => {
+            r#"out=''
+while [ $# -gt 0 ]; do
+  case "$1" in --scratch-path) shift; out="$1";; esac
+  shift
+done
+if [ -n "$out" ]; then mkdir -p "$out/release"; : > "$out/release/fixture"; fi
+"#
+        }
+        LanguageKind::Colcon => {
+            r#"out=''
+while [ $# -gt 0 ]; do
+  case "$1" in --install-base) shift; out="$1";; esac
+  shift
+done
+if [ -n "$out" ]; then mkdir -p "$out/share"; : > "$out/share/fixture.txt"; fi
+"#
+        }
+    };
+    script.push_str(writer);
+    script.push_str("exit 0\n");
+    script
+}
+
+fn fake_adapter(
+    workspace: &Path,
+    kind: LanguageKind,
+) -> (LanguageAdapter, std::path::PathBuf, std::path::PathBuf) {
+    let trace = workspace.join("trace.log");
+    let env_dump = workspace.join("env.dump");
+    let fake = workspace.join(format!("fake-{}", kind.id()));
+    write_executable(&fake, &fake_tool_script(kind, &trace, &env_dump, workspace));
+    (
+        adapter_for(kind).with_program(fake.to_string_lossy().into_owned()),
+        trace,
+        env_dump,
+    )
+}
+
+#[test]
+fn real_fixture_probe_gate_plan_and_capability_cards() {
+    for kind in KINDS {
+        let workspace = fixture_workspace(kind);
+        let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+        let adapter = adapter_for(kind);
+        let card = adapter.capability();
+        assert_eq!(card.face, polyorch_adapters::Face::Adapter);
+        assert!(card.readonly_probe);
+        assert!(card.supports_cancel);
+        assert_eq!(card.protocol_contract, polyorch_adapters::BUILTIN_CONTRACT);
+        assert!(card.verbs.contains(&Verb::Build));
+        assert!(card.verbs.contains(&Verb::Clean));
+
+        let probe = adapter.probe_readonly(&ctx).expect("probe");
+        assert_eq!(probe.adapter, kind.id());
+        assert_eq!(probe.manifest, manifest_for(kind));
+        assert!(!probe.requires_configure);
+        assert!(!probe.default_members.is_empty());
+        assert!(probe.native_identity.is_some());
+        let identity = probe.native_identity.as_ref().unwrap();
+        if kind == LanguageKind::Colcon {
+            assert!(identity["native_lock"].is_null());
+        } else {
+            assert!(identity["native_lock"].is_string(), "{identity}");
+            assert!(identity["native_lock_digest"].is_string(), "{identity}");
+        }
+        assert!(!workspace.path.join(".polyorch").exists());
+
+        let graph = adapter.graph(&ctx).expect("graph");
+        assert!(!graph.nodes.is_empty());
+        assert_eq!(graph.nodes[0].kind, kind.id());
+
+        let plan = adapter.plan(&ctx, Verb::Build).expect("build plan");
+        assert_eq!(plan.target, kind.id());
+        assert!(!plan.commands.is_empty());
+        assert!(!plan.outputs.is_empty());
+        let args = &plan.commands[0].args;
+        match kind {
+            LanguageKind::Python => {
+                assert_eq!(plan.commands[0].program, "uv");
+                assert!(args.contains(&"build".to_string()));
+                assert!(args.contains(&"--out-dir".to_string()));
+            }
+            LanguageKind::Node => {
+                assert_eq!(plan.commands[0].program, "pnpm");
+                assert!(args.contains(&"build".to_string()));
+            }
+            LanguageKind::Dotnet => {
+                assert_eq!(plan.commands[0].program, "dotnet");
+                assert_eq!(args[0], "build");
+                assert!(args.contains(&"-f".to_string()));
+            }
+            LanguageKind::Gradle => {
+                assert!(args.iter().any(|arg| arg.contains("app:build")));
+                assert!(args
+                    .iter()
+                    .any(|arg| arg.starts_with("-PpolyorchBuildDir=")));
+            }
+            LanguageKind::Flutter => {
+                assert_eq!(plan.commands[0].program, "flutter");
+                assert!(args.contains(&"web".to_string()));
+                assert!(args.contains(&"--output".to_string()));
+            }
+            LanguageKind::Swiftpm => {
+                assert_eq!(plan.commands[0].program, "swift");
+                assert!(args.contains(&"--target".to_string()));
+            }
+            LanguageKind::Colcon => {
+                assert_eq!(plan.commands[0].program, "colcon");
+                assert!(args.contains(&"--base-paths".to_string()));
+                assert!(args.contains(&"--install-base".to_string()));
+            }
+        }
+        assert!(!workspace.path.join(".polyorch").exists());
+
+        // Applicable verbs plan without execution; unsupported verbs fail with capability code.
+        for &verb in &card.verbs {
+            let verb_plan = adapter.plan(&ctx, verb).expect("verb plan");
+            if verb == Verb::Clean {
+                assert!(verb_plan.commands.len() <= 1);
+            } else {
+                assert!(!verb_plan.commands.is_empty());
+            }
+        }
+        let unsupported = [Verb::Build, Verb::Test, Verb::Pack, Verb::Clean, Verb::Run]
+            .into_iter()
+            .find(|verb| !card.verbs.contains(verb));
+        if let Some(verb) = unsupported {
+            let error = adapter.plan(&ctx, verb).expect_err("unsupported verb");
+            assert_eq!(error.code(), "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE");
+        }
+    }
+}
+
+#[test]
+fn frozen_and_locked_plans_use_offline_no_install_flags() {
+    for kind in KINDS {
+        let workspace = fixture_workspace(kind);
+        let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Frozen);
+        let adapter = adapter_for(kind);
+        let plan = adapter.plan(&ctx, Verb::Build).expect("frozen build plan");
+        let args = &plan.commands[0].args;
+        assert!(
+            !args.iter().any(|arg| arg == "install"),
+            "{} frozen plan must not install: {args:?}",
+            kind.id()
+        );
+        match kind {
+            LanguageKind::Python => {
+                assert!(args.contains(&"--offline".to_string()), "{args:?}");
+                let test = adapter.plan(&ctx, Verb::Test).expect("frozen test plan");
+                let test_args = &test.commands[0].args;
+                assert!(test_args.contains(&"--locked".to_string()), "{test_args:?}");
+                assert!(
+                    test_args.contains(&"--offline".to_string()),
+                    "{test_args:?}"
+                );
+            }
+            LanguageKind::Dotnet => {
+                assert!(args.contains(&"--no-restore".to_string()), "{args:?}");
+            }
+            LanguageKind::Gradle => {
+                assert!(args.contains(&"--offline".to_string()), "{args:?}");
+            }
+            LanguageKind::Flutter => {
+                assert!(args.contains(&"--no-pub".to_string()), "{args:?}");
+            }
+            LanguageKind::Swiftpm => {
+                assert!(
+                    args.contains(&"--force-resolved-versions".to_string()),
+                    "{args:?}"
+                );
+                assert!(args.contains(&"--skip-update".to_string()), "{args:?}");
+            }
+            LanguageKind::Node | LanguageKind::Colcon => {}
+        }
+        // Native lockfile presence is enforced in locked/frozen modes.
+        if !kind.lock_names_for_test().is_empty() {
+            let locked = adapter.plan(&ctx, Verb::Test).expect("frozen test plan");
+            assert!(!locked.commands.is_empty());
+        }
+    }
+}
+
+trait LockNamesForTest {
+    fn lock_names_for_test(self) -> &'static [&'static str];
+}
+
+impl LockNamesForTest for LanguageKind {
+    fn lock_names_for_test(self) -> &'static [&'static str] {
+        match self {
+            LanguageKind::Python => &["uv.lock"],
+            LanguageKind::Node => &["pnpm-lock.yaml"],
+            LanguageKind::Dotnet => &["packages.lock.json"],
+            LanguageKind::Gradle => &["gradle.lockfile"],
+            LanguageKind::Flutter => &["pubspec.lock"],
+            LanguageKind::Swiftpm => &["Package.resolved"],
+            LanguageKind::Colcon => &[],
+        }
+    }
+}
+
+#[test]
+fn native_lock_identity_and_selectors_are_rejected() {
+    for kind in KINDS {
+        let workspace = fixture_workspace(kind);
+        let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+        let adapter = adapter_for(kind);
+        let manifest = manifest_for(kind);
+        let lock_paths = match kind {
+            LanguageKind::Python => vec!["python/uv.lock".to_string()],
+            LanguageKind::Node => vec!["node/pnpm-lock.yaml".to_string()],
+            LanguageKind::Dotnet => vec!["dotnet/packages.lock.json".to_string()],
+            LanguageKind::Gradle => vec!["gradle/gradle.lockfile".to_string()],
+            LanguageKind::Flutter => vec!["flutter/pubspec.lock".to_string()],
+            LanguageKind::Swiftpm => vec!["swiftpm/Package.resolved".to_string()],
+            LanguageKind::Colcon => Vec::new(),
+        };
+        if kind != LanguageKind::Colcon {
+            let lock = &lock_paths[0];
+            fs::write(workspace.path.join(lock), "{}\n").unwrap();
+            let error = adapter.probe_readonly(&ctx).expect_err("bad lock");
+            assert_eq!(
+                error.code(),
+                "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
+                "{}",
+                kind.id()
+            );
+            fs::remove_file(workspace.path.join(lock)).unwrap();
+            let frozen = host_env_context(&workspace.path, "linux-x64", Mode::Frozen);
+            let error = adapter.probe_readonly(&frozen).expect_err("missing lock");
+            assert_eq!(
+                error.code(),
+                "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
+                "{}",
+                kind.id()
+            );
+        }
+
+        let missing = LanguageAdapter::new(
+            kind,
+            "missing",
+            "missing-manifest",
+            LanguageSelector::default(),
+        )
+        .unwrap();
+        let error = missing.probe_readonly(&ctx).expect_err("missing manifest");
+        assert_eq!(error.code(), "POLYORCH_ADAPTER_NATIVE_PROBE_FAILED");
+
+        let bad_selector = match kind {
+            LanguageKind::Python => LanguageSelector {
+                package: Some("other".into()),
+                ..LanguageSelector::default()
+            },
+            LanguageKind::Node => LanguageSelector {
+                package: Some("missing-pkg".into()),
+                ..LanguageSelector::default()
+            },
+            LanguageKind::Dotnet => LanguageSelector {
+                native_target: Some("net6.0".into()),
+                ..LanguageSelector::default()
+            },
+            LanguageKind::Gradle => LanguageSelector {
+                package: Some("missing-module".into()),
+                ..LanguageSelector::default()
+            },
+            LanguageKind::Flutter => LanguageSelector {
+                package: Some("other".into()),
+                ..LanguageSelector::default()
+            },
+            LanguageKind::Swiftpm => LanguageSelector {
+                native_target: Some("missing-target".into()),
+                ..LanguageSelector::default()
+            },
+            LanguageKind::Colcon => LanguageSelector {
+                package: Some("other_pkg".into()),
+                ..LanguageSelector::default()
+            },
+        };
+        let bad = LanguageAdapter::new(kind, "bad", manifest, bad_selector).unwrap();
+        let error = bad.probe_readonly(&ctx).expect_err("bad selector");
+        assert_eq!(error.code(), "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID");
+    }
+
+    let err = LanguageAdapter::python(
+        "py",
+        "python/pyproject.toml",
+        LanguageSelector {
+            profile: Some("release".into()),
+            ..LanguageSelector::default()
+        },
+    )
+    .expect_err("unsupported selector");
+    assert_eq!(err.code(), "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID");
+    let err = LanguageAdapter::node(
+        "node",
+        "node/package.json",
+        LanguageSelector {
+            native_target: Some("--workspace".into()),
+            ..LanguageSelector::default()
+        },
+    )
+    .expect_err("raw flag selector");
+    assert_eq!(err.code(), "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID");
+}
+
+#[test]
+fn native_run_artifacts_clean_env_redaction_and_failure() {
+    for kind in KINDS {
+        let workspace = fixture_workspace(kind);
+        let (adapter, trace, env_dump) = fake_adapter(&workspace.path, kind);
+        let mut ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+        ctx = ctx.with_secret("TOKEN", "supersecret");
+        let verb = if kind == LanguageKind::Node {
+            Verb::Pack
+        } else {
+            Verb::Build
+        };
+        let outcome = adapter.run(&ctx, verb).expect("run");
+        assert!(
+            outcome.success,
+            "{} build failed: {}",
+            kind.id(),
+            outcome.logs
+        );
+        assert_eq!(outcome.exit_code, Some(0));
+        assert!(!outcome.artifacts.is_empty(), "{} artifacts", kind.id());
+        for artifact in &outcome.artifacts {
+            assert!(!artifact.locator.path.starts_with('/'));
+            assert!(workspace.path.join(&artifact.locator.path).exists());
+        }
+        let cached = adapter.artifacts(&ctx).expect("cached artifacts");
+        assert_eq!(cached, outcome.artifacts);
+        assert!(!outcome.logs.contains("supersecret"), "{}", outcome.logs);
+        assert!(
+            outcome.logs.contains("<redacted:TOKEN>"),
+            "{}",
+            outcome.logs
+        );
+        assert_eq!(fs::read_to_string(&env_dump).unwrap(), "");
+        let trace_text = fs::read_to_string(&trace).unwrap();
+        assert!(!trace_text.contains("AWS_SECRET_ACCESS_KEY"));
+
+        // Failure path preserves exit code and stable diagnostic.
+        fs::write(workspace.path.join("fail"), "1").unwrap();
+        let failed = adapter.run(&ctx, verb).expect("failed outcome");
+        assert!(!failed.success);
+        assert_eq!(failed.exit_code, Some(3));
+        assert!(failed
+            .diagnostics
+            .iter()
+            .any(|diag| diag.code == "POLYORCH_ADAPTER_NATIVE_RUN_FAILED"));
+
+        // Every capability-card verb executes through the native command path.
+        fs::remove_file(workspace.path.join("fail")).unwrap();
+        for verb in adapter.capability().verbs {
+            if verb == Verb::Clean {
+                continue;
+            }
+            let outcome = adapter.run(&ctx, verb).expect("verb run");
+            assert!(outcome.success, "{} {} failed", kind.id(), verb_name(verb));
+        }
+
+        // Clean clears cached artifacts and owns only the adapter build directory.
+        let clean = adapter.run(&ctx, Verb::Clean).expect("clean");
+        assert!(clean.success, "{} clean failed", kind.id());
+        assert!(adapter.artifacts(&ctx).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn cancel_and_timeout_terminate_process_tree() {
+    for kind in KINDS {
+        let workspace = fixture_workspace(kind);
+        let (adapter, _trace, _env_dump) = fake_adapter(&workspace.path, kind);
+        fs::write(workspace.path.join("hang"), "1").unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default)
+            .with_cancel(Arc::clone(&cancel));
+        let cancel_thread = {
+            let cancel = Arc::clone(&cancel);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(80));
+                cancel.store(true, Ordering::SeqCst);
+            })
+        };
+        let started = Instant::now();
+        let error = adapter.run(&ctx, Verb::Build).expect_err("cancelled");
+        cancel_thread.join().unwrap();
+        assert_eq!(error.code(), "POLYORCH_TASK_CANCELLED", "{}", kind.id());
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "{} slow cancel",
+            kind.id()
+        );
+        if let Ok(pid) = fs::read_to_string(workspace.path.join("child.pid")) {
+            let pid: u32 = pid.trim().parse().unwrap_or(0);
+            if pid > 0 {
+                std::thread::sleep(Duration::from_millis(100));
+                assert!(
+                    !Path::new(&format!("/proc/{pid}")).exists(),
+                    "child {pid} survived"
+                );
+            }
+        }
+    }
+
+    let workspace = fixture_workspace(LanguageKind::Python);
+    let (adapter, _trace, _env_dump) = fake_adapter(&workspace.path, LanguageKind::Python);
+    fs::write(workspace.path.join("hang"), "1").unwrap();
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default)
+        .with_timeout(Duration::from_millis(80));
+    let error = adapter.run(&ctx, Verb::Build).expect_err("timed out");
+    assert_eq!(error.code(), "POLYORCH_TASK_TIMEOUT");
+}
+
+#[test]
+fn probe_configure_is_readonly_alias_for_language_adapters() {
+    let workspace = fixture_workspace(LanguageKind::Python);
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let adapter = adapter_for(LanguageKind::Python);
+    let configured = adapter.probe_configure(&ctx).expect("probe configure");
+    assert!(!configured.requires_configure);
+    assert!(!workspace.path.join(".polyorch").exists());
+}

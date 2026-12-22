@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>polyorch_colcon_fixture</name>
+  <version>0.1.0</version>
+  <description>Fixture package for the PolyOrch Colcon/ROS 2 adapter.</description>
+  <maintainer email="fixture@example.invalid">Fixture</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

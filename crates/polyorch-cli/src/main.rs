@@ -8,6 +8,7 @@ mod mcp;
 mod migrate;
 mod run;
 mod tool;
+mod tui;
 mod util;
 
 use lockfile::{
@@ -761,6 +762,13 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                 let tool = match t.adapter.as_str() {
                     "cmake" => Some("cmake"),
                     "cargo" => Some("cargo"),
+                    "python" => Some("uv"),
+                    "node" => Some("pnpm"),
+                    "dotnet" => Some("dotnet"),
+                    "gradle" => Some("gradle"),
+                    "flutter" => Some("flutter"),
+                    "swiftpm" => Some("swift"),
+                    "colcon" => Some("colcon"),
                     _ => None,
                 };
                 let mut item = json!({"name": format!("target:{id}"), "status": "ok"});
@@ -1369,6 +1377,8 @@ fn main() {
         cmd_init(&flags)
     } else if cmd == "mcp" {
         mcp::serve(&flags)
+    } else if cmd == "tui" {
+        tui::serve(&flags)
     } else if cmd == "tool" {
         cmd_tool(&flags)
     } else if cmd == "migrate" {

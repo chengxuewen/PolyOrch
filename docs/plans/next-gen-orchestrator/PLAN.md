@@ -541,15 +541,15 @@ Status is updated only at verified completion/gate boundaries; initial state is 
 - [x] T2A2-7 SARIF/JUnit exporters
 - [x] T2A2-8 MCP server adapter
 - [x] T2A2-9 explicit `polyorch migrate` contract scaffold
-- [ ] T2B-1 Python adapter
-- [ ] T2B-2 Node/pnpm adapter
-- [ ] T2B-3 dotnet/NuGet adapter
-- [ ] T2B-4 Gradle/Android adapter
-- [ ] T2B-5 Flutter/Dart adapter
-- [ ] T2B-6 SwiftPM/xcodebuild adapter
-- [ ] T2B-7 Colcon/ROS 2 adapter
+- [x] T2B-1 Python adapter
+- [x] T2B-2 Node/pnpm adapter
+- [x] T2B-3 dotnet/NuGet adapter
+- [x] T2B-4 Gradle/Android adapter
+- [x] T2B-5 Flutter/Dart adapter
+- [x] T2B-6 SwiftPM/xcodebuild adapter
+- [x] T2B-7 Colcon/ROS 2 adapter
 - [ ] T2B-8 on-demand LuaRocks/Xrepo
-- [ ] T2B-9 TUI thin client
+- [x] T2B-9 TUI thin client
 - [ ] T2B-10 demand-backed release channels (on demand)
 - [ ] T2C-1 Linux arm64 + prerequisite foundation
 - [ ] T2C-2 macOS

@@ -1,0 +1,8 @@
+plugins {
+    id 'java'
+}
+
+def polyorchBuildDir = providers.gradleProperty('polyorchBuildDir')
+if (polyorchBuildDir.isPresent()) {
+    layout.buildDirectory.set(file(polyorchBuildDir.get()))
+}

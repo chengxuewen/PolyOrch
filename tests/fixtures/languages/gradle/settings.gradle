@@ -1,0 +1,2 @@
+rootProject.name = 'polyorch-gradle-fixture'
+include 'app'

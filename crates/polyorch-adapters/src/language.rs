@@ -1,0 +1,1882 @@
+//! Phase 2b language adapters: Python (PEP 517/uv), Node/pnpm, dotnet/NuGet,
+//! Gradle/Android, Flutter/Dart, SwiftPM and Colcon/ROS 2.
+//!
+//! Native manifests and lockfiles remain authoritative. Probes are static and
+//! read-only; native commands run with a clean environment, mode flags, bounded
+//! capture and process-tree cancellation through the core scheduler.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use polyorch_core::digest::digest_bytes;
+use polyorch_core::scheduler::{run_command, RunCommandSpec};
+
+use crate::{
+    absolute_workspace_root, command_env, mode_env_keys, redact_secrets, resolve_workspace_rel,
+    validate_workspace_rel, workspace_relative_path, AdapterArtifact, AdapterError, AdapterGraph,
+    AdapterPlan, BuildAdapter, CapabilityCard, CommandSpec, ContributionKind, Diagnostic, Face,
+    GraphNode, ProbeReport, RunContext, RunOutcome, Verb, BUILTIN_CONTRACT,
+};
+
+const PROBE_CODE: &str = "POLYORCH_ADAPTER_NATIVE_PROBE_FAILED";
+const RUN_CODE: &str = "POLYORCH_ADAPTER_NATIVE_RUN_FAILED";
+const LOCK_CODE: &str = "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID";
+const CAPABILITY_CODE: &str = "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE";
+const SELECTOR_CODE: &str = "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID";
+const LOCATOR_CODE: &str = "POLYORCH_ADAPTER_ARTIFACT_LOCATOR_INVALID";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LanguageKind {
+    Python,
+    Node,
+    Dotnet,
+    Gradle,
+    Flutter,
+    Swiftpm,
+    Colcon,
+}
+
+impl LanguageKind {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Python => "python",
+            Self::Node => "node",
+            Self::Dotnet => "dotnet",
+            Self::Gradle => "gradle",
+            Self::Flutter => "flutter",
+            Self::Swiftpm => "swiftpm",
+            Self::Colcon => "colcon",
+        }
+    }
+
+    fn default_program(self) -> &'static str {
+        match self {
+            Self::Python => "uv",
+            Self::Node => "pnpm",
+            Self::Dotnet => "dotnet",
+            Self::Gradle => "gradle",
+            Self::Flutter => "flutter",
+            Self::Swiftpm => "swift",
+            Self::Colcon => "colcon",
+        }
+    }
+
+    fn lock_names(self) -> &'static [&'static str] {
+        match self {
+            Self::Python => &["uv.lock"],
+            Self::Node => &["pnpm-lock.yaml"],
+            Self::Dotnet => &["packages.lock.json"],
+            Self::Gradle => &["gradle.lockfile"],
+            Self::Flutter => &["pubspec.lock"],
+            Self::Swiftpm => &["Package.resolved"],
+            Self::Colcon => &[],
+        }
+    }
+
+    pub fn verbs(self) -> Vec<Verb> {
+        match self {
+            Self::Python | Self::Node | Self::Gradle => {
+                vec![Verb::Build, Verb::Test, Verb::Pack, Verb::Clean]
+            }
+            Self::Dotnet => vec![Verb::Build, Verb::Test, Verb::Pack, Verb::Clean, Verb::Run],
+            Self::Flutter | Self::Swiftpm => {
+                vec![Verb::Build, Verb::Test, Verb::Clean, Verb::Run]
+            }
+            Self::Colcon => vec![Verb::Build, Verb::Test, Verb::Clean],
+        }
+    }
+
+    fn owns_dependencies(self) -> bool {
+        !matches!(self, Self::Colcon)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct LanguageSelector {
+    #[serde(default)]
+    pub package: Option<String>,
+    #[serde(default)]
+    pub profile: Option<String>,
+    #[serde(default)]
+    pub native_target: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct LanguageAdapter {
+    kind: LanguageKind,
+    target: String,
+    manifest: String,
+    selector: LanguageSelector,
+    program_override: Option<String>,
+    last_artifacts: Arc<Mutex<Vec<AdapterArtifact>>>,
+}
+
+impl LanguageAdapter {
+    pub fn new(
+        kind: LanguageKind,
+        target: impl Into<String>,
+        manifest: impl Into<String>,
+        selector: LanguageSelector,
+    ) -> Result<Self, AdapterError> {
+        let manifest = validate_workspace_rel(&manifest.into(), "manifest").map_err(|error| {
+            AdapterError::new("POLYORCH_CONFIG_INVALID_PATH", error.diagnostic.message)
+        })?;
+        if manifest == "." {
+            return Err(AdapterError::new(
+                "POLYORCH_CONFIG_INVALID_PATH",
+                "manifest must name a native project file",
+            ));
+        }
+        validate_selectors(kind, &selector)?;
+        Ok(Self {
+            kind,
+            target: target.into(),
+            manifest,
+            selector,
+            program_override: None,
+            last_artifacts: Arc::new(Mutex::new(Vec::new())),
+        })
+    }
+
+    pub fn python(
+        target: impl Into<String>,
+        manifest: impl Into<String>,
+        selector: LanguageSelector,
+    ) -> Result<Self, AdapterError> {
+        Self::new(LanguageKind::Python, target, manifest, selector)
+    }
+
+    pub fn node(
+        target: impl Into<String>,
+        manifest: impl Into<String>,
+        selector: LanguageSelector,
+    ) -> Result<Self, AdapterError> {
+        Self::new(LanguageKind::Node, target, manifest, selector)
+    }
+
+    pub fn dotnet(
+        target: impl Into<String>,
+        manifest: impl Into<String>,
+        selector: LanguageSelector,
+    ) -> Result<Self, AdapterError> {
+        Self::new(LanguageKind::Dotnet, target, manifest, selector)
+    }
+
+    pub fn gradle(
+        target: impl Into<String>,
+        manifest: impl Into<String>,
+        selector: LanguageSelector,
+    ) -> Result<Self, AdapterError> {
+        Self::new(LanguageKind::Gradle, target, manifest, selector)
+    }
+
+    pub fn flutter(
+        target: impl Into<String>,
+        manifest: impl Into<String>,
+        selector: LanguageSelector,
+    ) -> Result<Self, AdapterError> {
+        Self::new(LanguageKind::Flutter, target, manifest, selector)
+    }
+
+    pub fn swiftpm(
+        target: impl Into<String>,
+        manifest: impl Into<String>,
+        selector: LanguageSelector,
+    ) -> Result<Self, AdapterError> {
+        Self::new(LanguageKind::Swiftpm, target, manifest, selector)
+    }
+
+    pub fn colcon(
+        target: impl Into<String>,
+        manifest: impl Into<String>,
+        selector: LanguageSelector,
+    ) -> Result<Self, AdapterError> {
+        Self::new(LanguageKind::Colcon, target, manifest, selector)
+    }
+
+    pub fn with_program(mut self, program: impl Into<String>) -> Self {
+        self.program_override = Some(program.into());
+        self
+    }
+
+    fn program(&self, ctx: &RunContext, cwd_rel: &str) -> String {
+        if let Some(program) = &self.program_override {
+            return program.clone();
+        }
+        if self.kind == LanguageKind::Gradle {
+            let root = absolute_workspace_root(&ctx.workspace_root);
+            let wrapper = root.join(cwd_rel).join("gradlew");
+            if wrapper.is_file() {
+                return "./gradlew".into();
+            }
+        }
+        self.kind.default_program().into()
+    }
+
+    fn build_root_rel(&self, ctx: &RunContext) -> Result<String, AdapterError> {
+        let workspace_root = absolute_workspace_root(&ctx.workspace_root);
+        let build_root = if ctx.build_root.is_absolute() {
+            ctx.build_root.clone()
+        } else {
+            workspace_root.join(&ctx.build_root)
+        };
+        let base = build_root
+            .join(&self.target)
+            .join(&ctx.platform)
+            .join(self.kind.id());
+        workspace_relative_path(&workspace_root, &base, LOCATOR_CODE)
+    }
+
+    fn artifact_dir_rel(
+        &self,
+        ctx: &RunContext,
+        parsed: &ParsedManifest,
+    ) -> Result<String, AdapterError> {
+        let build_root = self.build_root_rel(ctx)?;
+        match self.kind {
+            LanguageKind::Python => Ok(format!("{build_root}/dist")),
+            LanguageKind::Flutter => {
+                let target = self.selector.native_target.as_deref().unwrap_or("web");
+                if matches!(target, "web" | "aar") {
+                    Ok(format!("{build_root}/{target}"))
+                } else {
+                    let dir = manifest_dir(&self.manifest);
+                    Ok(if dir == "." {
+                        "build".into()
+                    } else {
+                        format!("{dir}/build")
+                    })
+                }
+            }
+            LanguageKind::Dotnet => Ok(build_root),
+            LanguageKind::Node
+            | LanguageKind::Gradle
+            | LanguageKind::Swiftpm
+            | LanguageKind::Colcon => {
+                let _ = parsed;
+                Ok(build_root)
+            }
+        }
+    }
+
+    fn inspect(
+        &self,
+        ctx: &RunContext,
+        check_lock: bool,
+    ) -> Result<(ParsedManifest, Value), AdapterError> {
+        let workspace_root = absolute_workspace_root(&ctx.workspace_root);
+        let manifest_abs = resolve_workspace_rel(
+            &workspace_root,
+            &self.manifest,
+            "manifest",
+            "POLYORCH_CONFIG_INVALID_PATH",
+        )?;
+        let text = fs::read_to_string(&manifest_abs).map_err(|error| {
+            AdapterError::new(
+                PROBE_CODE,
+                format!("cannot read manifest `{}`: {error}", self.manifest),
+            )
+            .with_target(self.target.clone())
+            .with_help("Create the native manifest or update targets.<id>.manifest.")
+        })?;
+        let mut parsed = parse_manifest(
+            self.kind,
+            &workspace_root,
+            &self.manifest,
+            &text,
+            &self.selector,
+        )?;
+        let lock = find_native_lock(&workspace_root, &self.manifest, self.kind.lock_names());
+        if let Some((rel, lock_text)) = lock {
+            validate_native_lock(self.kind, &lock_text, &parsed.name).map_err(|reason| {
+                AdapterError::new(
+                    LOCK_CODE,
+                    format!(
+                        "native lock `{rel}` does not identify `{}`: {reason}",
+                        parsed.name
+                    ),
+                )
+                .with_target(self.target.clone())
+            })?;
+            let digest = digest_bytes(lock_text.as_bytes());
+            parsed.lock_rel = Some(rel);
+            parsed.lock_digest = Some(digest);
+        } else if check_lock && ctx.mode.is_locked() && !self.kind.lock_names().is_empty() {
+            return Err(AdapterError::new(
+                LOCK_CODE,
+                format!(
+                    "native lockfile ({}) is missing for `{}`",
+                    self.kind.lock_names().join("/"),
+                    self.manifest
+                ),
+            )
+            .with_target(self.target.clone())
+            .with_help("Generate and commit the native lockfile before using --locked/--frozen."));
+        }
+        let identity = json!({
+            "adapter": self.kind.id(),
+            "manifest": self.manifest,
+            "name": parsed.name,
+            "version": parsed.version,
+            "members": parsed.members,
+            "targets": parsed.targets,
+            "scripts": parsed.scripts,
+            "native_lock": parsed.lock_rel,
+            "native_lock_digest": parsed.lock_digest,
+            "selector": selector_json(&self.selector),
+        });
+        Ok((parsed, identity))
+    }
+
+    fn action(
+        &self,
+        ctx: &RunContext,
+        parsed: &ParsedManifest,
+        verb: Verb,
+    ) -> Result<PlanAction, AdapterError> {
+        if !self.kind.verbs().contains(&verb) {
+            return Err(AdapterError::new(
+                CAPABILITY_CODE,
+                format!(
+                    "adapter `{}` does not support verb `{}`",
+                    self.kind.id(),
+                    verb_name(verb)
+                ),
+            )
+            .with_target(self.target.clone()));
+        }
+        let cwd_rel = manifest_dir(&self.manifest);
+        let build_root = self.build_root_rel(ctx)?;
+        let program = self.program(ctx, &cwd_rel);
+        let env_keys = mode_env_keys(&command_env(ctx));
+        let locked = ctx.mode.is_locked();
+        let frozen = ctx.mode.is_frozen();
+        let mut notes = Vec::new();
+        let spec = match self.kind {
+            LanguageKind::Python => {
+                if verb == Verb::Clean {
+                    return Ok(PlanAction::remove_dir(
+                        build_root,
+                        "clean removes the adapter-owned Python build directory",
+                    ));
+                }
+                let dist = relative_between(&cwd_rel, &format!("{build_root}/dist"));
+                let mut args = vec!["build".to_string()];
+                match verb {
+                    Verb::Build => {
+                        args.push("--wheel".into());
+                    }
+                    Verb::Pack => {
+                        args.push("--sdist".into());
+                        args.push("--wheel".into());
+                    }
+                    Verb::Test => {
+                        args = vec!["run".to_string()];
+                        if locked {
+                            args.push("--locked".into());
+                        }
+                        if frozen {
+                            args.push("--offline".into());
+                        }
+                        args.push("pytest".into());
+                    }
+                    Verb::Clean | Verb::Run => unreachable!(),
+                }
+                if verb != Verb::Test {
+                    if frozen {
+                        args.push("--offline".into());
+                    }
+                    args.push("--out-dir".into());
+                    args.push(dist);
+                    if let Some(package) = &self.selector.package {
+                        if package != &parsed.name {
+                            args.push("--package".into());
+                            args.push(package.clone());
+                        }
+                    }
+                }
+                CommandSpec {
+                    program,
+                    args,
+                    cwd: cwd_rel.clone(),
+                    env_keys,
+                }
+            }
+            LanguageKind::Node => {
+                if verb == Verb::Clean {
+                    return Ok(PlanAction::remove_dir(
+                        build_root,
+                        "clean removes the adapter-owned Node build directory",
+                    ));
+                }
+                let mut args = Vec::new();
+                if let Some(package) = &self.selector.package {
+                    if package != &parsed.name {
+                        args.push("--filter".into());
+                        args.push(package.clone());
+                    }
+                }
+                match verb {
+                    Verb::Build => {
+                        args.push("run".into());
+                        args.push("build".into());
+                    }
+                    Verb::Test => {
+                        args.push("test".into());
+                    }
+                    Verb::Pack => {
+                        args.push("pack".into());
+                        args.push("--pack-destination".into());
+                        args.push(relative_between(&cwd_rel, &build_root));
+                    }
+                    Verb::Clean | Verb::Run => unreachable!(),
+                }
+                CommandSpec {
+                    program,
+                    args,
+                    cwd: cwd_rel.clone(),
+                    env_keys,
+                }
+            }
+            LanguageKind::Dotnet => {
+                let profile = self.selector.profile.as_deref().unwrap_or("Release");
+                let manifest_arg = manifest_filename(&self.manifest);
+                let mut args = Vec::new();
+                match verb {
+                    Verb::Build => {
+                        args.extend([
+                            "build".to_string(),
+                            manifest_arg,
+                            "-c".into(),
+                            profile.into(),
+                            "--output".into(),
+                            relative_between(&cwd_rel, &format!("{build_root}/out")),
+                        ]);
+                        if locked {
+                            args.push("--no-restore".into());
+                        }
+                    }
+                    Verb::Test => {
+                        args.extend([
+                            "test".to_string(),
+                            manifest_arg,
+                            "-c".into(),
+                            profile.into(),
+                        ]);
+                        if locked {
+                            args.push("--no-restore".into());
+                        }
+                    }
+                    Verb::Pack => {
+                        args.extend([
+                            "pack".to_string(),
+                            manifest_arg,
+                            "-c".into(),
+                            profile.into(),
+                            "--output".into(),
+                            relative_between(&cwd_rel, &format!("{build_root}/pack")),
+                        ]);
+                        if locked {
+                            args.push("--no-restore".into());
+                        }
+                    }
+                    Verb::Clean => {
+                        args.extend([
+                            "clean".to_string(),
+                            manifest_arg,
+                            "-c".into(),
+                            profile.into(),
+                        ]);
+                    }
+                    Verb::Run => {
+                        if !self.manifest.ends_with(".csproj") {
+                            return Err(AdapterError::new(
+                                CAPABILITY_CODE,
+                                "dotnet run requires a .csproj manifest, not a solution",
+                            )
+                            .with_target(self.target.clone()));
+                        }
+                        args.extend([
+                            "run".to_string(),
+                            "--project".into(),
+                            manifest_arg,
+                            "-c".into(),
+                            profile.into(),
+                        ]);
+                        if locked {
+                            args.push("--no-restore".into());
+                        }
+                    }
+                }
+                if let Some(tfm) = &self.selector.native_target {
+                    args.push("-f".into());
+                    args.push(tfm.clone());
+                }
+                CommandSpec {
+                    program,
+                    args,
+                    cwd: cwd_rel.clone(),
+                    env_keys,
+                }
+            }
+            LanguageKind::Gradle => {
+                let task_suffix = verb_name(verb);
+                let task_base = match verb {
+                    Verb::Build => "build",
+                    Verb::Test => "test",
+                    Verb::Pack => "assemble",
+                    Verb::Clean => "clean",
+                    Verb::Run => unreachable!(),
+                };
+                let _ = task_suffix;
+                let task = match &self.selector.package {
+                    Some(package) if package != &parsed.name => {
+                        format!(":{}:{task_base}", package.trim_matches(':'))
+                    }
+                    _ => task_base.to_string(),
+                };
+                let mut args = vec![task];
+                if locked {
+                    args.push("--offline".into());
+                }
+                args.push(format!(
+                    "-PpolyorchBuildDir={}",
+                    relative_between(&cwd_rel, &build_root)
+                ));
+                args.push("--project-cache-dir".into());
+                args.push(relative_between(&cwd_rel, &format!("{build_root}/cache")));
+                CommandSpec {
+                    program,
+                    args,
+                    cwd: cwd_rel.clone(),
+                    env_keys,
+                }
+            }
+            LanguageKind::Flutter => {
+                let target = self.selector.native_target.as_deref().unwrap_or("web");
+                let profile = self.selector.profile.as_deref().unwrap_or("release");
+                let mut args = Vec::new();
+                match verb {
+                    Verb::Build => {
+                        args.extend(["build".to_string(), target.to_string()]);
+                        match profile {
+                            "debug" => args.push("--debug".into()),
+                            "profile" => args.push("--profile".into()),
+                            "release" => args.push("--release".into()),
+                            other => {
+                                return Err(AdapterError::new(
+                                    SELECTOR_CODE,
+                                    format!("unsupported Flutter profile `{other}`"),
+                                )
+                                .with_target(self.target.clone()))
+                            }
+                        }
+                        if matches!(target, "web" | "aar") {
+                            args.push("--output".into());
+                            args.push(relative_between(
+                                &cwd_rel,
+                                &format!("{build_root}/{target}"),
+                            ));
+                        }
+                    }
+                    Verb::Test => args.push("test".into()),
+                    Verb::Clean => args.push("clean".into()),
+                    Verb::Run => args.push("run".into()),
+                    Verb::Pack => unreachable!(),
+                }
+                if locked && verb != Verb::Clean {
+                    args.push("--no-pub".into());
+                }
+                CommandSpec {
+                    program,
+                    args,
+                    cwd: cwd_rel.clone(),
+                    env_keys,
+                }
+            }
+            LanguageKind::Swiftpm => {
+                if verb == Verb::Clean {
+                    return Ok(PlanAction::remove_dir(
+                        build_root,
+                        "clean removes the adapter-owned SwiftPM scratch directory",
+                    ));
+                }
+                let profile = self.selector.profile.as_deref().unwrap_or("release");
+                let scratch = relative_between(&cwd_rel, &build_root);
+                let mut args = Vec::new();
+                match verb {
+                    Verb::Build => {
+                        args.extend([
+                            "build".to_string(),
+                            "-c".into(),
+                            profile.into(),
+                            "--scratch-path".into(),
+                            scratch,
+                        ]);
+                        if let Some(target) = &self.selector.native_target {
+                            args.push("--target".into());
+                            args.push(target.clone());
+                        }
+                    }
+                    Verb::Test => {
+                        args.extend([
+                            "test".to_string(),
+                            "-c".into(),
+                            profile.into(),
+                            "--scratch-path".into(),
+                            scratch,
+                        ]);
+                    }
+                    Verb::Run => {
+                        args.extend([
+                            "run".to_string(),
+                            "-c".into(),
+                            profile.into(),
+                            "--scratch-path".into(),
+                            scratch,
+                        ]);
+                        if let Some(target) = &self.selector.native_target {
+                            args.push(target.clone());
+                        }
+                    }
+                    Verb::Pack | Verb::Clean => unreachable!(),
+                }
+                if locked {
+                    args.push("--force-resolved-versions".into());
+                    args.push("--skip-update".into());
+                }
+                CommandSpec {
+                    program,
+                    args,
+                    cwd: cwd_rel.clone(),
+                    env_keys,
+                }
+            }
+            LanguageKind::Colcon => {
+                if verb == Verb::Clean {
+                    return Ok(PlanAction::remove_dir(
+                        build_root,
+                        "clean removes the adapter-owned Colcon build tree",
+                    ));
+                }
+                let build_type = match self
+                    .selector
+                    .profile
+                    .as_deref()
+                    .unwrap_or("release")
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "debug" => "Debug",
+                    "release" => "Release",
+                    "relwithdebinfo" => "RelWithDebInfo",
+                    other => {
+                        return Err(AdapterError::new(
+                            SELECTOR_CODE,
+                            format!("unsupported Colcon profile `{other}`"),
+                        )
+                        .with_target(self.target.clone()))
+                    }
+                };
+                let build_base = relative_between(&cwd_rel, &format!("{build_root}/build"));
+                let install_base = relative_between(&cwd_rel, &format!("{build_root}/install"));
+                let log_base = relative_between(&cwd_rel, &format!("{build_root}/log"));
+                let mut args = vec![
+                    if verb == Verb::Build { "build" } else { "test" }.to_string(),
+                    "--base-paths".into(),
+                    ".".into(),
+                    "--build-base".into(),
+                    build_base,
+                    "--install-base".into(),
+                    install_base,
+                    "--log-base".into(),
+                    log_base,
+                ];
+                if let Some(package) = &self.selector.package {
+                    args.push("--packages-select".into());
+                    args.push(package.clone());
+                }
+                if verb == Verb::Build {
+                    args.push("--cmake-args".into());
+                    args.push(format!("-DCMAKE_BUILD_TYPE={build_type}"));
+                }
+                if locked {
+                    notes.push(
+                        "colcon has no native lockfile; manifest digest is the lock identity"
+                            .into(),
+                    );
+                }
+                CommandSpec {
+                    program,
+                    args,
+                    cwd: cwd_rel.clone(),
+                    env_keys,
+                }
+            }
+        };
+        let artifact_dir = self.artifact_dir_rel(ctx, parsed)?;
+        let outputs = vec![artifact_dir];
+        Ok(PlanAction::command(spec, outputs, notes))
+    }
+
+    fn execute_action(
+        &self,
+        ctx: &RunContext,
+        action: &PlanAction,
+    ) -> Result<NativeOutcome, AdapterError> {
+        match action {
+            PlanAction::RemoveDir { path, note } => {
+                let root = absolute_workspace_root(&ctx.workspace_root);
+                let target = resolve_workspace_rel(&root, path, "build directory", LOCATOR_CODE)?;
+                if target.exists() {
+                    fs::remove_dir_all(&target).map_err(|error| {
+                        AdapterError::new(RUN_CODE, format!("failed to clean `{path}`: {error}"))
+                            .with_target(self.target.clone())
+                    })?;
+                }
+                Ok(NativeOutcome {
+                    success: true,
+                    exit_code: Some(0),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    logs: note.clone(),
+                })
+            }
+            PlanAction::Command { spec, .. } => {
+                let root = absolute_workspace_root(&ctx.workspace_root);
+                let cwd =
+                    resolve_workspace_rel(&root, &spec.cwd, "cwd", "POLYORCH_CONFIG_INVALID_PATH")?;
+                let env = command_env(ctx);
+                let run_spec = RunCommandSpec {
+                    program: spec.program.clone(),
+                    args: spec.args.clone(),
+                    cwd,
+                    env: env.into_iter().collect(),
+                    clear_env: true,
+                    timeout: ctx.timeout,
+                    kill_grace: polyorch_core::scheduler::DEFAULT_KILL_GRACE,
+                    output_limit: polyorch_core::scheduler::DEFAULT_OUTPUT_LIMIT,
+                };
+                let outcome = run_command(&run_spec, ctx.cancel.as_deref()).map_err(|error| {
+                    AdapterError::new(
+                        RUN_CODE,
+                        format!(
+                            "failed to execute `{}`: {}",
+                            spec.program, error.diagnostic.message
+                        ),
+                    )
+                    .with_target(self.target.clone())
+                })?;
+                if outcome.cancelled {
+                    return Err(AdapterError::new(
+                        "POLYORCH_TASK_CANCELLED",
+                        format!("{} command was cancelled", self.target),
+                    )
+                    .with_target(self.target.clone()));
+                }
+                if outcome.timed_out {
+                    return Err(AdapterError::new(
+                        "POLYORCH_TASK_TIMEOUT",
+                        format!("{} command timed out", self.target),
+                    )
+                    .with_target(self.target.clone()));
+                }
+                let mut stdout = String::from_utf8_lossy(&outcome.stdout).into_owned();
+                let mut stderr = String::from_utf8_lossy(&outcome.stderr).into_owned();
+                if outcome.stdout_truncated {
+                    stdout.push_str("\n[stdout truncated]\n");
+                }
+                if outcome.stderr_truncated {
+                    stderr.push_str("\n[stderr truncated]\n");
+                }
+                stdout = redact_secrets(&stdout, &ctx.secrets);
+                stderr = redact_secrets(&stderr, &ctx.secrets);
+                let mut logs = stdout.clone();
+                if !stderr.is_empty() {
+                    if !logs.is_empty() {
+                        logs.push('\n');
+                    }
+                    logs.push_str(&stderr);
+                }
+                Ok(NativeOutcome {
+                    success: outcome.success(),
+                    exit_code: outcome.exit_code,
+                    stdout,
+                    stderr,
+                    logs,
+                })
+            }
+        }
+    }
+}
+
+enum PlanAction {
+    Command {
+        spec: CommandSpec,
+        outputs: Vec<String>,
+        notes: Vec<String>,
+    },
+    RemoveDir {
+        path: String,
+        note: String,
+    },
+}
+
+impl PlanAction {
+    fn command(spec: CommandSpec, outputs: Vec<String>, notes: Vec<String>) -> Self {
+        Self::Command {
+            spec,
+            outputs,
+            notes,
+        }
+    }
+
+    fn remove_dir(path: String, note: &str) -> Self {
+        Self::RemoveDir {
+            path,
+            note: note.to_string(),
+        }
+    }
+}
+
+struct ParsedManifest {
+    name: String,
+    version: Option<String>,
+    members: Vec<String>,
+    targets: Vec<String>,
+    scripts: Vec<String>,
+    lock_rel: Option<String>,
+    lock_digest: Option<String>,
+}
+
+struct NativeOutcome {
+    success: bool,
+    exit_code: Option<i32>,
+    stdout: String,
+    stderr: String,
+    logs: String,
+}
+
+impl BuildAdapter for LanguageAdapter {
+    fn adapter(&self) -> &str {
+        self.kind.id()
+    }
+
+    fn target(&self) -> &str {
+        &self.target
+    }
+
+    fn capability(&self) -> CapabilityCard {
+        CapabilityCard {
+            face: Face::Adapter,
+            verbs: self.kind.verbs(),
+            readonly_probe: true,
+            probe_requires_configure: false,
+            supports_job_hint: false,
+            supports_cancel: true,
+            supports_events: false,
+            contribution_kinds: vec![
+                ContributionKind::EnvDelta,
+                ContributionKind::ToolchainFile,
+                ContributionKind::Prefix,
+            ],
+            declares_outputs: false,
+            network_required: true,
+            protocol_contract: BUILTIN_CONTRACT.into(),
+            owns_dependencies: self.kind.owns_dependencies(),
+        }
+    }
+
+    fn probe_readonly(&self, ctx: &RunContext) -> Result<ProbeReport, AdapterError> {
+        let (parsed, identity) = self.inspect(ctx, true)?;
+        let artifacts = self
+            .last_artifacts
+            .lock()
+            .map(|cached| cached.clone())
+            .unwrap_or_default();
+        Ok(ProbeReport {
+            target: self.target.clone(),
+            adapter: self.kind.id().into(),
+            manifest: self.manifest.clone(),
+            requires_configure: false,
+            selector: selector_json(&self.selector),
+            native_identity: Some(identity),
+            default_members: parsed.members,
+            artifacts,
+            diagnostics: Vec::new(),
+            file_api_query: None,
+        })
+    }
+
+    fn probe_configure(&self, ctx: &RunContext) -> Result<ProbeReport, AdapterError> {
+        self.probe_readonly(ctx)
+    }
+
+    fn graph(&self, ctx: &RunContext) -> Result<AdapterGraph, AdapterError> {
+        let (parsed, _) = self.inspect(ctx, true)?;
+        let verbs = self.kind.verbs();
+        let nodes = parsed
+            .members
+            .into_iter()
+            .map(|name| GraphNode {
+                id: name.clone(),
+                name,
+                kind: self.kind.id().into(),
+                verbs: verbs.clone(),
+            })
+            .collect();
+        Ok(AdapterGraph {
+            target: self.target.clone(),
+            nodes,
+            artifacts: Vec::new(),
+            requires_configure: false,
+        })
+    }
+
+    fn plan(&self, ctx: &RunContext, verb: Verb) -> Result<AdapterPlan, AdapterError> {
+        let (parsed, _) = self.inspect(ctx, true)?;
+        let action = self.action(ctx, &parsed, verb)?;
+        let mut notes = Vec::new();
+        if !parsed.members.is_empty() {
+            notes.push(format!("members: {}", parsed.members.join(", ")));
+        }
+        let (commands, outputs, extra_notes) = match &action {
+            PlanAction::Command {
+                spec,
+                outputs,
+                notes,
+            } => (vec![spec.clone()], outputs.clone(), notes.clone()),
+            PlanAction::RemoveDir { note, .. } => (Vec::new(), Vec::new(), vec![note.clone()]),
+        };
+        notes.extend(extra_notes);
+        Ok(AdapterPlan {
+            target: self.target.clone(),
+            verb,
+            commands,
+            default_members: parsed.members,
+            notes,
+            outputs,
+            requires_configure: false,
+            diagnostics: Vec::new(),
+        })
+    }
+
+    fn run(&self, ctx: &RunContext, verb: Verb) -> Result<RunOutcome, AdapterError> {
+        let (parsed, _) = self.inspect(ctx, true)?;
+        let action = self.action(ctx, &parsed, verb)?;
+        let native = self.execute_action(ctx, &action)?;
+        let redactor = &ctx.secrets;
+        let logs = redact_secrets(&native.logs, redactor);
+        let mut diagnostics = Vec::new();
+        if !native.success {
+            diagnostics.push(
+                Diagnostic::error(
+                    RUN_CODE,
+                    format!(
+                        "{} {} failed for `{}`",
+                        self.kind.id(),
+                        verb_name(verb),
+                        self.manifest
+                    ),
+                )
+                .with_target(self.target.clone())
+                .with_detail(json!({
+                    "exit_code": native.exit_code,
+                    "logs": logs,
+                    "args": match &action {
+                        PlanAction::Command { spec, .. } => Some(&spec.args),
+                        PlanAction::RemoveDir { .. } => None,
+                    },
+                })),
+            );
+        }
+        if verb == Verb::Clean && native.success {
+            if let Ok(mut cached) = self.last_artifacts.lock() {
+                cached.clear();
+            }
+        }
+        let mut artifacts = Vec::new();
+        if native.success && verb != Verb::Clean {
+            let dir = self.artifact_dir_rel(ctx, &parsed)?;
+            artifacts = scan_artifacts(&ctx.workspace_root, &dir);
+            if !artifacts.is_empty() {
+                if let Ok(mut cached) = self.last_artifacts.lock() {
+                    *cached = artifacts.clone();
+                }
+            }
+        }
+        Ok(RunOutcome {
+            target: self.target.clone(),
+            verb,
+            success: native.success,
+            exit_code: native.exit_code,
+            stdout: native.stdout,
+            stderr: native.stderr,
+            logs,
+            diagnostics,
+            compiler_diagnostics: Vec::new(),
+            artifacts,
+            outputs: Vec::new(),
+        })
+    }
+
+    fn artifacts(&self, _ctx: &RunContext) -> Result<Vec<AdapterArtifact>, AdapterError> {
+        Ok(self
+            .last_artifacts
+            .lock()
+            .map(|cached| cached.clone())
+            .unwrap_or_default())
+    }
+}
+
+fn validate_selectors(kind: LanguageKind, selector: &LanguageSelector) -> Result<(), AdapterError> {
+    for (field, value) in [
+        ("package", selector.package.as_deref()),
+        ("profile", selector.profile.as_deref()),
+        ("native_target", selector.native_target.as_deref()),
+    ] {
+        if let Some(value) = value {
+            validate_native_name(value, field)?;
+        }
+    }
+    let unsupported = |field: &str| {
+        AdapterError::new(
+            SELECTOR_CODE,
+            format!(
+                "adapter `{}` does not support selector `{field}`",
+                kind.id()
+            ),
+        )
+    };
+    match kind {
+        LanguageKind::Python | LanguageKind::Node => {
+            if selector.profile.is_some() {
+                return Err(unsupported("profile"));
+            }
+            if selector.native_target.is_some() {
+                return Err(unsupported("native_target"));
+            }
+        }
+        LanguageKind::Dotnet => {
+            if selector.package.is_some() {
+                return Err(unsupported("package"));
+            }
+        }
+        LanguageKind::Gradle => {
+            if selector.profile.is_some() {
+                return Err(unsupported("profile"));
+            }
+            if selector.native_target.is_some() {
+                return Err(unsupported("native_target"));
+            }
+        }
+        LanguageKind::Flutter => {
+            if let Some(profile) = selector.profile.as_deref() {
+                if !matches!(profile, "debug" | "profile" | "release") {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("unsupported Flutter profile `{profile}`"),
+                    ));
+                }
+            }
+        }
+        LanguageKind::Swiftpm => {
+            if let Some(profile) = selector.profile.as_deref() {
+                if !matches!(profile, "debug" | "release") {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("unsupported SwiftPM profile `{profile}`"),
+                    ));
+                }
+            }
+        }
+        LanguageKind::Colcon => {
+            if selector.native_target.is_some() {
+                return Err(unsupported("native_target"));
+            }
+            if let Some(profile) = selector.profile.as_deref() {
+                if !matches!(
+                    profile.to_ascii_lowercase().as_str(),
+                    "debug" | "release" | "relwithdebinfo"
+                ) {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("unsupported Colcon profile `{profile}`"),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_native_name(value: &str, field: &str) -> Result<(), AdapterError> {
+    if value.is_empty()
+        || value.starts_with('-')
+        || !value.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'+' | b'/' | b':' | b'@')
+        })
+        || value.contains("..")
+    {
+        return Err(AdapterError::new(
+            SELECTOR_CODE,
+            format!("invalid language adapter selector `{field}` value `{value}`"),
+        ));
+    }
+    Ok(())
+}
+
+fn selector_json(selector: &LanguageSelector) -> Value {
+    json!({
+        "package": selector.package,
+        "profile": selector.profile,
+        "native_target": selector.native_target,
+    })
+}
+
+fn parse_manifest(
+    kind: LanguageKind,
+    workspace_root: &Path,
+    manifest: &str,
+    text: &str,
+    selector: &LanguageSelector,
+) -> Result<ParsedManifest, AdapterError> {
+    let fail = |message: String| {
+        AdapterError::new(PROBE_CODE, message).with_help(
+            "Inspect the native manifest with `polyorch doctor`/`plan` and fix the native project.",
+        )
+    };
+    match kind {
+        LanguageKind::Python => {
+            let value: toml::Value = toml::from_str(text)
+                .map_err(|error| fail(format!("invalid pyproject.toml: {error}")))?;
+            let project = value
+                .get("project")
+                .and_then(toml::Value::as_table)
+                .ok_or_else(|| fail("pyproject.toml is missing [project]".into()))?;
+            let name = project
+                .get("name")
+                .and_then(toml::Value::as_str)
+                .filter(|name| !name.trim().is_empty())
+                .ok_or_else(|| fail("pyproject.toml is missing [project].name".into()))?
+                .to_string();
+            if let Some(package) = &selector.package {
+                if package != &name {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("python selector package `{package}` does not match `{name}`"),
+                    ));
+                }
+            }
+            let version = project
+                .get("version")
+                .and_then(toml::Value::as_str)
+                .map(str::to_string);
+            let scripts = project
+                .get("scripts")
+                .and_then(toml::Value::as_table)
+                .map(|table| table.keys().cloned().collect())
+                .unwrap_or_default();
+            Ok(ParsedManifest {
+                name: name.clone(),
+                version,
+                members: vec![name],
+                targets: Vec::new(),
+                scripts,
+                lock_rel: None,
+                lock_digest: None,
+            })
+        }
+        LanguageKind::Node => {
+            let value: Value = serde_json::from_str(text)
+                .map_err(|error| fail(format!("invalid package.json: {error}")))?;
+            let name = value
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|name| !name.trim().is_empty())
+                .ok_or_else(|| fail("package.json is missing name".into()))?
+                .to_string();
+            let version = value
+                .get("version")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let scripts = value
+                .get("scripts")
+                .and_then(Value::as_object)
+                .map(|map| map.keys().cloned().collect())
+                .unwrap_or_default();
+            let mut workspace_patterns = node_workspace_patterns(&value);
+            if let Some(sibling) = sibling_rel(manifest, "pnpm-workspace.yaml") {
+                if let Ok(yaml) = fs::read_to_string(workspace_root.join(&sibling)) {
+                    workspace_patterns.extend(pnpm_workspace_patterns(&yaml));
+                }
+            }
+            let workspace_members =
+                discover_node_members(workspace_root, manifest, &workspace_patterns);
+            let mut members = vec![name.clone()];
+            for member in workspace_members {
+                if !members.contains(&member) {
+                    members.push(member);
+                }
+            }
+            if let Some(package) = &selector.package {
+                if !members.contains(package) {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("node selector package `{package}` is not a workspace package"),
+                    ));
+                }
+            }
+            Ok(ParsedManifest {
+                name,
+                version,
+                members,
+                targets: Vec::new(),
+                scripts,
+                lock_rel: None,
+                lock_digest: None,
+            })
+        }
+        LanguageKind::Dotnet => {
+            if !text.contains("<Project") {
+                return Err(fail("dotnet manifest is not an MSBuild project".into()));
+            }
+            let name = xml_tag(text, "AssemblyName")
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| manifest_file_stem(manifest));
+            let version = xml_tag(text, "Version");
+            let mut targets = Vec::new();
+            if let Some(tfm) = xml_tag(text, "TargetFramework") {
+                for part in tfm.split(';').filter(|part| !part.trim().is_empty()) {
+                    targets.push(part.trim().to_string());
+                }
+            }
+            if let Some(tfms) = xml_tag(text, "TargetFrameworks") {
+                for part in tfms.split(';').filter(|part| !part.trim().is_empty()) {
+                    targets.push(part.trim().to_string());
+                }
+            }
+            if let Some(tfm) = &selector.native_target {
+                if !targets.is_empty() && !targets.iter().any(|item| item == tfm) {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("dotnet target framework `{tfm}` is not declared by the manifest"),
+                    ));
+                }
+            }
+            if let Some(profile) = &selector.profile {
+                if !profile.eq_ignore_ascii_case("debug")
+                    && !profile.eq_ignore_ascii_case("release")
+                {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("unsupported dotnet profile `{profile}`"),
+                    ));
+                }
+            }
+            Ok(ParsedManifest {
+                name: name.clone(),
+                version,
+                members: vec![name],
+                targets,
+                scripts: Vec::new(),
+                lock_rel: None,
+                lock_digest: None,
+            })
+        }
+        LanguageKind::Gradle => {
+            if !(manifest.ends_with(".gradle") || manifest.ends_with(".gradle.kts")) {
+                return Err(fail(
+                    "gradle manifest must be a build.gradle/settings.gradle file".into(),
+                ));
+            }
+            let settings_text = if manifest.ends_with("settings.gradle")
+                || manifest.ends_with("settings.gradle.kts")
+            {
+                text.to_string()
+            } else {
+                let dir = manifest_dir(manifest);
+                let candidate = if dir == "." {
+                    workspace_root.join("settings.gradle")
+                } else {
+                    workspace_root.join(&dir).join("settings.gradle")
+                };
+                fs::read_to_string(&candidate).unwrap_or_else(|_| {
+                    let candidate = if dir == "." {
+                        workspace_root.join("settings.gradle.kts")
+                    } else {
+                        workspace_root.join(&dir).join("settings.gradle.kts")
+                    };
+                    fs::read_to_string(&candidate).unwrap_or_default()
+                })
+            };
+            let combined = format!("{settings_text}\n{text}");
+            let name = quoted_after(&combined, "rootProject.name")
+                .unwrap_or_else(|| manifest_file_stem(manifest));
+            let mut includes = Vec::new();
+            for line in combined.lines() {
+                let trimmed = line.trim();
+                if trimmed.starts_with("include")
+                    && (trimmed.contains('"') || trimmed.contains('\''))
+                {
+                    for quoted in quoted_all(trimmed) {
+                        let normalized = quoted.trim_start_matches(':').replace(':', "/");
+                        if !normalized.is_empty() && !includes.contains(&normalized) {
+                            includes.push(normalized);
+                        }
+                    }
+                }
+            }
+            let mut members = vec![name.clone()];
+            for include in includes {
+                if !members.contains(&include) {
+                    members.push(include);
+                }
+            }
+            if let Some(package) = &selector.package {
+                if !members.contains(package) {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("gradle selector package `{package}` is not included by settings"),
+                    ));
+                }
+            }
+            Ok(ParsedManifest {
+                name,
+                version: None,
+                members,
+                targets: Vec::new(),
+                scripts: Vec::new(),
+                lock_rel: None,
+                lock_digest: None,
+            })
+        }
+        LanguageKind::Flutter => {
+            let name = yaml_scalar(text, "name")
+                .ok_or_else(|| fail("pubspec.yaml is missing name".into()))?;
+            if let Some(package) = &selector.package {
+                if package != &name {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("flutter selector package `{package}` does not match `{name}`"),
+                    ));
+                }
+            }
+            let version = yaml_scalar(text, "version");
+            let mut targets = Vec::new();
+            for key in ["flutter", "dart"] {
+                if text
+                    .lines()
+                    .any(|line| line.trim_start().starts_with(&format!("{key}:")))
+                {
+                    targets.push(key.to_string());
+                }
+            }
+            Ok(ParsedManifest {
+                name: name.clone(),
+                version,
+                members: vec![name],
+                targets,
+                scripts: Vec::new(),
+                lock_rel: None,
+                lock_digest: None,
+            })
+        }
+        LanguageKind::Swiftpm => {
+            if !text.contains("Package(") {
+                return Err(fail(
+                    "Package.swift does not declare a Swift package".into(),
+                ));
+            }
+            let name = quoted_after(text, "name:")
+                .ok_or_else(|| fail("Package.swift is missing package name".into()))?;
+            if let Some(package) = &selector.package {
+                if package != &name {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("swiftpm selector package `{package}` does not match `{name}`"),
+                    ));
+                }
+            }
+            let mut targets = Vec::new();
+            for line in text.lines() {
+                if line.contains(".target(")
+                    || line.contains(".executableTarget(")
+                    || line.contains(".testTarget(")
+                    || line.contains(".binaryTarget(")
+                {
+                    if let Some(target) = quoted_after(line, "name:") {
+                        if !targets.contains(&target) {
+                            targets.push(target);
+                        }
+                    }
+                }
+            }
+            if let Some(target) = &selector.native_target {
+                if !targets.is_empty() && !targets.contains(target) {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("swiftpm target `{target}` is not declared in Package.swift"),
+                    ));
+                }
+            }
+            let mut members = vec![name.clone()];
+            for target in &targets {
+                if !members.contains(target) {
+                    members.push(target.clone());
+                }
+            }
+            Ok(ParsedManifest {
+                name,
+                version: None,
+                members,
+                targets,
+                scripts: Vec::new(),
+                lock_rel: None,
+                lock_digest: None,
+            })
+        }
+        LanguageKind::Colcon => {
+            if !text.contains("<package") {
+                return Err(fail("colcon manifest is not a ROS package.xml".into()));
+            }
+            let name = xml_tag(text, "name")
+                .filter(|name| !name.is_empty())
+                .ok_or_else(|| fail("package.xml is missing <name>".into()))?;
+            if let Some(package) = &selector.package {
+                if package != &name {
+                    return Err(AdapterError::new(
+                        SELECTOR_CODE,
+                        format!("colcon selector package `{package}` does not match `{name}`"),
+                    ));
+                }
+            }
+            let version = xml_tag(text, "version");
+            let mut targets = Vec::new();
+            for tag in ["depend", "build_depend", "exec_depend", "test_depend"] {
+                for dep in xml_tags(text, tag) {
+                    if !dep.trim().is_empty() && !targets.contains(&dep) {
+                        targets.push(dep);
+                    }
+                }
+            }
+            Ok(ParsedManifest {
+                name: name.clone(),
+                version,
+                members: vec![name],
+                targets,
+                scripts: Vec::new(),
+                lock_rel: None,
+                lock_digest: None,
+            })
+        }
+    }
+}
+
+fn node_workspace_patterns(value: &Value) -> Vec<String> {
+    let mut patterns = Vec::new();
+    if let Some(workspaces) = value.get("workspaces") {
+        if let Some(items) = workspaces.as_array() {
+            patterns.extend(items.iter().filter_map(Value::as_str).map(str::to_string));
+        } else if let Some(items) = workspaces.get("packages").and_then(Value::as_array) {
+            patterns.extend(items.iter().filter_map(Value::as_str).map(str::to_string));
+        }
+    }
+    patterns
+}
+
+fn pnpm_workspace_patterns(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix('-') {
+            let value = rest.trim().trim_matches('"').trim_matches('\'');
+            if !value.is_empty() {
+                out.push(value.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn discover_node_members(
+    workspace_root: &Path,
+    manifest: &str,
+    patterns: &[String],
+) -> Vec<String> {
+    let base = {
+        let dir = manifest_dir(manifest);
+        if dir == "." {
+            workspace_root.to_path_buf()
+        } else {
+            workspace_root.join(dir)
+        }
+    };
+    let mut members = Vec::new();
+    for pattern in patterns {
+        let normalized = pattern.trim_start_matches("./");
+        if let Some(prefix) = normalized.strip_suffix("/*") {
+            if prefix.contains('*') || prefix.contains('?') {
+                continue;
+            }
+            let Ok(entries) = fs::read_dir(base.join(prefix)) else {
+                continue;
+            };
+            let mut package_dirs: Vec<PathBuf> = entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.is_dir())
+                .collect();
+            package_dirs.sort();
+            for dir in package_dirs {
+                if let Ok(text) = fs::read_to_string(dir.join("package.json")) {
+                    if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                        if let Some(name) = value.get("name").and_then(Value::as_str) {
+                            if !members.iter().any(|item| item == name) {
+                                members.push(name.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        } else if !normalized.contains('*') && !normalized.contains('?') {
+            if let Ok(text) = fs::read_to_string(base.join(normalized).join("package.json")) {
+                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                    if let Some(name) = value.get("name").and_then(Value::as_str) {
+                        if !members.iter().any(|item| item == name) {
+                            members.push(name.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    members
+}
+
+fn find_native_lock(
+    workspace_root: &Path,
+    manifest: &str,
+    candidates: &[&str],
+) -> Option<(String, String)> {
+    let mut paths = Vec::new();
+    for name in candidates {
+        if let Some(sibling) = sibling_rel(manifest, name) {
+            if !paths.contains(&sibling) {
+                paths.push(sibling);
+            }
+        }
+        if !paths.iter().any(|path| path == name) {
+            paths.push((*name).to_string());
+        }
+    }
+    for rel in paths {
+        if let Ok(text) = fs::read_to_string(workspace_root.join(&rel)) {
+            return Some((rel, text));
+        }
+    }
+    None
+}
+
+fn validate_native_lock(kind: LanguageKind, text: &str, name: &str) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Err("lockfile is empty".into());
+    }
+    match kind {
+        LanguageKind::Python => {
+            let needle = format!("name = \"{name}\"");
+            if text.lines().any(|line| line.trim() == needle) {
+                Ok(())
+            } else {
+                Err(format!("expected package entry `{name}`"))
+            }
+        }
+        LanguageKind::Node => {
+            if text.contains("lockfileVersion") {
+                Ok(())
+            } else {
+                Err("pnpm-lock.yaml has no lockfileVersion".into())
+            }
+        }
+        LanguageKind::Dotnet => {
+            let value: Value = serde_json::from_str(text)
+                .map_err(|error| format!("packages.lock.json is not JSON: {error}"))?;
+            if value.get("version").is_some()
+                && value
+                    .get("dependencies")
+                    .and_then(Value::as_object)
+                    .is_some()
+            {
+                Ok(())
+            } else {
+                Err("packages.lock.json lacks version/dependencies".into())
+            }
+        }
+        LanguageKind::Gradle => {
+            if text.lines().any(|line| {
+                let line = line.trim();
+                !line.is_empty()
+                    && !line.starts_with('#')
+                    && line.contains(':')
+                    && line.contains('=')
+            }) {
+                Ok(())
+            } else {
+                Err("gradle.lockfile has no locked dependency lines".into())
+            }
+        }
+        LanguageKind::Flutter => {
+            if text.lines().any(|line| line.trim() == "packages:") {
+                Ok(())
+            } else {
+                Err("pubspec.lock has no packages section".into())
+            }
+        }
+        LanguageKind::Swiftpm => {
+            let value: Value = serde_json::from_str(text)
+                .map_err(|error| format!("Package.resolved is not JSON: {error}"))?;
+            let pins = value
+                .pointer("/pins")
+                .or_else(|| value.pointer("/object/pins"));
+            if pins.is_some_and(Value::is_array) {
+                Ok(())
+            } else {
+                Err("Package.resolved has no pins array".into())
+            }
+        }
+        LanguageKind::Colcon => Ok(()),
+    }
+}
+
+fn scan_artifacts(workspace_root: &Path, dir_rel: &str) -> Vec<AdapterArtifact> {
+    let root = absolute_workspace_root(workspace_root);
+    let dir = root.join(dir_rel);
+    if !dir.is_dir() {
+        return Vec::new();
+    }
+    let mut files = Vec::new();
+    collect_files(&dir, &mut files);
+    files.sort();
+    let mut artifacts = Vec::new();
+    for path in files.into_iter().take(200) {
+        let rel = match workspace_relative_path(&root, &path, LOCATOR_CODE) {
+            Ok(rel) => rel,
+            Err(_) => continue,
+        };
+        let label = path.strip_prefix(&dir).unwrap_or(&path);
+        let id = label
+            .to_string_lossy()
+            .replace(['/', '\\'], "-")
+            .trim_start_matches('-')
+            .to_string();
+        if id.is_empty() {
+            continue;
+        }
+        let kind = artifact_kind(&path);
+        if let Ok(artifact) = AdapterArtifact::new(id, kind, rel) {
+            artifacts.push(artifact);
+        }
+    }
+    artifacts
+}
+
+fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            collect_files(&path, out);
+        } else if file_type.is_file() {
+            out.push(path);
+        }
+    }
+}
+
+fn artifact_kind(path: &Path) -> &'static str {
+    let ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
+    match ext.to_ascii_lowercase().as_str() {
+        "whl" => "python-wheel",
+        "tar" | "gz" | "tgz" => "archive",
+        "zip" => "archive",
+        "jar" | "aar" => "jar",
+        "apk" => "android-apk",
+        "nupkg" => "nupkg",
+        "dll" | "so" | "dylib" | "a" => "library",
+        "exe" | "" => "binary",
+        _ => "file",
+    }
+}
+
+fn manifest_dir(manifest: &str) -> String {
+    match manifest.rsplit_once('/') {
+        Some((dir, _)) if !dir.is_empty() => dir.to_string(),
+        _ => ".".to_string(),
+    }
+}
+
+fn manifest_filename(manifest: &str) -> String {
+    manifest
+        .rsplit_once('/')
+        .map(|(_, file)| file.to_string())
+        .unwrap_or_else(|| manifest.to_string())
+}
+
+fn manifest_file_stem(manifest: &str) -> String {
+    let file = manifest_filename(manifest);
+    file.rsplit_once('.')
+        .map(|(stem, _)| stem.to_string())
+        .unwrap_or(file)
+}
+
+fn sibling_rel(manifest: &str, file: &str) -> Option<String> {
+    match manifest.rsplit_once('/') {
+        Some((dir, _)) if !dir.is_empty() => Some(format!("{dir}/{file}")),
+        Some(_) => Some(file.to_string()),
+        None => Some(file.to_string()),
+    }
+}
+
+fn relative_between(from_dir: &str, to: &str) -> String {
+    let from: Vec<&str> = if from_dir == "." {
+        Vec::new()
+    } else {
+        from_dir
+            .split('/')
+            .filter(|part| !part.is_empty() && *part != ".")
+            .collect()
+    };
+    let to_parts: Vec<&str> = to
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    let mut common = 0;
+    while common < from.len() && common < to_parts.len() && from[common] == to_parts[common] {
+        common += 1;
+    }
+    let mut out: Vec<String> = std::iter::repeat_n("..".to_string(), from.len() - common).collect();
+    out.extend(to_parts[common..].iter().map(|part| (*part).to_string()));
+    if out.is_empty() {
+        ".".into()
+    } else {
+        out.join("/")
+    }
+}
+
+fn quoted_after(text: &str, needle: &str) -> Option<String> {
+    let index = text.find(needle)?;
+    let rest = &text[index + needle.len()..];
+    let start = rest
+        .char_indices()
+        .find(|(_, ch)| *ch == '"' || *ch == '\'')?
+        .0;
+    let quote = rest[start..].chars().next()?;
+    let tail = &rest[start + quote.len_utf8()..];
+    let end = tail.find(quote)?;
+    Some(tail[..end].to_string())
+}
+
+fn quoted_all(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '"' || ch == '\'' {
+            let quote = ch;
+            let mut value = String::new();
+            for next in chars.by_ref() {
+                if next == quote {
+                    break;
+                }
+                value.push(next);
+            }
+            out.push(value);
+        }
+    }
+    out
+}
+
+fn xml_tag(text: &str, tag: &str) -> Option<String> {
+    xml_tags(text, tag).into_iter().next()
+}
+
+fn xml_tags(text: &str, tag: &str) -> Vec<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(&open) {
+        let after_open = &rest[start + open.len()..];
+        let Some(end) = after_open.find(&close) else {
+            break;
+        };
+        out.push(after_open[..end].trim().to_string());
+        rest = &after_open[end + close.len()..];
+    }
+    out
+}
+
+fn yaml_scalar(text: &str, key: &str) -> Option<String> {
+    for line in text.lines() {
+        if line.starts_with(char::is_whitespace) || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let Some((found, value)) = line.split_once(':') else {
+            continue;
+        };
+        if found.trim() == key {
+            let value = value.trim().trim_matches('"').trim_matches('\'');
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn verb_name(verb: Verb) -> &'static str {
+    match verb {
+        Verb::Build => "build",
+        Verb::Test => "test",
+        Verb::Pack => "pack",
+        Verb::Clean => "clean",
+        Verb::Run => "run",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_paths_are_workspace_scoped() {
+        assert_eq!(
+            relative_between(".", ".polyorch/build/x"),
+            ".polyorch/build/x"
+        );
+        assert_eq!(
+            relative_between("pkg", ".polyorch/build/x"),
+            "../.polyorch/build/x"
+        );
+        assert_eq!(relative_between("a/b", "a/b/c"), "c");
+    }
+
+    #[test]
+    fn quoted_and_yaml_helpers_extract_native_names() {
+        assert_eq!(
+            quoted_after("rootProject.name = 'demo'", "rootProject.name").as_deref(),
+            Some("demo")
+        );
+        assert_eq!(
+            yaml_scalar("name: demo\nversion: 0.1.0\n", "name").as_deref(),
+            Some("demo")
+        );
+    }
+}

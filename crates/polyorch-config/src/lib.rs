@@ -733,8 +733,9 @@ fn is_native_name(s: &str) -> bool {
     if s.is_empty() || s.starts_with('-') {
         return false;
     }
-    s.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'+' | b'/' | b':'))
+    s.bytes().all(|b| {
+        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'+' | b'/' | b':' | b'@')
+    })
 }
 
 fn is_version_literal(s: &str) -> bool {
@@ -1451,23 +1452,56 @@ fn validate_target(
         || !target.features.is_empty()
         || target.all_features.is_some()
         || target.no_default_features.is_some();
+    let has_other_selectors = target.preset.is_some()
+        || !target.features.is_empty()
+        || target.all_features.is_some()
+        || target.no_default_features.is_some();
+    let reject_selector = |message: String| {
+        Err(ConfigError::new(
+            "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
+            message,
+        ))
+    };
     match target.adapter.as_str() {
         "cmake" if has_cargo_selectors => {
-            return Err(ConfigError::new(
-                "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
-                format!("target `{node}` cmake adapter cannot use cargo selectors"),
+            return reject_selector(format!(
+                "target `{node}` cmake adapter cannot use cargo selectors"
             ));
         }
         "cargo" if has_cmake_selectors => {
-            return Err(ConfigError::new(
-                "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
-                format!("target `{node}` cargo adapter cannot use cmake selectors"),
+            return reject_selector(format!(
+                "target `{node}` cargo adapter cannot use cmake selectors"
             ));
         }
         "process" if has_cmake_selectors || has_cargo_selectors => {
-            return Err(ConfigError::new(
-                "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
-                format!("target `{node}` process adapter accepts only manifest"),
+            return reject_selector(format!(
+                "target `{node}` process adapter accepts only manifest"
+            ));
+        }
+        "python" | "node" | "gradle"
+            if has_other_selectors
+                || target.native_target.is_some()
+                || target.profile.is_some() =>
+        {
+            return reject_selector(format!(
+                "target `{node}` {} adapter accepts only package selector",
+                target.adapter
+            ));
+        }
+        "dotnet" if has_other_selectors || target.package.is_some() => {
+            return reject_selector(format!(
+                "target `{node}` dotnet adapter accepts only profile/native_target selectors"
+            ));
+        }
+        "flutter" | "swiftpm" if has_other_selectors => {
+            return reject_selector(format!(
+                "target `{node}` {} adapter accepts only package/profile/native_target selectors",
+                target.adapter
+            ));
+        }
+        "colcon" if has_other_selectors || target.native_target.is_some() => {
+            return reject_selector(format!(
+                "target `{node}` colcon adapter accepts only package/profile selectors"
             ));
         }
         _ => {}

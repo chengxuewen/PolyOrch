@@ -1,0 +1,7 @@
+{
+  "names": {
+    "polyorch_colcon_fixture": {
+      "cmake-args": ["-DPOLYORCH_FIXTURE=ON"]
+    }
+  }
+}

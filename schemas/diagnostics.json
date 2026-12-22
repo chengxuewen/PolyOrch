@@ -952,6 +952,30 @@
       "summary": "Managed tool archive download failed.",
       "explanation": "The explicit tool download failed, no downloader was available, or the URL scheme is unsupported.",
       "help": "Ensure curl or wget is available and the official/mirror URL is reachable, then retry explicit install."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_NATIVE_PROBE_FAILED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Language adapter native manifest probe failed.",
+      "explanation": "The native manifest or lockfile could not be read or parsed by a built-in language adapter.",
+      "help": "Fix the native manifest syntax or missing file for the language adapter, then rerun `polyorch doctor` and `plan`."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_NATIVE_RUN_FAILED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Language adapter native command failed.",
+      "explanation": "A built-in language adapter native build, test, pack, clean, or run command failed or could not be spawned.",
+      "help": "Run the same native command with `polyorch doctor`/`plan` to inspect flags, verify the toolchain is installed, and fix the project failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Native lockfile is missing or does not identify the project.",
+      "explanation": "A built-in language adapter requires a matching native lockfile and rejects missing, empty, or mismatched lock state under locked/frozen modes.",
+      "help": "Regenerate the native lockfile with the native package manager, commit it, and rerun with `--locked` or `--frozen`."
     }
   ]
 }

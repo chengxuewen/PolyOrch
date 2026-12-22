@@ -44,6 +44,24 @@
       "help": "Native CMake configure failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
+      "code": "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
+      "severity": "error",
+      "message": "Native lockfile is missing or does not identify the project.",
+      "help": "Regenerate the native lockfile with the native package manager, commit it, and rerun with `--locked` or `--frozen`."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_NATIVE_PROBE_FAILED",
+      "severity": "error",
+      "message": "Language adapter native manifest probe failed.",
+      "help": "Fix the native manifest syntax or missing file for the language adapter, then rerun `polyorch doctor` and `plan`."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_NATIVE_RUN_FAILED",
+      "severity": "error",
+      "message": "Language adapter native command failed.",
+      "help": "Run the same native command with `polyorch doctor`/`plan` to inspect flags, verify the toolchain is installed, and fix the project failure."
+    },
+    {
       "code": "POLYORCH_ADAPTER_PROBE_NEEDS_CONFIGURE",
       "severity": "error",
       "message": "Read-only probe cannot complete without an explicit configure step.",

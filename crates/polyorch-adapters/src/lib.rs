@@ -10,15 +10,20 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 pub mod cargo;
 pub mod cmake;
+pub mod language;
 pub mod process;
 
 pub use cargo::{CargoAdapter, CargoSelector};
 pub use cmake::{CmakeAdapter, CmakeSelector};
+pub use language::{LanguageAdapter, LanguageKind, LanguageSelector};
 pub use process::{
     ProcessAdapter, ProcessArtifact, ProcessArtifactSpec, ProcessManifest, ProcessVerb,
 };
@@ -94,7 +99,7 @@ impl Mode {
 ///
 /// `env` is the resolved provider environment delta (never an implicit copy of
 /// the ambient host environment). `secrets` only contains allowlisted values.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct RunContext {
     pub mode: Mode,
     pub platform: String,
@@ -104,6 +109,8 @@ pub struct RunContext {
     pub cwd: PathBuf,
     pub env: BTreeMap<String, String>,
     pub secrets: BTreeMap<String, String>,
+    pub cancel: Option<Arc<AtomicBool>>,
+    pub timeout: Option<Duration>,
 }
 
 impl RunContext {
@@ -125,6 +132,8 @@ impl RunContext {
             cwd,
             env: BTreeMap::new(),
             secrets: BTreeMap::new(),
+            cancel: None,
+            timeout: None,
         }
     }
 
@@ -140,6 +149,16 @@ impl RunContext {
 
     pub fn with_secret(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.secrets.insert(key.into(), value.into());
+        self
+    }
+
+    pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
         self
     }
 }

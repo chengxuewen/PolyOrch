@@ -2,7 +2,7 @@
 
 > Generated from `schemas/diagnostics.json` by `scripts/ci/check-diagnostics.py --write`. Do not hand-edit.
 
-Registry schemaVersion: 1; entries: 119.
+Registry schemaVersion: 1; entries: 122.
 
 | Code | Severity | Area | Summary | Help |
 |---|---|---|---|---|
@@ -13,6 +13,9 @@ Registry schemaVersion: 1; entries: 119.
 | `POLYORCH_ADAPTER_CMAKE_BINARY_DIR_IN_SOURCE` | error | ADAPTER | CMake binaryDir resolves inside the source directory. | CMake binaryDir resolves inside the source directory. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure. |
 | `POLYORCH_ADAPTER_CMAKE_BUILD_FAILED` | error | ADAPTER | Native CMake build failed. | Native CMake build failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure. |
 | `POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED` | error | ADAPTER | Native CMake configure failed. | Native CMake configure failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure. |
+| `POLYORCH_ADAPTER_NATIVE_LOCK_INVALID` | error | ADAPTER | Native lockfile is missing or does not identify the project. | Regenerate the native lockfile with the native package manager, commit it, and rerun with `--locked` or `--frozen`. |
+| `POLYORCH_ADAPTER_NATIVE_PROBE_FAILED` | error | ADAPTER | Language adapter native manifest probe failed. | Fix the native manifest syntax or missing file for the language adapter, then rerun `polyorch doctor` and `plan`. |
+| `POLYORCH_ADAPTER_NATIVE_RUN_FAILED` | error | ADAPTER | Language adapter native command failed. | Run the same native command with `polyorch doctor`/`plan` to inspect flags, verify the toolchain is installed, and fix the project failure. |
 | `POLYORCH_ADAPTER_PROBE_NEEDS_CONFIGURE` | error | ADAPTER | Read-only probe cannot complete without an explicit configure step. | Read-only probe cannot complete without an explicit configure step. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure. |
 | `POLYORCH_ADAPTER_PROCESS_EXEC_FAILED` | error | ADAPTER | Process adapter command failed. | Process adapter command failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure. |
 | `POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID` | error | CONFIG | Adapter selector is not a valid native name or raw flag was supplied. | Adapter selector is not a valid native name or raw flag was supplied. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |

@@ -51,6 +51,40 @@ into bridged source directories.
 | Demand | `luarocks` | Only when a real rockspec project exists |
 | Not core | Xmake/Xrepo | Reference corpus and optional package-management source only |
 
+### Phase 2b Language Adapter Capability Cards
+
+Each built-in language adapter publishes the same normative `CapabilityCard` shape as
+the v1 adapters (`readonly_probe = true`, `probe_requires_configure = false`,
+`supports_cancel = true`, `supports_events = false`, `declares_outputs = false`,
+`network_required = true`, `protocol_contract = builtin-1`) with its applicable verb
+subset, `owns_dependencies` flag, typed selectors, static manifest/lock probe, clean-env
+native commands, bounded capture/redaction, process-tree cancellation, and
+workspace-relative artifact scan. Real native fixtures and contract/negative tests live
+under `tests/fixtures/languages/` and `crates/polyorch-adapters/tests/language_adapters.rs`
+plus `crates/polyorch-cli/tests/t2b_adapters.rs`; the fixture projects use real native
+manifests/locks/sources, while cross-platform command execution is exercised through a
+fake native-tool boundary when a toolchain is absent from the host.
+
+| Adapter | Typed selectors | Verbs | Native lock identity and locked/frozen behavior | Native command mapping |
+|---|---|---|---|---|
+| `python` (PEP 517/uv) | `package` (must match `[project].name`) | build, test, pack, clean | `uv.lock` must contain the package entry; locked/frozen require it; frozen build/pack add `--offline`, test adds `--locked`/`--offline` | `uv build --wheel`/`--sdist --wheel --out-dir <build>/dist`; `uv run [--locked] [--offline] pytest`; clean removes adapter-owned build dir |
+| `node` (pnpm workspaces) | `package` (root or discovered workspace member) | build, test, pack, clean | `pnpm-lock.yaml` must carry `lockfileVersion`; locked/frozen require it; no install command is generated | `pnpm [--filter <pkg>] run build`, `pnpm [--filter <pkg>] test`, `pnpm [--filter <pkg>] pack --pack-destination <build>`; clean removes adapter-owned build dir |
+| `dotnet` (NuGet) | `profile` (`Debug`/`Release`, default `Release`), `native_target` (declared target framework) | build, test, pack, clean, run | `packages.lock.json` must be JSON with version/dependencies; locked/frozen pass `--no-restore` | `dotnet build/test/pack/clean/run` with `-c <profile>`, `-f <tfm>`, map/package output under `<build>/out`/`<build>/pack`; run requires a `.csproj` manifest |
+| `gradle` (Gradle/Android) | `package` (included subproject) | build, test, pack, clean | `gradle.lockfile` must contain locked dependency lines; locked/frozen pass `--offline` | `./gradlew` when present else `gradle`; tasks `build`, `test`, `assemble`, `clean` (subproject prefixed); passes `-PpolyorchBuildDir=<build>` and private project cache dir |
+| `flutter` (Flutter/Dart) | `package` (matches pubspec name), `profile` (`debug`/`profile`/`release`, default `release`), `native_target` (default `web`) | build, test, clean, run | `pubspec.lock` must have a `packages:` section; locked/frozen pass `--no-pub` | `flutter build <target>` (`web`/`aar` redirect via `--output <build>/<target>`; other targets use the native project build dir), `flutter test`, `flutter clean`, `flutter run` |
+| `swiftpm` (SwiftPM/xcodebuild) | `package` (matches `Package.swift` name), `profile` (`debug`/`release`, default `release`), `native_target` (declared target) | build, test, clean, run | `Package.resolved` must be JSON with a pins array; locked/frozen pass `--force-resolved-versions --skip-update` | `swift build/test/run -c <profile> --scratch-path <build>` with optional target/product; clean removes adapter-owned scratch dir |
+| `colcon` (ROS 2) | `package` (matches `package.xml` name), `profile` (`debug`/`release`/`relwithdebinfo`) | build, test, clean | No native lockfile in Colcon; manifest digest is the lock identity and locked/frozen still forbid install commands | `colcon build/test --base-paths . --build-base/--install-base/--log-base <build>/...` with optional `--packages-select`; build adds `--cmake-args -DCMAKE_BUILD_TYPE=<type>`; clean removes adapter-owned build tree |
+
+`Plan`/`--dry-run`/read-only probes never execute the native tool or write `.polyorch`;
+`probe_configure` is the read-only alias for these adapters. `run`/`build`/`test`/`pack`/
+`clean` execute with the resolved provider environment delta plus only the non-secret
+host defaults needed to locate the native tool; ambient credentials are not copied,
+allowlisted secrets are redacted from logs, and cancellation/timeout terminates the
+native process tree. Native lockfile changes are recorded in `polyorch.lock` input digests
+and rejected under `--locked`/`--frozen` with `POLYORCH_LOCK_INPUT_DIGEST_MISMATCH`.
+Artifact locators are workspace-relative, cached by `artifacts()`, and emitted as
+core-computed provenance records.
+
 Coupled suites (Cargo, dotnet/NuGet, pnpm/npm workspaces, Flutter/pub, Gradle/Maven,
 Python PEP 517 frontends) own internal dependency resolution/native locks inside adapter;
 not forced through an orthogonal `DependencyProvider`. Language labels are typed

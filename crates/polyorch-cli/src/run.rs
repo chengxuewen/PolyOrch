@@ -30,11 +30,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 static CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
-static TASK_CANCEL: AtomicBool = AtomicBool::new(false);
+static TASK_CANCEL: LazyLock<Arc<AtomicBool>> = LazyLock::new(|| Arc::new(AtomicBool::new(false)));
 static SIGNAL_INSTALLED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn install_signal_handlers() {
@@ -481,12 +481,13 @@ fn execute_target_adapter(
     for (key, value) in extra_env {
         dep_env.entry(key.clone()).or_insert_with(|| value.clone());
     }
+    let base_ctx = adapter_ctx.clone().with_cancel(TASK_CANCEL.clone());
     let local_ctx = if dep_env.is_empty() {
         None
     } else {
-        Some(adapter_ctx.clone().with_envs(dep_env))
+        Some(base_ctx.clone().with_envs(dep_env))
     };
-    let adapter_ctx = local_ctx.as_ref().unwrap_or(adapter_ctx);
+    let adapter_ctx = local_ctx.as_ref().unwrap_or(&base_ctx);
     let adapter = match make_adapter(target_id, config) {
         Ok(a) => a,
         Err(e) => {
@@ -554,6 +555,9 @@ fn execute_target_adapter(
                 let code = match adapter_name.as_str() {
                     "cmake" => "POLYORCH_ADAPTER_CMAKE_BUILD_FAILED",
                     "cargo" => "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
+                    "python" | "node" | "dotnet" | "gradle" | "flutter" | "swiftpm" | "colcon" => {
+                        "POLYORCH_ADAPTER_NATIVE_RUN_FAILED"
+                    }
                     _ => "POLYORCH_ADAPTER_PROCESS_EXEC_FAILED",
                 };
                 let diag = Diagnostic::error(code, format!("{} {} failed", target_id, verb))

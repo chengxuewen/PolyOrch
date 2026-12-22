@@ -84,8 +84,13 @@ query envelopes (`polyorch_schema`, `_list`, `_graph`, `_plan`, `_describe`, `_d
 `_artifacts`, `_explain`, `_dependents`), rejects batches/malformed requests with
 standard JSON-RPC errors, and never spawns subprocesses or reads credentials. It is not
 a duplicate execution engine and does not expose build/test execution in this phase.
-TUI thin client follows in Phase 2b, then IDE thin CLI/JSON adapter in Phase 2c (no DAP);
-Web is deferred (future loopback read-only serve + token for writes); no
+Phase 2b adds the thin line-oriented TUI `polyorch tui`: it renders a read-only
+dashboard and accepts `schema`, `list`, `graph`, `plan <selector>`, `describe <selector>`,
+`doctor`, `artifacts`, `explain <selector>`, `dependents <selector>`, `help`, and
+`quit`/`q`, delegating each view to the same stable JSON query contracts as the CLI/MCP
+(`query_data`); it has no build/test/execute commands, no duplicate engine, no credential
+reads, and disables doctor subprocess probes. IDE thin CLI/JSON adapter is Phase 2c (no
+DAP); Web is deferred (future loopback read-only serve + token for writes); no
 LSP/debugger/full Docker UI. Clients never own subprocesses/credentials.
 
 ## Run Logs, Events, and Provenance Paths
@@ -128,7 +133,9 @@ Rules (D64 #1-#5/#12):
   target/task; `system` never silently substitutes locked Pixi.
 - Targets resolve `env` and `exec` explicitly from own fields or `[defaults]`; `deps`
   optional. `requires_host` supported. Typed adapter selectors only (CMake preset/native
-  target; Cargo package/profile/features native names); raw build flags/link options/
+  target; Cargo package/profile/features native names; Phase 2b language adapters:
+  Python/Node/Gradle package, dotnet profile/native_target, Flutter/SwiftPM
+  package/profile/native_target, Colcon package/profile); raw build flags/link options/
   dependency versions forbidden.
 - Typed `needs`: `target:<id>` (default build), `target:<id>#<verb>`, `task:<id>`,
   `artifact:<target>/<artifact-id>` (canonical artifact ref format; `<artifact-id>` key
@@ -138,8 +145,9 @@ Rules (D64 #1-#5/#12):
 - `schema` integer exact-match; `polyorch` semver requirement; migrations explicit
   `polyorch migrate` (future, never auto-edit); plugin table `[plugins.<id>]` (kind/
   command array/env/pass_env/secrets) validated by typed plugin schema.
-- `init` generates a v1-valid template; `doctor` checks Pixi/CMake/Cargo versions, lock,
-  platform, plugins, run/cache dir permissions and prints fix hints. Neither installs a
+- `init` generates a v1-valid template; `doctor` checks Pixi/CMake/Cargo (and Phase 2b
+  uv/pnpm/dotnet/gradle/flutter/swift/colcon) presence, lock, platform, plugins, run/cache
+  dir permissions and prints fix hints. Neither installs a
   Rust/C toolchain or performs repository bootstrap; that is `./bootstrap.sh` on the
   PolyOrch repo itself (D65, v1 Linux x64, `-h`/`--help`, A+ system compiler
   probe/consent auto-install, `--install-compiler`/`--no-install-compiler`,

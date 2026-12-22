@@ -2,8 +2,11 @@
 
 use polyorch_adapters::cargo::{CargoAdapter, CargoSelector};
 use polyorch_adapters::cmake::{CmakeAdapter, CmakeSelector};
+use polyorch_adapters::language::LanguageKind;
 use polyorch_adapters::process::ProcessAdapter;
-use polyorch_adapters::{AdapterError, BuildAdapter, RunContext as AdapterContext};
+use polyorch_adapters::{
+    AdapterError, BuildAdapter, LanguageAdapter, LanguageSelector, RunContext as AdapterContext,
+};
 use polyorch_config::{Config, ConfigError, DepBinding, EnvBinding, ExecBinding, TaskKind};
 use polyorch_core::diag::{Diagnostic, PolyError};
 use polyorch_core::graph;
@@ -126,6 +129,24 @@ pub(crate) fn make_adapter(
             Box::new(CargoAdapter::new(target_id, &t.manifest, sel).map_err(err)?)
         }
         "process" => Box::new(ProcessAdapter::new(target_id, &t.manifest).map_err(err)?),
+        "python" | "node" | "dotnet" | "gradle" | "flutter" | "swiftpm" | "colcon" => {
+            let kind = match t.adapter.as_str() {
+                "python" => LanguageKind::Python,
+                "node" => LanguageKind::Node,
+                "dotnet" => LanguageKind::Dotnet,
+                "gradle" => LanguageKind::Gradle,
+                "flutter" => LanguageKind::Flutter,
+                "swiftpm" => LanguageKind::Swiftpm,
+                "colcon" => LanguageKind::Colcon,
+                _ => unreachable!(),
+            };
+            let selector = LanguageSelector {
+                package: t.package.clone(),
+                profile: t.profile.clone(),
+                native_target: t.native_target.clone(),
+            };
+            Box::new(LanguageAdapter::new(kind, target_id, &t.manifest, selector).map_err(err)?)
+        }
         other => {
             return Err(PolyError::validation(Diagnostic::error(
                 "POLYORCH_CONFIG_INVALID_VALUE",
@@ -275,6 +296,31 @@ fn native_lock_files(root: &Path, config: &Config) -> BTreeMap<String, String> {
                 Some("Cargo.lock".to_string()),
             ],
             "cmake" => vec![sibling_rel(&manifest, "CMakeLists.txt")],
+            "python" => vec![
+                sibling_rel(&manifest, "uv.lock"),
+                Some("uv.lock".to_string()),
+            ],
+            "node" => vec![
+                sibling_rel(&manifest, "pnpm-lock.yaml"),
+                Some("pnpm-lock.yaml".to_string()),
+            ],
+            "dotnet" => vec![
+                sibling_rel(&manifest, "packages.lock.json"),
+                Some("packages.lock.json".to_string()),
+            ],
+            "gradle" => vec![
+                sibling_rel(&manifest, "gradle.lockfile"),
+                Some("gradle.lockfile".to_string()),
+            ],
+            "flutter" => vec![
+                sibling_rel(&manifest, "pubspec.lock"),
+                Some("pubspec.lock".to_string()),
+            ],
+            "swiftpm" => vec![
+                sibling_rel(&manifest, "Package.resolved"),
+                Some("Package.resolved".to_string()),
+            ],
+            "colcon" => vec![sibling_rel(&manifest, "colcon.meta")],
             _ => vec![None],
         };
         for path in extra.into_iter().flatten() {
