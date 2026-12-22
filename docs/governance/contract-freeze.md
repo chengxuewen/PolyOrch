@@ -44,6 +44,8 @@ query: graph | list | describe | plan | doctor | env-show | artifacts | explain 
 | `--jobs` | Phase 2 | parallel scheduler tokens; >1 rejected in v1 |
 | `--keep-going` | Phase 2 | continue independent tasks after failure; rejected in v1 |
 | `--event-schema-version` | Phase 2 | event schema negotiation; rejected in v1 |
+| `--diagnostics-format` | Phase 2 | additive SARIF diagnostics export written into the run directory; NDJSON remains canonical |
+| `--test-report` | Phase 2 | additive JUnit XML task report written into the run directory; NDJSON remains canonical |
 
 ## Diagnostic Object
 

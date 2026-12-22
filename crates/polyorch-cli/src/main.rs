@@ -2,6 +2,7 @@
 #![allow(clippy::result_large_err)]
 //! PolyOrch CLI vertical slice (Phase 1a).
 
+mod exporters;
 mod lockfile;
 mod run;
 mod util;
@@ -37,6 +38,8 @@ pub(crate) struct Flags {
     pub(crate) jobs: Option<u32>,
     pub(crate) keep_going: bool,
     pub(crate) event_schema_version: Option<String>,
+    pub(crate) diagnostics_format: Option<String>,
+    pub(crate) test_report: Option<String>,
     pub(crate) args: Vec<String>,
 }
 
@@ -62,6 +65,8 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
             | "--source"
             | "--jobs"
             | "--event-schema-version"
+            | "--diagnostics-format"
+            | "--test-report"
             | "--from"
             | "--to"
             | "--mode"
@@ -81,6 +86,22 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
                         )
                     }
                     "--event-schema-version" => f.event_schema_version = Some(v.clone()),
+                    "--diagnostics-format" => {
+                        if v != "sarif" {
+                            return Err(usage_err(format!(
+                                "--diagnostics-format supports only `sarif`, got `{v}`"
+                            )));
+                        }
+                        f.diagnostics_format = Some(v.clone());
+                    }
+                    "--test-report" => {
+                        if v != "junit" {
+                            return Err(usage_err(format!(
+                                "--test-report supports only `junit`, got `{v}`"
+                            )));
+                        }
+                        f.test_report = Some(v.clone());
+                    }
                     _ => {
                         f.args.push(a.clone());
                         f.args.push(v.clone());
@@ -272,6 +293,8 @@ fn query_command_intent(argv: &[String]) -> Option<String> {
             | "--source"
             | "--jobs"
             | "--event-schema-version"
+            | "--diagnostics-format"
+            | "--test-report"
             | "--from"
             | "--to"
             | "--mode"

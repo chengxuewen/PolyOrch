@@ -1,5 +1,6 @@
 //! Execution, task execution, events, provenance, release guard, and env install.
 
+use crate::exporters::{write_run_exports, TaskRecord};
 use crate::lockfile::{
     apply_lock_identity, build_plan_with_native_deps, config_err, expected_lock, make_adapter,
     make_container_runner, process_dependencies, process_exec_providers, process_providers,
@@ -1731,6 +1732,7 @@ pub(crate) fn execute(
         events.run_started(command, mode, &platform, &run_id, &plan_digest);
         let mut diags = Vec::new();
         let mut prov_tasks = Vec::new();
+        let mut task_records: Vec<TaskRecord> = Vec::new();
         let mut skipped = 0u32;
         for node in &plan.nodes {
             let task_id = node
@@ -1744,6 +1746,14 @@ pub(crate) fn execute(
             events.task_finished(&task_id, TaskStatus::Skipped, 0, 0, &[], &[]);
             skipped += 1;
             diags.push(diag);
+            task_records.push(TaskRecord {
+                task_id: task_id.clone(),
+                kind: node.kind.clone(),
+                status: "skipped".into(),
+                exit_code: 0,
+                duration_ms: 0,
+                message: None,
+            });
             prov_tasks.push(json!({
                 "taskId": task_id,
                 "kind": node.kind,
@@ -1775,6 +1785,16 @@ pub(crate) fn execute(
         );
         events.run_finished(RunStatus::Skipped, 3, counts, &diags, &run_id);
         events.write_events(&run_dir);
+        write_run_exports(
+            &run_dir,
+            flags.diagnostics_format.as_deref(),
+            flags.test_report.as_deref(),
+            &run_id,
+            command,
+            &platform,
+            &diags,
+            &task_records,
+        );
         return 3;
     }
 
@@ -1801,6 +1821,7 @@ pub(crate) fn execute(
     let mut secret_names: Vec<String> = Vec::new();
     let mut declared_outputs: Vec<String> = Vec::new();
     let mut run_diagnostics: Vec<Diagnostic> = Vec::new();
+    let mut task_records: Vec<TaskRecord> = Vec::new();
     let mut provenance_tasks: Vec<Value> = Vec::new();
     let mut provenance_artifacts: Vec<ArtifactInfo> = Vec::new();
     let mut first_error: Option<PolyError> = None;
@@ -1818,6 +1839,14 @@ pub(crate) fn execute(
             events.task_finished(&task_id, TaskStatus::Skipped, 0, 0, &[], &[]);
             run_diagnostics.push(diag);
             skipped += 1;
+            task_records.push(TaskRecord {
+                task_id: task_id.clone(),
+                kind: node.kind.clone(),
+                status: "skipped".into(),
+                exit_code: 0,
+                duration_ms: 0,
+                message: None,
+            });
             provenance_tasks.push(json!({
                 "taskId": task_id,
                 "kind": node.kind,
@@ -1977,6 +2006,17 @@ pub(crate) fn execute(
         }
         let artifact_ids: Vec<String> = artifacts.iter().map(|a| a.id.clone()).collect();
         let duration_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        task_records.push(TaskRecord {
+            task_id: task_id.clone(),
+            kind: node.kind.clone(),
+            status: result.status.as_str().to_string(),
+            exit_code: result.exit_code,
+            duration_ms,
+            message: result
+                .error
+                .as_ref()
+                .map(|e| result.redactor.redact(&e.diagnostic.message)),
+        });
         match result.status {
             TaskStatus::Success => {
                 succeeded += 1;
@@ -2136,6 +2176,16 @@ pub(crate) fn execute(
     });
     events.run_finished(status, exit_code, counts, &run_diagnostics, &run_id);
     events.write_events(&run_dir);
+    write_run_exports(
+        &run_dir,
+        flags.diagnostics_format.as_deref(),
+        flags.test_report.as_deref(),
+        &run_id,
+        command,
+        &platform,
+        &run_diagnostics,
+        &task_records,
+    );
     if !flags.json {
         if let Some(e) = &first_error {
             eprintln!("polyorch: {}: {}", e.code(), e.diagnostic.message);

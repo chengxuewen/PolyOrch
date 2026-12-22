@@ -37,6 +37,16 @@ host), `--dry-run`, `--no-color`, `--verbose` (log level/path documented), dev o
 `--event-schema-version`) are phase-marked and rejected in v1 when unsupported (`--jobs`
 >1 rejected exit 2).
 
+Additive CI exporters (Phase 2a-2): `--diagnostics-format sarif` writes
+`.polyorch/runs/<run-id>/diagnostics.sarif` (SARIF 2.1.0; diagnostic codes as rules,
+severity error/warning/note mapping, message/help/target/task/related/detail in result
+properties) and `--test-report junit` writes `.polyorch/runs/<run-id>/test-report.xml`
+(testsuite per run with testcase per task; failed task -> `<failure>`, skipped ->
+`<skipped>`, cancelled/timed_out -> `<error>`). Both are additive artifacts from stable
+schemas; unknown fields are tolerated by readers, no schema fork is introduced, and
+NDJSON events remain the canonical machine stream. Unsupported format values fail
+before execution with `POLYORCH_USAGE_INVALID_ARGUMENT`.
+
 Machine output: query commands and leaf `fs` with `--json` always emit one JSON document
 `{schemaVersion, command, data, diagnostics}` (even on failure: `data: null` + diagnostics
 + matching exit code). Execution commands with `--json` always emit NDJSON ending in

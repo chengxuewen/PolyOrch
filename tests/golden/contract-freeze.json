@@ -75,6 +75,16 @@
       "flag": "--event-schema-version",
       "phase": "Phase 2",
       "meaning": "event schema negotiation; rejected in v1"
+    },
+    {
+      "flag": "--diagnostics-format",
+      "phase": "Phase 2",
+      "meaning": "additive SARIF diagnostics export written into the run directory; NDJSON remains canonical"
+    },
+    {
+      "flag": "--test-report",
+      "phase": "Phase 2",
+      "meaning": "additive JUnit XML task report written into the run directory; NDJSON remains canonical"
     }
   ],
   "diagnosticObject": {
