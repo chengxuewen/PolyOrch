@@ -1324,7 +1324,10 @@ the same validation results and fixtures.
   with `/` or containing `..` segments are rejected (`POLYORCH_TASK_GLOB_ESCAPE`).
 - **Lock shape:** lock fields are exactly those in `schemas/polyorch-lock.schema.json`
   (`schemaVersion`, `generatedBy`, `inputDigests`, `platforms.<id>.{targetGraphDigest,
-  targets, adapters, providers, tools, environment, artifactPlan}`). Digests are
+  targets, adapters, providers, tools, environment, artifactPlan, plugins?}`); the
+  optional `plugins` array records logical plugin identity (`id`, `kind`, `name`,
+  `version`, `protocol`, optional `commandDigest`) while local executable path/digest
+  stays in local-state/provenance. Digests are
   `sha256:<64 lowercase hex>`. Canonical JSON is RFC 8785 JCS over the resolution
   projection = the lock document **excluding top-level `generatedBy`**; pretty output
   is 2-space JSON + trailing newline; identity comparison uses the JCS projection.
@@ -1451,7 +1454,7 @@ and harness fixture; placeholder mode emits a schema-valid record with
 ### 12.7 Draft validation and closure
 
 `python3 scripts/ci/validate-schemas.py` validates the six schema files plus
-`diagnostics.json` and 74 representative valid/invalid fixtures under
+`diagnostics.json` and 82 representative valid/invalid fixtures under
 `tests/fixtures/schema/`. Phase 0b T0B-1..T0B-4 freeze the schemas/registry/CLI/
 protocol skeleton/benchmark schema; no placeholder fields remain. The §12.1a closure
 ledger in `PLAN.md` records owner/resolved-value/evidence per G0a item and the

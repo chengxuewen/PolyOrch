@@ -70,7 +70,18 @@
           "name": "test",
           "outcome": "pass"
         }
-      ]
+      ],
+      "plugin": "custom",
+      "pluginIdentity": {
+        "id": "custom",
+        "kind": "adapter",
+        "name": "custom-adapter",
+        "version": "0.1.0",
+        "protocol": "1.0",
+        "commandDigest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+        "localPath": "tools/custom",
+        "localSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
     }
   ],
   "artifacts": [

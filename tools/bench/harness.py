@@ -92,7 +92,12 @@ def main(argv):
         if i + 1 >= len(argv):
             print("usage: harness.py --validate <artifact.json>", file=sys.stderr)
             return 2
-        errs = validate_record(json.loads(pathlib.Path(argv[i + 1]).read_text(encoding="utf-8")))
+        try:
+            data = json.loads(pathlib.Path(argv[i + 1]).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print("harness: cannot read artifact: %s" % exc, file=sys.stderr)
+            return 1
+        errs = validate_record(data)
         if errs:
             print("\n".join(errs), file=sys.stderr)
             return 1

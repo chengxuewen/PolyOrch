@@ -114,7 +114,7 @@ def main():
                 continue
             if mode == "oversize":
                 blob = "x" * (16777216 + 16)
-                sys.stdout.write('{"jsonrpc":"2.0","id":1,"result":{"blob":"' + blob + '"}}\n')
+                sys.stdout.write('{"jsonrpc":"2.0","id":%s,"result":{"blob":"%s"}}\n' % (json.dumps(mid), blob))
                 sys.stdout.flush()
                 continue
             send({"jsonrpc": "2.0", "method": "$/event",

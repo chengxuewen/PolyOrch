@@ -101,6 +101,12 @@ def scan(root):
                         bad.append("workspace-min CMakePresets binaryDir inside native source dir: %s" % bd)
                     except ValueError:
                         pass
+                    try:
+                        rel_bd = resolved.relative_to(ws_root).as_posix()
+                        if not rel_bd.startswith(".polyorch/build/"):
+                            bad.append("workspace-min CMakePresets binaryDir not under .polyorch/build: %s" % bd)
+                    except ValueError:
+                        pass
             except ValueError as exc:
                 bad.append("workspace-min CMakePresets.json invalid JSON: %s" % exc)
             # copy source input exists

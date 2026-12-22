@@ -342,13 +342,15 @@
               "pass_env": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
                 }
               },
               "secrets": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
                 }
               },
               "timeout": {
@@ -651,13 +653,15 @@
               "pass_env": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
                 }
               },
               "secrets": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
                 }
               },
               "timeout": {
@@ -784,13 +788,15 @@
               "pass_env": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
                 }
               },
               "secrets": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
                 }
               },
               "timeout": {
@@ -956,13 +962,15 @@
           "pass_env": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
             }
           },
           "secrets": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
             }
           }
         },

@@ -211,6 +211,15 @@ def self_test():
             print("check-diagnostics self-test FAIL: CLI version drift not caught")
             return 1
         shutil.copy2(ROOT / "Cargo.toml", t / "Cargo.toml")
+        cg = t / CONTRACT_GOLDEN
+        orig_cg = cg.read_text()
+        cd = json.loads(orig_cg)
+        cd["contractVersions"]["configSchema"] = 9
+        cg.write_text(json.dumps(cd), encoding="utf-8")
+        if not scan(t):
+            print("check-diagnostics self-test FAIL: contract golden drift not caught")
+            return 1
+        cg.write_text(orig_cg, encoding="utf-8")
         f = t / "crates/x.rs"
         f.write_text('let c = "POLYORCH_CONFIG_ADHOC";\n', encoding="utf-8")
         if not scan(t):

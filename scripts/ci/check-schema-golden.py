@@ -51,6 +51,7 @@ def build_export(root, vs):
         "fixtures": counts,
         "totalFixtures": sum(v["valid"] + v["invalid"] for v in counts.values()),
         "expectedErrorsSha256": hashlib.sha256((root / EXPECT).read_bytes()).hexdigest(),
+        "benchmarkSchemaSha256": hashlib.sha256((root / "tools/bench/protocol.schema.json").read_bytes()).hexdigest(),
     }
 
 
@@ -104,7 +105,7 @@ def self_test():
     with tempfile.TemporaryDirectory(prefix="polyorch-golden-") as tmp:
         t = pathlib.Path(tmp)
         for rel in ("schemas", "tests/fixtures/schema", "tests/golden/schema-freeze.json",
-                    "scripts/ci/validate-schemas.py"):
+                    "scripts/ci/validate-schemas.py", "tools/bench/protocol.schema.json"):
             src = ROOT / rel
             dst = t / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
