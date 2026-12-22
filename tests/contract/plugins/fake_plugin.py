@@ -167,8 +167,9 @@ def main():
             if mode == "stderr_flood":
                 secret = os.environ.get("PLUGIN_TEST_SECRET", "")
                 sys.stderr.write("stderr-start " + secret + "\n")
-                for index in range(5000):
-                    sys.stderr.write("stderr-line-%d\n" % index)
+                filler = "x" * 1024
+                for index in range(1200):
+                    sys.stderr.write("stderr-line-%d-%s\n" % (index, filler))
                 sys.stderr.write("stderr-end\n")
                 sys.stderr.flush()
             if mode == "error_bad_data":
@@ -250,6 +251,22 @@ def main():
                                            "diagnostic": {"code": "POLYORCH_TASK_FAILED",
                                                           "severity": "error",
                                                           "message": "spoofed"}}}})
+                send({"jsonrpc": "2.0", "id": mid, "result": {"face": face}})
+                continue
+            if mode == "spoof_diagnostic_nested":
+                send({"jsonrpc": "2.0", "method": "$/event",
+                      "params": {"requestId": mid,
+                                 "event": {"type": "taskDiagnostic", "taskId": "fake",
+                                           "diagnostic": {"code": "E_PLUGIN",
+                                                          "severity": "warning",
+                                                          "message": "plugin warning",
+                                                          "help": "fix it",
+                                                          "exitCode": 0,
+                                                          "digest": "sha256:" + ("0" * 64),
+                                                          "outputs": ["spoof"],
+                                                          "authoritative": True,
+                                                          "seq": 1,
+                                                          "extra": "drop"}}}})
                 send({"jsonrpc": "2.0", "id": mid, "result": {"face": face}})
                 continue
             if mode == "wrong_event_id":

@@ -21,11 +21,14 @@
 - Trust boundary: plugin is code execution boundary with user privileges (can read
   workspace/network; no host sandbox in v1, equal to project build scripts). Plugin-
   reported events/logs/artifacts/platform prerequisites/metadata are untrusted input:
-  core validates payloads/locators against allowlists, strips nested authoritative/
-  output/exit fields, recomputes canonical workdir-confined artifact digests when a
-  locator is present, and records normalized task-level events with core-assigned `seq`
-  and `source=plugin-reported` (plugin task dispatch consumes these via core event
-  sinks). Core owns registry diagnostics and final exit; plugin cannot emit
+  core validates payloads/locators against per-type allowlists, drops nested
+  authoritative/output/exit/sequence fields, recomputes canonical workspace-confined
+  artifact digests when a locator is present (`classification: core-computed`, plugin
+  digests ignored; otherwise `plugin-reported` without digest), maps plugin diagnostic
+  codes to `pluginCode` (never the core registry namespace), and stores internal
+  plugin-reported records `{seq, requestId, source, event}` with per-client `seq`. Core
+  alone owns authoritative NDJSON events (run-global seq/timestamps/task mapping) via
+  its event sink when plugin task dispatch is wired in later phases; plugin cannot emit
   `runFinished`/final exit/registry codes; raw plugin error preserved in
   `error.data.pluginCode` with scalar validation/redaction.
 - Plugin processes launched at workspace root; stderr drained to EOF and captured
@@ -73,13 +76,16 @@ Methods (capability-gated):
   platform params), `exec/cancel` if needed.
 
 Events/logs: plugin sends `$/event` notifications `{requestId, event}` during a request;
-event reuses machine-interface task-level subset (taskStarted/taskLog/taskDiagnostic/
-taskArtifact/taskFinished); core validates requestId correlation and payload allowlists,
-redacts secrets, drops authoritative/output/exit fields, recomputes artifact digests from
-validated workspace-confined locators, and assigns core `seq`; plugin cannot emit
-runFinished/core lifecycle/release/PolyOrch registry codes; no events after a request's
-response; events outside an active request or above the 4096 buffer limit are protocol
-violations; cancelled request stops further non-final messages.
+event uses the task-level subset (taskStarted/taskLog/taskDiagnostic/taskArtifact/
+taskFinished); core validates requestId correlation and per-type payload allowlists,
+redacts secrets, drops authoritative/output/exit/sequence fields, recomputes artifact
+digests from validated workspace-confined locators, maps plugin diagnostic codes to
+`pluginCode`, and stores internal plugin-reported records with per-client `seq`
+(authoritative NDJSON mapping belongs to the core event sink when plugin task dispatch
+lands); plugin cannot emit runFinished/core lifecycle/release/PolyOrch registry codes;
+no events after a request's response; events outside an active request or above the
+4096 buffer limit are protocol violations; cancelled request stops further non-final
+messages.
 
 Cancellation: `$/cancelRequest` notification; cancelled request MUST still produce exactly
 one response (RequestCancelled error or completed result if race; partial result allowed);

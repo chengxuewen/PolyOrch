@@ -610,13 +610,19 @@ config/pinning/trust implemented. `shutdown`/`exit` lifecycle and error table fr
   `dep/explain`.
 - ExecutionProvider: `exec/probe`, `exec/run` (command/env/cwd/mount/UID/network/platform
   params typed), `exec/cancel` if needed; cancellation also via `$/cancelRequest`.
-- **Events/logs:** plugin sends core→plugin-blocked? plugin→core `$/event` notifications
-  with `{requestId, event}` where event reuses machine-interface task-level subset
-  (`taskStarted`/`taskLog`/`taskDiagnostic`/`taskArtifact`/`taskFinished` payloads);
-  core validates, redacts, maps to authoritative events with global `seq`; plugin cannot
-  emit raw `runFinished`/core lifecycle/release; no events for a request after its
-  response; cancelled request stops emitting non-final messages. Plugin cannot spoof
-  PolyOrch diagnostic codes/exit codes/artifact digests (core recomputes/validates).
+- **Events/logs:** plugin sends plugin→core `$/event` notifications with
+  `{requestId, event}` where `event.type` is the task-level subset
+  (`taskStarted`/`taskLog`/`taskDiagnostic`/`taskArtifact`/`taskFinished`); core
+  validates requestId correlation and per-type allowlists, redacts secrets, rejects
+  `runFinished`/core lifecycle/release and `POLYORCH_*` registry codes, reverts/normalizes
+  artifacts (locator-confined core digest recomputation, classification `core-computed`
+  when recomputed else `plugin-reported`), and stores internal `plugin-reported` records
+  `{seq, requestId, source, event}` with per-client `seq`. These are not machine NDJSON
+  events; the core event sink alone owns authoritative NDJSON events with run-global
+  `seq`/timestamps/task mapping when plugin task dispatch is wired in later phases. No
+  events for a request after its response; events outside an active request or over the
+  event-buffer limit are protocol violations; cancelled request stops emitting non-final
+  messages. Plugin cannot spoof PolyOrch diagnostic codes/exit codes/artifact digests.
 - **Cancellation:** `$/cancelRequest` notification; cancelled request MUST still produce
   exactly one response (RequestCancelled error or result if already completed; race
   allowed); late/unknown id ignored; server stops work and kills its child process tree;
@@ -1445,23 +1451,29 @@ method/event/error/limit/config table; the normative summary follows.
 - Events/cancellation/core ownership: `$/event` notifications carry
   `{requestId, event}` where `event.type` is exclusively
   `taskStarted|taskLog|taskDiagnostic|taskArtifact|taskFinished`; events outside an
-  active request, with mismatched `requestId`, after a response, or with forbidden
-  types (`runFinished`/release/core lifecycle) fail with ProtocolViolation; plugin text
-  fields are redacted with configured secret literals; payloads are rebuilt from a
-  per-type allowlist (taskLog stream/text, taskDiagnostic diagnostic object without
-  `POLYORCH_*` registry codes, taskArtifact id/kind/locator/mediaType, taskFinished
-  status/durationMs), nested authoritative/output/exitCode/seq fields are dropped, and
-  records are stored with core-assigned `seq` and `source=plugin-reported`; artifact
-  locators must be confined workspace-relative paths and core recomputes their canonical
-  digest (`core-computed`); plugin-supplied digests are ignored. `$/cancelRequest {id}`
-  leaves a cancelled request with exactly one response (RequestCancelled or a
-  completed-result race); late/unknown response ids are ignored; timeout sends cancel,
-  waits cancel grace, then kills the plugin process tree; crash/EOF/protocol errors kill
-  the process tree before returning. Error mapping: every JSON-RPC/transport/protocol
-  failure surfaces as core diagnostic `POLYORCH_INTERNAL_IO_ERROR` with detail
-  `{pluginProtocolCode, pluginCode?, retryable?}`; `pluginCode` is number|string
-  (strings redacted, invalid types become null), `retryable` boolean only, plugin
-  `error.data.diagnostic` objects are ignored, and message/detail strings are redacted.
+  active request, with mismatched `requestId`, after a response, above the 4096 event
+  buffer, or with forbidden types (`runFinished`/release/core lifecycle) fail with
+  ProtocolViolation. Plugin payloads are rebuilt from per-type allowlists and redacted:
+  taskLog stream/text; taskDiagnostic diagnostic with `pluginCode` (plugin code moved out
+  of the core `code` namespace; `POLYORCH_*` codes rejected), severity (default `error`),
+  message, optional help/target/task/related/detail (nested authoritative/output/exit/
+  sequence/unknown keys dropped); taskArtifact id/kind/locator/mediaType where locator
+  must be a canonicalized workspace-confined relative path and core recomputes the digest
+  (classification `core-computed`, plugin-supplied digest ignored; no locator strips
+  digest and classifies `plugin-reported`); taskFinished status/durationMs (exitCode
+  dropped). Records are stored in the internal wrapper
+  `{seq, requestId, source: "plugin-reported", event}` with per-client `seq` (not
+  machine NDJSON; authoritative NDJSON/global `seq`/timestamps/artifact-id rehoming are
+  emitted only by the core event sink when plugin task dispatch is wired later).
+  `$/cancelRequest {id}` leaves a cancelled request with exactly one response
+  (RequestCancelled or a completed-result race); late/unknown response ids are ignored;
+  timeout sends cancel, waits cancel grace, then kills the plugin process tree;
+  crash/EOF/protocol errors kill the process tree before returning. Error mapping: every
+  JSON-RPC/transport/protocol failure surfaces as core diagnostic
+  `POLYORCH_INTERNAL_IO_ERROR` with detail `{pluginProtocolCode, pluginCode?, retryable?}`;
+  `pluginCode` is number|string (strings redacted, invalid types become null),
+  `retryable` boolean only, plugin `error.data.diagnostic` objects are ignored, and
+  message/detail strings are redacted.
 - Plugin config/pinning: `[plugins.<id>]` requires `kind` and non-empty `command`
   argument array executed directly (no shell expansion); `command[0]` must be an
   explicit local path (no implicit PATH lookup, no URL/auto-download); optional

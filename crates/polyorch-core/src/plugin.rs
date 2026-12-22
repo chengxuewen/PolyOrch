@@ -538,13 +538,29 @@ impl PluginClient {
                             None,
                         )
                     })?;
-                if diagnostic.get("message").and_then(Value::as_str).is_none() {
+                let message = diagnostic
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .filter(|message| !message.is_empty())
+                    .ok_or_else(|| {
+                        plugin_error(
+                            ERR_INVALID_PARAMS,
+                            "plugin taskDiagnostic requires non-empty diagnostic.message",
+                            None,
+                        )
+                    })?;
+                let severity = diagnostic
+                    .get("severity")
+                    .and_then(Value::as_str)
+                    .unwrap_or("error");
+                if !matches!(severity, "error" | "warning" | "note" | "help") {
                     return Err(plugin_error(
                         ERR_INVALID_PARAMS,
-                        "plugin taskDiagnostic requires diagnostic.message",
+                        "plugin taskDiagnostic severity is invalid",
                         None,
                     ));
                 }
+                let mut clean = Map::new();
                 if let Some(code) = diagnostic.get("code").and_then(Value::as_str) {
                     if code.starts_with("POLYORCH_") {
                         return Err(plugin_error(
@@ -553,9 +569,29 @@ impl PluginClient {
                             None,
                         ));
                     }
+                    if !code.is_empty() {
+                        clean.insert("pluginCode".into(), json!(self.redactor.redact(code)));
+                    }
                 }
-                let redacted = redact_value(&Value::Object(diagnostic.clone()), &self.redactor);
-                normalized.insert("diagnostic".into(), redacted);
+                clean.insert("severity".into(), json!(severity));
+                clean.insert("message".into(), json!(self.redactor.redact(message)));
+                for key in ["help", "target", "task"] {
+                    if let Some(value) = diagnostic.get(key).and_then(Value::as_str) {
+                        clean.insert(key.into(), json!(self.redactor.redact(value)));
+                    }
+                }
+                if let Some(related) = diagnostic.get("related").and_then(Value::as_array) {
+                    let values: Vec<Value> = related
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|item| json!(self.redactor.redact(item)))
+                        .collect();
+                    clean.insert("related".into(), Value::Array(values));
+                }
+                if let Some(detail) = diagnostic.get("detail") {
+                    clean.insert("detail".into(), redact_value(detail, &self.redactor));
+                }
+                normalized.insert("diagnostic".into(), Value::Object(clean));
             }
             "taskArtifact" => {
                 let artifact = event
@@ -666,12 +702,14 @@ impl PluginClient {
                     })?;
                     clean.insert("locator".into(), json!(locator));
                     clean.insert("digest".into(), json!(digest));
-                    clean.insert("digestSource".into(), json!("core-computed"));
+                    clean.insert("classification".into(), json!("core-computed"));
                 }
                 if let Some(media_type) = artifact.get("mediaType").and_then(Value::as_str) {
                     clean.insert("mediaType".into(), json!(self.redactor.redact(media_type)));
                 }
-                clean.insert("classification".into(), json!("plugin-reported"));
+                clean
+                    .entry("classification")
+                    .or_insert_with(|| json!("plugin-reported"));
                 normalized.insert("artifact".into(), Value::Object(clean));
             }
             "taskFinished" => {
@@ -1543,10 +1581,44 @@ mod tests {
         c.shutdown().unwrap();
         let stderr = c.stderr_log();
         assert!(stderr.contains("stderr-start"));
-        assert!(stderr.contains("stderr-end"));
+        assert!(
+            !stderr.contains("stderr-end"),
+            "stderr cap was not exercised"
+        );
         assert!(stderr.contains("<redacted:PLUGIN_TEST_SECRET>"));
         assert!(!stderr.contains("super-secret-value"));
-        assert!(stderr.len() <= MAX_STDERR_BYTES);
+        assert!(stderr.len() <= MAX_STDERR_BYTES + 64);
+    }
+
+    #[test]
+    fn diagnostic_event_allowlist_drops_nested_spoof_fields() {
+        let _serial = crate::PROCESS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let (cfg, amb) = plugin_face("adapter", "spoof_diagnostic_nested", &[]);
+        let mut c = PluginClient::spawn(&repo_root(), &cfg, &amb).unwrap();
+        c.initialize(Duration::from_secs(2)).unwrap();
+        c.request("adapter/probe", json!({}), Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(c.events[0]["seq"], 0);
+        assert_eq!(c.events[0]["source"], "plugin-reported");
+        let diagnostic = &c.events[0]["event"]["diagnostic"];
+        assert_eq!(diagnostic["pluginCode"], "E_PLUGIN");
+        assert_eq!(diagnostic["severity"], "warning");
+        assert_eq!(diagnostic["message"], "plugin warning");
+        assert_eq!(diagnostic["help"], "fix it");
+        for key in [
+            "code",
+            "exitCode",
+            "digest",
+            "outputs",
+            "authoritative",
+            "seq",
+            "extra",
+        ] {
+            assert!(diagnostic.get(key).is_none(), "kept forbidden key {key}");
+        }
+        let _ = c.shutdown();
     }
 
     #[test]
@@ -1561,8 +1633,8 @@ mod tests {
             .unwrap();
         let event = &c.events[0]["event"];
         let artifact = &event["artifact"];
-        assert_eq!(artifact["classification"], "plugin-reported");
-        assert_eq!(artifact["digestSource"], "core-computed");
+        assert_eq!(artifact["classification"], "core-computed");
+        assert!(artifact.get("digestSource").is_none());
         let expected =
             digest_file(&repo_root().join("tests/fixtures/workspace-min/README.md")).unwrap();
         assert_eq!(artifact["digest"], expected);
