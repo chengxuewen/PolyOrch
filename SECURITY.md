@@ -40,5 +40,6 @@ maintenance-only; security fixes for the replacement CLI follow the release proc
 
 Run `bash scripts/ci/run-lane.sh security` (QuickJS ASan/UBSan/fuzz, archive/fs/redaction)
 and `bash scripts/ci/run-lane.sh system` (release wrapper/archive, bootstrap). Public
-release additionally requires `scripts/ci/check-agentskit-boundary.py --release-gate` and
-`scripts/ci/check-release-credentials.py --release-gate`.
+release additionally runs `scripts/ci/check-agentskit-boundary.py --release-gate` and
+`scripts/ci/check-release-credentials.py --release-gate`; solo-maintainer credential
+policy is recorded with the second-custodian/drill requirement waived (D71).

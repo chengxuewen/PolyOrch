@@ -763,3 +763,19 @@ G1b is **not** marked passed: public release remains blocked by unconfirmed Agen
 public-distribution license (`check-agentskit-boundary.py --release-gate`) and pending
 external second-custodian credential backup/recovery drill
 (`check-release-credentials.py --release-gate`); no push performed.
+
+
+## D71: User adjudications — AgentsKit MIT, solo-maintainer credential waiver (2026-12-22)
+
+User-adjudicated one by one (2026-12-22):
+- **Adjudication 1 (A)**: AgentsKit is written by the same author and licensed MIT;
+  public distribution and archiving are allowed. `docs/governance/agentskit-status.json`
+  records `license_status: confirmed`, `license` MIT, `public_distribution_allowed`/
+  `archiving_allowed: true`; opt-in pack/template copies remain blocked pending a
+  separate ruling. `check-agentskit-boundary.py --release-gate` passes.
+- **Adjudication 2 (waiver)**: the release credential second-custodian and
+  access-recovery drill requirement is removed for the solo-maintainer release model.
+  `docs/governance/release-credentials.json` records the owner-managed backup policy and
+  `secondCustodianRequired: false`; `check-release-credentials.py --release-gate` now
+  checks record presence/no-secret only and passes. PLAN T1B-1/T1B-4/LR5/G1b references
+  updated to the solo-maintainer policy note; no fabricated second custodian or drill.

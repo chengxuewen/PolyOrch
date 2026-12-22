@@ -25,7 +25,7 @@ auto-migrates or rewrites configs implicitly.
 
 1. Phase 1b gates pass (release archive/wrapper/notices, old-glibc smoke, benchmark
    baseline, onboarding/governance docs) and remaining blockers are resolved or the
-   release remains blocked (AgentsKit public license, second-custodian drill).
+   release gates pass (AgentsKit MIT license confirmed; solo-maintainer credential waiver D71).
 2. Tag `v0.1.0` from a clean commit; `scripts/ci/check-release-metadata.py --require-clean
    --require-tag` verifies tag/Cargo/`.polyorch-version` consistency.
 3. Publish Linux x64 archive + `.sha256` (integrity only) only after release gates pass.
@@ -38,5 +38,5 @@ auto-migrates or rewrites configs implicitly.
 
 - `CONTRIBUTING.md` — contributor bootstrap, DCO sign-off, gates.
 - `docs/derived/onboarding.md` — fresh CI setup-pixi, Dev Container, package-manager matrix.
-- `docs/governance/release-credentials-drill.md` — backup/second-custodian drill (pending).
+- `docs/governance/release-credentials-drill.md` — solo-maintainer credential policy (D71 waiver).
 - `docs/governance/agentskit-status.json` — public-distribution license blocker.
