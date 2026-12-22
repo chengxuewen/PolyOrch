@@ -537,7 +537,7 @@ Status is updated only at verified completion/gate boundaries; initial state is 
 - [ ] T2A2-3 managed tool store
 - [ ] T2A2-4 parallel scheduler
 - [ ] T2A2-5 trusted release attestations/verification
-- [ ] T2A2-6 conda provider
+- [x] T2A2-6 conda provider
 - [ ] T2A2-7 SARIF/JUnit exporters
 - [ ] T2A2-8 MCP server adapter
 - [ ] T2A2-9 explicit `polyorch migrate` contract scaffold

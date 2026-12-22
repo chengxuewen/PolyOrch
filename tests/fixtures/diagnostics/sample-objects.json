@@ -338,6 +338,30 @@
       "help": "Run Conan materialization in default/--locked mode and ensure the toolchain file is generated before --frozen."
     },
     {
+      "code": "POLYORCH_PROVIDER_CONDA_INSTALL_FAILED",
+      "severity": "error",
+      "message": "Conda environment materialization failed.",
+      "help": "Check the conda tool output and manifest, then rerun materialization."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONDA_LOCK_INVALID",
+      "severity": "error",
+      "message": "Conda environment lockfile is missing or invalid.",
+      "help": "Regenerate the Conda lockfile with the native tool or remove env.<id>.lockfile."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONDA_MANIFEST_INVALID",
+      "severity": "error",
+      "message": "Conda environment manifest is missing or invalid.",
+      "help": "Fix the environment.yml content or deps/env.<id>.manifest path, then rerun doctor."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED",
+      "severity": "error",
+      "message": "Conda environment verification failed.",
+      "help": "Materialize the Conda environment in default/--locked mode before --frozen."
+    },
+    {
       "code": "POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT",
       "severity": "error",
       "message": "Providers produced conflicting contribution values.",

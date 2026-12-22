@@ -384,3 +384,125 @@ deps_binding = "cpp"
     assert_eq!(item["status"], "ok", "{item}");
     let _ = fs::remove_dir_all(&ws);
 }
+
+#[test]
+fn conda_environment_provider_end_to_end_and_frozen_contract() {
+    let ws = temp_ws("conda-cli");
+    copy(
+        &repo().join("tests/fixtures/deps-conda/environment.yml"),
+        &ws.join("environment.yml"),
+    );
+    copy(
+        &repo().join("tests/fixtures/deps-conda/conda.lock"),
+        &ws.join("conda.lock"),
+    );
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "conda-ws"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "conda"
+manifest = "environment.yml"
+lockfile = "conda.lock"
+environment = "default"
+
+[exec.host]
+provider = "host"
+
+[tasks.show_env]
+kind = "exec"
+command = ["/bin/sh", "-c", "printf '%s' \"$CONDA_PREFIX\" > conda-env.txt"]
+env_binding = "dev"
+exec_binding = "host"
+outputs = ["conda-env.txt"]
+"#,
+    )
+    .unwrap();
+    let fakebin = ws.join("fakebin");
+    let trace = ws.join("conda.trace");
+    write_executable(
+        &fakebin.join("conda"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/conda.trace'\nmkdir -p .polyorch/envs/conda/default/conda-meta\nexit 0\n",
+            ws.display()
+        ),
+    );
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_env", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let conda_prefix = fs::read_to_string(ws.join("conda-env.txt")).unwrap();
+    assert!(
+        conda_prefix.ends_with("/.polyorch/envs/conda/default"),
+        "{conda_prefix}"
+    );
+    let trace_text = fs::read_to_string(&trace).unwrap();
+    assert!(trace_text.contains("env create --file environment.yml"));
+
+    let lock: Value =
+        serde_json::from_str(&fs::read_to_string(ws.join("polyorch.lock")).unwrap()).unwrap();
+    let env = lock["platforms"]["linux-x64"]["providers"]["env"]
+        .as_array()
+        .unwrap();
+    assert_eq!(env[0]["id"], "dev");
+    assert_eq!(env[0]["lockPath"], "conda.lock");
+    assert!(env[0]["lockDigest"]
+        .as_str()
+        .unwrap()
+        .starts_with("sha256:"));
+    assert!(lock["inputDigests"]["nativeLocks"]
+        .get("environment.yml")
+        .is_some());
+    assert!(lock["inputDigests"]["nativeLocks"]
+        .get("conda.lock")
+        .is_some());
+
+    let trace_before = fs::read_to_string(&trace).unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_env", "--frozen", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(trace_before, fs::read_to_string(&trace).unwrap());
+
+    fs::write(ws.join("environment.yml"), "name: changed\n").unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_env", "--locked", "--json"]);
+    assert_eq!(out.status.code(), Some(2));
+    let v = json_output(&out);
+    let codes: Vec<&str> = v["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["code"].as_str())
+        .collect();
+    assert!(
+        codes.contains(&"POLYORCH_LOCK_INPUT_DIGEST_MISMATCH"),
+        "{codes:?}"
+    );
+    let out = run_with_path(&ws, &path, &["doctor", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let doctor = json_output(&out);
+    let item = doctor["data"]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "env:dev")
+        .expect("doctor env item");
+    assert_eq!(item["status"], "ok", "{item}");
+    let _ = fs::remove_dir_all(&ws);
+}

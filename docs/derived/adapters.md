@@ -58,10 +58,14 @@ non-build metadata only.
 
 ## Toolchain / EnvironmentProvider
 
-Supplies build tools, toolchains, project interpreters, environment packages. v1:
+Supplies build tools, toolchains, project interpreters, environment packages.
 `[env.<id>] provider = "pixi"` with typed `manifest` (default `pixi.toml`), `lockfile`
-(default `pixi.lock`), `environment` (Pixi environment name, default `default`), or
-explicit `provider = "system"` (`locked: false`, non-hermetic, rejected under frozen).
+(default `pixi.lock`), `environment` (Pixi environment name, default `default`);
+Phase 2a-2 adds `provider = "conda"` with typed `manifest` (default `environment.yml`),
+optional native `lockfile`, and `environment` name (prefix
+`.polyorch/envs/conda/<environment>`, native `conda env create --file` with clean tool env,
+no second package lock; frozen verify-only); or explicit `provider = "system"`
+(`locked: false`, non-hermetic, rejected under frozen).
 No provider lists or silent fallback. Native pixi manifests/locks remain authority and are
 never rewritten. `--locked` may call `materializeLocked` (`pixi install --locked`);
 `--frozen` only `verifyLocked`/already-present activation (never Pixi's weaker `--frozen`

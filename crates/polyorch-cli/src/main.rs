@@ -533,6 +533,40 @@ fn cmd_query(flags: &Flags) -> i32 {
                 let mut missing_manifest = false;
                 let status = match e.provider.as_str() {
                     "system" => "ok",
+                    "conda" => {
+                        let manifest = e
+                            .manifest
+                            .clone()
+                            .unwrap_or_else(|| "environment.yml".into());
+                        if !root.join(&manifest).is_file() {
+                            missing_manifest = true;
+                            hints.push(format!(
+                                "create missing Conda manifest `{manifest}` or update env.{id}.manifest"
+                            ));
+                        }
+                        if let Some(lockfile) = &e.lockfile {
+                            if !root.join(lockfile).is_file() {
+                                hints.push(format!(
+                                    "generate missing Conda lockfile `{lockfile}` or remove env.{id}.lockfile"
+                                ));
+                            }
+                        }
+                        if find_on_path("conda").is_none() {
+                            hints.push(
+                                "install conda/mamba/miniforge and ensure `conda` is on PATH"
+                                    .into(),
+                            );
+                        } else if let Some(v) = tool_version("conda") {
+                            detail = Some(v);
+                        }
+                        if missing_manifest {
+                            "error"
+                        } else if hints.is_empty() {
+                            "ok"
+                        } else {
+                            "warn"
+                        }
+                    }
                     "pixi" => {
                         if let Some(manifest) = &e.manifest {
                             if !root.join(manifest).is_file() {
@@ -566,7 +600,7 @@ fn cmd_query(flags: &Flags) -> i32 {
                     }
                     other => {
                         hints.push(format!(
-                            "verify env provider `{other}` is supported; v1 supports system/pixi"
+                            "verify env provider `{other}` is supported; built-ins are system/pixi/conda"
                         ));
                         "warn"
                     }

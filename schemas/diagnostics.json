@@ -848,6 +848,38 @@
       "summary": "Provider native manifest, lockfile, or profile was modified during materialization.",
       "explanation": "A dependency provider native file changed while PolyOrch materialized dependencies; native files must remain authoritative and untouched.",
       "help": "Restore the native file and let only the native tool update it explicitly."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONDA_MANIFEST_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conda environment manifest is missing or invalid.",
+      "explanation": "The Conda environment manifest is missing, empty, unreadable, or lacks required top-level keys.",
+      "help": "Fix the environment.yml content or deps/env.<id>.manifest path, then rerun doctor."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONDA_LOCK_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conda environment lockfile is missing or invalid.",
+      "explanation": "The optional Conda native lockfile is missing, empty, unreadable, or lacks lock metadata.",
+      "help": "Regenerate the Conda lockfile with the native tool or remove env.<id>.lockfile."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONDA_INSTALL_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conda environment materialization failed.",
+      "explanation": "The native conda env create/update command failed while materializing the environment.",
+      "help": "Check the conda tool output and manifest, then rerun materialization."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conda environment verification failed.",
+      "explanation": "The Conda prefix or conda-meta directory is missing or failed locked/frozen verification.",
+      "help": "Materialize the Conda environment in default/--locked mode before --frozen."
     }
   ]
 }

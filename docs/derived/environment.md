@@ -164,8 +164,11 @@ transcription into `polyorch.toml`, no second package lock. Materialization uses
 tool environment and locked/frozen modes match env-provider rules (frozen verify-only, no
 tool invocation/network). Providers return typed contributions (env deltas/toolchain
 files/prefixes/lock identity) consumed by adapters/tasks; independent namespaces and
-conflict diagnostics, never raw flags in TOML. Conda provider follows in Phase 2a-2;
-Xrepo is Phase 2b on-demand only (recorded real demand).
+conflict diagnostics, never raw flags in TOML. Conda is an EnvironmentProvider (`[env.<id>] provider = "conda"`, default manifest
+`environment.yml`, optional native lockfile, prefix `.polyorch/envs/conda/<env>`) with
+read-only probe, clean-env native materialization, frozen verify-only, and snapshot
+mutation detection; no second package lock. Xrepo is Phase 2b on-demand only (recorded
+real demand).
 Cross-target artifact handoff uses
 canonical `artifact:<target>/<artifact-id>` locators + explicit consumer bindings; no
 implicit path guessing. Container execution (Docker/Podman) is an ExecutionProvider

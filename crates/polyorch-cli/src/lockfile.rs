@@ -22,9 +22,9 @@ use polyorch_lock::{
     EnvironmentAvailability, ProviderKind, ProviderSelection, ProviderStatus, ToolAvailability,
 };
 use polyorch_providers::{
-    ConanProvider, DependencyProvider, EnvironmentProvider, Mode as ProviderMode, PixiProvider,
-    ProviderContribution, ProviderError, RunContext as ProviderContext, SystemProvider,
-    VcpkgProvider,
+    ConanProvider, CondaProvider, DependencyProvider, EnvironmentProvider, Mode as ProviderMode,
+    PixiProvider, ProviderContribution, ProviderError, RunContext as ProviderContext,
+    SystemProvider, VcpkgProvider,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -286,6 +286,26 @@ fn native_lock_files(root: &Path, config: &Config) -> BTreeMap<String, String> {
             }
         }
     }
+    for binding in config.env.values() {
+        if binding.provider != "conda" {
+            continue;
+        }
+        let mut paths = vec![binding
+            .manifest
+            .clone()
+            .unwrap_or_else(|| "environment.yml".to_string())];
+        if let Some(lockfile) = &binding.lockfile {
+            paths.push(lockfile.clone());
+        }
+        for path in paths {
+            if out.contains_key(&path) {
+                continue;
+            }
+            if let Ok(bytes) = fs::read(root.join(&path)) {
+                out.insert(path, digest_sha256_bytes(&bytes));
+            }
+        }
+    }
     for binding in config.deps.values() {
         for path in dependency_native_paths(binding) {
             if out.contains_key(&path) {
@@ -392,6 +412,15 @@ fn make_provider(binding: &EnvBinding) -> Result<Box<dyn EnvironmentProvider>, P
             .map_err(provider_to_poly)?;
             Ok(Box::new(provider))
         }
+        "conda" => {
+            let provider = CondaProvider::from_binding(
+                binding.manifest.as_deref(),
+                binding.lockfile.as_deref(),
+                binding.environment.as_deref(),
+            )
+            .map_err(provider_to_poly)?;
+            Ok(Box::new(provider))
+        }
         "system" => Ok(Box::new(SystemProvider::new(std::iter::empty::<String>()))),
         other => Err(PolyError::validation(Diagnostic::error(
             "POLYORCH_CONFIG_INVALID_VALUE",
@@ -445,7 +474,7 @@ fn validate_providers_readonly(
     }
     let ctx = provider_context(root, platform, mode);
     for binding in config.env.values() {
-        if binding.provider != "pixi" {
+        if binding.provider != "pixi" && binding.provider != "conda" {
             continue;
         }
         let provider = make_provider(binding)?;
@@ -467,6 +496,14 @@ fn provider_locks(root: &Path, config: &Config) -> Providers {
             e.lockfile
                 .clone()
                 .or_else(|| sibling_rel(e.manifest.as_deref().unwrap_or("pixi.toml"), "pixi.lock"))
+        } else if e.provider == "conda" {
+            e.lockfile.clone().or_else(|| {
+                Some(
+                    e.manifest
+                        .clone()
+                        .unwrap_or_else(|| "environment.yml".into()),
+                )
+            })
         } else {
             e.lockfile.clone()
         };
@@ -985,13 +1022,29 @@ pub(crate) fn process_providers(
                 .clone()
                 .unwrap_or_else(|| "default".to_string());
             prefix = Some(root.join(".pixi").join("envs").join(env_name));
+        } else if provider.id() == "conda" {
+            let env_name = binding
+                .environment
+                .clone()
+                .unwrap_or_else(|| "default".to_string());
+            prefix = Some(
+                root.join(".polyorch")
+                    .join("envs")
+                    .join("conda")
+                    .join(env_name),
+            );
         }
         match mode {
             LockMode::Frozen => {
                 let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
                 if !verified.verified {
+                    let code = if provider.id() == "conda" {
+                        "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED"
+                    } else {
+                        "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED"
+                    };
                     return Err(PolyError::validation(Diagnostic::error(
-                        "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED",
+                        code,
                         format!("environment {id} failed verification under --frozen"),
                     )));
                 }
@@ -1002,21 +1055,26 @@ pub(crate) fn process_providers(
                     .map_err(provider_to_poly)?;
                 logs = outcome.logs;
                 if !outcome.success {
-                    let code = if provider.id() == "pixi" {
-                        "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED"
-                    } else {
-                        "POLYORCH_TASK_FAILED"
+                    let code = match provider.id() {
+                        "pixi" => "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED",
+                        "conda" => "POLYORCH_PROVIDER_CONDA_INSTALL_FAILED",
+                        _ => "POLYORCH_TASK_FAILED",
                     };
                     return Err(PolyError::validation(Diagnostic::error(
                         code,
                         format!("provider {id} materialization failed"),
                     )));
                 }
-                if provider.id() == "pixi" {
+                if provider.id() == "pixi" || provider.id() == "conda" {
                     let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
                     if !verified.verified {
+                        let code = if provider.id() == "conda" {
+                            "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED"
+                        } else {
+                            "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED"
+                        };
                         return Err(PolyError::validation(Diagnostic::error(
-                            "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED",
+                            code,
                             format!("environment {id} failed verification after materialization"),
                         )));
                     }

@@ -1,0 +1,6 @@
+version: 1
+metadata:
+  content_hash: abc123
+package:
+  - name: python
+    version: "3.12"

@@ -2,7 +2,7 @@
 
 > Generated from `schemas/diagnostics.json` by `scripts/ci/check-diagnostics.py --write`. Do not hand-edit.
 
-Registry schemaVersion: 1; entries: 106.
+Registry schemaVersion: 1; entries: 110.
 
 | Code | Severity | Area | Summary | Help |
 |---|---|---|---|---|
@@ -62,6 +62,10 @@ Registry schemaVersion: 1; entries: 106.
 | `POLYORCH_PROVIDER_CONAN_LOCK_INVALID` | error | PROVIDER | Conan lockfile is missing or invalid. | Regenerate the Conan lockfile with the native tool and update deps.<id>.lockfile. |
 | `POLYORCH_PROVIDER_CONAN_MANIFEST_INVALID` | error | PROVIDER | Conan dependency manifest or profile is missing or invalid. | Fix the Conan manifest/profile paths or content, then rerun doctor. |
 | `POLYORCH_PROVIDER_CONAN_VERIFY_FAILED` | error | PROVIDER | Conan dependency verification failed. | Run Conan materialization in default/--locked mode and ensure the toolchain file is generated before --frozen. |
+| `POLYORCH_PROVIDER_CONDA_INSTALL_FAILED` | error | PROVIDER | Conda environment materialization failed. | Check the conda tool output and manifest, then rerun materialization. |
+| `POLYORCH_PROVIDER_CONDA_LOCK_INVALID` | error | PROVIDER | Conda environment lockfile is missing or invalid. | Regenerate the Conda lockfile with the native tool or remove env.<id>.lockfile. |
+| `POLYORCH_PROVIDER_CONDA_MANIFEST_INVALID` | error | PROVIDER | Conda environment manifest is missing or invalid. | Fix the environment.yml content or deps/env.<id>.manifest path, then rerun doctor. |
+| `POLYORCH_PROVIDER_CONDA_VERIFY_FAILED` | error | PROVIDER | Conda environment verification failed. | Materialize the Conda environment in default/--locked mode before --frozen. |
 | `POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT` | error | PROVIDER | Providers produced conflicting contribution values. | Providers produced conflicting contribution values. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`. |
 | `POLYORCH_PROVIDER_NATIVE_FILE_MUTATED` | error | PROVIDER | Provider native manifest, lockfile, or profile was modified during materialization. | Restore the native file and let only the native tool update it explicitly. |
 | `POLYORCH_PROVIDER_PIXI_INSTALL_FAILED` | error | PROVIDER | Pixi install/materialize command failed. | Pixi install/materialize command failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`. |

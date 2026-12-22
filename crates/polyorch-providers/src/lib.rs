@@ -11,12 +11,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 pub mod conan;
+pub mod conda;
 pub mod dependency;
 pub mod pixi;
 pub mod system;
 pub mod vcpkg;
 
 pub use conan::ConanProvider;
+pub use conda::CondaProvider;
 pub use dependency::{DependencyProvider, ProviderExplanation, ResolvedDependencies};
 pub use pixi::{PixiConfig, PixiProvider};
 pub use system::SystemProvider;

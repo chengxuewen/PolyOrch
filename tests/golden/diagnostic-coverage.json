@@ -394,6 +394,34 @@
     },
     {
       "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_CONDA_INSTALL_FAILED",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_CONDA_INSTALL_FAILED"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_CONDA_LOCK_INVALID",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_CONDA_LOCK_INVALID"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_CONDA_MANIFEST_INVALID",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_CONDA_MANIFEST_INVALID"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_CONDA_VERIFY_FAILED"
+    },
+    {
+      "area": "PROVIDER",
       "code": "POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT",
       "ownerTask": "T1A-7",
       "severity": "error",
