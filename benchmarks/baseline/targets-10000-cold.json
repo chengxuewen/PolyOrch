@@ -1,0 +1,64 @@
+{
+  "context": {
+    "commit": "06ad83c",
+    "hardware": {
+      "cpuModel": "12th Gen Intel(R) Core(TM) i9-12950HX",
+      "logicalCpus": 12,
+      "memoryBytes": 8320974848
+    },
+    "os": {
+      "arch": "x86_64",
+      "kernel": "5.15.0-139-generic",
+      "name": "linux",
+      "version": "20.04"
+    },
+    "polyorchVersion": "0.1.0",
+    "runner": {
+      "image": "linux 20.04",
+      "kind": "local",
+      "label": "opendiads-ubuntu20"
+    },
+    "toolchain": {
+      "quickjs": "2026-06-04",
+      "rust": "1.100.1"
+    }
+  },
+  "measurements": [
+    {
+      "graphMs": 208.922,
+      "peakMemoryBytes": 49188864,
+      "planMs": 393.897
+    },
+    {
+      "graphMs": 184.69,
+      "peakMemoryBytes": 49315840,
+      "planMs": 401.904
+    },
+    {
+      "graphMs": 200.21,
+      "peakMemoryBytes": 49156096,
+      "planMs": 441.082
+    },
+    {
+      "graphMs": 173.723,
+      "peakMemoryBytes": 49123328,
+      "planMs": 375.964
+    },
+    {
+      "graphMs": 181.109,
+      "peakMemoryBytes": 49311744,
+      "planMs": 383.679
+    }
+  ],
+  "mode": "cold",
+  "placeholderRecord": false,
+  "repeats": 5,
+  "scenario": "targets-10000",
+  "schemaVersion": 1,
+  "statistics": {
+    "maxMs": 641.292,
+    "medianMs": 586.594,
+    "medianPeakMemoryBytes": 49188864,
+    "minMs": 549.687
+  }
+}
