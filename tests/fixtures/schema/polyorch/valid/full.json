@@ -34,7 +34,8 @@
     "cpp_core": {
       "adapter": "cmake",
       "manifest": "native/CMakePresets.json",
-      "preset": "release"
+      "preset": "release",
+      "deps": "cpp"
     },
     "host": {
       "adapter": "cargo",
@@ -127,6 +128,19 @@
       "secrets": [
         "TOKEN"
       ]
+    }
+  },
+  "deps": {
+    "cpp": {
+      "provider": "vcpkg",
+      "manifest": "native/vcpkg.json",
+      "triplet": "x64-linux"
+    },
+    "py": {
+      "provider": "conan",
+      "manifest": "native/conanfile.py",
+      "lockfile": "native/conan.lock",
+      "profile": "native/conan-profile"
     }
   }
 }

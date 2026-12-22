@@ -157,14 +157,15 @@ Linux binary compatibility flow (Phase 2c/3 before execution/import):
 
 ## DependencyProvider (Phase 2a-2)
 
-v1 has no external DependencyProvider; native manifests/locks remain authoritative for
-project dependencies. Phase 2a-2 adds vcpkg and Conan providers via the typed provider
-contribution protocol (env deltas/toolchain files/prefixes/lock identity; native
-`vcpkg.json`/baseline and `conan.lock`/profiles authoritative; no transcription into
-`polyorch.toml`; independent namespaces/conflict diagnostics; no second package lock).
-CMake consumes contributions via standard toolchain/prefix/preset channels
-(`CMAKE_TOOLCHAIN_FILE`, `CMAKE_PREFIX_PATH`), never raw flags in TOML. Conda/provider
-contract follows in Phase 2a-2; Xrepo is Phase 2b on-demand only (recorded real demand).
+Phase 2a-2 provides built-in vcpkg and Conan DependencyProviders via `[deps.<id>]` typed
+bindings (`provider`, optional `manifest`/`lockfile`/`profile`, native `triplet`); native
+`vcpkg.json`/baseline and Conan manifest/lockfile/profile remain authoritative; no
+transcription into `polyorch.toml`, no second package lock. Materialization uses a clean
+tool environment and locked/frozen modes match env-provider rules (frozen verify-only, no
+tool invocation/network). Providers return typed contributions (env deltas/toolchain
+files/prefixes/lock identity) consumed by adapters/tasks; independent namespaces and
+conflict diagnostics, never raw flags in TOML. Conda provider follows in Phase 2a-2;
+Xrepo is Phase 2b on-demand only (recorded real demand).
 Cross-target artifact handoff uses
 canonical `artifact:<target>/<artifact-id>` locators + explicit consumer bindings; no
 implicit path guessing. Container execution (Docker/Podman) is an ExecutionProvider

@@ -134,7 +134,9 @@ with stable diagnostics.
   `"pixi"` or explicit `"system"`; later conda/SDK). Extra typed fields: `manifest`
   (workspace-relative, default `pixi.toml`), `lockfile` (default sibling `pixi.lock`),
   `environment` (Pixi environment name, default `default`). No provider list/fallback.
-- `[deps.<id>]` = optional DependencyProvider binding, single `provider` (v2 vcpkg/Conan).
+- `[deps.<id>]` = optional DependencyProvider binding, single `provider` (v2 vcpkg/Conan)
+  with typed workspace-relative `manifest`/`lockfile`/`profile` and native `triplet`
+  selectors (provider-specific unsupported fields fail validation; no raw flags).
 - `[exec.<id>]` = ExecutionProvider binding, single `provider = "host"` (v1; docker/podman
   later with typed image/mount/UID/network/platform fields).
 - Targets/tasks MUST resolve `env` and `exec` explicitly from their own fields or

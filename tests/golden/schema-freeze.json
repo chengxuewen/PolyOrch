@@ -28,17 +28,17 @@
     }
   },
   "registry": {
-    "codes": 98,
+    "codes": 106,
     "file": "diagnostics.json",
     "schemaVersion": 1,
-    "sha256": "e5acb9f9cf1d913076de97e6a31db7bac41aed76e4caba69678e53ae02cdaa6b"
+    "sha256": "8fb021acee2abe5728f37cf2c789b679fa8c16cd50748c34ce2524ef4d7e48eb"
   },
   "schemaVersion": 1,
   "schemas": {
     "diagnostics.schema.json": "0a531e37ad8be1c1b954984b701077a5c7be8c1ca9ef6300319b00e50ec54ab4",
     "events.schema.json": "b1d70ed194f7d4d16af00c85df8dc496e982293effb7fee6d21271374faff9a0",
     "polyorch-lock.schema.json": "7d08f6482502492c0ee4404b599f595b4213b8562fe2330ec2eabd47cadfbccd",
-    "polyorch.schema.json": "9d2b5b18ea37178eaf7f29769c25f42e6ed2f312ffecfff8bf00e527de3351e6",
+    "polyorch.schema.json": "8601806120e655c0e01cb3467eb06f46dda3aa3f641b1908dcb0923719e0fbfe",
     "provenance.schema.json": "9ed069fa6b7a30b9dc3f5beb1df5bf6104981a25e72ac7bc2b79ef9dea5b0f01",
     "query.schema.json": "e6d1c25823d76c1c7e119cb54c4d422917aefbed78d86ac4127aa701041b9084"
   },

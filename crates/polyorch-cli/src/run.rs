@@ -2,8 +2,8 @@
 
 use crate::lockfile::{
     apply_lock_identity, build_plan_with_native_deps, config_err, expected_lock, make_adapter,
-    process_providers, provider_status, resolve_dev_override, validate_platform, DevOverrideInfo,
-    ProviderRunResult,
+    process_dependencies, process_providers, provider_status, resolve_dev_override,
+    validate_platform, DevOverrideInfo, ProviderRunResult,
 };
 use crate::util::{chunk_text, normalize_output_path, now_rfc3339, sanitize_id_path};
 use crate::{diagnostic_json, lock_mode, pre_run_error, usage_err, Flags};
@@ -450,15 +450,34 @@ fn verb_from_str(s: &str) -> Result<polyorch_adapters::Verb, PolyError> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn execute_target_adapter(
     root: &Path,
     config: &Config,
     adapter_ctx: &AdapterContext,
+    dependency_results: &[ProviderRunResult],
     target_id: &str,
     verb: &str,
     meta: NodeMeta,
     redactor: SecretRedactor,
 ) -> NodeExecResult {
+    let dep_env = config
+        .resolve_target_bindings(&config.targets[target_id])
+        .ok()
+        .and_then(|(_, _, deps_id)| deps_id)
+        .and_then(|deps_id| {
+            dependency_results
+                .iter()
+                .find(|result| result.id == deps_id)
+        })
+        .map(|result| result.env_delta.clone())
+        .unwrap_or_default();
+    let local_ctx = if dep_env.is_empty() {
+        None
+    } else {
+        Some(adapter_ctx.clone().with_envs(dep_env))
+    };
+    let adapter_ctx = local_ctx.as_ref().unwrap_or(adapter_ctx);
     let adapter = match make_adapter(target_id, config) {
         Ok(a) => a,
         Err(e) => {
@@ -574,13 +593,20 @@ fn build_task_env(
     config: &Config,
     task: &Task,
     provider_results: &[ProviderRunResult],
+    dependency_results: &[ProviderRunResult],
 ) -> Result<(BTreeMap<String, String>, SecretRedactor), PolyError> {
-    let (env_binding, _exec, _deps) = config.resolve_task_bindings(task).map_err(config_err)?;
+    let (env_binding, _exec, deps_binding) =
+        config.resolve_task_bindings(task).map_err(config_err)?;
     let mut base = provider_results
         .iter()
         .find(|r| r.id == env_binding)
         .map(|r| r.env_delta.clone())
         .unwrap_or_default();
+    if let Some(deps_id) = deps_binding {
+        if let Some(result) = dependency_results.iter().find(|r| r.id == deps_id) {
+            base.extend(result.env_delta.clone());
+        }
+    }
     for name in &task.pass_env {
         match env::var(name) {
             Ok(value) => {
@@ -1094,6 +1120,7 @@ fn execute_command_task(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn execute_task_node(
     root: &Path,
     run_dir: &Path,
@@ -1101,25 +1128,27 @@ fn execute_task_node(
     task_id: &str,
     task: &Task,
     provider_results: &[ProviderRunResult],
+    dependency_results: &[ProviderRunResult],
 ) -> NodeExecResult {
     let mut meta = task_meta(root, task_id, task);
-    let (env_map, redactor) = match build_task_env(config, task, provider_results) {
-        Ok(v) => v,
-        Err(e) => {
-            // Still attempt redaction with no secrets for the error itself.
-            return NodeExecResult {
-                status: TaskStatus::Failed,
-                exit_code: e.exit_code,
-                error: Some(e),
-                diagnostics: Vec::new(),
-                stdout: String::new(),
-                stderr: String::new(),
-                artifacts: Vec::new(),
-                meta,
-                redactor: SecretRedactor::default(),
-            };
-        }
-    };
+    let (env_map, redactor) =
+        match build_task_env(config, task, provider_results, dependency_results) {
+            Ok(v) => v,
+            Err(e) => {
+                // Still attempt redaction with no secrets for the error itself.
+                return NodeExecResult {
+                    status: TaskStatus::Failed,
+                    exit_code: e.exit_code,
+                    error: Some(e),
+                    diagnostics: Vec::new(),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    artifacts: Vec::new(),
+                    meta,
+                    redactor: SecretRedactor::default(),
+                };
+            }
+        };
     match task.kind {
         TaskKind::Copy => {
             let result = (|| -> Result<(), PolyError> {
@@ -1585,7 +1614,17 @@ pub(crate) fn execute(
         Ok(r) => r,
         Err(e) => pre_run_error(flags, command, &e),
     };
-    let status_info = provider_status(&config, &platform, mode, &provider_results);
+    let dependency_results = match process_dependencies(&root, &config, &platform, mode) {
+        Ok(r) => r,
+        Err(e) => pre_run_error(flags, command, &e),
+    };
+    let status_info = provider_status(
+        &config,
+        &platform,
+        mode,
+        &provider_results,
+        &dependency_results,
+    );
     if let Err(e) = check_mode(
         &actual_lock,
         &expected,
@@ -1742,6 +1781,7 @@ pub(crate) fn execute(
                 &root,
                 &config,
                 &adapter_ctx,
+                &dependency_results,
                 &target_id,
                 &verb,
                 meta,
@@ -1757,7 +1797,15 @@ pub(crate) fn execute(
             };
             secret_names.extend(task.secrets.iter().cloned());
             declared_outputs.extend(task.effective_outputs());
-            execute_task_node(&root, &run_dir, &config, tid, task, &provider_results)
+            execute_task_node(
+                &root,
+                &run_dir,
+                &config,
+                tid,
+                task,
+                &provider_results,
+                &dependency_results,
+            )
         } else {
             NodeExecResult {
                 status: TaskStatus::Success,
@@ -2157,7 +2205,7 @@ pub(crate) fn cmd_env_install(flags: &Flags) -> i32 {
         }
     }
     if failure.is_none() && mode != LockMode::Default {
-        let status_info = provider_status(&config, &platform, mode, &results);
+        let status_info = provider_status(&config, &platform, mode, &results, &[]);
         if let Err(e) = check_mode(
             &actual_lock,
             &expected,

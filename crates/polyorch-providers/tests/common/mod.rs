@@ -47,6 +47,17 @@ pub fn copy_fixture_file(workspace: &Path, relative: &str) {
     fs::copy(fixture_root().join(relative), destination).expect("copy fixture file");
 }
 
+pub fn copy_repo_fixture_file(workspace: &Path, relative: &str) {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("tests/fixtures");
+    let destination = workspace.join(Path::new(relative).file_name().unwrap());
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent).expect("create parent");
+    }
+    fs::copy(root.join(relative), destination).expect("copy repo fixture file");
+}
+
 pub fn write_executable(path: &Path, content: &str) {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).expect("create parent");

@@ -126,6 +126,14 @@ pub struct EnvBinding {
 #[serde(deny_unknown_fields)]
 pub struct DepBinding {
     pub provider: String,
+    #[serde(default)]
+    pub manifest: Option<String>,
+    #[serde(default)]
+    pub lockfile: Option<String>,
+    #[serde(default)]
+    pub profile: Option<String>,
+    #[serde(default)]
+    pub triplet: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1306,6 +1314,26 @@ fn validate_bindings(config: &Config) -> Result<(), ConfigError> {
     }
     for (id, binding) in &config.deps {
         validate_id(&format!("deps.{id}.provider"), &binding.provider)?;
+        if let Some(path) = &binding.manifest {
+            validate_path(&format!("deps.{id}.manifest"), path)?;
+        }
+        if let Some(path) = &binding.lockfile {
+            validate_path(&format!("deps.{id}.lockfile"), path)?;
+        }
+        if let Some(path) = &binding.profile {
+            validate_path(&format!("deps.{id}.profile"), path)?;
+        }
+        if let Some(triplet) = &binding.triplet {
+            if triplet.is_empty()
+                || triplet
+                    .chars()
+                    .any(|ch| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'))
+            {
+                return Err(invalid_value(format!(
+                    "deps.{id}.triplet must be a native triplet identifier: `{triplet}`"
+                )));
+            }
+        }
     }
     for (id, binding) in &config.exec {
         validate_id(&format!("exec.{id}.provider"), &binding.provider)?;

@@ -10,11 +10,17 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+pub mod conan;
+pub mod dependency;
 pub mod pixi;
 pub mod system;
+pub mod vcpkg;
 
+pub use conan::ConanProvider;
+pub use dependency::{DependencyProvider, ProviderExplanation, ResolvedDependencies};
 pub use pixi::{PixiConfig, PixiProvider};
 pub use system::SystemProvider;
+pub use vcpkg::VcpkgProvider;
 
 pub const BUILTIN_CONTRACT: &str = "builtin-1";
 

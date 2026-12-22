@@ -1,0 +1,386 @@
+//! T2A2-1 vcpkg/Conan DependencyProvider CLI contracts: native manifests/locks,
+//! contribution flow, missing tool, locked/frozen behavior, and lock digests.
+
+use serde_json::Value;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn binary() -> &'static str {
+    env!("CARGO_BIN_EXE_polyorch")
+}
+
+fn repo() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+
+fn temp_ws(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "polyorch-deps-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn write_executable(path: &Path, content: &str) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(path, content).unwrap();
+    let mut perms = fs::metadata(path).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(path, perms).unwrap();
+}
+
+fn copy(src: &Path, dst: &Path) {
+    fs::create_dir_all(dst.parent().unwrap()).unwrap();
+    fs::copy(src, dst).unwrap();
+}
+
+fn clean_host_path() -> String {
+    let path = std::env::var("PATH").unwrap_or_default();
+    path.split(':')
+        .filter(|dir| {
+            let dir = Path::new(dir);
+            !dir.join("vcpkg").is_file() && !dir.join("conan").is_file()
+        })
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+fn setup_vcpkg(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let ws = temp_ws(tag);
+    let fixture = repo().join("tests/fixtures/workspace-min");
+    copy(&fixture.join("pixi.toml"), &ws.join("pixi.toml"));
+    copy(&fixture.join("pixi.lock"), &ws.join("pixi.lock"));
+    copy(
+        &repo().join("tests/fixtures/deps-vcpkg/vcpkg.json"),
+        &ws.join("vcpkg.json"),
+    );
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "deps-ws"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.cpp]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+
+[exec.host]
+provider = "host"
+
+[tasks.show_deps]
+kind = "exec"
+command = ["/bin/sh", "-c", "printf '%s' \"$VCPKG_INSTALLED_DIR\" > deps-env.txt"]
+env_binding = "dev"
+exec_binding = "host"
+deps_binding = "cpp"
+outputs = ["deps-env.txt"]
+"#,
+    )
+    .unwrap();
+    fs::write(ws.join("src.txt"), "hello\n").unwrap();
+    let fakebin = ws.join("fakebin");
+    let trace = ws.join("vcpkg.trace");
+    write_executable(
+        &fakebin.join("pixi"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/pixi.trace'\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nexit 0\n",
+            ws.display()
+        ),
+    );
+    write_executable(
+        &fakebin.join("vcpkg"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nenv | sort >> '{}'\nmkdir -p .polyorch/deps/vcpkg\nexit 0\n",
+            trace.display(),
+            trace.display()
+        ),
+    );
+    (ws, fakebin, trace)
+}
+
+fn run_with_path(ws: &Path, path: &str, args: &[&str]) -> Output {
+    Command::new(binary())
+        .current_dir(ws)
+        .env("PATH", path)
+        .env("VCPKG_SECRET_CANARY", "do-not-pass")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn json_output(out: &Output) -> Value {
+    let text = String::from_utf8_lossy(&out.stdout);
+    serde_json::from_str(text.trim()).unwrap_or_else(|e| {
+        panic!(
+            "invalid json {e}: {text}\nstderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+    })
+}
+
+#[test]
+fn vcpkg_dependency_provider_end_to_end_and_lock_contract() {
+    let (ws, fakebin, trace) = setup_vcpkg("e2e");
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let deps_env = fs::read_to_string(ws.join("deps-env.txt")).unwrap();
+    assert!(deps_env.ends_with("/.polyorch/deps/vcpkg"), "{deps_env}");
+    let trace_text = fs::read_to_string(&trace).unwrap();
+    assert!(trace_text.contains("install --triplet=x64-linux"));
+    assert!(trace_text.contains("--x-manifest-root="));
+    assert!(trace_text.contains("--x-install-root="));
+    assert!(!trace_text.contains("VCPKG_SECRET_CANARY"));
+    assert!(!trace_text.contains("do-not-pass"));
+
+    let lock_text = fs::read_to_string(ws.join("polyorch.lock")).unwrap();
+    let lock: Value = serde_json::from_str(&lock_text).unwrap();
+    let deps = lock["platforms"]["linux-x64"]["providers"]["deps"]
+        .as_array()
+        .expect("deps provider locks");
+    assert_eq!(deps.len(), 1);
+    assert_eq!(deps[0]["id"], "cpp");
+    assert_eq!(deps[0]["locked"], true);
+    assert_eq!(deps[0]["protocol"], "builtin-1");
+    assert_eq!(deps[0]["lockPath"], "vcpkg.json");
+    assert!(deps[0]["lockDigest"]
+        .as_str()
+        .unwrap()
+        .starts_with("sha256:"));
+    assert!(!lock_text.contains(&ws.display().to_string()));
+    assert!(!lock_text.contains("fmt"));
+    let native_locks = &lock["inputDigests"]["nativeLocks"];
+    assert!(native_locks.get("vcpkg.json").is_some());
+    assert_eq!(
+        fs::read(ws.join("vcpkg.json")).unwrap(),
+        fs::read(repo().join("tests/fixtures/deps-vcpkg/vcpkg.json")).unwrap()
+    );
+
+    // --locked re-materializes without rewriting the lock or native manifest.
+    let lock_before = fs::read(ws.join("polyorch.lock")).unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--locked", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(lock_before, fs::read(ws.join("polyorch.lock")).unwrap());
+
+    // --frozen verifies only and never invokes vcpkg.
+    let trace_before = fs::read_to_string(&trace).unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--frozen", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(trace_before, fs::read_to_string(&trace).unwrap());
+
+    // Missing prefix fails frozen verification; missing tool fails default/locked.
+    fs::remove_dir_all(ws.join(".polyorch/deps/vcpkg")).unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--frozen", "--json"]);
+    assert_eq!(out.status.code(), Some(2));
+    let v = json_output(&out);
+    let codes: Vec<&str> = v["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["code"].as_str())
+        .collect();
+    assert!(
+        codes.contains(&"POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED"),
+        "{codes:?}"
+    );
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+
+    // Tampered manifest is rejected by lock input digests under --locked/--frozen.
+    fs::write(ws.join("vcpkg.json"), "{\"name\":\"changed\"}").unwrap();
+    for flag in ["--locked", "--frozen"] {
+        let out = run_with_path(&ws, &path, &["run", "task:show_deps", flag, "--json"]);
+        assert_eq!(out.status.code(), Some(2));
+        let v = json_output(&out);
+        let codes: Vec<&str> = v["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|d| d["code"].as_str())
+            .collect();
+        assert!(
+            codes.contains(&"POLYORCH_LOCK_INPUT_DIGEST_MISMATCH"),
+            "{flag}: {codes:?}"
+        );
+    }
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn missing_vcpkg_fails_without_silent_fallback() {
+    let (ws, fakebin, _trace) = setup_vcpkg("missing");
+    fs::remove_file(fakebin.join("vcpkg")).unwrap();
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    let v = json_output(&out);
+    let codes: Vec<&str> = v["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["code"].as_str())
+        .collect();
+    assert!(codes.contains(&"POLYORCH_TOOL_MISSING"), "{codes:?}");
+    assert!(!ws.join(".polyorch/deps/vcpkg").exists());
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn conan_dependency_provider_lock_and_frozen_contract() {
+    let ws = temp_ws("conan");
+    let fixture = repo().join("tests/fixtures/workspace-min");
+    copy(&fixture.join("pixi.toml"), &ws.join("pixi.toml"));
+    copy(&fixture.join("pixi.lock"), &ws.join("pixi.lock"));
+    copy(
+        &repo().join("tests/fixtures/deps-conan/conanfile.py"),
+        &ws.join("conanfile.py"),
+    );
+    copy(
+        &repo().join("tests/fixtures/deps-conan/conan.lock"),
+        &ws.join("conan.lock"),
+    );
+    copy(
+        &repo().join("tests/fixtures/deps-conan/conan-profile"),
+        &ws.join("conan-profile"),
+    );
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "deps-conan"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.cpp]
+provider = "conan"
+manifest = "conanfile.py"
+lockfile = "conan.lock"
+profile = "conan-profile"
+
+[exec.host]
+provider = "host"
+
+[tasks.noop]
+kind = "copy"
+from = "src.txt"
+to = "out.txt"
+replace = true
+deps_binding = "cpp"
+"#,
+    )
+    .unwrap();
+    fs::write(ws.join("src.txt"), "hello\n").unwrap();
+    let fakebin = ws.join("fakebin");
+    let trace = ws.join("conan.trace");
+    write_executable(
+        &fakebin.join("pixi"),
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nexit 0\n",
+    );
+    write_executable(
+        &fakebin.join("conan"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/conan.trace'\nmkdir -p .polyorch/deps/conan\ntouch .polyorch/deps/conan/conan_toolchain.cmake\nexit 0\n",
+            ws.display()
+        ),
+    );
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:noop", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let trace_text = fs::read_to_string(&trace).unwrap();
+    assert!(trace_text.contains("install conanfile.py --lockfile conan.lock"));
+    assert!(trace_text.contains("--profile:host conan-profile"));
+    let lock: Value =
+        serde_json::from_str(&fs::read_to_string(ws.join("polyorch.lock")).unwrap()).unwrap();
+    let deps = lock["platforms"]["linux-x64"]["providers"]["deps"]
+        .as_array()
+        .unwrap();
+    assert_eq!(deps[0]["id"], "cpp");
+    assert_eq!(deps[0]["lockPath"], "conan.lock");
+    assert!(deps[0]["lockDigest"]
+        .as_str()
+        .unwrap()
+        .starts_with("sha256:"));
+    assert!(lock["inputDigests"]["nativeLocks"]
+        .get("conanfile.py")
+        .is_some());
+    assert!(lock["inputDigests"]["nativeLocks"]
+        .get("conan.lock")
+        .is_some());
+    assert!(lock["inputDigests"]["nativeLocks"]
+        .get("conan-profile")
+        .is_some());
+
+    let trace_before = fs::read_to_string(&trace).unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:noop", "--frozen", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    assert_eq!(trace_before, fs::read_to_string(&trace).unwrap());
+
+    let out = run_with_path(&ws, &path, &["doctor", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let doctor = json_output(&out);
+    let item = doctor["data"]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "deps:cpp")
+        .expect("doctor deps item");
+    assert_eq!(item["status"], "ok", "{item}");
+    let _ = fs::remove_dir_all(&ws);
+}

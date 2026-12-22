@@ -366,10 +366,45 @@
     },
     {
       "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_CONAN_INSTALL_FAILED",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_CONAN_INSTALL_FAILED"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_CONAN_LOCK_INVALID",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_CONAN_LOCK_INVALID"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_CONAN_MANIFEST_INVALID",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_CONAN_MANIFEST_INVALID"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_CONAN_VERIFY_FAILED",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_CONAN_VERIFY_FAILED"
+    },
+    {
+      "area": "PROVIDER",
       "code": "POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT",
       "ownerTask": "T1A-7",
       "severity": "error",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_NATIVE_FILE_MUTATED"
     },
     {
       "area": "PROVIDER",
@@ -398,6 +433,27 @@
       "ownerTask": "T1A-7",
       "severity": "error",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_PIXI_VERIFY_FAILED"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_VCPKG_INSTALL_FAILED",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_VCPKG_INSTALL_FAILED"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_VCPKG_MANIFEST_INVALID",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_VCPKG_MANIFEST_INVALID"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_VCPKG_VERIFY_FAILED",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_VCPKG_VERIFY_FAILED"
     },
     {
       "area": "RELEASE",

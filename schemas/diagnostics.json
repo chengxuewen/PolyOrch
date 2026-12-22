@@ -784,6 +784,70 @@
       "summary": "Unsupported internal capability.",
       "explanation": "Unsupported internal capability. Area: INTERNAL. This code is immutable once issued; messages/help are human-editable.",
       "help": "Unsupported internal capability. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_MANIFEST_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "vcpkg dependency manifest is missing or invalid.",
+      "explanation": "The vcpkg manifest is missing, not valid JSON, or lacks required manifest fields; native vcpkg manifests remain authoritative.",
+      "help": "Fix the vcpkg.json manifest fields or update deps.<id>.manifest, then rerun doctor."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_INSTALL_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "vcpkg dependency materialization failed.",
+      "explanation": "The native vcpkg command failed or could not create the install prefix.",
+      "help": "Check the vcpkg tool output and network/dependency state, then rerun materialization."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_VERIFY_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "vcpkg dependency verification failed.",
+      "explanation": "The vcpkg installed prefix is missing or failed locked/frozen verification.",
+      "help": "Materialize dependencies in default/--locked mode before verifying or using --frozen."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONAN_MANIFEST_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conan dependency manifest or profile is missing or invalid.",
+      "explanation": "The Conan manifest/profile is missing, empty, not valid UTF-8, or unreadable; native files remain authoritative.",
+      "help": "Fix the Conan manifest/profile paths or content, then rerun doctor."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONAN_LOCK_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conan lockfile is missing or invalid.",
+      "explanation": "The Conan lockfile is missing, not valid JSON, lacks a version, or has malformed fields.",
+      "help": "Regenerate the Conan lockfile with the native tool and update deps.<id>.lockfile."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONAN_INSTALL_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conan dependency materialization failed.",
+      "explanation": "The native conan install command failed while materializing locked dependencies.",
+      "help": "Check the Conan tool output, lockfile, and profile, then rerun materialization."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONAN_VERIFY_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conan dependency verification failed.",
+      "explanation": "The Conan output folder or generated toolchain file is missing or failed locked/frozen verification.",
+      "help": "Run Conan materialization in default/--locked mode and ensure the toolchain file is generated before --frozen."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Provider native manifest, lockfile, or profile was modified during materialization.",
+      "explanation": "A dependency provider native file changed while PolyOrch materialized dependencies; native files must remain authoritative and untouched.",
+      "help": "Restore the native file and let only the native tool update it explicitly."
     }
   ]
 }

@@ -4,7 +4,7 @@ use polyorch_adapters::cargo::{CargoAdapter, CargoSelector};
 use polyorch_adapters::cmake::{CmakeAdapter, CmakeSelector};
 use polyorch_adapters::process::ProcessAdapter;
 use polyorch_adapters::{AdapterError, BuildAdapter, RunContext as AdapterContext};
-use polyorch_config::{Config, ConfigError, EnvBinding, TaskKind};
+use polyorch_config::{Config, ConfigError, DepBinding, EnvBinding, TaskKind};
 use polyorch_core::diag::{Diagnostic, PolyError};
 use polyorch_core::graph;
 use polyorch_core::platform::is_canonical_platform;
@@ -22,8 +22,9 @@ use polyorch_lock::{
     EnvironmentAvailability, ProviderKind, ProviderSelection, ProviderStatus, ToolAvailability,
 };
 use polyorch_providers::{
-    EnvironmentProvider, Mode as ProviderMode, PixiProvider, ProviderContribution, ProviderError,
-    RunContext as ProviderContext, SystemProvider,
+    ConanProvider, DependencyProvider, EnvironmentProvider, Mode as ProviderMode, PixiProvider,
+    ProviderContribution, ProviderError, RunContext as ProviderContext, SystemProvider,
+    VcpkgProvider,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -285,6 +286,16 @@ fn native_lock_files(root: &Path, config: &Config) -> BTreeMap<String, String> {
             }
         }
     }
+    for binding in config.deps.values() {
+        for path in dependency_native_paths(binding) {
+            if out.contains_key(&path) {
+                continue;
+            }
+            if let Ok(bytes) = fs::read(root.join(&path)) {
+                out.insert(path, digest_sha256_bytes(&bytes));
+            }
+        }
+    }
     out
 }
 
@@ -389,6 +400,37 @@ fn make_provider(binding: &EnvBinding) -> Result<Box<dyn EnvironmentProvider>, P
     }
 }
 
+fn make_dependency_provider(
+    binding: &DepBinding,
+) -> Result<Box<dyn DependencyProvider>, PolyError> {
+    match binding.provider.as_str() {
+        "vcpkg" => {
+            let provider = VcpkgProvider::from_binding(
+                binding.manifest.as_deref(),
+                binding.lockfile.as_deref(),
+                binding.profile.as_deref(),
+                binding.triplet.as_deref(),
+            )
+            .map_err(provider_to_poly)?;
+            Ok(Box::new(provider))
+        }
+        "conan" => {
+            let provider = ConanProvider::from_binding(
+                binding.manifest.as_deref(),
+                binding.lockfile.as_deref(),
+                binding.profile.as_deref(),
+                binding.triplet.as_deref(),
+            )
+            .map_err(provider_to_poly)?;
+            Ok(Box::new(provider))
+        }
+        other => Err(PolyError::validation(Diagnostic::error(
+            "POLYORCH_CONFIG_INVALID_VALUE",
+            format!("unsupported deps provider {other}"),
+        ))),
+    }
+}
+
 fn validate_providers_readonly(
     root: &Path,
     config: &Config,
@@ -407,6 +449,10 @@ fn validate_providers_readonly(
             continue;
         }
         let provider = make_provider(binding)?;
+        provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
+    }
+    for binding in config.deps.values() {
+        let provider = make_dependency_provider(binding)?;
         provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
     }
     Ok(())
@@ -431,10 +477,69 @@ fn provider_locks(root: &Path, config: &Config) -> Providers {
         }
         providers.env.push(p);
     }
+    for (id, d) in &config.deps {
+        let mut p = ProviderLock::new(id.clone(), true).with_protocol("builtin-1");
+        let lock_rel = dependency_lock_rel(d);
+        if let Some(lf) = lock_rel {
+            if let Ok(data) = fs::read(root.join(&lf)) {
+                p = p.with_lock(lf, digest_sha256_bytes(&data));
+            }
+        }
+        providers.deps.push(p);
+    }
     for id in config.exec.keys() {
         providers.exec.push(ProviderLock::new(id.clone(), true));
     }
     providers
+}
+
+fn dependency_lock_rel(binding: &DepBinding) -> Option<String> {
+    match binding.provider.as_str() {
+        "vcpkg" => binding
+            .manifest
+            .clone()
+            .or_else(|| Some("vcpkg.json".to_string())),
+        "conan" => binding.lockfile.clone().or_else(|| {
+            Some(
+                binding
+                    .manifest
+                    .as_deref()
+                    .and_then(|manifest| sibling_rel(manifest, "conan.lock"))
+                    .unwrap_or_else(|| "conan.lock".to_string()),
+            )
+        }),
+        _ => binding.lockfile.clone(),
+    }
+}
+
+fn dependency_native_paths(binding: &DepBinding) -> Vec<String> {
+    let mut paths = Vec::new();
+    match binding.provider.as_str() {
+        "vcpkg" => {
+            paths.push(
+                binding
+                    .manifest
+                    .clone()
+                    .unwrap_or_else(|| "vcpkg.json".to_string()),
+            );
+        }
+        "conan" => {
+            let manifest = binding
+                .manifest
+                .clone()
+                .unwrap_or_else(|| "conanfile.py".to_string());
+            let lockfile = binding.lockfile.clone().unwrap_or_else(|| {
+                sibling_rel(&manifest, "conan.lock").unwrap_or_else(|| "conan.lock".to_string())
+            });
+            paths.push(manifest);
+            paths.push(lockfile);
+        }
+        _ => {}
+    }
+    if let Some(profile) = &binding.profile {
+        paths.push(profile.clone());
+    }
+    paths
 }
 
 fn artifact_plan(config: &Config) -> Vec<ArtifactPlanEntry> {
@@ -928,11 +1033,70 @@ pub(crate) fn process_providers(
     Ok(results)
 }
 
+pub(crate) fn process_dependencies(
+    root: &Path,
+    config: &Config,
+    platform: &str,
+    mode: LockMode,
+) -> Result<Vec<ProviderRunResult>, PolyError> {
+    let mut results = Vec::new();
+    for (id, binding) in &config.deps {
+        let provider = make_dependency_provider(binding)?;
+        let ctx = provider_context(root, platform, mode);
+        let probe = provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
+        let env_delta = collect_env_delta(&probe.contributions);
+        let mut logs = String::new();
+        match mode {
+            LockMode::Frozen => {
+                let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
+                if !verified.verified {
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED",
+                        format!("dependency {id} failed verification under --frozen"),
+                    )));
+                }
+            }
+            LockMode::Default | LockMode::Locked => {
+                let outcome = provider
+                    .materialize_locked(&ctx)
+                    .map_err(provider_to_poly)?;
+                logs = outcome.logs;
+                if !outcome.success {
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
+                        format!("dependency {id} materialization failed"),
+                    )));
+                }
+                let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
+                if !verified.verified {
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
+                        format!("dependency {id} failed verification after materialization"),
+                    )));
+                }
+            }
+        }
+        let prefix = match binding.provider.as_str() {
+            "vcpkg" => Some(root.join(".polyorch/deps/vcpkg")),
+            "conan" => Some(root.join(".polyorch/deps/conan")),
+            _ => None,
+        };
+        results.push(ProviderRunResult {
+            id: id.clone(),
+            logs,
+            env_delta,
+            prefix,
+        });
+    }
+    Ok(results)
+}
+
 pub(crate) fn provider_status(
     config: &Config,
     platform: &str,
     mode: LockMode,
     results: &[ProviderRunResult],
+    dependency_results: &[ProviderRunResult],
 ) -> ProviderStatus {
     let mut status = ProviderStatus::default()
         .for_platform(platform)
@@ -960,6 +1124,17 @@ pub(crate) fn provider_status(
                 }
                 status = status.with_environment(availability);
             }
+        }
+    }
+    for id in config.deps.keys() {
+        status =
+            status.with_selection(ProviderSelection::new(ProviderKind::Deps, id.clone(), true));
+        if let Some(result) = dependency_results.iter().find(|r| &r.id == id) {
+            let mut availability = EnvironmentAvailability::materialized(id.clone());
+            if let Some(prefix) = &result.prefix {
+                availability = availability.with_path(prefix.to_string_lossy().into_owned());
+            }
+            status = status.with_environment(availability);
         }
     }
     for id in config.exec.keys() {

@@ -237,6 +237,22 @@
           "provider": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "manifest": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\x00]+$"
+          },
+          "lockfile": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\x00]+$"
+          },
+          "profile": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\x00]+$"
+          },
+          "triplet": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
           }
         },
         "additionalProperties": false,

@@ -314,10 +314,40 @@
       "help": "Ambient host environment is excluded unless explicitly allowed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
     },
     {
+      "code": "POLYORCH_PROVIDER_CONAN_INSTALL_FAILED",
+      "severity": "error",
+      "message": "Conan dependency materialization failed.",
+      "help": "Check the Conan tool output, lockfile, and profile, then rerun materialization."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONAN_LOCK_INVALID",
+      "severity": "error",
+      "message": "Conan lockfile is missing or invalid.",
+      "help": "Regenerate the Conan lockfile with the native tool and update deps.<id>.lockfile."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONAN_MANIFEST_INVALID",
+      "severity": "error",
+      "message": "Conan dependency manifest or profile is missing or invalid.",
+      "help": "Fix the Conan manifest/profile paths or content, then rerun doctor."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONAN_VERIFY_FAILED",
+      "severity": "error",
+      "message": "Conan dependency verification failed.",
+      "help": "Run Conan materialization in default/--locked mode and ensure the toolchain file is generated before --frozen."
+    },
+    {
       "code": "POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT",
       "severity": "error",
       "message": "Providers produced conflicting contribution values.",
       "help": "Providers produced conflicting contribution values. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
+      "severity": "error",
+      "message": "Provider native manifest, lockfile, or profile was modified during materialization.",
+      "help": "Restore the native file and let only the native tool update it explicitly."
     },
     {
       "code": "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED",
@@ -342,6 +372,24 @@
       "severity": "error",
       "message": "Pixi locked environment verification failed.",
       "help": "Pixi locked environment verification failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_INSTALL_FAILED",
+      "severity": "error",
+      "message": "vcpkg dependency materialization failed.",
+      "help": "Check the vcpkg tool output and network/dependency state, then rerun materialization."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_MANIFEST_INVALID",
+      "severity": "error",
+      "message": "vcpkg dependency manifest is missing or invalid.",
+      "help": "Fix the vcpkg.json manifest fields or update deps.<id>.manifest, then rerun doctor."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_VERIFY_FAILED",
+      "severity": "error",
+      "message": "vcpkg dependency verification failed.",
+      "help": "Materialize dependencies in default/--locked mode before verifying or using --frozen."
     },
     {
       "code": "POLYORCH_RELEASE_DEV_OVERRIDE",

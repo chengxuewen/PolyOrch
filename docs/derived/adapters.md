@@ -85,16 +85,22 @@ as substitute for PolyOrch freshness check).
 ## DependencyProvider
 
 Supplies orthogonal external dependencies without copying dependency configuration into
-`polyorch.toml`; native manifests/locks remain authoritative. v1 has no external
-DependencyProvider. Phase 2a-2 adds vcpkg and Conan (manifest mode/baseline and
-`conan.lock`/profiles authoritative; independent namespaces; no second package lock;
-conflicts/diagnostics reported). Providers return typed namespaced contributions (env
-deltas, toolchain file paths, package search prefixes, lock snapshot identity) consumed by
-adapter capability declarations; multiple contributions to same key match or produce
-stable conflict diagnostic (never silent overwrite). vcpkg/Conan contribute through
-standard CMake toolchain/prefix/preset channels (e.g. `CMAKE_TOOLCHAIN_FILE`,
-`CMAKE_PREFIX_PATH`), no raw flags in `polyorch.toml`. Xrepo is on-demand only in Phase 2b with a recorded demand record;
-rosdep/system later candidates.
+`polyorch.toml`; native manifests/locks remain authoritative. Phase 2a-2 provides built-in
+`vcpkg` and `conan` providers via typed `[deps.<id>]` bindings (`provider`, optional
+workspace-relative `manifest`/`lockfile`/`profile`, native `triplet`; provider-specific
+unsupported fields fail validation). vcpkg keeps `vcpkg.json` + `builtin-baseline`
+authoritative and rejects a second lockfile; Conan keeps `conanfile.*`, `conan.lock`, and
+optional profile authoritative. Probe/plan reads native files only; materialization invokes
+the native tool with a clean environment (ambient credentials excluded) and fails
+`POLYORCH_TOOL_MISSING` without fallback; native files are snapshotted and rejected if
+mutated. `--locked` materializes native lock state; `--frozen` verifies existing
+prefix/toolchain outputs without invoking tools or network. Providers return typed
+namespaced contributions (env deltas, toolchain file paths, prefixes, lock snapshot
+identity) consumed by adapters/tasks; multiple contributions to same key match or produce
+`POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT` (never silent overwrite). Lock records logical
+provider identity plus native manifest/lock digest; host paths stay out of the portable
+lock. No raw flags in `polyorch.toml`. Xrepo is on-demand only in Phase 2b with a recorded
+demand record; rosdep/system later candidates.
 
 ## ExecutionProvider
 

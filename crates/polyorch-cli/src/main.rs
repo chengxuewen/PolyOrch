@@ -580,6 +580,76 @@ fn cmd_query(flags: &Flags) -> i32 {
                 }
                 checks.push(item);
             }
+            for (id, d) in &cfg.deps {
+                let mut hints: Vec<String> = Vec::new();
+                let mut detail: Option<String> = None;
+                let tool = match d.provider.as_str() {
+                    "vcpkg" => Some("vcpkg"),
+                    "conan" => Some("conan"),
+                    _ => None,
+                };
+                let status = if let Some(tool) = tool {
+                    let manifest = match d.provider.as_str() {
+                        "vcpkg" => d.manifest.clone().unwrap_or_else(|| "vcpkg.json".into()),
+                        _ => d.manifest.clone().unwrap_or_else(|| "conanfile.py".into()),
+                    };
+                    if !root.join(&manifest).is_file() {
+                        hints.push(format!(
+                            "create missing {} manifest `{manifest}` or update deps.{id}.manifest",
+                            d.provider
+                        ));
+                    }
+                    if d.provider == "conan" {
+                        let lockfile = d.lockfile.clone().unwrap_or_else(|| {
+                            manifest
+                                .rsplit_once('/')
+                                .map(|(dir, _)| format!("{dir}/conan.lock"))
+                                .unwrap_or_else(|| "conan.lock".into())
+                        });
+                        if !root.join(&lockfile).is_file() {
+                            hints.push(format!(
+                                "generate missing Conan lockfile `{lockfile}` with `conan lock`"
+                            ));
+                        }
+                    }
+                    if let Some(profile) = &d.profile {
+                        if !root.join(profile).is_file() {
+                            hints.push(format!("create missing Conan profile `{profile}`"));
+                        }
+                    }
+                    if find_on_path(tool).is_none() {
+                        hints.push(format!(
+                            "install `{tool}` on PATH (needed by deps provider `{}` for `{id}`)",
+                            d.provider
+                        ));
+                    } else if let Some(v) = tool_version(tool) {
+                        detail = Some(v);
+                    }
+                    if hints.iter().any(|h| {
+                        h.starts_with("create missing") || h.starts_with("generate missing")
+                    }) {
+                        "error"
+                    } else if hints.is_empty() {
+                        "ok"
+                    } else {
+                        "warn"
+                    }
+                } else {
+                    hints.push(format!(
+                        "verify deps provider `{}` is supported; built-ins are vcpkg/conan",
+                        d.provider
+                    ));
+                    "warn"
+                };
+                let mut item = json!({"name": format!("deps:{id}"), "status": status});
+                if let Some(d) = detail {
+                    item["detail"] = json!(d);
+                }
+                if let Some(hint) = hints.first() {
+                    item["hint"] = json!(hint);
+                }
+                checks.push(item);
+            }
             for (id, e) in &cfg.exec {
                 let status = if e.provider == "host" { "ok" } else { "warn" };
                 let mut item = json!({"name": format!("exec:{id}"), "status": status});
