@@ -165,14 +165,7 @@ fn doctor_finds_fake_pixi_on_path() {
     fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
     let out = Command::new(binary())
         .current_dir(&d)
-        .env(
-            "PATH",
-            format!(
-                "{}:{}",
-                bin.display(),
-                std::env::var("PATH").unwrap_or_default()
-            ),
-        )
+        .env("PATH", bin.display().to_string())
         .args(["doctor", "--json"])
         .output()
         .unwrap();
@@ -181,5 +174,52 @@ fn doctor_finds_fake_pixi_on_path() {
     let checks = v["data"]["checks"].as_array().unwrap();
     let e = checks.iter().find(|x| x["name"] == "env:pixi").unwrap();
     assert_eq!(e["status"], "ok", "{v}");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn doctor_checks_plugins_permissions_and_platform() {
+    let d = tmp("doctor-catalog");
+    write_ws(
+        &d,
+        "\n[plugins.bad]\nkind = \"adapter\"\ncommand = [\"missing-plugin\"]\n",
+    );
+    fs::create_dir_all(d.join(".polyorch")).unwrap();
+    fs::set_permissions(d.join(".polyorch"), fs::Permissions::from_mode(0o755)).unwrap();
+    let (c, v) = run_json(&d, &["doctor", "--json"]);
+    assert_eq!(c, 0, "{v}");
+    let checks = v["data"]["checks"].as_array().unwrap();
+    let plugin = checks.iter().find(|x| x["name"] == "plugin:bad").unwrap();
+    assert_eq!(plugin["status"], "error");
+    assert!(plugin["hint"].as_str().unwrap().contains("PATH"));
+    let state = checks.iter().find(|x| x["name"] == "state-dir").unwrap();
+    assert_eq!(state["status"], "error");
+    assert!(state["hint"].as_str().unwrap().contains("chmod 700"));
+    assert!(checks
+        .iter()
+        .any(|x| x["name"] == "platform" && x["status"] == "ok"));
+    // non-executable pixi binary must not be reported ok
+    fs::write(d.join("pixi.toml"), "").unwrap();
+    fs::write(d.join("pixi.lock"), "").unwrap();
+    fs::write(
+        d.join("polyorch.toml"),
+        "[workspace]\nname = \"app\"\nschema = 1\npolyorch = \">=0.1,<0.2\"\n[defaults]\nenv = \"dev\"\nexec = \"host\"\n[env.dev]\nprovider = \"pixi\"\nmanifest = \"pixi.toml\"\nlockfile = \"pixi.lock\"\n[exec.host]\nprovider = \"host\"\n",
+    )
+    .unwrap();
+    let bin = d.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("pixi"), "not executable").unwrap();
+    fs::set_permissions(bin.join("pixi"), fs::Permissions::from_mode(0o644)).unwrap();
+    let out = Command::new(binary())
+        .current_dir(&d)
+        .env("PATH", bin.display().to_string())
+        .args(["doctor", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let checks = v["data"]["checks"].as_array().unwrap();
+    let e = checks.iter().find(|x| x["name"] == "env:dev").unwrap();
+    assert_ne!(e["status"], "ok", "{v}");
     let _ = fs::remove_dir_all(&d);
 }

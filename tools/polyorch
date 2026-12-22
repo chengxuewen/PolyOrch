@@ -148,9 +148,9 @@ version_satisfies() {
   [ "$ok" -eq 1 ] && [ "$count" -gt 0 ]
 }
 
-# Workspace requirement check before any download.
+# Parse workspace requirement before any download.
+REQ=""
 if [ -n "$ROOT" ] && [ -f "$ROOT/polyorch.toml" ]; then
-  REQ=""
   in_ws=0
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%%#*}"
@@ -169,9 +169,6 @@ if [ -n "$ROOT" ] && [ -f "$ROOT/polyorch.toml" ]; then
     PV="$(tr -d '[:space:]' < "$ROOT/.polyorch-version")"
     case "$PV" in ''|*[!0-9.]*|.*|*.|*..*) die 2 "POLYORCH_CONFIG_INVALID_VALUE" ".polyorch-version must be exact X.Y.Z" ;; esac
     [ "$(printf '%s' "$PV" | awk -F. '{print NF}')" = "3" ] || die 2 "POLYORCH_CONFIG_INVALID_VALUE" ".polyorch-version must be exact X.Y.Z"
-    if [ -n "$REQ" ] && ! version_satisfies "$PV" "$REQ"; then
-      die 2 "POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED" "pinned version $PV does not satisfy workspace polyorch requirement \`$REQ\`"
-    fi
   fi
 fi
 
@@ -198,6 +195,9 @@ case "$VERSION" in
 esac
 case "$VERSION" in *[!0-9.]*) die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "version must be X.Y.Z: $VERSION" ;; esac
 [ "$(printf '%s' "$VERSION" | awk -F. '{print NF}')" = "3" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "version must be X.Y.Z: $VERSION"
+if [ -n "$REQ" ] && ! version_satisfies "$VERSION" "$REQ"; then
+  die 2 "POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED" "version $VERSION does not satisfy workspace polyorch requirement \`$REQ\`"
+fi
 
 os="$(uname -s)"; arch="$(uname -m)"
 if [ "$os" != "Linux" ] || { [ "$arch" != "x86_64" ] && [ "$arch" != "amd64" ]; }; then

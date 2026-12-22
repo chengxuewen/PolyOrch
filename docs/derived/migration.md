@@ -39,4 +39,5 @@ auto-migrates or rewrites configs implicitly.
 - `CONTRIBUTING.md` — contributor bootstrap, DCO sign-off, gates.
 - `docs/derived/onboarding.md` — fresh CI setup-pixi, Dev Container, package-manager matrix.
 - `docs/governance/release-credentials-drill.md` — solo-maintainer credential policy (D71 waiver).
-- `docs/governance/agentskit-status.json` — public-distribution license blocker.
+- `docs/governance/agentskit-status.json` — AgentsKit MIT confirmed 2026-12-22 (public
+  distribution/archiving allowed; pack/template copies remain a separate ruling).

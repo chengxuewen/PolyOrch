@@ -24,4 +24,15 @@ bash "$ROOT/scripts/release/build-release.sh" --repo "$REPO" --out-dir "$OUT" --
 ARCHIVE="$OUT/polyorch-v0.1.0-x86_64-unknown-linux-gnu.tar.gz"
 bash "$ROOT/scripts/ci/old-glibc-smoke.sh" --archive "$ARCHIVE" || exit 1
 bash "$ROOT/scripts/ci/release-smoke.sh" --archive "$ARCHIVE" || exit 1
+# Validation must happen before extraction/network: a tampered archive fails closed.
+mkdir -p "$T/bad"
+cp "$ARCHIVE" "$T/bad/bad.tar.gz"
+cp "$ARCHIVE.sha256" "$T/bad/bad.tar.gz.sha256"
+printf 'x' >> "$T/bad/bad.tar.gz"
+if bash "$ROOT/scripts/ci/release-smoke.sh" --archive "$T/bad/bad.tar.gz" >/dev/null 2>&1; then
+  echo "test-release-smoke: tampered archive accepted" >&2; exit 1
+fi
+if bash "$ROOT/scripts/ci/old-glibc-smoke.sh" --archive "$T/bad/bad.tar.gz" >/dev/null 2>&1; then
+  echo "test-release-smoke: tampered archive accepted by old-glibc smoke" >&2; exit 1
+fi
 echo "test-release-smoke: PASS"

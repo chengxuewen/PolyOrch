@@ -494,37 +494,53 @@ fn cmd_query(flags: &Flags) -> i32 {
                     "hint": "run a default build to generate polyorch.lock (for example: polyorch build target:<id>)"
                 }));
             }
-            let path_has = |name: &str| -> bool {
-                env::var_os("PATH")
-                    .map(|paths| env::split_paths(&paths).any(|dir| dir.join(name).is_file()))
-                    .unwrap_or(false)
-            };
+            let host_platform = polyorch_core::platform::host_platform_id().to_string();
+            let mut platform_check = json!({
+                "name": "platform",
+                "status": "ok",
+                "detail": host_platform
+            });
+            if let Some(set_id) = &cfg.defaults.platform_set {
+                if let Some(ps) = cfg.platform_sets.get(set_id) {
+                    if !ps.platforms.iter().any(|p| p == &host_platform) {
+                        platform_check["status"] = json!("warn");
+                        platform_check["hint"] = json!(format!(
+                            "host platform `{host_platform}` is not in platform_set `{set_id}`; add it or pass --platform"
+                        ));
+                    }
+                }
+            }
+            checks.push(platform_check);
             for (id, e) in &cfg.env {
                 let mut hints: Vec<String> = Vec::new();
+                let mut detail: Option<String> = None;
+                let mut missing_manifest = false;
                 let status = match e.provider.as_str() {
                     "system" => "ok",
                     "pixi" => {
                         if let Some(manifest) = &e.manifest {
                             if !root.join(manifest).is_file() {
+                                missing_manifest = true;
                                 hints.push(format!("create missing pixi manifest `{manifest}` or update env.{id}.manifest"));
                             }
                         }
                         if let Some(lockfile) = &e.lockfile {
                             if !root.join(lockfile).is_file() {
+                                missing_manifest = true;
                                 hints.push(format!(
                                     "generate missing pixi lockfile `{lockfile}` with `pixi lock`"
                                 ));
                             }
                         }
-                        if !path_has("pixi") {
+                        if find_on_path("pixi").is_none() {
                             hints.push(
-                                "install pixi from https://pixi.sh and ensure `pixi` is on PATH"
+                                "install pixi from https://pixi.sh and ensure an executable `pixi` is on PATH"
                                     .into(),
                             );
+                        } else if let Some(v) = tool_version("pixi") {
+                            detail = Some(v);
                         }
-                        if hints.iter().any(|h| {
-                            h.starts_with("create missing") || h.starts_with("generate missing")
-                        }) {
+                        if missing_manifest {
                             "error"
                         } else if hints.is_empty() {
                             "ok"
@@ -540,6 +556,9 @@ fn cmd_query(flags: &Flags) -> i32 {
                     }
                 };
                 let mut item = json!({"name": format!("env:{id}"), "status": status});
+                if let Some(d) = detail {
+                    item["detail"] = json!(d);
+                }
                 if let Some(hint) = hints.first() {
                     item["hint"] = json!(hint);
                 }
@@ -563,8 +582,81 @@ fn cmd_query(flags: &Flags) -> i32 {
                         "status": "error",
                         "hint": format!("create missing manifest `{}` or update targets.{id}.manifest", t.manifest)
                     }));
+                    continue;
+                }
+                let tool = match t.adapter.as_str() {
+                    "cmake" => Some("cmake"),
+                    "cargo" => Some("cargo"),
+                    _ => None,
+                };
+                let mut item = json!({"name": format!("target:{id}"), "status": "ok"});
+                if let Some(tool) = tool {
+                    if find_on_path(tool).is_none() {
+                        item["status"] = json!("warn");
+                        item["hint"] = json!(format!(
+                            "install `{tool}` on PATH (needed by adapter `{}` for target `{id}`)",
+                            t.adapter
+                        ));
+                    } else if let Some(v) = tool_version(tool) {
+                        item["detail"] = json!(v);
+                    }
+                }
+                checks.push(item);
+            }
+            for (id, plugin) in &cfg.plugins {
+                let program = &plugin.command[0];
+                let explicit_path = program.contains('/');
+                let resolved = if Path::new(program).is_absolute() {
+                    PathBuf::from(program)
                 } else {
-                    checks.push(json!({"name": format!("target:{id}"), "status": "ok"}));
+                    root.join(program)
+                };
+                if !explicit_path || !is_executable_file(&resolved) {
+                    checks.push(json!({
+                        "name": format!("plugin:{id}"),
+                        "status": "error",
+                        "hint": if explicit_path {
+                            format!("plugin `{id}` executable is missing or not executable: {program}")
+                        } else {
+                            format!("plugin `{id}` command must be an explicit path (no implicit PATH lookup): {program}")
+                        }
+                    }));
+                    continue;
+                }
+                let mut missing: Vec<String> = Vec::new();
+                for name in plugin.pass_env.iter().chain(plugin.secrets.iter()) {
+                    if env::var_os(name).is_none() {
+                        missing.push(name.clone());
+                    }
+                }
+                if missing.is_empty() {
+                    checks.push(json!({"name": format!("plugin:{id}"), "status": "ok"}));
+                } else {
+                    checks.push(json!({
+                        "name": format!("plugin:{id}"),
+                        "status": "warn",
+                        "hint": format!("export required plugin environment variable(s): {}", missing.join(", "))
+                    }));
+                }
+            }
+            for (name, path, label) in [
+                ("state-dir", root.join(".polyorch"), ".polyorch"),
+                ("runs-dir", root.join(".polyorch/runs"), ".polyorch/runs"),
+            ] {
+                if !path.exists() {
+                    checks.push(json!({
+                        "name": name,
+                        "status": "ok",
+                        "detail": format!("{label} not created yet (created on first run)")
+                    }));
+                } else if !dir_private(&path) {
+                    checks.push(json!({
+                        "name": name,
+                        "status": "error",
+                        "hint": format!("directory `{label}` must be private 0700: run `chmod 700 {label}`")
+                    }));
+                } else {
+                    checks.push(json!({"name": name, "status": "ok"}));
                 }
             }
             Ok(json!({"checks": checks}))
@@ -802,6 +894,72 @@ fn ensure_parent(fsroot: &FsRoot, to: &str) -> Result<(), PolyError> {
         }
     }
     Ok(())
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    match fs::metadata(path) {
+        Ok(meta) => {
+            meta.is_file() && {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    meta.permissions().mode() & 0o111 != 0
+                }
+                #[cfg(not(unix))]
+                {
+                    true
+                }
+            }
+        }
+        Err(_) => false,
+    }
+}
+
+fn find_on_path(name: &str) -> Option<PathBuf> {
+    env::var_os("PATH").and_then(|paths| {
+        env::split_paths(&paths).find_map(|dir| {
+            let candidate = dir.join(name);
+            if is_executable_file(&candidate) {
+                Some(candidate)
+            } else {
+                None
+            }
+        })
+    })
+}
+
+fn tool_version(name: &str) -> Option<String> {
+    let output = std::process::Command::new(name)
+        .arg("--version")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = if !output.stdout.is_empty() {
+        String::from_utf8_lossy(&output.stdout)
+    } else {
+        String::from_utf8_lossy(&output.stderr)
+    };
+    let line = text.lines().find(|line| !line.trim().is_empty())?.trim();
+    Some(line.chars().take(160).collect())
+}
+
+fn dir_private(path: &Path) -> bool {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                meta.permissions().mode() & 0o077 == 0
+            }
+            #[cfg(not(unix))]
+            {
+                true
+            }
+        }
+        _ => false,
+    }
 }
 
 fn cmd_init(flags: &Flags) -> i32 {

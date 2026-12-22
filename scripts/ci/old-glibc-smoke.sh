@@ -20,11 +20,13 @@ done
 T="$(mktemp -d "${TMPDIR:-/tmp}/polyorch-old-glibc.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/rootfs" "$T/payload" "$T/workspace"
-fetch_pinned_bullseye_rootfs "$T/rootfs" || { echo "old-glibc-smoke: failed to fetch pinned rootfs" >&2; exit 1; }
+# Validate archive structure and checksum BEFORE any extraction or network fetch.
+[ -f "$ARCHIVE.sha256" ] || { echo "old-glibc-smoke: missing checksum file $ARCHIVE.sha256" >&2; exit 1; }
+python3 "$ROOT/scripts/ci/check-release-metadata.py" --repo "$ROOT" --archive "$ARCHIVE" --sha256 "$ARCHIVE.sha256" >/dev/null || { echo "old-glibc-smoke: archive/checksum invalid" >&2; exit 1; }
 tar -xzf "$ARCHIVE" -C "$T/payload" || exit 1
 BIN="$T/payload/polyorch"
 [ -x "$BIN" ] || { echo "old-glibc-smoke: archive binary missing" >&2; exit 1; }
-python3 "$ROOT/scripts/ci/check-release-metadata.py" --repo "$ROOT" --archive "$ARCHIVE" >/dev/null || { echo "old-glibc-smoke: archive metadata invalid" >&2; exit 1; }
+fetch_pinned_bullseye_rootfs "$T/rootfs" || { echo "old-glibc-smoke: failed to fetch pinned rootfs" >&2; exit 1; }
 # Measure the highest GLIBC symbol version required by this binary.
 measured="$(readelf --version-info "$BIN" 2>/dev/null | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | tail -1 | sed 's/GLIBC_//')"
 [ -n "$measured" ] || { echo "old-glibc-smoke: cannot measure GLIBC symbol baseline" >&2; exit 1; }
@@ -40,6 +42,19 @@ fi
 if [ "$baseline" != "$measured" ]; then
   echo "old-glibc-smoke: measured GLIBC baseline $measured does not match release metadata baseline '$baseline'" >&2
   exit 1
+fi
+libstdcxx_baseline="$(python3 - "$T/payload/release-metadata.json" <<'PY2'
+import json,sys
+m=json.load(open(sys.argv[1])); c=m.get("compatibilityBaseline") or {}
+v=c.get("libstdcxxMinimum")
+print("" if v is None else v)
+PY2
+)"
+if [ -z "$libstdcxx_baseline" ]; then
+  if readelf --dynamic "$BIN" 2>/dev/null | grep -q 'NEEDED.*libstdc++'; then
+    echo "old-glibc-smoke: binary links libstdc++ but release baseline records none" >&2
+    exit 1
+  fi
 fi
 out="$(bwrap --bind "$T/rootfs" / --proc /proc --dev /dev --unshare-user --uid 0 --gid 0 \
   --ro-bind "$T/payload" /opt/polyorch --bind "$T/workspace" /workspace --chdir /workspace \

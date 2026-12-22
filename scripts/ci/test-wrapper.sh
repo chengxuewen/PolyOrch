@@ -149,6 +149,12 @@ make_ws "$WSBAD" 0.1.9 ">=0.2,<0.3"
 if out="$(cd "$WSBAD" && PATH="$FAKEBIN:$PATH" POLYORCH_CACHE_DIR="$CACHE" bash "$WRAPPER" list 2>&1)"; then fail "version requirement mismatch accepted"; fi
 case "$out" in *POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED*) ;; *) fail "version mismatch diagnostic wrong: $out" ;; esac
 [ ! -e "$T/download-attempted" ] || fail "download attempted before version check"
+# Optional .polyorch-version absent: env version must still satisfy the workspace requirement pre-download.
+rm -rf "$CACHE"; mkdir -p "$CACHE"; rm -f "$T/download-attempted"
+WSNOVER="$T/ws-nover-check"; make_ws "$WSNOVER" "" ">=0.1,<0.2"
+if out="$(cd "$WSNOVER" && PATH="$FAKEBIN:$PATH" POLYORCH_CACHE_DIR="$CACHE" POLYORCH_WRAPPER_VERSION=0.9.0 bash "$WRAPPER" list 2>&1)"; then fail "version requirement mismatch without version file accepted"; fi
+case "$out" in *POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED*) ;; *) fail "no-file version mismatch diagnostic wrong: $out" ;; esac
+[ ! -e "$T/download-attempted" ] || fail "download attempted before no-file version check"
 ok
 
 # 7. optional .polyorch-version: absent uses POLYORCH_WRAPPER_VERSION env

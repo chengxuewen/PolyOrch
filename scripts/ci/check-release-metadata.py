@@ -278,6 +278,17 @@ def self_test():
         if scan(t, require_clean=True, require_tag=True):
             print("check-release-metadata self-test FAIL: tagged clean repo rejected: %s" % scan(t, require_clean=True, require_tag=True))
             return 1
+        os.environ["POLYORCH_DEV_SOURCE"] = "/tmp/dev-bin"
+        if not scan(t, require_clean=True, require_tag=True):
+            os.environ.pop("POLYORCH_DEV_SOURCE", None)
+            print("check-release-metadata self-test FAIL: dev override env accepted")
+            return 1
+        os.environ.pop("POLYORCH_DEV_SOURCE", None)
+        (t / ".polyorch.local.toml").write_text('source = "/tmp/dev-bin"\n', encoding="utf-8")
+        if not scan(t, require_clean=True, require_tag=True):
+            print("check-release-metadata self-test FAIL: local dev override accepted")
+            return 1
+        (t / ".polyorch.local.toml").unlink()
         (t / "untracked").write_text("x\n", encoding="utf-8")
         if not scan(t, require_clean=True, require_tag=True):
             print("check-release-metadata self-test FAIL: untracked file accepted")

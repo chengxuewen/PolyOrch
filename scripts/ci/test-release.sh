@@ -61,6 +61,35 @@ fi
 git -C "$REPO" tag -d v0.2.0 >/dev/null
 git -C "$REPO" tag v0.1.0
 
+# Dev override env/file blocks release before tagging/clean checks.
+if POLYORCH_DEV_SOURCE=/tmp/dev-bin bash "$ROOT/scripts/release/build-release.sh" --repo "$REPO" --out-dir "$T/out-env" --binary "$BIN" >/dev/null 2>&1; then
+  fail "POLYORCH_DEV_SOURCE accepted"
+fi
+printf 'source = "/tmp/dev-bin"\n' > "$REPO/.polyorch.local.toml"
+if bash "$ROOT/scripts/release/build-release.sh" --repo "$REPO" --out-dir "$T/out-local" --binary "$BIN" >/dev/null 2>&1; then
+  fail ".polyorch.local.toml dev override accepted"
+fi
+rm -f "$REPO/.polyorch.local.toml"
+
+# Dirty submodule blocks release.
+SUBSRC="$T/subsrc"
+mkdir -p "$SUBSRC"
+printf 'sub\n' > "$SUBSRC/file.txt"
+git -C "$SUBSRC" init -q
+git -C "$SUBSRC" config user.email t@example.invalid
+git -C "$SUBSRC" config user.name t
+git -C "$SUBSRC" add .
+git -C "$SUBSRC" commit -q -m "sub base"
+git -C "$REPO" -c protocol.file.allow=always submodule add -q "$SUBSRC" sub >/dev/null 2>&1 || fail "cannot create test submodule"
+git -C "$REPO" add .gitmodules sub
+git -C "$REPO" commit -q -m "add submodule"
+git -C "$REPO" tag -f v0.1.0 >/dev/null
+printf 'dirty\n' > "$REPO/sub/dirty.txt"
+if bash "$ROOT/scripts/release/build-release.sh" --repo "$REPO" --out-dir "$T/out-sub" --binary "$BIN" >/dev/null 2>&1; then
+  fail "dirty submodule accepted"
+fi
+rm -f "$REPO/sub/dirty.txt"
+
 # Cargo/.polyorch-version mismatch blocks release.
 printf '0.2.0\n' > "$REPO/.polyorch-version"
 if python3 "$ROOT/scripts/ci/check-release-metadata.py" --repo "$REPO" >/dev/null 2>&1; then

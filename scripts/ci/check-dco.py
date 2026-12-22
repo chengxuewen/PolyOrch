@@ -34,14 +34,17 @@ def check_range(root, commit_range, config=None):
     if git(root, "cat-file", "-e", cutoff + "^{commit}").returncode != 0:
         return ["DCO cutoff commit %s is not available in this clone (fail closed; use full-history checkout)" % cutoff[:12]]
     if not commit_range or not commit_range.strip():
-        return []
+        # CI workflow_dispatch/branch-creation can leave the event range empty; fail closed by
+        # checking every commit after the recorded cutoff.
+        commit_range = "%s..HEAD" % cutoff
     rev = git(root, "rev-list", "--no-merges", commit_range)
     if rev.returncode != 0:
         return ["cannot enumerate commit range %r: %s" % (commit_range, rev.stderr.strip()[:200])]
+    cutoff_full = git(root, "rev-parse", cutoff).stdout.strip()
     for sha in [l.strip() for l in rev.stdout.splitlines() if l.strip()]:
-        # Commits not strictly after the cutoff are exempt.
-        is_ancestor = git(root, "merge-base", "--is-ancestor", cutoff, sha).returncode == 0
-        if not is_ancestor or sha == cutoff or git(root, "rev-parse", cutoff).stdout.strip() == sha:
+        # Only historical commits at/before the cutoff are exempt; new commits on branches
+        # not descended from the cutoff are still checked.
+        if git(root, "merge-base", "--is-ancestor", sha, cutoff_full).returncode == 0:
             continue
         body = git(root, "show", "-s", "--format=%B", sha).stdout
         author_email = git(root, "show", "-s", "--format=%ae", sha).stdout.strip().lower()
@@ -75,6 +78,9 @@ def self_test():
         git(t, "commit", "-q", "-m", "unsigned change")
         if not check_range(t, "%s..HEAD" % cutoff, cfg):
             print("check-dco self-test FAIL: unsigned new commit accepted")
+            return 1
+        if not check_range(t, "", cfg):
+            print("check-dco self-test FAIL: empty range bypassed DCO check")
             return 1
         (t / "b.txt").write_text("b\n", encoding="utf-8")
         git(t, "add", ".")

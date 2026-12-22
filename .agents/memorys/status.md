@@ -23,7 +23,7 @@
 ## Phase
 
 **Phase 1b implementation landed 2026-12-22 (D70); release blockers resolved by D71.**
-AgentsKit MIT public license confirmed and solo-maintainer credential waiver recorded (D71); both release gates pass. Rust slice + release wrapper/archive/notices/old-glibc smoke/benchmark baseline/onboarding docs/DCO/doctor/dependents: 27 test binaries pass; `check.sh --strict` 38 legs; all six lanes PASS locally. Next: G1b gate evidence/review; no remote push.
+AgentsKit MIT public license confirmed and solo-maintainer credential waiver recorded (D71); both release gates pass. Rust slice + release wrapper/archive/notices/old-glibc smoke/benchmark baseline/onboarding docs/DCO/doctor/dependents: 26 test binaries pass; `check.sh --strict` 38 legs; all six lanes PASS locally. Next: G1b gate evidence/review; no remote push.
 T0B-1 schema golden + 54 exact expected errors (82 fixtures); T0B-2 diagnostics/CLI/
 contract version freeze + generated docs; T0B-3 four-face JSON-RPC fixture skeleton
 (final protocol freeze G2a1); T0B-4 workspace-min + negative corpus + benchmark schema.
@@ -77,7 +77,7 @@ fresh-context panel review, then Phase 0b freeze (T0B-1..T0B-4).
 - [ ] **Phase 2a-1/2a-2/2b/2c**: protocol fixtures/plugins; providers/store/parallel/
   attestations/exporters/MCP/migrate; adapters/TUI/on-demand Xrepo/channels; platforms/
   IDE. **Phase 3**: measured-trigger candidates only with new rulings.
-- [ ] **Operational follow-ups**: release credentials/protected env + custodian drill;
+- [ ] **Operational follow-ups**: GitHub release credentials/protected environment setup (solo-maintainer backup policy D71);
   exact v0.1.0 cutoff date/migration guide; GitHub attestation workflow UX re-verify in
   T2A2-5; managed store catalog/update automation; per-platform CI owner/cost; benchmark
   baseline/threshold ruling; T1B-4 clean-container package-manager matrix.

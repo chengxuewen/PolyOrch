@@ -18,6 +18,6 @@ file with the Apache-2.0 text for historical continuity.
 - Release archives include `LICENSE`, `LICENSE-MIT`, `LICENSE-APACHE`,
   `THIRD_PARTY_NOTICES`, and the dependency license manifest; `check-release-metadata.py`
   fails closed when required notices/files are missing.
-- AgentsKit governance tooling remains under its own license boundary (internal use
-  confirmed; public distribution/archiving/pack copies blocked until separate public
-  license confirmation — see `./agentskit-status.json`).
+- AgentsKit governance tooling is MIT-licensed by the same author (user adjudication
+  2026-12-22, D71); public distribution and archiving are allowed. Opt-in pack/template
+  copies remain blocked until a separate ruling (see `./agentskit-status.json`).

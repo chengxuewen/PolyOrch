@@ -21,6 +21,9 @@ done
 T="$(mktemp -d "${TMPDIR:-/tmp}/polyorch-release-smoke.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/rootfs" "$T/payload" "$T/workspace"
+# Validate archive structure and checksum BEFORE any extraction or network fetch.
+[ -f "$ARCHIVE.sha256" ] || { echo "release-smoke: missing checksum file $ARCHIVE.sha256" >&2; exit 1; }
+python3 "$ROOT/scripts/ci/check-release-metadata.py" --repo "$ROOT" --archive "$ARCHIVE" --sha256 "$ARCHIVE.sha256" >/dev/null || { echo "release-smoke: archive/checksum invalid" >&2; exit 1; }
 echo "release-smoke: extracting pinned compatibility image"
 fetch_pinned_bullseye_rootfs "$T/rootfs" || { echo "release-smoke: failed to fetch pinned rootfs" >&2; exit 1; }
 tar -xzf "$ARCHIVE" -C "$T/payload" || { echo "release-smoke: cannot extract archive" >&2; exit 1; }
