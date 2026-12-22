@@ -22,10 +22,11 @@
 
 ## Phase
 
-**Phase 0b tasks T0B-1..T0B-4 implemented; G0b freeze review pending (G0a passed 2026-12-21).**
-T0B-1 schemas/registry freeze golden + expected-errors; T0B-2 diagnostics/CLI/contract
-freeze + generated docs; T0B-3 four-face JSON-RPC fixture skeleton; T0B-4 workspace/
-negative corpus/benchmark protocol schema. Gate count 38 legs.
+**Phase 0b complete; G0b passed 2026-12-22 (schemas/diagnostics/protocol-frozen; D68).**
+T0B-1 schema golden + 54 exact expected errors (82 fixtures); T0B-2 diagnostics/CLI/
+contract version freeze + generated docs; T0B-3 four-face JSON-RPC fixture skeleton
+(final protocol freeze G2a1); T0B-4 workspace-min + negative corpus + benchmark schema.
+Next: Phase 1a T1A-1..T1A-11 (core vertical slice). Gate count 38 legs.
 T0A-1 cut over branch/old-tree/gates; T0A-2 workspace/toolchain; T0A-3 bootstrap; T0A-4
 QuickJS vendor/build/security lane; T0A-5 DESIGN §12 contracts + draft seven schema/
 registry files + 64 fixtures at G0a; T0B-1 freeze now has 82 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
@@ -60,9 +61,9 @@ fresh-context panel review, then Phase 0b freeze (T0B-1..T0B-4).
 - [ ] **AgentsKit public license (T1B-1 release gate)**: internal use confirmed
   2026-12-21; public distribution/archiving/exposure and pack/template copies remain
   blocked until separate public license confirmation (`scripts/ci/check-agentskit-boundary.py --release-gate`).
-- [ ] **Phase 0b (G0b)**: T0B-1 seven schema/registry freeze + golden validators;
-  T0B-2 diagnostic/CLI/version freeze; T0B-3 four-face protocol/config fixture
-  skeleton; T0B-4 representative fixtures + benchmark protocol/schema.
+- [x] **Phase 0b (G0b) passed 2026-12-22**: schema/registry freeze, diagnostics/CLI/
+  contract tables, four-face protocol skeleton, workspace/benchmark fixtures; evidence
+  in §14.4 + docs/governance/g0b-evidence.md.
 - [x] **G0a passed 2026-12-21**: panel round-1 findings remediated; round-2 re-review no
   open Blocking; §14.4 record + docs/governance/g0a-review.md; local lanes evidence
   (no remote CI-green claim under local-only AgentsKit pin).

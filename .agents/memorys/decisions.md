@@ -716,3 +716,19 @@ and internal use license is sufficient, while public distribution/archiving/expo
 pack/template copies remain blocked pending separate public license confirmation
 (recorded in `docs/governance/agentskit-status.json`; `scripts/ci/check-agentskit-boundary.py`
 checks the boundary and `--release-gate` remains blocked).
+
+
+## D68: G0b schema and contract freeze (2026-12-22)
+
+Phase 0b (T0B-1..T0B-4) completed and G0b passed on branch `next` at commit `956ee32`.
+Frozen surface: six JSON schemas (`polyorch`, `polyorch-lock`, `query`, `events`,
+`diagnostics`, `provenance`) plus `diagnostics.json` registry (98 codes with unique
+remediation help and sample objects), contract version/CLI tables golden, diagnostics
+generated docs, pre-freeze four-face JSON-RPC fixture skeleton (final external protocol
+freeze remains G2a1), minimal vertical workspace fixture plus negative config corpus,
+and benchmark protocol schema/harness placeholder (baseline in T1B-3). Evidence:
+`bash scripts/check.sh --strict` (38 legs), `scripts/ci/check-schema-golden.py`,
+`scripts/ci/check-diagnostics.py`, `scripts/ci/check-protocol-fixtures.py`,
+`scripts/ci/validate-workspace-fixtures.py`, `tests/golden/schema-freeze.json`. Open
+items: final protocol freeze G2a1, dependency license manifest T1B-1; subsequent frozen
+contract changes follow additive/version rules or a new ruling.
