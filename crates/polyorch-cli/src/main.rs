@@ -10,6 +10,7 @@ mod migrate;
 mod run;
 mod tool;
 mod tui;
+mod tui_exec;
 mod util;
 
 use lockfile::{

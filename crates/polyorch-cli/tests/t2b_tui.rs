@@ -102,7 +102,7 @@ manifest = "python/pyproject.toml"
         "plan selector=target:python steps=1",
         "target:python#build",
         "error plan: selector is required",
-        "error build: unknown TUI command",
+        "error build: execution disabled (non-TTY)",
         "bye",
     ] {
         assert!(text.contains(expected), "missing {expected:?} in {text}");

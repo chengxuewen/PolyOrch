@@ -21,10 +21,6 @@ const READ_ONLY_COMMANDS: &[&str] = &[
     "dependents",
 ];
 
-fn selector_command(cmd: &str) -> bool {
-    matches!(cmd, "plan" | "describe" | "explain" | "dependents")
-}
-
 /// Escape terminal control characters in every user-visible string field.
 pub(crate) fn sanitize_terminal_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -383,7 +379,7 @@ pub(crate) fn render_query(cmd: &str, data: &Value) -> String {
     }
 }
 
-fn render_error(cmd: &str, error: &PolyError) -> String {
+pub(crate) fn render_error(cmd: &str, error: &PolyError) -> String {
     format!(
         "error {}: {}: {}",
         clean(cmd),
@@ -392,8 +388,32 @@ fn render_error(cmd: &str, error: &PolyError) -> String {
     )
 }
 
-fn render_dashboard(flags: &Flags) -> String {
-    let mut lines = vec!["PolyOrch TUI (thin frontend)".to_string()];
+fn execution_status(disabled: Option<&str>) -> String {
+    match disabled {
+        Some(reason) => format!("execution: disabled ({})", clean(reason)),
+        None => "execution: enabled".to_string(),
+    }
+}
+
+pub(crate) fn render_help(disabled: Option<&str>) -> String {
+    [
+        format!(
+            "read-only commands: {}; plan/describe/explain/dependents take one selector",
+            READ_ONLY_COMMANDS.join(", ")
+        ),
+        "execution commands: build|test|pack|clean <target-selector>; run <target-or-task-selector>"
+            .to_string(),
+        execution_status(disabled),
+        "quit exits".to_string(),
+    ]
+    .join("\n")
+}
+
+fn render_dashboard_with_disabled(flags: &Flags, disabled: Option<&str>) -> String {
+    let mut lines = vec![
+        "PolyOrch TUI (thin frontend)".to_string(),
+        execution_status(disabled),
+    ];
     match query_data("schema", None, flags) {
         Ok(data) => lines.push(render_query("schema", &data)),
         Err(error) => lines.push(render_error("schema", &error)),
@@ -431,55 +451,27 @@ fn render_dashboard(flags: &Flags) -> String {
         Err(error) => lines.push(render_error("list", &error)),
     }
     lines.push(format!(
-        "commands: {} | help | quit",
+        "commands: {} | build|test|pack|clean <target-selector> | run <target-or-task-selector> | help | quit",
         READ_ONLY_COMMANDS.join(" ")
     ));
     lines.join("\n")
-}
-
-pub(crate) fn execute_line(line: &str, flags: &Flags) -> Option<String> {
-    let trimmed = line.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if matches!(trimmed, "q" | "quit" | "exit") {
-        return Some("bye".into());
-    }
-    if trimmed == "help" {
-        return Some(format!(
-            "read-only commands: {}; plan/describe/explain/dependents take one selector; quit exits",
-            READ_ONLY_COMMANDS.join(", ")
-        ));
-    }
-    let (cmd, selector) = match trimmed.split_once(char::is_whitespace) {
-        Some((cmd, rest)) => (cmd, Some(rest.trim()).filter(|value| !value.is_empty())),
-        None => (trimmed, None),
-    };
-    if !READ_ONLY_COMMANDS.contains(&cmd) {
-        return Some(format!(
-            "error {}: unknown TUI command; type help for read-only commands",
-            clean(cmd)
-        ));
-    }
-    if selector_command(cmd) && selector.is_none() {
-        return Some(format!("error {}: selector is required", clean(cmd)));
-    }
-    if !selector_command(cmd) && selector.is_some() {
-        return Some(format!("error {}: unexpected argument", clean(cmd)));
-    }
-    match query_data(cmd, selector, flags) {
-        Ok(data) => Some(render_query(cmd, &data)),
-        Err(error) => Some(render_error(cmd, &error)),
-    }
 }
 
 pub(crate) fn serve(flags: &Flags) -> i32 {
     let mut safe_flags = flags.clone();
     safe_flags.no_subprocess_probes = true;
     let flags = &safe_flags;
+    let disabled = crate::tui_exec::disabled_reason(flags);
     let stdin = io::stdin();
     let mut stdout = io::stdout().lock();
-    if writeln!(stdout, "{}", render_dashboard(flags)).is_err() || stdout.flush().is_err() {
+    if writeln!(
+        stdout,
+        "{}",
+        render_dashboard_with_disabled(flags, disabled.as_deref())
+    )
+    .is_err()
+        || stdout.flush().is_err()
+    {
         return 1;
     }
     for line in stdin.lock().lines() {
@@ -487,14 +479,25 @@ pub(crate) fn serve(flags: &Flags) -> i32 {
             Ok(line) => line,
             Err(_) => return 1,
         };
-        let Some(output) = execute_line(&line, flags) else {
-            continue;
-        };
-        if writeln!(stdout, "{output}").is_err() || stdout.flush().is_err() {
-            return 1;
-        }
-        if output == "bye" {
-            break;
+        match crate::tui_exec::classify_line(&line, flags, disabled.as_deref()) {
+            crate::tui_exec::TuiAction::None => {}
+            crate::tui_exec::TuiAction::Quit => {
+                if writeln!(stdout, "bye").is_err() || stdout.flush().is_err() {
+                    return 1;
+                }
+                break;
+            }
+            crate::tui_exec::TuiAction::Print(output) => {
+                if writeln!(stdout, "{output}").is_err() || stdout.flush().is_err() {
+                    return 1;
+                }
+            }
+            crate::tui_exec::TuiAction::Exec(request) => {
+                let _code = crate::tui_exec::run(flags, &request, &mut stdout);
+                if stdout.flush().is_err() {
+                    return 1;
+                }
+            }
         }
     }
     0
@@ -630,19 +633,49 @@ mod tests {
     #[test]
     fn unknown_and_missing_selector_commands_are_rejected() {
         let flags = Flags::default();
-        let unknown = execute_line("build target:a", &flags).unwrap();
-        assert!(unknown.contains("unknown TUI command"));
-        let missing = execute_line("plan", &flags).unwrap();
-        assert!(missing.contains("selector is required"));
-        assert_eq!(execute_line("quit", &flags).as_deref(), Some("bye"));
+        let unknown = crate::tui_exec::classify_line("frobnicate", &flags, None);
+        assert!(matches!(
+            unknown,
+            crate::tui_exec::TuiAction::Print(ref text)
+                if text.contains("unknown TUI command")
+        ));
+        let missing = crate::tui_exec::classify_line("plan", &flags, None);
+        assert!(matches!(
+            missing,
+            crate::tui_exec::TuiAction::Print(ref text)
+                if text.contains("selector is required")
+        ));
+        assert_eq!(
+            crate::tui_exec::classify_line("quit", &flags, None),
+            crate::tui_exec::TuiAction::Quit
+        );
     }
 
     #[test]
-    fn dashboard_renders_query_errors_without_panicking() {
+    fn help_and_dashboard_render_execution_status() {
+        let enabled = render_help(None);
+        assert!(
+            enabled.contains("build|test|pack|clean <target-selector>"),
+            "{enabled}"
+        );
+        assert!(
+            enabled.contains("run <target-or-task-selector>"),
+            "{enabled}"
+        );
+        assert!(enabled.contains("execution: enabled"), "{enabled}");
+        let disabled = render_help(Some("non-TTY"));
+        assert!(
+            disabled.contains("execution: disabled (non-TTY)"),
+            "{disabled}"
+        );
+
         let mut flags = Flags::default();
         flags.manifest = Some("/definitely/missing/polyorch.toml".into());
-        let dashboard = render_dashboard(&flags);
+        let dashboard = render_dashboard_with_disabled(&flags, Some("dry-run"));
         assert!(dashboard.contains("error list:"), "{dashboard}");
         assert!(dashboard.contains("PolyOrch TUI (thin frontend)"));
+        assert!(dashboard.contains("execution: disabled (dry-run)"));
+        let enabled_dashboard = render_dashboard_with_disabled(&Flags::default(), None);
+        assert!(enabled_dashboard.contains("execution: enabled"));
     }
 }
