@@ -30,7 +30,7 @@ PolyOrch/
 ├── AGENTS.md      # agent knowledge base — loaded every turn
 ├── SKILL.md       # generated skills registry
 ├── CONSTRAINTS.md # generated constraints hub (from check.sh --list)
-├── Cargo.toml / Cargo.lock / .polyorch-version / rust-toolchain.toml / rustfmt.toml / clippy.toml
+├── Cargo.toml / Cargo.lock / polyorch.toml / .polyorch-version / rust-toolchain.toml / rustfmt.toml / clippy.toml
 ├── bootstrap.sh / polyorch.sh   # contributor bootstrap + governance front door
 ├── CONTRIBUTING.md, SECURITY.md # DCO
 ├── benchmarks/ # baseline
@@ -51,12 +51,12 @@ PolyOrch/
 ├── scripts/       # gate/CI + scripts/agents governance + lib/ + hooks/
 ├── tools/         # tool submodules
 │   └── AgentsKit/ # agent governance toolkit submodule (Gitee)
-├── tests/         # contract/fixtures/negative/golden + quarantine.toml
+├── tests/         # fixtures/negative/golden + quarantine.toml
 └── .agents/
     ├── AGENTS.md  # governance subtree hub
     ├── memorys/   # status / conventions / decisions (+chunks) / pitfalls / backlog / history-archive
     ├── rules/     # common + on-demand + 13 language/domain packs (see rules/README.md)
-    ├── skills/    # 38 project skills + TRIGGERS.md (generated registry below)
+    ├── skills/    # 38 skills + TRIGGERS.md
     ├── targets.json # host targets (schema 3)
     ├── agents/    # 6 role sources -> .opencode/agents/
     ├── teams/     # 3 teams (frontmatter)

@@ -5,8 +5,10 @@
 > Phases 0a-2b passed locally on branch `next` (G2b 2026-12-22); Phase 2c local
 > prerequisite/ELF and IDE scope landed, while named platform CI runners remain
 > deferred pending owner/cost; T3-0 opt-in metrics basis landed while T3-1..9 remain
-> trigger/ruling-gated. Roadmaps are not claims of shipped behavior. The frozen
-> v1.0 record's goals/milestones are historical.
+> trigger/ruling-gated. D78 adds the tracked public five-stack example workspace, repo-root
+> dogfood configuration, and executable line-oriented TUI target view/execution; a
+> full-screen interactive CMake-style TUI remains deferred. Roadmaps are not claims of
+> shipped behavior. The frozen v1.0 record's goals/milestones are historical.
 
 ## Goals
 
@@ -34,8 +36,9 @@
    structured platform prerequisites and Linux binary compatibility checks (glibc tuple,
    GLIBCXX/CXXABI families, static/musl, kernel/distro, ELF class/machine).
 7. **Evidence-gated evolution.** Caching, affected analysis, remote execution, CAS/Bundle,
-   TUI/Web, extra languages/platforms, other config languages start only with real
-   fixtures/CI runners/measured triggers + new ruling; Phase 3 measurement formulas use
+   full-screen interactive TUI/Web/editor plugins, extra languages/platforms, other
+   config languages start only with real fixtures/CI runners/measured triggers + new
+   ruling; Phase 3 measurement formulas use
    opt-in exported events/provenance (no silent telemetry) and fixed benchmark protocol.
 
 ## Non-Goals
@@ -48,9 +51,11 @@
   managed toolchains/plugins; Boa rejected; Starlark backlog-only.
 - Inferring cross-target graph edges from native manifests or adding TOML condition/
   interpolation languages, free-form metadata, provider fallback lists.
-- v1 task-result caching, CAS/Bundle export/import, TUI/Web/IDE clients, signing channels
-  (Phase 2/3 boundaries); `hermetic` claims on unsandboxed host execution; plugin
-  sandboxing or OS-level host network isolation in v1.
+- v1 task-result caching, CAS/Bundle export/import, full-screen interactive CMake-style
+  TUI, Web UI, IDE plugin/LSP/DAP servers, signing channels (Phase 2/3 boundaries);
+  `hermetic` claims on unsandboxed host execution; plugin sandboxing or OS-level host
+  network isolation in v1. (D78 adds the line-oriented executable thin TUI frontend and
+  public examples; T2C-4 adds the thin CLI/JSON IDE adapter.)
 
 ## Architecture Summary
 
@@ -76,7 +81,7 @@
 | Phase 1b | Release pipeline/wrapper/checksums/notices; unconditional old-glibc pinned-image smoke; benchmark baseline 100/1k/10k protocol; v1-valid tutorials; fresh-CI pinned setup-pixi docs + contributor bootstrap/mirror/Dev Container docs + clean-container compiler matrix; migration guide/cutover; docs/governance cleanup; v0.1.0 | G1b passed locally 2026-12-22 (D72): wrapper/archive/notices/old-glibc/benchmark/onboarding docs and review evidence recorded; public tag/publish not performed |
 | Phase 2a-1 | Normative four-face JSON-RPC/stdio spec + fake external plugin fixtures/negative tests; plugin config/pinning/trust; close protocol open item | G2a1 passed locally 2026-12-22 (D73): protocol v1.0 frozen, 23 fixture cases + core/CLI plugin tests; public tag/publish not performed |
 | Phase 2a-2 | vcpkg/Conan; Docker/Podman; narrow managed store pixi/optional uv; parallel `--jobs` jobserver/bounded adapter/exclusive/resource locks; Immutable Releases + Artifact Attestations; conda provider; additive SARIF/JUnit exporters; MCP server adapter after contract stability; demand-backed channels are Phase 2b | G2a2 passed locally 2026-12-22 (D74): all T2A2-1..9 landed with fresh-context review closure, 37 test binaries, six local lanes; public tag/publish and remote CI not performed |
-| Phase 2b | Adapters by real fixture order Python(PEP 517/uv) -> Node/pnpm -> dotnet/NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2; LuaRocks real rockspec; Xrepo only on recorded real demand; TUI thin client after MCP/contract stability; demand-backed release channels one at a time on recorded demand | G2b local scope: T2B-1..7 language adapters + T2B-9 TUI landed with real fixtures/contract tests; T2B-8 LuaRocks/Xrepo and T2B-10 release channels explicitly deferred by user LR7 ruling (no demand records; see [`lr7-deferrals.md`](../governance/lr7-deferrals.md)) |
+| Phase 2b | Adapters by real fixture order Python(PEP 517/uv) -> Node/pnpm -> dotnet/NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2; LuaRocks real rockspec; Xrepo only on recorded real demand; TUI thin client after MCP/contract stability; demand-backed release channels one at a time on recorded demand | G2b local scope: T2B-1..7 language adapters + T2B-9 TUI landed with real fixtures/contract tests; D78 later upgraded the TUI to an executable thin frontend with target count/tree/detail view and safe execution gating; T2B-8 LuaRocks/Xrepo and T2B-10 release channels explicitly deferred by user LR7 ruling (no demand records; see [`lr7-deferrals.md`](../governance/lr7-deferrals.md)) |
 | Phase 2c | Linux arm64 -> macOS -> Windows x64 with named CI runner ownership/evidence; structured prerequisite probe/ELF validation; IDE thin CLI/JSON adapter after MCP/TUI; Web deferred | Local foundation + IDE landed: structured target/task prerequisites, host probe, ELF64 validation (pre-execution and produced-artifact import), pre-execution exit 2/3 matrix and `polyorch ide` thin CLI/JSON adapter; platform CI runner tasks Linux arm64/macOS/Windows deferred by user ruling pending named owner/cost |
 | Phase 3 | Opt-in exported metrics meeting documented trigger formulas + new ruling: task cache, affected analysis, remote execution/cache, WASM plugins, offline mirrors/SBOM, Bundle/CAS + future CacheBackend/BundleStore, Starlark/Pkl/CUE, selective Bazel/Buck2 evaluation; benchmark baseline protocol fixed, thresholds after data | T3-0 measurement/export basis landed (formula version 1 over archived events/provenance ledgers with validation fixtures; see [`metrics.md`](./metrics.md)); T3-1..9 not started (need measured trigger + new ruling) |
 
@@ -90,7 +95,8 @@
 | [Module Reference](../modules/00-overview.md) | Core crate/module structure and contracts |
 | [Adapters and Providers](./adapters.md) | Four extension faces, plugin protocol summary, v1/Phase 2 scope |
 | [Environment, Platforms, Dependencies](./environment.md) | QuickJS runtime, Pixi/host-first tools, platform prerequisites/Linux compatibility |
-| [CLI and Configuration](./cli.md) | Target command surface, closed `polyorch.toml` schema/rules/tasks, locked/frozen |
+| [CLI and Configuration](./cli.md) | Target command surface, closed `polyorch.toml` schema/rules/tasks, locked/frozen, TUI contract |
+| [Tutorials](../tutorials.md) / [Examples](../../examples/README.md) | Workflow guide and public five-stack example workspace |
 | [Naming](./naming.md) | Brand naming history, PBOS, rejected candidates |
 | [Competitive Analysis](./competitive-analysis.md) | Positioning and comparison summary (sourced, conservative) |
 | [Next-Generation Design](../plans/next-gen-orchestrator/DESIGN.md) | Detailed contracts, schemas, protocol, CLI, tests, release, C2 evidence |

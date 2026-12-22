@@ -896,10 +896,19 @@ User-adjudicated one by one (2026-12-22):
   Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, and Colcon/ROS 2 are deferred to a
   later implementation phase; existing adapters/fixtures remain unchanged.
 
-Status: rulings recorded; implementation plan/brief and explicit Execution Confirmation
-Gate approval are still pending; no code or examples landed under this ruling yet.
-Addendum (2026-12-22): target-view adjudication A selected a line-oriented target
-count/tree/detail snapshot first; full-screen interactive CMake-style TUI is deferred to a
-later plan/ruling. Expert-panel review fixes (dry-run gate, concurrent stderr drain,
-streaming/sanitization, status fallback/signals, test/doc hardening) were adopted into
-`docs/plans/d78-executable-tui/PLAN.md`.
+Status: implementation landed on branch `next` (2026-12-22) by executing
+`docs/plans/d78-examples-selfhost/PLAN.md` and
+`docs/plans/d78-executable-tui/PLAN.md`: repo-root dogfood `polyorch.toml`, tracked
+`examples/tutorial/` five-stack workspace with fake-tool contract tests, tutorial/README
+updates, and executable line-oriented `polyorch tui` target count/tree/details plus gated
+streaming execution over the existing CLI engine (dry-run/CI/TERM/non-TTY gates, 64 KiB
+bounded line readers, terminal sanitization, signal forwarding/reaping/fallbacks,
+PTY/secret tests). Local verification: `cargo test --workspace --locked` 46 test binaries
+pass; `check.sh --strict` 38 legs; all six local lanes PASS; real native language
+toolchains remain absent (fake-tool boundary). Addendum (2026-12-22): target-view
+adjudication A selected a line-oriented target count/tree/detail snapshot first;
+full-screen interactive CMake-style TUI is deferred to a later plan/ruling. Expert-panel
+review fixes (dry-run gate, concurrent stderr drain, streaming/sanitization, status
+fallback/signals, test/doc hardening) were adopted into
+`docs/plans/d78-executable-tui/PLAN.md`. G2c/G3 remain pending; public v0.1.0 release and
+remote CI are not claimed.

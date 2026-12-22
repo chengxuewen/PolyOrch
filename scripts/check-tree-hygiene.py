@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROOT_ALLOWED = {
     ".agents", ".gitattributes", ".github", ".gitignore", ".gitmodules", ".mcp.json", ".omo", ".polyorch-version",
     ".opencode", "AGENTS.md", "CONSTRAINTS.md", "Cargo.lock", "Cargo.toml", "examples", "LICENSE",
-    "LICENSE-APACHE", "LICENSE-MIT", "README.md", "README_zh.md", "SKILL.md",
+    "polyorch.toml", "LICENSE-APACHE", "LICENSE-MIT", "README.md", "README_zh.md", "SKILL.md",
     "THIRD_PARTY_NOTICES", "CONTRIBUTING.md", "SECURITY.md", "benchmarks", "bootstrap.sh",
     "clippy.toml", "crates", "docs", "package-lock.json", "package.json", "polyorch.sh",
     "rust-toolchain.toml", "rustfmt.toml", "schemas", "scripts", "tests", "tools", "vendor",

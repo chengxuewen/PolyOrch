@@ -78,3 +78,32 @@ fn tui_view_renders_counts_tree_and_details_without_state_writes() {
     assert!(!ws.join(".polyorch").exists());
     let _ = fs::remove_dir_all(&ws);
 }
+
+#[test]
+fn tui_contract_docs_match_implemented_markers() {
+    let cli = fs::read_to_string(repo().join("docs/derived/cli.md")).unwrap();
+    for marker in [
+        "execution: enabled",
+        "execution: disabled (<reason>)",
+        "targets (",
+        "Targets (",
+        "--dry-run",
+        "stderr:",
+        "Client ordering",
+    ] {
+        assert!(cli.contains(marker), "cli.md missing marker {marker:?}");
+    }
+    let tutorials = fs::read_to_string(repo().join("docs/tutorials.md")).unwrap();
+    for marker in [
+        "polyorch tui",
+        "execution: enabled",
+        "stderr:",
+        "examples/tutorial/polyorch.toml",
+        "polyorch --manifest polyorch.toml plan target:self --json",
+    ] {
+        assert!(
+            tutorials.contains(marker),
+            "tutorials.md missing marker {marker:?}"
+        );
+    }
+}

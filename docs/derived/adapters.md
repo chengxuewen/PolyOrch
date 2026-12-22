@@ -24,6 +24,14 @@ DepProvider         external dependencies beyond the adapter's native ecosystem
 ExecProvider        where commands run (host vs container)
 ```
 
+The public five-stack tutorial workspace lives at
+[`../../examples/tutorial/README.md`](../../examples/tutorial/README.md) and exercises the
+`cmake`, `cargo`, `dotnet`, `python`, and `node` adapters with real native manifests and a
+single `polyorch.toml`. Its automated contract tests use existing fake-tool boundaries when
+native tools are absent; Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, and
+Colcon/ROS 2 public examples/tutorials remain deferred (their adapters and language
+fixtures stay unchanged).
+
 Every face exposes a normative capability card (readonly vs configure probe, verbs,
 `supports_job_hint`, cancellation/events/limits/secrets, contribution/output declarations,
 network requirement, contract version). First-party implementations are compiled Rust

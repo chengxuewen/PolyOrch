@@ -913,9 +913,12 @@ mod tests {
         assert_eq!(lines, vec!["log t stdout: -"]);
 
         let lines = render_event_line(
-            &json!({"type":"taskDiagnostic","taskId":"t","diagnostic":{"code":"POLYORCH_X","message":"bad\u{1b}[31m"}}).to_string(),
+            &json!({"type":"taskDiagnostic","taskId":"t","diagnostic":{"code":"POLYORCH_USAGE_INVALID_ARGUMENT","message":"bad\u{1b}[31m"}}).to_string(),
         );
-        assert_eq!(lines, vec!["diagnostic t POLYORCH_X: bad\\x1b[31m"]);
+        assert_eq!(
+            lines,
+            vec!["diagnostic t POLYORCH_USAGE_INVALID_ARGUMENT: bad\\x1b[31m"]
+        );
         let lines = render_event_line(
             &json!({"type":"taskDiagnostic","taskId":"t","diagnostic":"bad"}).to_string(),
         );
@@ -966,13 +969,13 @@ mod tests {
             );
         }
         let lines = render_event_line(
-            &json!({"type":"runFinished","status":"validation_failed","diagnostics":[{"code":"POLYORCH_USAGE_X","message":"no\u{7f}"},{"code":5,"message":"x"}]}).to_string(),
+            &json!({"type":"runFinished","status":"validation_failed","diagnostics":[{"code":"POLYORCH_USAGE_INVALID_ARGUMENT","message":"no\u{7f}"},{"code":5,"message":"x"}]}).to_string(),
         );
         assert_eq!(
             lines,
             vec![
                 "run validation_failed exitCode=- tasks=- runDir=- provenance=-",
-                "diagnostic POLYORCH_USAGE_X: no\\x7f",
+                "diagnostic POLYORCH_USAGE_INVALID_ARGUMENT: no\\x7f",
                 "diagnostic -: x"
             ]
         );
@@ -1008,13 +1011,13 @@ mod tests {
             vec!["run start command=run\\x1b[31m mode=default\\r platform=linux-x64 runId=a\\u{202E}b"]
         );
         let lines = render_event_line(
-            &json!({"type":"runFinished","status":"failed","exitCode":1,"counts":{"tasks":1},"runDir":"dir\u{7f}","provenancePath":"p\u{9b}","diagnostics":[{"code":"POLYORCH_X","message":"m\u{2066}"}]}).to_string(),
+            &json!({"type":"runFinished","status":"failed","exitCode":1,"counts":{"tasks":1},"runDir":"dir\u{7f}","provenancePath":"p\u{9b}","diagnostics":[{"code":"POLYORCH_USAGE_INVALID_ARGUMENT","message":"m\u{2066}"}]}).to_string(),
         );
         assert_eq!(
             lines,
             vec![
                 "run failed exitCode=1 tasks=1 runDir=dir\\x7f provenance=p\\u{009B}",
-                "diagnostic POLYORCH_X: m\\u{2066}"
+                "diagnostic POLYORCH_USAGE_INVALID_ARGUMENT: m\\u{2066}"
             ]
         );
         let lines = render_event_line(

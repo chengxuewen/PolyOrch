@@ -1,11 +1,13 @@
 # PolyOrch Tutorials
 
-> **Workflow guide — Phase 1a vertical slice implemented (G1a passed); Phase 1b
-> release/adoption in progress.** These tutorials describe the v1 workflows and contracts
-> from D56-D65. Branch `next` carries the implemented Rust CLI/config/graph/lock/fs/
-> QuickJS/adapter/provider stack; release wrapper/archive and v0.1.0 evidence are Phase 1b.
-> The old CMake helper surface lives on the old line (maintenance-only, D61/R1). The v1
-> TOML examples below validate against schema v1 via `scripts/ci/check-doc-examples.py`.
+> **Workflow guide — Phases 0a-2b passed locally on branch `next`; Phase 2c local
+> prerequisite/ELF and IDE scope landed with platform CI runners deferred; T3-0 metrics
+> basis landed.** These tutorials describe the v1 workflows and contracts from D56-D65
+> plus D78 public examples, repo-root dogfood configuration, and the executable thin TUI.
+> The Rust CLI/config/graph/lock/fs/QuickJS/adapter/provider/CLI stack is implemented on
+> branch `next`; public v0.1.0 tag/release and GitHub-hosted CI are not claimed. The old
+> CMake helper surface lives on the old line (maintenance-only, D61/R1). The v1 TOML
+> examples below validate against schema v1 via `scripts/ci/check-doc-examples.py`.
 
 ## Who This Is For
 
@@ -199,7 +201,7 @@ polyorch fs link --mode symlink --from build/libengine.so.1 --to out/lib/libengi
 A task script (`runtime = "js"`) runs in the embedded QuickJS runner:
 
 ```js
-// tools/gen_bindings.js — target host API example (Phase 1a; not shipped yet)
+// tools/gen_bindings.js — target host API example (Phase 1a implemented; v0.1.0 release not shipped yet)
 const ctx = polyorch.task; // read-only object: id/kind/cwd/platform/inputs/outputs/args
 const ids = polyorch.fs.readFile("idl/schema.idl", { encoding: "utf8" });
 polyorch.fs.mkdir("generated", { recursive: true });
@@ -296,7 +298,122 @@ no `.bat`/`.ps1` until Windows CI in Phase 2c):
   an explicit future option + new ruling. Repo bootstrap is dev tooling only and does not
   alter runtime `--frozen`/D62-S5 guarantees.
 
-## 9. Where to Go Next
+## 9. Polyglot Example Workspace (C/C++, Rust, C#, Python, JS/TS)
+
+The tracked public example workspace lives at `examples/tutorial/` with manifest
+`examples/tutorial/polyorch.toml`. Its first-phase core five stacks are C/C++ (CMake),
+Rust (Cargo), C# (.NET), Python (uv), and JavaScript/TypeScript (pnpm); target ids are
+`cpp`, `rust`, `dotnet`, `python`, `node_js`, and `node_ts`. Native manifests/locks stay
+authoritative, and `[env.dev]` uses the explicit non-hermetic `system` provider.
+
+Prerequisites are the native toolchains for the stacks you invoke: CMake with a
+generator/Ninja and a C/C++ compiler, Cargo/Rust, the .NET 8 SDK, uv, and Node.js with
+pnpm. Read-only queries work without executing native tools:
+
+```bash
+polyorch --manifest examples/tutorial/polyorch.toml list --json
+polyorch --manifest examples/tutorial/polyorch.toml describe target:cpp --json
+polyorch --manifest examples/tutorial/polyorch.toml plan target:rust --json
+```
+
+Normal-mode build/test examples per stack (run from the repository root):
+
+```bash
+polyorch --manifest examples/tutorial/polyorch.toml build target:cpp
+polyorch --manifest examples/tutorial/polyorch.toml test target:cpp
+polyorch --manifest examples/tutorial/polyorch.toml build target:rust
+polyorch --manifest examples/tutorial/polyorch.toml test target:rust
+polyorch --manifest examples/tutorial/polyorch.toml build target:dotnet
+polyorch --manifest examples/tutorial/polyorch.toml test target:dotnet
+polyorch --manifest examples/tutorial/polyorch.toml build target:python
+polyorch --manifest examples/tutorial/polyorch.toml test target:python
+polyorch --manifest examples/tutorial/polyorch.toml build target:node_js
+polyorch --manifest examples/tutorial/polyorch.toml test target:node_js
+polyorch --manifest examples/tutorial/polyorch.toml build target:node_ts
+polyorch --manifest examples/tutorial/polyorch.toml test target:node_ts
+```
+
+Automated contract tests validate schema/query/plan behavior and use a fake-tool boundary
+for Python/Node/dotnet command mapping when real native toolchains are absent on the
+host; the documentation states the real prerequisites without claiming local real-tool
+verification for every stack. Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, and
+Colcon/ROS 2 public examples/tutorials are later scope; existing adapters and fixtures
+remain unchanged. See [the public examples index](../examples/README.md) and
+`examples/tutorial/README.md`.
+
+## 10. Self-Hosting Dogfood Configuration
+
+The repository root carries a dogfood `polyorch.toml` with target `self`, adapter `cargo`,
+manifest `Cargo.toml`, and profile `dev`. It deliberately binds `[env.host]` with
+`provider = "system"` and `[exec.host]` with `provider = "host"`: this is explicit
+non-hermetic host execution, not a locked/frozen or hermetic build claim.
+
+```bash
+polyorch --manifest polyorch.toml list --json
+polyorch --manifest polyorch.toml plan target:self --json
+polyorch --manifest polyorch.toml build target:self
+```
+
+The read-only query and plan paths resolve `target:self#build` through the existing Cargo
+adapter without executing a build; normal-mode `build target:self` runs Cargo using the
+host toolchain. `scripts/ci/validate-workspace-fixtures.py` validates the root config and
+planted mutations in its self-test.
+
+## 11. TUI Target View and Execution
+
+`polyorch tui` is a thin line-oriented frontend over the existing query and CLI execution
+engine. Run it against the public example workspace from an interactive terminal:
+
+```bash
+polyorch --manifest examples/tutorial/polyorch.toml tui
+```
+
+The dashboard prints `execution: enabled` (or `execution: disabled (<reason>)`) and a
+`Targets (N)` dependency tree plus counts such as `targets: 6  tasks: 0  envs: 1`.
+Representative interactive transcript lines:
+
+```text
+PolyOrch TUI (thin frontend)
+execution: enabled
+targets: 6  tasks: 0  envs: 1
+Targets (6)
+cpp [cmake] needs=-
+dotnet [dotnet] needs=-
+node_js [node] needs=-
+node_ts [node] needs=-
+python [python] needs=-
+rust [cargo] needs=-
+targets (6): cpp, dotnet, node_js, node_ts, python, rust
+```
+
+Read-only commands (`schema`, `list`, `graph`, `plan <selector>`, `describe <selector>`,
+`doctor`, `artifacts`, `explain <selector>`, `dependents <selector>`) reuse the JSON query
+contracts; `describe` adds `needs`, `platforms`, and `platformSet` (absent optional fields
+render `-`). Execution commands are `build|test|pack|clean <target-selector>` and
+`run <target-or-task-selector>`; for example, in the workspace used by the TUI PTY tests:
+
+```text
+> run task:hello
+run start command=run mode=default platform=linux-x64 runId=...
+task hello start kind=exec ref=task:hello
+task hello success exit=0 duration=...
+run success exitCode=0 tasks=1 runDir=.polyorch/runs/... provenance=.polyorch/runs/.../provenance.json
+> quit
+bye
+```
+
+The child is the current `polyorch` executable with `--json` and forwarded mode flags;
+the TUI renders canonical NDJSON events line-by-line and prefixes child stderr as
+`stderr: <sanitized line>`. Execution is disabled with precedence `dry-run` -> `CI` ->
+`TERM unavailable or dumb` -> `non-TTY`; for example `polyorch --dry-run tui` prints
+`execution: disabled (dry-run)` and `error run: execution disabled (dry-run)` without
+running tasks or writing workspace state. Piped/CI/non-TTY use stays read-only and
+usable. Ctrl-C/SIGTERM during execution forwards to the child process group and cancels
+through the existing engine; the TUI drains/reaps and `quit` exits 0 even after a failed
+or cancelled child. Secret redaction is owned by the child CLI engine. This phase is a
+line-oriented snapshot; a full-screen interactive CMake-style TUI is deferred.
+
+## 12. Where to Go Next
 
 - [`./architecture.md`](./architecture.md) — architecture baseline and diagrams
 - [`./derived/cli.md`](./derived/cli.md) — CLI/config/task reference

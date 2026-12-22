@@ -79,27 +79,63 @@ config/schema/lock/frozen/tool-missing/platform prerequisite unmet/invalid plugi
 task executed. Unknown platform id = 2; `runFinished.exitCode` matches process exit;
 failure/validation beats skip.
 
-v1 clients are CLI/JSON/events only. Phase 2a-2 adds a thin MCP stdio server adapter:
-`polyorch mcp [--manifest <path>]` speaks newline-delimited JSON-RPC 2.0 on stdio
-(`initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`;
-protocolVersion `2026-07-28`), exposes read-only query tools mapping onto stable JSON
-query envelopes (`polyorch_schema`, `_list`, `_graph`, `_plan`, `_describe`, `_doctor`,
-`_artifacts`, `_explain`, `_dependents`), rejects batches/malformed requests with
-standard JSON-RPC errors, and never spawns subprocesses or reads credentials. It is not
-a duplicate execution engine and does not expose build/test execution in this phase.
-Phase 2b adds the thin line-oriented TUI `polyorch tui`: it renders a read-only
-dashboard and accepts `schema`, `list`, `graph`, `plan <selector>`, `describe <selector>`,
-`doctor`, `artifacts`, `explain <selector>`, `dependents <selector>`, `help`, and
-`quit`/`q`, delegating each view to the same stable JSON query contracts as the CLI/MCP
-(`query_data`); it has no build/test/execute commands, no duplicate engine, no credential
-reads, and disables doctor subprocess probes. Phase 2c adds the IDE thin CLI/JSON adapter
-`polyorch ide <query> [selector]` over the same read-only query commands
-(`schema/list/graph/plan/describe/doctor/artifacts/explain/dependents`): it always emits
-one stable query JSON envelope, rejects execution commands and extra arguments, has no
-LSP/DAP server or duplicate engine, reads no credentials, and disables doctor subprocess
-probes. Client ordering is MCP (Phase 2a-2) -> TUI (Phase 2b) -> IDE (Phase 2c); Web is
-deferred (future loopback read-only serve + token for writes); no LSP/debugger/full
-Docker UI. Clients never own subprocesses/credentials.
+Client surface starts with the CLI/JSON/events contracts and adds thin Phase 2 adapters.
+Phase 2a-2 adds a thin MCP stdio server adapter: `polyorch mcp [--manifest <path>]`
+speaks newline-delimited JSON-RPC 2.0 on stdio (`initialize`, `notifications/initialized`,
+`ping`, `tools/list`, `tools/call`; protocolVersion `2026-07-28`), exposes read-only
+query tools mapping onto stable JSON query envelopes (`polyorch_schema`, `_list`,
+`_graph`, `_plan`, `_describe`, `_doctor`, `_artifacts`, `_explain`, `_dependents`),
+rejects batches/malformed requests with standard JSON-RPC errors, and never spawns
+subprocesses or reads credentials. It is not a duplicate execution engine and does not
+expose build/test execution in this phase.
+
+Phase 2b adds the line-oriented TUI `polyorch tui` (D78): it renders a dashboard with
+`schema`, target/task/env counts (`targets: N  tasks: M  envs: K`), a `Targets (N)`
+dependency tree (roots are targets without resolvable target `needs`; dependents nest
+with `├─`/`└─`/`│  ` prefixes and unresolved/non-target needs stay visible as
+`needs=...`), and `targets (N): ...`/`tasks (M): ...`/`envs (K): ...` list lines; absent
+list values render `-`. It accepts `schema`, `list`, `graph`, `plan <selector>`,
+`describe <selector>` (adding `needs`, `platforms`, `platformSet` fields, absent optional
+fields `-`), `doctor`, `artifacts`, `explain <selector>`, `dependents <selector>`, `help`,
+and `quit`/`q`/`exit`, delegating each read-only view to the same stable JSON query
+contracts as the CLI/MCP (`query_data`) and disabling doctor subprocess probes.
+
+D78 also makes the TUI an executable thin frontend over the existing CLI
+execution engine/scheduler (EX2), with no duplicate engine and no credential ownership:
+execution commands are `build|test|pack|clean <target-selector>` and
+`run <target-or-task-selector>` (selectors must be non-empty, start without `-`, contain
+no whitespace/extra token and no control characters). The TUI spawns the current executable
+with argv plus `--json`, null stdin, and forwards `--locked`/`--frozen`, `--manifest`,
+`--platform`, `--source`, `--jobs`, and `--keep-going`; it never forwards `--dry-run` and
+never reads credentials or task secrets. Execution is disabled with precedence
+`dry-run` -> `CI` -> `TERM unavailable or dumb` -> `non-TTY`: dashboard/help prints
+`execution: enabled` or `execution: disabled (<reason>)`, and disabled commands print
+`error <verb>: execution disabled (<reason>)` with no task execution or workspace writes.
+The streaming runner drains child stdout/stderr concurrently through bounded readers and
+a bounded channel with a 64 KiB raw-line cap (`<truncated>` marker), renders canonical
+NDJSON events line-by-line (`run start ...`, `task ...`, `log ...`, `diagnostic ...`,
+`artifact ...`, `run ...`), and prefixes child stderr lines with `stderr:`. All rendered
+strings pass one terminal sanitizer (CR, ESC, C0/C1 controls, bidi overrides; tabs
+preserved); unknown/malformed/wrong-typed events fall back to sanitized `event: <raw>`.
+While a child runs, temporary SIGINT/SIGTERM handlers forward signals to the child process
+group; the child resets default signal handling and sets Linux parent-death cleanup; the
+parent drains and reaps without orphans, reports stable `cannot start polyorch child`,
+`wait failed`, or missing-`runFinished` fallback errors, and keeps the TUI usable with
+`quit` exiting 0 even after failed or cancelled execution. Secret redaction remains owned
+by the child CLI engine; the TUI displays the redacted event stream. The first-phase
+target view is a line-oriented snapshot; a full-screen interactive CMake-style TUI is
+deferred to a later plan/ruling.
+
+Phase 2c adds the IDE thin CLI/JSON adapter `polyorch ide <query> [selector]` over the
+same read-only query commands (`schema/list/graph/plan/describe/doctor/artifacts/explain/
+dependents`): it always emits one stable query JSON envelope, rejects execution commands
+and extra arguments, has no LSP/DAP server or duplicate engine, reads no credentials, and
+disables doctor subprocess probes. Client ordering is MCP (Phase 2a-2) -> TUI (Phase 2b)
+-> IDE (Phase 2c); Web is deferred (future loopback read-only serve + token for writes);
+no LSP/debugger/full Docker UI. MCP and IDE remain read-only clients that never own
+subprocesses or credentials; the TUI thin frontend launches only the current `polyorch`
+executable through the existing CLI engine, does not read credentials, and does not
+duplicate the scheduler or redaction.
 
 ## Run Logs, Events, and Provenance Paths
 

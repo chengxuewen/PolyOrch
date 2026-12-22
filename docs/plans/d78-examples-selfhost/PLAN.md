@@ -43,14 +43,14 @@
 - Consumes: existing tree-hygiene self-test and docs-link checks.
 - Produces: tracked top-level `examples/` path allowed by `scripts/check-tree-hygiene.py`; `examples/README.md` as public example index.
 
-- [ ] **Step 1: Add the failing allowlist expectation**
+- [x] **Step 1: Add the failing allowlist expectation**
 
 Add `"examples/README.md"` to the clean path list in `scripts/check-tree-hygiene.py::self_test()`.
 
 Run: `python3 scripts/check-tree-hygiene.py --self-test`
 Expected: FAIL with `root entry not allowlisted: examples/README.md`.
 
-- [ ] **Step 2: Allow the tree and add the hub**
+- [x] **Step 2: Allow the tree and add the hub**
 
 Add `"examples"` to `ROOT_ALLOWED` in `scripts/check-tree-hygiene.py`. Create `examples/README.md` with:
 - purpose of the public example workspace;
@@ -60,7 +60,7 @@ Add `"examples"` to `ROOT_ALLOWED` in `scripts/check-tree-hygiene.py`. Create `e
 
 Add an `examples/` entry to the STRUCTURE tree in `AGENTS.md` and an `Examples` row plus reading-path mention in `docs/README.md` using relative existing links only (`./tutorials.md` etc.).
 
-- [ ] **Step 3: Sync/check governance and docs**
+- [x] **Step 3: Sync/check governance and docs**
 
 Run:
 ```bash
@@ -71,7 +71,7 @@ python3 scripts/check-docs-links.py --self-test && python3 scripts/check-docs-li
 ```
 Expected: all PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add scripts/check-tree-hygiene.py examples/README.md AGENTS.md docs/README.md docs/governance/CONTEXT-BUDGET.md
@@ -91,7 +91,7 @@ git commit -s -m "docs(examples): add tracked examples tree and hub"
 - Consumes: existing Cargo adapter/target selectors and `plan`/`list` query contracts.
 - Produces: root target selector `target:self` with a Cargo build step (`target:self#build`); validator check for the root config.
 
-- [ ] **Step 1: Write the failing self-host contract test**
+- [x] **Step 1: Write the failing self-host contract test**
 
 Create `crates/polyorch-cli/tests/d78_selfhost.rs` following the binary-invocation helper style of `crates/polyorch-cli/tests/vertical.rs`:
 - compute repo root from `env!("CARGO_MANIFEST_DIR")/../..`;
@@ -102,7 +102,7 @@ Create `crates/polyorch-cli/tests/d78_selfhost.rs` following the binary-invocati
 Run: `cargo test --locked -p polyorch-cli --test d78_selfhost`
 Expected: FAIL because root `polyorch.toml` is missing.
 
-- [ ] **Step 2: Add the root configuration**
+- [x] **Step 2: Add the root configuration**
 
 Create root `polyorch.toml` with exact schema-v1 content:
 
@@ -132,7 +132,7 @@ manifest = "Cargo.toml"
 profile = "dev"
 ```
 
-- [ ] **Step 3: Extend the workspace fixture validator**
+- [x] **Step 3: Extend the workspace fixture validator**
 
 In `scripts/ci/validate-workspace-fixtures.py::scan(root)`:
 - require `root / "polyorch.toml"`, parse with `doc.parse_toml`, validate against `schemas/polyorch.schema.json`;
@@ -140,7 +140,7 @@ In `scripts/ci/validate-workspace-fixtures.py::scan(root)`:
 
 In `self_test()` copy `polyorch.toml` into the temp root and add one planted mutation (for example change `targets.self.manifest` to `missing.toml`) that must fail the validator before restoring it.
 
-- [ ] **Step 4: Run targeted verification and commit**
+- [x] **Step 4: Run targeted verification and commit**
 
 Run:
 ```bash
@@ -192,7 +192,7 @@ git commit -s -m "feat(examples): add root dogfood config"
 - Consumes: built-in `cmake`, `cargo`, `dotnet`, `python`, and `node` adapters; `system`/`host` bindings.
 - Produces: example target ids `cpp`, `rust`, `dotnet`, `python`, `node_js`, `node_ts`; deterministic example contract tests.
 
-- [ ] **Step 1: Write the failing example contract test**
+- [x] **Step 1: Write the failing example contract test**
 
 Create `crates/polyorch-cli/tests/d78_examples.rs`:
 - helper copies `examples/tutorial` into a unique temp directory;
@@ -205,7 +205,7 @@ Create `crates/polyorch-cli/tests/d78_examples.rs`:
 Run: `cargo test --locked -p polyorch-cli --test d78_examples`
 Expected: FAIL because `examples/tutorial` is missing.
 
-- [ ] **Step 2: Add the example workspace**
+- [x] **Step 2: Add the example workspace**
 
 Create `examples/tutorial/polyorch.toml`:
 
@@ -275,7 +275,7 @@ Create `examples/tutorial/README.md` with:
 - normal-mode `build`/`test` examples per target and a note that `env.dev` uses explicit non-hermetic `system` provider;
 - statement that Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, and Colcon/ROS 2 public examples are later scope.
 
-- [ ] **Step 3: Extend the workspace fixture validator for the public example**
+- [x] **Step 3: Extend the workspace fixture validator for the public example**
 
 In `scripts/ci/validate-workspace-fixtures.py::scan(root)`:
 - parse `examples/tutorial/polyorch.toml` with `doc.parse_toml`, validate against the config schema;
@@ -283,7 +283,7 @@ In `scripts/ci/validate-workspace-fixtures.py::scan(root)`:
 - cross-check Cargo package name, dotnet lock structure, Python uv lock package name, and Node pnpm lock importers/package names against the selectors;
 - add `examples` to the self-test copy set and add one planted mutation (for example remove the Python lock package name or change a target manifest path) that must fail before restoring.
 
-- [ ] **Step 4: Run targeted verification and commit**
+- [x] **Step 4: Run targeted verification and commit**
 
 Run:
 ```bash
@@ -314,7 +314,7 @@ git commit -s -m "feat(examples): add five-stack polyglot workspace"
 - Consumes: example workspace commands from Tasks 1-3 and existing docs validation.
 - Produces: user-facing tutorial for the example workspace and the root dogfood workflow.
 
-- [ ] **Step 1: Update tutorial content**
+- [x] **Step 1: Update tutorial content**
 
 In `docs/tutorials.md`:
 - refresh the stale status intro (do not claim unpassed gates; state current local gate/phase state consistent with `.agents/memorys/status.md`);
@@ -326,7 +326,7 @@ In `docs/derived/adapters.md`, add a short pointer to `examples/tutorial/` and r
 
 In `PLAN.md` §9 and `.agents/memorys/status.md`, record that D78 examples/self-host scope is landed while the executable TUI track remains pending (or mark complete only if the TUI plan is also complete).
 
-- [ ] **Step 2: Verify docs and full workspace gates**
+- [x] **Step 2: Verify docs and full workspace gates**
 
 Run:
 ```bash
@@ -344,7 +344,7 @@ bash scripts/ci/run-lane.sh integration
 ```
 Expected: all PASS; no gate weakened.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add docs README.md .agents/memorys/status.md .agents/memorys/decisions/INDEX.md AGENTS.md docs/governance/CONTEXT-BUDGET.md

@@ -54,7 +54,7 @@
 - Unit tests in `tui.rs` cover: empty lists `-`, branching tree `a <- b`, `a <- c`, multiple roots, sorting, `target:x#build`, non-target need, duplicate/unknown needs, cycle/malformed graph fallback, exact `├─`/`└─`/`│  ` prefixes, describe absent fields, sanitizer escaping (`\r`, ESC, C0, C1, bidi, tab preserved), query-error fallback.
 - Integration test `tui_view.rs` copies `tests/fixtures/workspace-min` to temp (no native tool invocation) and runs piped TUI with env `CI` removed and `TERM=xterm`: `schema`, `list`, `describe target:host`, `quit`; assert exit 0, `targets: 2  tasks: 4  envs: 1`, `Targets (2)`, `cpp_core [cmake] needs=-`, `host [cargo] needs=target:cpp_core`, `targets (2): cpp_core, host`, describe `needs=target:cpp_core`, no marker output, no `.polyorch`/`polyorch.lock`.
 
-- [ ] **Step 1: Write failing view tests**
+- [x] **Step 1: Write failing view tests**
 
 Add unit tests in `tui.rs` and `tui_view.rs` above; update `t2b_tui.rs` list/dashboard assertions to the new rendered text and env isolation (`env_remove("CI")`, `env("TERM", "xterm")`).
 
@@ -66,11 +66,11 @@ cargo test --locked -p polyorch-cli --test t2b_tui
 ```
 Expected: unit/view tests FAIL on missing counts/tree/describe fields/sanitizer; `t2b_tui` proves list wording changed.
 
-- [ ] **Step 2: Implement the read-only target view and sanitizer**
+- [x] **Step 2: Implement the read-only target view and sanitizer**
 
 Implement `sanitize_terminal_text`, counts, tree, details, dashboard summary/tree. Route all query/error strings through the sanitizer. Do not invoke native tools from read-only views.
 
-- [ ] **Step 3: Run targeted tests and commit**
+- [x] **Step 3: Run targeted tests and commit**
 
 Run the same three commands; expected PASS (workspace tests remain green before commit).
 
@@ -132,15 +132,15 @@ exec_binding = "host"
   Spawn with piped stdin/stdout and explicit env `env_remove("CI")`, `env("TERM", "xterm")`; send `run task:hello\nquit\n`; assert exit 0, `error run: execution disabled (non-TTY)`, no `hello.txt`, no `polyorch.lock`, no `.polyorch`. Add a second piped command `schema` after the disabled result to prove the TUI stays usable.
   Update `t2b_tui.rs`: same explicit env; assert `build target:python` gives `error build: execution disabled (non-TTY)` (fixture already has target `python`; do not use nonexistent task). Run `--test t2b_tui` in this task.
 
-- [ ] **Step 1: Write failing parser/gate tests**
+- [x] **Step 1: Write failing parser/gate tests**
 
 Create a minimal failing `src/tui_exec.rs` skeleton first if needed so unit tests live in `#[cfg(test)] mod tests` (binary crate; integration tests cannot import `pub(crate)` helpers), add unit tests above, and add the piped integration test + `t2b_tui` update. Run `cargo test --locked -p polyorch-cli --bin polyorch`, `--test tui_exec`, `--test t2b_tui`; expected FAIL on missing parser/gate/classifier behavior.
 
-- [ ] **Step 2: Implement parser, gate, classifier, and help/dashboard**
+- [x] **Step 2: Implement parser, gate, classifier, and help/dashboard**
 
 Create `tui_exec.rs`, register the module, change `serve` to use `classify_line`/`TuiAction`, and make `--dry-run` take precedence so `polyorch tui --dry-run` never spawns a child. Keep read-only query behavior unchanged; sanitize all rendered help/error/dashboard strings with `sanitize_terminal_text`.
 
-- [ ] **Step 3: Run targeted tests and commit**
+- [x] **Step 3: Run targeted tests and commit**
 
 Run:
 ```bash
@@ -187,7 +187,7 @@ git commit -s -m "feat(tui): gate executable commands"
   - TUI test process is spawned with `CommandExt::process_group(0)` so it leads its own process group; tests send Ctrl-C as `libc::kill(-tui_pid, SIGINT)` after observing `task ... start`/marker synchronization; never signal the cargo test process group.
   - Test workspace uses the Task 2 valid TOML plus `[tasks.fail]` (`command = ["/bin/sh", "-c", "echo bad >&2; exit 7"]`, `outputs = ["fail.txt"]`, bindings), `[tasks.noisy]` (writes >128 KiB stderr and creates output), `[tasks.sleepy]` (`sleep 5` then writes marker), and `[tasks.secret]` (`secrets = ["SECRET_VAL"]`, prints the env value, creates output).
 
-- [ ] **Step 1: Write failing unit and PTY tests**
+- [x] **Step 1: Write failing unit and PTY tests**
 
 Add unit tests in `tui_exec.rs`:
 - `child_args` forwards each flag independently; returns errors for locked+frozen and dry-run; never forwards `--dry-run`;
@@ -211,11 +211,11 @@ cargo test --locked -p polyorch-cli --test t2b_tui
 ```
 Expected: FAIL until runner/rendering/signal/PTY implementation is complete.
 
-- [ ] **Step 2: Implement streaming execution and rendering**
+- [x] **Step 2: Implement streaming execution and rendering**
 
 Implement `child_args`, `render_event_line`, sanitizer use, `run_stream`, `run`, and `serve` streaming support. Ensure reader threads are drained before wait; handle broken pipe/write errors by terminating/waiting child rather than hanging; keep TUI loop alive after child failure/cancellation. No new dependencies.
 
-- [ ] **Step 3: Run targeted and full CLI tests and commit**
+- [x] **Step 3: Run targeted and full CLI tests and commit**
 
 Run:
 ```bash
@@ -249,7 +249,7 @@ git commit -s -m "feat(tui): stream execution events safely"
 - Consumes: Task 1-3 behavior and existing docs gates.
 - Produces: contract/tutorial text matching actual rendered output and status consistent with implemented scope.
 
-- [ ] **Step 1: Add failing doc-contract assertions, then update docs**
+- [x] **Step 1: Add failing doc-contract assertions, then update docs**
 
 Add small assertions in `crates/polyorch-cli/tests/tui_view.rs` (or a dedicated test section) reading `docs/derived/cli.md` and `docs/tutorials.md` that must find the implemented contract markers: `execution: enabled`, `execution: disabled (<reason>)`, `targets (`, `Targets (`, `--dry-run`, `stderr:`, `Client ordering`, and the TUI tutorial command `polyorch tui`. Run `cargo test --locked -p polyorch-cli --test tui_view` first and verify the new doc-contract test FAILS before updating docs, then re-run after docs update for PASS.
 
@@ -259,7 +259,7 @@ Update `docs/derived/cli.md`:
 
 Update `docs/tutorials.md` with a concrete TUI section and transcript matching the rendered contract/counts/tree; update stale status wording only to verified current scope. Update `outline.md`/`README.md` stale wording; update `PLAN.md` D78/§9/T2B-9 wording as appropriate without claiming unpassed gates.
 
-- [ ] **Step 2: Synchronize generated layers/status within budgets**
+- [x] **Step 2: Synchronize generated layers/status within budgets**
 
 Edit `.agents/memorys/status.md` concisely; if over 8,000 B trim older resolved text (never weaken checks). Run:
 ```bash
@@ -271,7 +271,7 @@ python3 scripts/context-budget-check.py
 ```
 Verify `status.md` < 8,000 B and `AGENTS.md` <= 16 KiB; if generated AGENTS exceeds 16 KiB, trim source text and re-sync (never hand-edit generated regions).
 
-- [ ] **Step 3: Run full verification**
+- [x] **Step 3: Run full verification**
 
 Run:
 ```bash
@@ -292,7 +292,7 @@ bash scripts/ci/run-lane.sh perf
 ```
 Expected: all PASS; doc-contract test PASS; no gate weakened; docs/status/AGENTS budgets pass; TUI docs match tested behavior.
 
-- [ ] **Step 4: Commit only changed paths**
+- [x] **Step 4: Commit only changed paths**
 
 Inspect `git status --short` and stage only files changed by this task (do not blanket-stage unrelated dirty worktree/planning files; commit D78 planning bookkeeping separately if needed, and include the checkbox updates in `docs/plans/d78-executable-tui/PLAN.md` explicitly):
 ```bash
