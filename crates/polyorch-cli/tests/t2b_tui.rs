@@ -70,6 +70,8 @@ manifest = "python/pyproject.toml"
     let script = "help\nschema\nlist\ngraph\ndescribe target:python\nplan target:python\nexplain target:python\ndependents target:python\nartifacts\ndoctor\nplan\nbuild target:python\nquit\n";
     let mut child = Command::new(env!("CARGO_BIN_EXE_polyorch"))
         .current_dir(&ws)
+        .env_remove("CI")
+        .env("TERM", "xterm")
         .args(["tui"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -91,9 +93,11 @@ manifest = "python/pyproject.toml"
     );
     let text = String::from_utf8_lossy(&output.stdout);
     for expected in [
-        "PolyOrch TUI (thin read-only client",
+        "PolyOrch TUI (thin frontend)",
         "schema config=1 lock=1 machine=1 provenance=1 protocol=1.0",
-        "targets: python",
+        "targets (1): python",
+        "Targets (1)",
+        "targets: 1  tasks: 0  envs: 1",
         "describe selector=target:python kind=target id=python adapter=python",
         "plan selector=target:python steps=1",
         "target:python#build",
