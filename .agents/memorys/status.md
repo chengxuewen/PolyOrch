@@ -22,8 +22,8 @@
 
 ## Phase
 
-**Phase 1a complete; G1a passed 2026-12-22 (D69); Phase 1b next.**
-Rust vertical slice: config/graph/lock/fs/QuickJS host/adapters/providers/provenance/release guard/scheduler/CLI; 24 test binaries pass including vertical fixture (`cargo test --workspace --locked`); `check.sh --strict` 38 legs; integration lane PASS.
+**Phase 1b implementation landed 2026-12-22 (D70); G1b pending release blockers.**
+Rust slice + release wrapper/archive/notices/old-glibc smoke/benchmark baseline/onboarding docs/DCO/doctor/dependents: 27 test binaries pass; `check.sh --strict` 38 legs; all six lanes PASS locally. Release remains blocked until AgentsKit public license + second-custodian drill are resolved; no remote push.
 T0B-1 schema golden + 54 exact expected errors (82 fixtures); T0B-2 diagnostics/CLI/
 contract version freeze + generated docs; T0B-3 four-face JSON-RPC fixture skeleton
 (final protocol freeze G2a1); T0B-4 workspace-min + negative corpus + benchmark schema.
@@ -68,8 +68,10 @@ fresh-context panel review, then Phase 0b freeze (T0B-1..T0B-4).
 - [x] **G0a passed 2026-12-21**: panel round-1 findings remediated; round-2 re-review no
   open Blocking; §14.4 record + docs/governance/g0a-review.md; local lanes evidence
   (no remote CI-green claim under local-only AgentsKit pin).
-- [ ] **Phase 1b (T1B-1..T1B-4)**: release pipeline/wrapper/notices/old-glibc smoke,
-  benchmark baseline, adoption/onboarding/governance docs, v0.1.0.
+- [ ] **Phase 1b / G1b (T1B-1..T1B-4) implementation landed; release gates blocked**:
+  wrapper/archive/notices/old-glibc baseline/benchmark baseline/onboarding+DCO docs
+  implemented; G1b remains pending because AgentsKit public-distribution license is
+  unconfirmed and the second-custodian credential drill is unverified.
 - [x] **Phase 1a / G1a passed 2026-12-22 (D69)**: vertical slice + CLI + 24 test binaries;
   review evidence in docs/governance/g1a-evidence.md.
 - [ ] **Phase 2a-1/2a-2/2b/2c**: protocol fixtures/plugins; providers/store/parallel/

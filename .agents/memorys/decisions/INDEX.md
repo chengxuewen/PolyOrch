@@ -87,3 +87,4 @@
 | D67 | Phase 0a foundation landed on branch `next` (2026-12-21) | [active](../decisions.md) |
 | D68 | G0b schema and contract freeze (2026-12-22) | [active](../decisions.md) |
 | D69 | G1a vertical slice passed (2026-12-22) | [active](../decisions.md) |
+| D70 | Phase 1b implementation landed; G1b blocked on release conditions (2026-12-22) | [active](../decisions.md) |

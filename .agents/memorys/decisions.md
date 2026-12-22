@@ -745,3 +745,21 @@ and the vertical workspace fixture are implemented and tested (`cargo test --wor
 Round-1 (13) and round-2 (5) fresh-context review blockers were remediated; evidence in
 `docs/governance/g1a-evidence.md`. Remaining: Phase 1b release/adoption (T1B-1..T1B-4),
 Phase 2 gates, Phase 3 ruled triggers.
+
+
+## D70: Phase 1b implementation landed; G1b blocked on release conditions (2026-12-22)
+
+T1B-1..T1B-4 implementation landed on `next`: `.polyorch-version`/semver CLI enforcement,
+release archive builder + metadata/checksum/version/tag/clean-tree checks, dependency
+license manifest + notices, `tools/polyorch` wrapper (pre-download mode/dev-override/
+manifest/version parsing, private cache, flock, secure archive extraction, checksum,
+offline/reverify, signal cleanup), pinned old-glibc baseline + smoke, minimal smoke image
+without compilers/interpreters, benchmark harness + checked-in 100/1k/10k cold/warm
+baseline with SHA256SUMS, final `init`/`doctor`/`dependents` contract tests, CONTRIBUTING/
+SECURITY/onboarding/migration/license-transition docs, DCO cutoff checker, and clean
+environment/rootfs package-manager matrix. Local evidence: cargo tests 27 binaries,
+fmt/clippy clean, `check.sh --strict` 38 legs, all six lanes PASS, baseline valid.
+G1b is **not** marked passed: public release remains blocked by unconfirmed AgentsKit
+public-distribution license (`check-agentskit-boundary.py --release-gate`) and pending
+external second-custodian credential backup/recovery drill
+(`check-release-credentials.py --release-gate`); no push performed.
