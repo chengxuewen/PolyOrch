@@ -792,3 +792,19 @@ dependency-license inventory, old-glibc baseline/smoke, minimal smoke rootfs, be
 binaries, all six local lanes PASS. User adjudication 3 (A): close G1b then start Phase
 2a-1. No remote push or public v0.1.0 release was performed; GitHub-hosted CI is not
 claimed green (AgentsKit pin remains local-only carry).
+
+
+## D73: G2a1 passed locally; Phase 2a-2 next (2026-12-22)
+
+Phase 2a-1 T2A1-1 passed G2a1 at candidate commit `fb6dca4` after fresh-context review
+round 1 (8 Blocking: plan schema plugins property, bounded line/event queues, stderr
+capture, request-path process-tree kill, shutdown validation, scalar error-data
+redaction, event/artifact allowlist + digest recompute, core negative coverage) and
+rounds 2-4 remediation (`2a0f27f`, `4564714`, `fb6dca4`). Protocol 1.0 is frozen with
+23 fixture cases and core/CLI tests for `[plugins.<id>]` config/trust/clean-env/secrets,
+lock logical identity + local-state executable digest verification under locked/frozen,
+release-guard executable tracking, plan/`--dry-run` code-execution boundary, bounded
+stdio/events/stderr, shutdown error handling, core-owned event allowlists and artifact
+locator digest recomputation. Evidence: `docs/governance/g2a1-evidence.md`,
+`g2a1-review.md`; `check.sh --strict` 38 legs, 27 test binaries, six local lanes PASS.
+No remote push or public release performed; GitHub-hosted CI is not claimed green.

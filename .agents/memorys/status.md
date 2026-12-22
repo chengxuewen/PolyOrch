@@ -22,15 +22,19 @@
 
 ## Phase
 
-**G1b passed locally 2026-12-22 (D72); Phase 2a-1 next.**
-Phase 1a+1b complete locally: 26 test binaries pass, `check.sh --strict` 38 legs, six lanes PASS; release gates pass (AgentsKit MIT D71; solo-maintainer credential waiver D71); v0.1.0 not pushed/published. Next: Phase 2a-1 in progress (protocol client vertical slice landed; lock/local digest wiring and full four-face negative suite next).
-T0B-1 schema golden + 54 exact expected errors (82 fixtures); T0B-2 diagnostics/CLI/
+**G2a1 passed locally 2026-12-22 (D73); Phase 2a-2 next.**
+Phase 1a+1b+2a-1 complete locally: 27 test binaries pass, `check.sh --strict` 38 legs,
+six lanes PASS; protocol version 1.0 frozen with 23 fixture cases + core/CLI contract
+tests; plugin lock/local-state digest/trust/plan boundary/process-tree/event rules
+covered; v0.1.0 not pushed/published. Next: Phase 2a-2 providers/store/scheduler/
+attestations/exporters/MCP/migrate.
+T0B-1 schema golden + 54 exact expected errors (83 fixtures now); T0B-2 diagnostics/CLI/
 contract version freeze + generated docs; T0B-3 four-face JSON-RPC fixture skeleton
 (final protocol freeze G2a1); T0B-4 workspace-min + negative corpus + benchmark schema.
 Next: Phase 1a T1A-1..T1A-11 (core vertical slice). Gate count 38 legs.
 T0A-1 cut over branch/old-tree/gates; T0A-2 workspace/toolchain; T0A-3 bootstrap; T0A-4
 QuickJS vendor/build/security lane; T0A-5 DESIGN §12 contracts + draft seven schema/
-registry files + 64 fixtures at G0a; T0B-1 freeze now has 82 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
+registry files + 64 fixtures at G0a; schema corpus now 83 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
 benchmark scaffold; T0A-8 carrier checks + user ruling (2026-12-21): no push, local
 AgentsKit commits carried by approved local carry policy; user adjudication 2026-12-22
 (D71): same author, MIT license, public distribution/archiving allowed (pack/template
@@ -49,11 +53,11 @@ copies remain a separate ruling).
 
 | Check | Command | Result |
 |---|---|---|
-| Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 optional_skip=0 fail=0 (2026-12-21; `next`) |
-| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-21 |
+| Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 optional_skip=0 fail=0 (2026-12-22; `next`) |
+| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-22 |
 | Bootstrap | `bash scripts/ci/test-bootstrap.sh`; `bash scripts/ci/clean-container-smoke.sh` | 75 checks/0 failures; pinned-image clean-rootfs smoke PASS (~3 min) |
 | QuickJS security | `bash scripts/ci/run-lane.sh security` | PASS (check-quickjs, sanitizer/fuzz 2 s PR default, escalation self-test, CVE drill) |
-| Schemas/docs drafts | `python3 scripts/ci/validate-schemas.py`; `python3 scripts/ci/check-doc-examples.py` | 6 schema files, 82 fixtures, 7 JSON files ok; doc TOML examples validate |
+| Schemas/docs drafts | `python3 scripts/ci/validate-schemas.py`; `python3 scripts/ci/check-doc-examples.py` | 6 schema files, 83 fixtures, 7 JSON files ok; doc TOML examples validate |
 | Old-line baseline | `bash tests/run.sh` (old line only) | pass=84 fail=15 skip=50 (2026-12-18 host baseline; not `next` evidence) |
 
 ## Open Items
@@ -71,9 +75,12 @@ copies remain a separate ruling).
   no remote push/public v0.1.0 publish; GitHub-hosted CI not claimed.
 - [x] **Phase 1a / G1a passed 2026-12-22 (D69)**: vertical slice + CLI + 24 test binaries;
   review evidence in docs/governance/g1a-evidence.md.
-- [ ] **Phase 2a-1/2a-2/2b/2c**: protocol fixtures/plugins; providers/store/parallel/
-  attestations/exporters/MCP/migrate; adapters/TUI/on-demand Xrepo/channels; platforms/
-  IDE. **Phase 3**: measured-trigger candidates only with new rulings.
+- [x] **Phase 2a-1 / G2a1 passed 2026-12-22 (D73)**: protocol v1.0 frozen,
+  four-face fixtures + core/CLI plugin tests, lock/local-state digest/trust/plan/release
+  guard; evidence in docs/governance/g2a1-evidence.md + g2a1-review.md.
+- [ ] **Phase 2a-2/2b/2c**: providers/store/parallel/attestations/exporters/MCP/
+  migrate; adapters/TUI/on-demand Xrepo/channels; platforms/IDE. **Phase 3**:
+  measured-trigger candidates only with new rulings.
 - [ ] **Operational follow-ups**: GitHub release credentials/protected environment setup (solo-maintainer backup policy D71);
   exact v0.1.0 cutoff date/migration guide; GitHub attestation workflow UX re-verify in
   T2A2-5; managed store catalog/update automation; per-platform CI owner/cost; benchmark
