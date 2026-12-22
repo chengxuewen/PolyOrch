@@ -28,6 +28,17 @@
   "exec": {
     "host": {
       "provider": "host"
+    },
+    "container": {
+      "provider": "docker",
+      "image": "ubuntu:24.04",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "uid": 1000,
+      "gid": 1000,
+      "network": "none",
+      "mounts": [
+        "native"
+      ]
     }
   },
   "targets": {

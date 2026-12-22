@@ -4,7 +4,7 @@ use polyorch_adapters::cargo::{CargoAdapter, CargoSelector};
 use polyorch_adapters::cmake::{CmakeAdapter, CmakeSelector};
 use polyorch_adapters::process::ProcessAdapter;
 use polyorch_adapters::{AdapterError, BuildAdapter, RunContext as AdapterContext};
-use polyorch_config::{Config, ConfigError, DepBinding, EnvBinding, TaskKind};
+use polyorch_config::{Config, ConfigError, DepBinding, EnvBinding, ExecBinding, TaskKind};
 use polyorch_core::diag::{Diagnostic, PolyError};
 use polyorch_core::graph;
 use polyorch_core::platform::is_canonical_platform;
@@ -22,9 +22,9 @@ use polyorch_lock::{
     EnvironmentAvailability, ProviderKind, ProviderSelection, ProviderStatus, ToolAvailability,
 };
 use polyorch_providers::{
-    ConanProvider, CondaProvider, DependencyProvider, EnvironmentProvider, Mode as ProviderMode,
-    PixiProvider, ProviderContribution, ProviderError, RunContext as ProviderContext,
-    SystemProvider, VcpkgProvider,
+    ConanProvider, CondaProvider, ContainerProvider, DependencyProvider, EnvironmentProvider,
+    ExecutionProvider, Mode as ProviderMode, PixiProvider, ProviderContribution, ProviderError,
+    RunContext as ProviderContext, SystemProvider, VcpkgProvider,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -429,6 +429,55 @@ fn make_provider(binding: &EnvBinding) -> Result<Box<dyn EnvironmentProvider>, P
     }
 }
 
+pub(crate) fn make_container_runner(binding: &ExecBinding) -> Result<ContainerProvider, PolyError> {
+    ContainerProvider::from_binding(
+        &binding.provider,
+        binding.image.as_deref(),
+        binding.digest.as_deref(),
+        binding.uid,
+        binding.gid,
+        binding.network.as_deref(),
+        &binding.mounts,
+    )
+    .map_err(provider_to_poly)
+}
+
+fn make_exec_provider(binding: &ExecBinding) -> Result<Box<dyn ExecutionProvider>, PolyError> {
+    match binding.provider.as_str() {
+        "docker" | "podman" => Ok(Box::new(make_container_runner(binding)?)),
+        other => Err(PolyError::validation(Diagnostic::error(
+            "POLYORCH_CONFIG_INVALID_VALUE",
+            format!("unsupported exec provider {other}"),
+        ))),
+    }
+}
+
+pub(crate) fn process_exec_providers(
+    root: &Path,
+    config: &Config,
+    platform: &str,
+    mode: LockMode,
+) -> Result<(), PolyError> {
+    let ctx = provider_context(root, platform, mode);
+    for binding in config.exec.values() {
+        if binding.provider == "host" {
+            continue;
+        }
+        let provider = make_exec_provider(binding)?;
+        provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
+        if mode.is_frozen() {
+            let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
+            if !verified.verified {
+                return Err(PolyError::validation(Diagnostic::error(
+                    "POLYORCH_PROVIDER_EXEC_VERIFY_FAILED",
+                    "container image verification failed under --frozen",
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn make_dependency_provider(
     binding: &DepBinding,
 ) -> Result<Box<dyn DependencyProvider>, PolyError> {
@@ -484,6 +533,13 @@ fn validate_providers_readonly(
         let provider = make_dependency_provider(binding)?;
         provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
     }
+    for binding in config.exec.values() {
+        if binding.provider == "host" {
+            continue;
+        }
+        let provider = make_exec_provider(binding)?;
+        provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
+    }
     Ok(())
 }
 
@@ -525,7 +581,9 @@ fn provider_locks(root: &Path, config: &Config) -> Providers {
         providers.deps.push(p);
     }
     for id in config.exec.keys() {
-        providers.exec.push(ProviderLock::new(id.clone(), true));
+        providers
+            .exec
+            .push(ProviderLock::new(id.clone(), true).with_protocol("builtin-1"));
     }
     providers
 }

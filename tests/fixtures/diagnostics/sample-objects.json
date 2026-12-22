@@ -368,6 +368,36 @@
       "help": "Providers produced conflicting contribution values. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
     },
     {
+      "code": "POLYORCH_PROVIDER_EXEC_IMAGE_INVALID",
+      "severity": "error",
+      "message": "Container execution image or digest binding is invalid.",
+      "help": "Set exec.<id>.image, digest, uid, gid, and network using typed fields in polyorch.toml."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_MOUNT_INVALID",
+      "severity": "error",
+      "message": "Container execution mount path is invalid.",
+      "help": "Use workspace-relative mounts that exclude the workspace root, .git, and .polyorch."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_RUN_FAILED",
+      "severity": "error",
+      "message": "Container execution command could not be constructed or launched.",
+      "help": "Check the container runtime tool and binding configuration, then rerun."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_UID_MISMATCH",
+      "severity": "error",
+      "message": "Container UID/GID does not match workspace ownership.",
+      "help": "Align exec.<id>.uid/gid with the workspace owner or change workspace ownership explicitly."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_VERIFY_FAILED",
+      "severity": "error",
+      "message": "Container image verification failed under --frozen.",
+      "help": "Make the pinned image available locally before using --frozen; never pull during frozen verification."
+    },
+    {
       "code": "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
       "severity": "error",
       "message": "Provider native manifest, lockfile, or profile was modified during materialization.",

@@ -685,13 +685,41 @@ fn cmd_query(flags: &Flags) -> i32 {
                 checks.push(item);
             }
             for (id, e) in &cfg.exec {
-                let status = if e.provider == "host" { "ok" } else { "warn" };
+                let mut hints: Vec<String> = Vec::new();
+                let status = match e.provider.as_str() {
+                    "host" => "ok",
+                    "docker" | "podman" => {
+                        let tool = e.provider.as_str();
+                        if e.image.is_none()
+                            || e.digest.is_none()
+                            || e.uid.is_none()
+                            || e.gid.is_none()
+                        {
+                            hints.push(format!(
+                                "set exec.{id}.image, digest, uid, and gid for container execution"
+                            ));
+                        }
+                        if find_on_path(tool).is_none() {
+                            hints.push(format!(
+                                "install `{tool}` on PATH (needed by exec provider `{tool}` for `{id}`)"
+                            ));
+                        }
+                        if hints.is_empty() {
+                            "ok"
+                        } else {
+                            "warn"
+                        }
+                    }
+                    other => {
+                        hints.push(format!(
+                            "unsupported exec provider `{other}`; built-ins are host/docker/podman"
+                        ));
+                        "warn"
+                    }
+                };
                 let mut item = json!({"name": format!("exec:{id}"), "status": status});
-                if status != "ok" {
-                    item["hint"] = json!(format!(
-                        "unsupported exec provider `{}`; v1 built-in exec provider is host",
-                        e.provider
-                    ));
+                if let Some(hint) = hints.first() {
+                    item["hint"] = json!(hint);
                 }
                 checks.push(item);
             }

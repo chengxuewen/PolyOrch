@@ -108,13 +108,18 @@ demand record; rosdep/system later candidates.
 
 ## ExecutionProvider
 
-Controls where commands run. v1 `host`. Phase 2a-2 adds Docker/Podman with digest-pinned
-image identity, explicit UID/mount/network/platform settings, stdout/stderr isolation,
-rootless/platform diagnostics where available. Container image packaging is a separate
-target/artifact task, not the same capability. Built-in `copy`/`link`/host fs primitives
-always execute host-side (workspace staging/atomic/permissions); container commands see
-the workspace via mount at same relative paths; UID/owner mismatch gives stable diagnostic,
-no silent fallback.
+Controls where commands run. `host` remains explicit default. Phase 2a-2 adds built-in
+`docker` and `podman` bindings (`[exec.<id>]` typed `image`, required `sha256:<64 hex>`
+`digest`, explicit `uid`/`gid`, optional `network = "none"|"host"|"bridge"` default
+`none`, workspace-relative `mounts` excluding root/`.git`/`.polyorch`). Container exec
+tasks mount the workspace at the same absolute path, keep `.git`/`.polyorch` and extra
+mounts read-only, pass only explicit task/provider env keys (`-e KEY`) into clean runtime
+environment, and reject UID/GID/workspace-owner mismatch with a stable diagnostic.
+`--locked`/default use `--pull=missing`; `--frozen` verifies the digest-pinned image with
+read-only `image inspect` (no pull/network) and runs with `--pull=never`. Container image
+packaging is a separate target/artifact task. Built-in `copy`/`link`/host fs primitives
+always execute host-side (workspace staging/atomic/permissions) even when a task uses a
+container exec binding; no silent fallback.
 
 ## Packaging, Artifacts, and Built-in Operations Boundary
 

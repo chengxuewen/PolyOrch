@@ -880,6 +880,46 @@
       "summary": "Conda environment verification failed.",
       "explanation": "The Conda prefix or conda-meta directory is missing or failed locked/frozen verification.",
       "help": "Materialize the Conda environment in default/--locked mode before --frozen."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_IMAGE_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Container execution image or digest binding is invalid.",
+      "explanation": "The container exec binding lacks a valid image reference, digest-pinned sha256 digest, explicit UID/GID, or valid network mode.",
+      "help": "Set exec.<id>.image, digest, uid, gid, and network using typed fields in polyorch.toml."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_MOUNT_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Container execution mount path is invalid.",
+      "explanation": "A container mount is outside the workspace or attempts to remount workspace root/protected paths.",
+      "help": "Use workspace-relative mounts that exclude the workspace root, .git, and .polyorch."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_UID_MISMATCH",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Container UID/GID does not match workspace ownership.",
+      "explanation": "The configured container UID/GID differs from the workspace directory owner; bind-mounted writes would have mismatched ownership.",
+      "help": "Align exec.<id>.uid/gid with the workspace owner or change workspace ownership explicitly."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_RUN_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Container execution command could not be constructed or launched.",
+      "explanation": "The container runtime failed to launch or prepare the run invocation.",
+      "help": "Check the container runtime tool and binding configuration, then rerun."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_VERIFY_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Container image verification failed under --frozen.",
+      "explanation": "The digest-pinned image is not available locally or the verify-only inspect command failed.",
+      "help": "Make the pinned image available locally before using --frozen; never pull during frozen verification."
     }
   ]
 }

@@ -2,7 +2,7 @@
 
 > Generated from `schemas/diagnostics.json` by `scripts/ci/check-diagnostics.py --write`. Do not hand-edit.
 
-Registry schemaVersion: 1; entries: 110.
+Registry schemaVersion: 1; entries: 115.
 
 | Code | Severity | Area | Summary | Help |
 |---|---|---|---|---|
@@ -67,6 +67,11 @@ Registry schemaVersion: 1; entries: 110.
 | `POLYORCH_PROVIDER_CONDA_MANIFEST_INVALID` | error | PROVIDER | Conda environment manifest is missing or invalid. | Fix the environment.yml content or deps/env.<id>.manifest path, then rerun doctor. |
 | `POLYORCH_PROVIDER_CONDA_VERIFY_FAILED` | error | PROVIDER | Conda environment verification failed. | Materialize the Conda environment in default/--locked mode before --frozen. |
 | `POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT` | error | PROVIDER | Providers produced conflicting contribution values. | Providers produced conflicting contribution values. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`. |
+| `POLYORCH_PROVIDER_EXEC_IMAGE_INVALID` | error | PROVIDER | Container execution image or digest binding is invalid. | Set exec.<id>.image, digest, uid, gid, and network using typed fields in polyorch.toml. |
+| `POLYORCH_PROVIDER_EXEC_MOUNT_INVALID` | error | PROVIDER | Container execution mount path is invalid. | Use workspace-relative mounts that exclude the workspace root, .git, and .polyorch. |
+| `POLYORCH_PROVIDER_EXEC_RUN_FAILED` | error | PROVIDER | Container execution command could not be constructed or launched. | Check the container runtime tool and binding configuration, then rerun. |
+| `POLYORCH_PROVIDER_EXEC_UID_MISMATCH` | error | PROVIDER | Container UID/GID does not match workspace ownership. | Align exec.<id>.uid/gid with the workspace owner or change workspace ownership explicitly. |
+| `POLYORCH_PROVIDER_EXEC_VERIFY_FAILED` | error | PROVIDER | Container image verification failed under --frozen. | Make the pinned image available locally before using --frozen; never pull during frozen verification. |
 | `POLYORCH_PROVIDER_NATIVE_FILE_MUTATED` | error | PROVIDER | Provider native manifest, lockfile, or profile was modified during materialization. | Restore the native file and let only the native tool update it explicitly. |
 | `POLYORCH_PROVIDER_PIXI_INSTALL_FAILED` | error | PROVIDER | Pixi install/materialize command failed. | Pixi install/materialize command failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`. |
 | `POLYORCH_PROVIDER_PIXI_LOCK_INVALID` | error | PROVIDER | Pixi lockfile is missing or invalid. | Pixi lockfile is missing or invalid. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`. |

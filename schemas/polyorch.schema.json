@@ -272,6 +272,36 @@
           "provider": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "image": {
+            "type": "string",
+            "minLength": 1
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "uid": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gid": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "network": {
+            "enum": [
+              "none",
+              "host",
+              "bridge"
+            ]
+          },
+          "mounts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\x00]+$"
+            }
           }
         },
         "additionalProperties": false,

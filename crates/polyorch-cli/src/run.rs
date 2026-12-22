@@ -2,13 +2,14 @@
 
 use crate::lockfile::{
     apply_lock_identity, build_plan_with_native_deps, config_err, expected_lock, make_adapter,
-    process_dependencies, process_providers, provider_status, resolve_dev_override,
-    validate_platform, DevOverrideInfo, ProviderRunResult,
+    make_container_runner, process_dependencies, process_exec_providers, process_providers,
+    provider_status, provider_to_poly, resolve_dev_override, validate_platform, DevOverrideInfo,
+    ProviderRunResult,
 };
 use crate::util::{chunk_text, normalize_output_path, now_rfc3339, sanitize_id_path};
 use crate::{diagnostic_json, lock_mode, pre_run_error, usage_err, Flags};
 use polyorch_adapters::RunContext as AdapterContext;
-use polyorch_config::{Config, Task, TaskKind};
+use polyorch_config::{Config, ExecBinding, Task, TaskKind};
 use polyorch_core::diag::{Diagnostic, PolyError, Severity};
 use polyorch_core::digest::{
     canonical_tree_digest, digest_bytes, digest_file, digest_paths, input_digest,
@@ -981,6 +982,7 @@ fn execute_script_task(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn execute_command_task(
     root: &Path,
     task: &Task,
@@ -988,6 +990,9 @@ fn execute_command_task(
     env_map: BTreeMap<String, String>,
     redactor: SecretRedactor,
     meta: NodeMeta,
+    exec_binding: Option<&ExecBinding>,
+    mode: LockMode,
+    platform: &str,
 ) -> NodeExecResult {
     if task.command.is_empty() {
         let err = usage_err("exec task missing command");
@@ -1003,23 +1008,77 @@ fn execute_command_task(
             redactor,
         };
     }
-    let program = match resolve_program(&task.command[0], &env_map) {
-        Ok(p) => p,
-        Err(e) => {
-            return NodeExecResult {
-                status: TaskStatus::Failed,
-                exit_code: e.exit_code,
-                error: Some(e),
-                diagnostics: Vec::new(),
-                stdout: String::new(),
-                stderr: String::new(),
-                artifacts: Vec::new(),
-                meta,
-                redactor,
-            };
+    let (program, args) = if let Some(binding) =
+        exec_binding.filter(|binding| binding.provider != "host")
+    {
+        let provider = match make_container_runner(binding) {
+            Ok(provider) => provider,
+            Err(e) => {
+                return NodeExecResult {
+                    status: TaskStatus::Failed,
+                    exit_code: e.exit_code,
+                    error: Some(e),
+                    diagnostics: Vec::new(),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    artifacts: Vec::new(),
+                    meta,
+                    redactor,
+                };
+            }
+        };
+        let mut pctx = polyorch_providers::RunContext::new(
+            root,
+            platform,
+            crate::lockfile::provider_mode(mode),
+        );
+        for key in ["PATH", "HOME", "TMPDIR", "TMP"] {
+            if let Ok(value) = std::env::var(key) {
+                pctx.env.insert(key.to_string(), value);
+            }
         }
+        let request = polyorch_providers::ExecRequest {
+            command: task.command.clone(),
+            cwd_rel: task.cwd.clone().unwrap_or_else(|| ".".to_string()),
+            env: env_map.clone(),
+        };
+        match polyorch_providers::ExecutionProvider::run_invocation(&provider, &pctx, &request) {
+            Ok(invocation) => (invocation.program, invocation.args),
+            Err(e) => {
+                let poly = provider_to_poly(e);
+                return NodeExecResult {
+                    status: TaskStatus::Failed,
+                    exit_code: poly.exit_code,
+                    error: Some(poly),
+                    diagnostics: Vec::new(),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    artifacts: Vec::new(),
+                    meta,
+                    redactor,
+                };
+            }
+        }
+    } else {
+        let program = match resolve_program(&task.command[0], &env_map) {
+            Ok(p) => p,
+            Err(e) => {
+                return NodeExecResult {
+                    status: TaskStatus::Failed,
+                    exit_code: e.exit_code,
+                    error: Some(e),
+                    diagnostics: Vec::new(),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    artifacts: Vec::new(),
+                    meta,
+                    redactor,
+                };
+            }
+        };
+        (PathBuf::from(program), task.command[1..].to_vec())
     };
-    let mut spec = RunCommandSpec::new(program, task.command[1..].to_vec())
+    let mut spec = RunCommandSpec::new(program.to_string_lossy().into_owned(), args)
         .cwd(root.join(task.cwd.as_deref().unwrap_or(".")))
         .env_clear(true)
         .kill_grace(Duration::from_millis(200));
@@ -1129,8 +1188,14 @@ fn execute_task_node(
     task: &Task,
     provider_results: &[ProviderRunResult],
     dependency_results: &[ProviderRunResult],
+    mode: LockMode,
+    platform: &str,
 ) -> NodeExecResult {
     let mut meta = task_meta(root, task_id, task);
+    let exec_binding = config
+        .resolve_task_bindings(task)
+        .ok()
+        .and_then(|(_, exec_id, _)| config.exec.get(&exec_id));
     let (env_map, redactor) =
         match build_task_env(config, task, provider_results, dependency_results) {
             Ok(v) => v,
@@ -1235,7 +1300,17 @@ fn execute_task_node(
             if task.script.is_some() {
                 execute_script_task(root, run_dir, task, task_id, env_map, redactor, meta)
             } else {
-                execute_command_task(root, task, task_id, env_map, redactor, meta)
+                execute_command_task(
+                    root,
+                    task,
+                    task_id,
+                    env_map,
+                    redactor,
+                    meta,
+                    exec_binding,
+                    mode,
+                    platform,
+                )
             }
         }
         TaskKind::Group => NodeExecResult {
@@ -1618,6 +1693,9 @@ pub(crate) fn execute(
         Ok(r) => r,
         Err(e) => pre_run_error(flags, command, &e),
     };
+    if let Err(e) = process_exec_providers(&root, &config, &platform, mode) {
+        pre_run_error(flags, command, &e);
+    }
     let status_info = provider_status(
         &config,
         &platform,
@@ -1805,6 +1883,8 @@ pub(crate) fn execute(
                 task,
                 &provider_results,
                 &dependency_results,
+                mode,
+                &platform,
             )
         } else {
             NodeExecResult {

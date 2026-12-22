@@ -171,9 +171,11 @@ mutation detection; no second package lock. Xrepo is Phase 2b on-demand only (re
 real demand).
 Cross-target artifact handoff uses
 canonical `artifact:<target>/<artifact-id>` locators + explicit consumer bindings; no
-implicit path guessing. Container execution (Docker/Podman) is an ExecutionProvider
-capability, not a dependency provider; built-in copy/link always execute host-side while
-container commands see workspace via mount; image packaging is a separate artifact task.
+implicit path guessing. Container execution (Docker/Podman) is an ExecutionProvider capability, not a dependency
+provider: typed digest-pinned image, explicit UID/GID/network/mounts, clean runtime env,
+UID/owner mismatch diagnostics, frozen inspect-without-pull verification, and workspace
+mount at same absolute path with protected read-only paths; built-in copy/link always
+execute host-side; image packaging is a separate artifact task.
 
 ## Lock, Frozen, and Reproducibility (D64 #1/#2/#10)
 

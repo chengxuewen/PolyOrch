@@ -533,7 +533,7 @@ Status is updated only at verified completion/gate boundaries; initial state is 
 - [x] T1B-4 adoption/docs/onboarding/governance/cutover
 - [x] T2A1-1 final protocol freeze/plugin implementation
 - [x] T2A2-1 vcpkg/Conan providers
-- [ ] T2A2-2 Docker/Podman execution provider
+- [x] T2A2-2 Docker/Podman execution provider
 - [ ] T2A2-3 managed tool store
 - [ ] T2A2-4 parallel scheduler
 - [ ] T2A2-5 trusted release attestations/verification

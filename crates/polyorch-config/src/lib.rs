@@ -140,6 +140,18 @@ pub struct DepBinding {
 #[serde(deny_unknown_fields)]
 pub struct ExecBinding {
     pub provider: String,
+    #[serde(default)]
+    pub image: Option<String>,
+    #[serde(default)]
+    pub digest: Option<String>,
+    #[serde(default)]
+    pub uid: Option<u32>,
+    #[serde(default)]
+    pub gid: Option<u32>,
+    #[serde(default)]
+    pub network: Option<String>,
+    #[serde(default)]
+    pub mounts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1337,6 +1349,9 @@ fn validate_bindings(config: &Config) -> Result<(), ConfigError> {
     }
     for (id, binding) in &config.exec {
         validate_id(&format!("exec.{id}.provider"), &binding.provider)?;
+        for mount in &binding.mounts {
+            validate_path(&format!("exec.{id}.mounts"), mount)?;
+        }
     }
     Ok(())
 }

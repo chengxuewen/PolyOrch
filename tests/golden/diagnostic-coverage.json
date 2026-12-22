@@ -429,6 +429,41 @@
     },
     {
       "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_EXEC_IMAGE_INVALID",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_EXEC_IMAGE_INVALID"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_EXEC_MOUNT_INVALID",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_EXEC_MOUNT_INVALID"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_EXEC_RUN_FAILED",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_EXEC_RUN_FAILED"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_EXEC_UID_MISMATCH",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_EXEC_UID_MISMATCH"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_EXEC_VERIFY_FAILED",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_EXEC_VERIFY_FAILED"
+    },
+    {
+      "area": "PROVIDER",
       "code": "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
       "ownerTask": "T1A-7",
       "severity": "error",

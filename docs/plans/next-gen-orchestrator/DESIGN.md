@@ -137,8 +137,9 @@ with stable diagnostics.
 - `[deps.<id>]` = optional DependencyProvider binding, single `provider` (v2 vcpkg/Conan)
   with typed workspace-relative `manifest`/`lockfile`/`profile` and native `triplet`
   selectors (provider-specific unsupported fields fail validation; no raw flags).
-- `[exec.<id>]` = ExecutionProvider binding, single `provider = "host"` (v1; docker/podman
-  later with typed image/mount/UID/network/platform fields).
+- `[exec.<id>]` = ExecutionProvider binding, single `provider = "host"` or Phase 2a-2
+  `docker`/`podman` with typed `image`, `digest`, `uid`, `gid`, `network`, and
+  workspace-relative `mounts` fields.
 - Targets/tasks MUST resolve `env` and `exec` explicitly from their own fields or
   `[defaults]`; ambiguity/missing binding is validation error. Targets use `env`/`exec`/
   optional `deps` binding ids; tasks use `env_binding`/`exec_binding`/optional
