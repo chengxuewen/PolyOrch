@@ -92,3 +92,5 @@
 | D72 | G1b passed locally; Phase 2a-1 next (2026-12-22) | [active](../decisions.md) |
 | D73 | G2a1 passed locally; Phase 2a-2 next (2026-12-22) | [active](../decisions.md) |
 | D74 | G2a2 passed locally; Phase 2b next (2026-12-22) | [active](../decisions.md) |
+| D75 | G2b passed locally with explicit LR7 deferrals (2026-12-22) | [active](../decisions.md) |
+| D76 | Phase 2c local prerequisite/ELF foundation and IDE adapter; platform runners deferred (2026-12-22) | [active](../decisions.md) |

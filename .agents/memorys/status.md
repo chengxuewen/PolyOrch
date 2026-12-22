@@ -12,8 +12,8 @@
 | Domain | Polyglot monorepo build orchestration |
 | Brand / CLI | `PolyOrch` / `polyorch` |
 | Official acronym | **PBOS** (Polyglot Build Orchestration System) |
-| Target stack | Rust workspace CLI + closed static TOML (`polyorch.toml`), embedded official Bellard QuickJS `2026-06-04` + minimal `polyorch.fs`, single Rust `copy`/`link` registry + fd-relative fs layer, four extension faces + Phase 2a-1 four-face JSON-RPC plugin protocol, portable per-platform lock, core-computed provenance/artifacts, four versioned machine contracts; Linux x64 + Pixi v1; phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 (D56-D65) |
-| Current source tree | Branch `next`: Rust workspace skeleton (`crates/`), vendored `vendor/quickjs/`, draft `schemas/` + fixtures, new CI lanes/validators (`scripts/ci/`), D65 `bootstrap.sh`; old CMake product tree lives only on the old line |
+| Target stack | Rust workspace CLI + closed static TOML (`polyorch.toml`), embedded official Bellard QuickJS `2026-06-04` + minimal `polyorch.fs`, single Rust `copy`/`link` registry + fd-relative fs layer, four extension faces + protocol v1.0, portable per-platform lock, core-computed provenance/artifacts, four versioned machine contracts; Linux x64 + Pixi v1; phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
+| Current source tree | Branch `next`: Rust workspace crates (`config/core/lock/script/adapters/providers/cli`), `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/` lanes/validators, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local foundation/IDE implemented; old CMake line only on old line |
 | Vendored deps | QuickJS `2026-06-04` (`vendor/quickjs/`, SHA-256 `b376e839...`, MIT); 58 Xmake agent skills retired under `docs/reference/xmake-skills/` (D31, C5-verified) |
 | Language policy | English for all artifacts; Chinese only AI chat, `.omo/` plan docs, `README_zh.md` — C4 |
 | Git | `main`; `feat/agent-governance-port`; replacement line branch `next` |
@@ -22,42 +22,38 @@
 
 ## Phase
 
-**G2a2 passed locally 2026-12-22 (D74); Phase 2b next.**
-Phase 1a+1b+2a-1+2a-2 complete locally: 37 test binaries pass, `check.sh --strict` 38
-legs, six lanes PASS; protocol v1.0 frozen (23 fixture cases), vcpkg/Conan/conda/Docker-
-Podman/tool-store/parallel `--jobs`+`--keep-going`/attestations/SARIF+JUnit/MCP/migrate
-landed with fresh-context review closure; v0.1.0 not pushed/published. Next: Phase 2b
-language adapters/TUI/demand-backed channels (G2b per capability).
-T0B-1 schema golden + 54 exact expected errors (83 fixtures now); T0B-2 diagnostics/CLI/
-contract version freeze + generated docs; T0B-3 four-face JSON-RPC fixture skeleton
-(final protocol freeze G2a1); T0B-4 workspace-min + negative corpus + benchmark schema.
-Next: Phase 1a T1A-1..T1A-11 (core vertical slice). Gate count 38 legs.
-T0A-1 cut over branch/old-tree/gates; T0A-2 workspace/toolchain; T0A-3 bootstrap; T0A-4
-QuickJS vendor/build/security lane; T0A-5 DESIGN §12 contracts + draft seven schema/
-registry files + 64 fixtures at G0a; schema corpus now 83 fixtures; T0A-6 docs cleanup; T0A-7 CI lanes/validators/pins/
-benchmark scaffold; T0A-8 carrier checks + user ruling (2026-12-21): no push, local
-AgentsKit commits carried by approved local carry policy; user adjudication 2026-12-22
-(D71): same author, MIT license, public distribution/archiving allowed (pack/template
-copies remain a separate ruling).
+**G2b passed locally 2026-12-22 (D75); Phase 2c local foundation/IDE landed (D76), platform runners deferred.**
+G0a/G0b/G1a/G1b/G2a1/G2a2/G2b passed locally: 42 test binaries pass,
+`check.sh --strict` 38 legs, six lanes PASS; protocol v1.0 frozen (23 cases),
+schemas 6/85 fixtures/7 JSON, diagnostics 122 codes; v0.1.0 not pushed/published.
+T2B-1..7 language adapters (python/node/dotnet/gradle/flutter/swiftpm/colcon) and
+T2B-9 read-only TUI landed with real fixtures/contract tests; T2B-8 LuaRocks/Xrepo
+and T2B-10 release channels explicitly deferred by LR7 user ruling (no demand
+records; `docs/governance/lr7-deferrals.md`).
+Phase 2c local scope: optional target/task prerequisites, host probe, ELF64
+verneed/verdef/machine checks, pre-execution exit 2/3 matrix, doctor diagnostics,
+and T2C-4 read-only `polyorch ide <query>` thin CLI/JSON adapter; T2C-1 Linux arm64
+runner and T2C-2/3 macOS/Windows runner tasks deferred pending named owner/cost
+(G2c pending; `docs/governance/t2c-local-evidence.md`).
 
 ## Modules (Target vs Current)
 
 | Area | What |
 |---|---|
-| Target core modules | `polyorch-config` closed TOML schema v1; `polyorch-core` graph/planner/scheduler/fs/provenance; `polyorch-script` embedded QuickJS runner/host API; `polyorch-adapters` (CMake/Cargo/process); `polyorch-providers` (Pixi/system); `polyorch-cli`/`polyorch-lock`; see `docs/modules/00-overview.md`, DESIGN §1/§12 |
-| Current `next` tree | Workspace crates (`polyorch-config/core/lock/script/adapters/providers/cli`), `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/` lanes/validators, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2 implementation on `next` |
+| Target core modules | `polyorch-config` closed TOML schema v1; `polyorch-core` graph/planner/scheduler/fs/provenance/platform/ELF; `polyorch-script` embedded QuickJS runner/host API; `polyorch-adapters` CMake/Cargo/process + Phase 2b language adapters; `polyorch-providers` Pixi/conda/vcpkg/Conan/Docker-Podman/system; `polyorch-cli`/`polyorch-lock`; see `docs/modules/00-overview.md`, DESIGN §1/§12 |
+| Current `next` tree | Workspace crates (`polyorch-config/core/lock/script/adapters/providers/cli`), `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/` lanes/validators, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b implementation + Phase 2c local scope |
 | Old line | `cmake/PolyOrch*.cmake`, old `tests/`/`examples/` — old line only, maintenance-only for 90 days after v0.1.0 (LR2); history in git/`history-archive.md` |
-| Governance | `.agents/` rules/memory/skills/roles/teams, `scripts/agents/` (AgentsKit submodule + PolyOrch extension), `scripts/check.sh` 33-leg census |
+| Governance | `.agents/` rules/memory/skills/roles/teams, `scripts/agents/` (AgentsKit submodule + PolyOrch extension), `scripts/check.sh` 38-leg census |
 
 ## Verification
 
 | Check | Command | Result |
 |---|---|---|
-| Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 optional_skip=0 fail=0 (2026-12-22; `next`) |
+| Workspace tests | `cargo test --workspace --locked` | 42 test binaries ok (2026-12-22; `next` @ `272ea76`) |
+| Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 optional_skip=0 fail=0 (2026-12-22) |
 | CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-22 |
-| Bootstrap | `bash scripts/ci/test-bootstrap.sh`; `bash scripts/ci/clean-container-smoke.sh` | 75 checks/0 failures; pinned-image clean-rootfs smoke PASS (~3 min) |
-| QuickJS security | `bash scripts/ci/run-lane.sh security` | PASS (check-quickjs, sanitizer/fuzz 2 s PR default, escalation self-test, CVE drill) |
-| Schemas/docs drafts | `python3 scripts/ci/validate-schemas.py`; `python3 scripts/ci/check-doc-examples.py` | 6 schema files, 83 fixtures, 7 JSON files ok; doc TOML examples validate |
+| Schema/diagnostics/docs | `validate-schemas.py`; `check-schema-golden.py`; `check-diagnostics.py`; `check-doc-examples.py`; `check-conventions.py` | 6 schemas/85 fixtures/7 JSON; 122 codes; doc examples/conventions PASS |
+| QuickJS security | `bash scripts/ci/run-lane.sh security` | PASS (QuickJS/protocol/attestation checks; pinned clean container system lane PASS) |
 | Old-line baseline | `bash tests/run.sh` (old line only) | pass=84 fail=15 skip=50 (2026-12-18 host baseline; not `next` evidence) |
 
 ## Open Items
@@ -65,28 +61,24 @@ copies remain a separate ruling).
 - [x] **AgentsKit license (T1B-1 release gate)**: same author, MIT confirmed 2026-12-22
   (D71); public distribution/archiving allowed; pack/template copies remain a separate
   ruling; `check-agentskit-boundary.py --release-gate` passes.
-- [x] **Phase 0b (G0b) passed 2026-12-22**: schema/registry freeze, diagnostics/CLI/
-  contract tables, four-face protocol skeleton, workspace/benchmark fixtures; evidence
-  in §14.4 + docs/governance/g0b-evidence.md.
-- [x] **G0a passed 2026-12-21**: panel round-1 findings remediated; round-2 re-review no
-  open Blocking; §14.4 record + docs/governance/g0a-review.md; local lanes evidence
-  (no remote CI-green claim under local-only AgentsKit pin).
-- [x] **G1b passed 2026-12-22 (D72)**: T1B-1..T1B-4 implementation + review/evidence;
-  no remote push/public v0.1.0 publish; GitHub-hosted CI not claimed.
-- [x] **Phase 1a / G1a passed 2026-12-22 (D69)**: vertical slice + CLI + 24 test binaries;
-  review evidence in docs/governance/g1a-evidence.md.
-- [x] **Phase 2a-1 / G2a1 passed 2026-12-22 (D73)**: protocol v1.0 frozen,
-  four-face fixtures + core/CLI plugin tests, lock/local-state digest/trust/plan/release
-  guard; evidence in docs/governance/g2a1-evidence.md + g2a1-review.md.
-- [x] **Phase 2a-2 / G2a2 passed 2026-12-22 (D74)**: providers/exec/tool-store/parallel
-  scheduler/attestations/exporters/MCP/migrate; evidence in
-  docs/governance/g2a2-evidence.md + g2a2-review.md.
-- [ ] **Phase 2b/2c**: language adapters/TUI/on-demand Xrepo/channels; platforms/IDE.
-  **Phase 3**: measured-trigger candidates only with new rulings.
-- [ ] **Operational follow-ups**: GitHub release credentials/protected environment setup (solo-maintainer backup policy D71);
-  exact v0.1.0 cutoff date/migration guide; real remote attestation UX/Docker-inner-jobserver
-  follow-ups; per-platform CI owner/cost; benchmark baseline/threshold ruling; T1B-4
-  clean-container package-manager matrix.
+- [x] **G0a/G0b/G1a/G1b/G2a1/G2a2** passed locally (2026-12-21/22; D69-D74); evidence
+  and review records under `docs/governance/`; no remote push/public release/GitHub-
+  hosted CI claim.
+- [x] **Phase 2b / G2b passed 2026-12-22 (D75)**: T2B-1..7 language adapters, T2B-9
+  TUI, fresh review round 1 3 Blocking fixed in `272ea76`, round 2 no open Blocking;
+  T2B-8/T2B-10 explicit LR7 deferral rulings recorded; evidence
+  `docs/governance/g2b-evidence.md` + `g2b-review.md` + `lr7-deferrals.md`.
+- [x] **Phase 2c local scope 2026-12-22 (D76)**: platform prerequisites/ELF/exit
+  matrix + T2C-4 IDE thin adapter landed; evidence
+  `docs/governance/t2c-local-evidence.md`; G2c remains pending.
+- [ ] **Deferred platform runners**: named CI runner ownership/cost for Linux arm64,
+  macOS x64/arm64, Windows x64; T2C-1 runner evidence and T2C-2/T2C-3 pending.
+- [ ] **Phase 3**: measured-trigger candidates only with new user rulings; not started.
+- [ ] **Operational follow-ups**: GitHub release credentials/protected environment setup
+  (solo-maintainer backup policy D71); exact v0.1.0 cutoff date/migration guide; real
+  remote attestation UX/Docker-inner-jobserver follow-ups; benchmark baseline/threshold
+  ruling; T1B-4 clean-container package-manager matrix; Node nested-root-lock importer
+  assumption follow-up.
 
 ## History
 

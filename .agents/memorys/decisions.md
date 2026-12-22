@@ -823,3 +823,39 @@ legs, six local lanes PASS, schemas 6/83/7, diagnostics 119 codes, protocol 23 c
 attestation/wrapper self-tests PASS. No remote push/public release/GitHub-hosted CI claim;
 attestation verification tests use a fake `gh` boundary; real remote attestation and
 Docker-inner-jobserver semantics remain non-blocking follow-ups. Next: Phase 2b.
+
+
+## D75: G2b passed locally with explicit LR7 deferrals (2026-12-22)
+
+Phase 2b T2B-1..7 language adapters (python/pnpm/dotnet/gradle/flutter/swiftpm/colcon)
+and T2B-9 read-only line-oriented TUI passed G2b at candidate commit `272ea76`.
+T2B-8 LuaRocks/Xrepo and T2B-10 demand-backed release channels have no demand records;
+the user explicitly ruled to defer both under LR7, recorded in
+`docs/governance/lr7-deferrals.md` (no adapter/channel surface added; no secret values,
+secret scan recorded in evidence). Fresh-context review round 1 found three Blocking
+native command findings (Colcon `--log-base` ordering, SwiftPM resolver flags after
+positional executable, Python locked/frozen uv lock/no-sync enforcement) all remediated
+in `272ea76`; round 2 confirmed no open Blocking. Evidence:
+`docs/governance/g2b-evidence.md`, `g2b-review.md`, `lr7-deferrals.md`; 42 test binaries,
+`check.sh --strict` 38 legs, six local lanes PASS, schemas 6/85/7, diagnostics 122 codes,
+protocol 23 cases. Native language toolchains are absent on the host, so command mappings
+are verified by `cargo test --workspace --locked` fixture/contract tests
+(`crates/polyorch-adapters/tests/language_adapters.rs`, `crates/polyorch-cli/tests/t2b_adapters.rs`)
+through the fake-native-tool boundary plus primary CLI docs/source; no remote push/public
+release/GitHub-hosted CI claim. Next:
+Phase 2c platforms/IDE per ruling.
+
+## D76: Phase 2c local prerequisite/ELF foundation and IDE adapter; platform runners deferred (2026-12-22)
+
+Under the user ruling to defer named platform CI runner parts pending owner/cost, the
+local Phase 2c scope was implemented: optional target/task `prerequisites` schema/validation
+(closed platformPrereqs object), host probe (libc/glibc, libstdc++ GLIBCXX/CXXABI verdef,
+kernel, os-release), in-tree ELF64 verneed/verdef/machine checks, pre-execution host
+checks with exit 2 prerequisite failure vs exit 3 unsupported host/`requires_host`, doctor
+host/target diagnostics, and T2C-4 thin read-only `polyorch ide <query>` CLI/JSON adapter
+over stable query envelopes (ordered MCP->TUI->IDE; no duplicate engine/subprocess/
+credentials). T2C-1 Linux arm64 runner evidence and T2C-2/T2C-3 macOS/Windows tasks remain
+pending/deferred; G2c is not claimed passed. Local evidence:
+`docs/governance/t2c-local-evidence.md`, `lr7-deferrals.md`; `t2c_platform.rs`,
+`t2c_ide.rs`, core/config tests pass. `inspect_binary` remains an internal foundation API
+until T2C-1 completes artifact/import wiring.

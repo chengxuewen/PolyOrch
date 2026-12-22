@@ -1,8 +1,9 @@
 # Adapters and Providers
 
 > **Authoritative for the adapter and provider product surface.** Describes the
-> next-generation extension model (D56-D65); Phase 0a foundation is in progress on branch
-> `next`, with product adapter implementation staged after G0b freeze. The frozen v1.0
+> next-generation extension model (D56-D65); Phases 0a-2b passed locally on branch
+> `next` and Phase 2c local prerequisite/ELF + IDE scope landed; named platform CI
+> runners remain deferred. The frozen v1.0
 > whitepaper's adapter table is historical; the old CMake helper surface lives on the old
 > line, maintenance-only (D61/R1). Detailed contracts are in
 > [`../plans/next-gen-orchestrator/DESIGN.md`](../plans/next-gen-orchestrator/DESIGN.md) §5-§6.
@@ -78,6 +79,11 @@ identity structurally.
 | `flutter` (Flutter/Dart) | `package` (matches pubspec name), `profile` (`debug`/`profile`/`release`, default `release`), `native_target` (default `web`) | build, test, clean, run | `pubspec.lock` must have a `packages:` section; locked/frozen pass `--no-pub` | `flutter build <target>` (`web`/`aar` redirect via `--output <build>/<target>`; other targets use the native project build dir), `flutter test`, `flutter clean`, `flutter run` |
 | `swiftpm` (SwiftPM/xcodebuild) | `package` (matches `Package.swift` name), `profile` (`debug`/`release`, default `release`), `native_target` (declared target) | build, test, clean, run | `Package.resolved` must be JSON with a pins array; locked/frozen pass `--force-resolved-versions --skip-update` before any executable/target positional | `swift build/test/run -c <profile> --scratch-path <build>` with optional target/product; clean removes adapter-owned scratch dir |
 | `colcon` (ROS 2) | `package` (matches `package.xml` name), `profile` (`debug`/`release`/`relwithdebinfo`) | build, test, clean | No native lockfile in Colcon; manifest digest is the lock identity and locked/frozen still forbid install commands | `colcon --log-base <build>/log build/test --base-paths . --build-base <build>/build --install-base <build>/install` with optional `--packages-select`; build adds `--cmake-args -DCMAKE_BUILD_TYPE=<type>`; clean removes adapter-owned build tree |
+
+T2B-8 on-demand LuaRocks/Xrepo and T2B-10 demand-backed release channels have no
+demand records and are explicitly deferred by user LR7 ruling (recorded in
+[`../governance/lr7-deferrals.md`](../governance/lr7-deferrals.md)); no speculative
+adapter or channel surface is added.
 
 `Plan`/`--dry-run`/read-only probes never execute the native tool or write `.polyorch`;
 `probe_configure` is the read-only alias for these adapters. `run`/`build`/`test`/`pack`/

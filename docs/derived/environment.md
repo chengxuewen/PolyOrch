@@ -1,9 +1,9 @@
 # Environment, Platforms, and Dependencies
 
 > **Authoritative for the environment, platform, and dependency product surface** of the
-> next-generation replacement (D56-D65); Phase 0a foundation (vendored QuickJS, bootstrap,
-> draft contracts) is in progress on branch `next`, with runtime implementation staged
-> after G0b freeze. The frozen v1.0 record's Xmake/Pixi narrative is historical; old CMake
+> next-generation replacement (D56-D65); Phases 0a-2b passed locally on branch `next`
+> and Phase 2c local prerequisite/ELF + IDE scope landed; named platform CI runners
+> remain deferred. The frozen v1.0 record's Xmake/Pixi narrative is historical; old CMake
 > helpers live on the old line, maintenance-only (D61/R1).
 
 ## Script Runtime: Embedded QuickJS (D62/S1, D64 #6/#7)

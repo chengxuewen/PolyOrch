@@ -1,9 +1,11 @@
 # CLI and Configuration
 
 > **Authoritative for the CLI/configuration product surface** of the next-generation
-> replacement (D56-D65). Phase 0a foundation/draft schemas are in progress on branch
-> `next`; Phase 1a/1b delivers the executable surface below for Linux x64 + Pixi after
-> G0b freeze. The frozen v1.0 record's CLI examples remain historical; the old CMake
+> replacement (D56-D65). Phases 0a-2b passed locally on branch `next` and the executable
+> surface below (including Phase 2b adapters/TUI and Phase 2c local prerequisite/IDE
+> scope) is implemented for Linux x64 + Pixi; named platform CI runners remain deferred.
+> The frozen v1.0 record's CLI examples remain historical (Phase 1a JS host API
+> included); the old CMake
 > helper surface lives on the old line, maintenance-only (D61/R1).
 > Repository/contributor bootstrap is the separate new-line `bootstrap.sh` (D65), not a
 > `polyorch` subcommand; released-binary users need no Rust/C compiler.

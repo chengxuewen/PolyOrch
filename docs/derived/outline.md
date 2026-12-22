@@ -2,8 +2,9 @@
 
 > **Authoritative for goals, non-goals, and roadmap summary.** Based on D56-D65; tracked
 > implementation plan is [`../plans/next-gen-orchestrator/PLAN.md`](../plans/next-gen-orchestrator/PLAN.md).
-> Phase 0a foundation is in progress on branch `next`; product implementation phases start
-> after G0b freeze. Roadmaps are not claims of shipped behavior. The frozen
+> Phases 0a-2b passed locally on branch `next` (G2b 2026-12-22); Phase 2c local
+> prerequisite/ELF and IDE scope landed, while named platform CI runners remain
+> deferred pending owner/cost. Roadmaps are not claims of shipped behavior. The frozen
 > v1.0 record's goals/milestones are historical.
 
 ## Goals
@@ -68,9 +69,9 @@
 
 | Phase | Scope | Status |
 |---|---|---|
-| Phase 0a | Branch topology/dual license/Rust skeleton + bootstrap.sh/rust-toolchain.toml/Cargo.lock (D65) + vendored QuickJS 2026-06-04; resolve D64 field/spelling/default/registry/table decisions; v1-valid fixture/examples/schema drafts; docs contradiction cleanup; benchmark protocol/CI skeleton | In progress |
-| Phase 0b | Freeze gate: schemas/registry/CLI/event/query/provenance/protocol skeleton after lint/golden/example validation/four-face fixture skeletons | Not started |
-| Phase 1a | Core vertical slice: config/graph/needs/artifact handoff/platform sets; CMake/Cargo/process + capability cards; Pixi/system; portable lock/locked/frozen/probe purity; copy/link + JS host API/QuickJS/limits/determinism/d.ts; CLI/query/events/diagnostics/exit incl init/doctor/dependents/verbose/leaf fs; provenance/digests/redaction/release guard; scheduler timeout/cancel/workspace lock/run dirs/backpressure; cache-key descriptor; tests/fixture | Not started |
+| Phase 0a | Branch topology/dual license/Rust skeleton + bootstrap.sh/rust-toolchain.toml/Cargo.lock (D65) + vendored QuickJS 2026-06-04; resolve D64 field/spelling/default/registry/table decisions; v1-valid fixture/examples/schema drafts; docs contradiction cleanup; benchmark protocol/CI skeleton | G0a passed locally 2026-12-21: contracts/drafts/CI skeleton/review evidence recorded; public release not performed |
+| Phase 0b | Freeze gate: schemas/registry/CLI/event/query/provenance/protocol skeleton after lint/golden/example validation/four-face fixture skeletons | G0b passed locally 2026-12-22: schema/registry/CLI/contract tables frozen; review/evidence recorded |
+| Phase 1a | Core vertical slice: config/graph/needs/artifact handoff/platform sets; CMake/Cargo/process + capability cards; Pixi/system; portable lock/locked/frozen/probe purity; copy/link + JS host API/QuickJS/limits/determinism/d.ts; CLI/query/events/diagnostics/exit incl init/doctor/dependents/verbose/leaf fs; provenance/digests/redaction/release guard; scheduler timeout/cancel/workspace lock/run dirs/backpressure; cache-key descriptor; tests/fixture | G1a passed locally 2026-12-22 (D69): vertical slice + CLI + review/evidence; public tag/publish not performed |
 | Phase 1b | Release pipeline/wrapper/checksums/notices; unconditional old-glibc pinned-image smoke; benchmark baseline 100/1k/10k protocol; v1-valid tutorials; fresh-CI pinned setup-pixi docs + contributor bootstrap/mirror/Dev Container docs + clean-container compiler matrix; migration guide/cutover; docs/governance cleanup; v0.1.0 | G1b passed locally 2026-12-22 (D72): wrapper/archive/notices/old-glibc/benchmark/onboarding docs and review evidence recorded; public tag/publish not performed |
 | Phase 2a-1 | Normative four-face JSON-RPC/stdio spec + fake external plugin fixtures/negative tests; plugin config/pinning/trust; close protocol open item | G2a1 passed locally 2026-12-22 (D73): protocol v1.0 frozen, 23 fixture cases + core/CLI plugin tests; public tag/publish not performed |
 | Phase 2a-2 | vcpkg/Conan; Docker/Podman; narrow managed store pixi/optional uv; parallel `--jobs` jobserver/bounded adapter/exclusive/resource locks; Immutable Releases + Artifact Attestations; conda provider; additive SARIF/JUnit exporters; MCP server adapter after contract stability; demand-backed channels are Phase 2b | G2a2 passed locally 2026-12-22 (D74): all T2A2-1..9 landed with fresh-context review closure, 37 test binaries, six local lanes; public tag/publish and remote CI not performed |
