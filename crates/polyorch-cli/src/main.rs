@@ -3,6 +3,7 @@
 //! PolyOrch CLI vertical slice (Phase 1a).
 
 mod exporters;
+mod ide;
 mod lockfile;
 mod mcp;
 mod migrate;
@@ -12,7 +13,8 @@ mod tui;
 mod util;
 
 use lockfile::{
-    adapter_to_validation, build_plan_with_native_deps, make_adapter, validate_platform,
+    adapter_to_validation, build_plan_with_native_deps, core_platform_prerequisites, make_adapter,
+    validate_platform,
 };
 use polyorch_adapters::{Mode as AdapterMode, RunContext as AdapterContext};
 use polyorch_config::{Config, ConfigError, SelectorKind};
@@ -545,6 +547,48 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                 }
             }
             checks.push(platform_check);
+            let host_profile = polyorch_core::platform::HostPlatform::probe_host();
+            checks.push(json!({
+                "name": "platform-prerequisites",
+                "status": "ok",
+                "detail": format!(
+                    "libc={} glibc={} GLIBCXX={} CXXABI={} kernel={} distro={}",
+                    host_profile.libc,
+                    host_profile.glibc.as_deref().unwrap_or("unknown"),
+                    host_profile.glibcxx.as_deref().unwrap_or("unknown"),
+                    host_profile.cxxabi.as_deref().unwrap_or("unknown"),
+                    host_profile.kernel.as_deref().unwrap_or("unknown"),
+                    host_profile
+                        .distro
+                        .as_ref()
+                        .map(|(id, version)| format!("{id}-{version}"))
+                        .unwrap_or_else(|| "unknown".into()),
+                )
+            }));
+            for (id, target) in &cfg.targets {
+                if let Some(required_host) = &target.requires_host {
+                    if required_host != &host_platform {
+                        checks.push(json!({
+                            "name": format!("target:{id}:requires_host"),
+                            "status": "warn",
+                            "hint": format!(
+                                "target `{id}` requires host `{required_host}`, host is `{host_platform}`"
+                            )
+                        }));
+                    }
+                }
+                if let Some(prerequisites) = &target.prerequisites {
+                    let result = core_platform_prerequisites(prerequisites)
+                        .and_then(|parsed| parsed.check_against(&host_profile));
+                    if let Err(error) = result {
+                        checks.push(json!({
+                            "name": format!("target:{id}:prerequisites"),
+                            "status": "fail",
+                            "hint": error.diagnostic.message
+                        }));
+                    }
+                }
+            }
             for (id, e) in &cfg.env {
                 let mut hints: Vec<String> = Vec::new();
                 let mut detail: Option<String> = None;
@@ -1379,6 +1423,8 @@ fn main() {
         mcp::serve(&flags)
     } else if cmd == "tui" {
         tui::serve(&flags)
+    } else if cmd == "ide" {
+        ide::serve(&flags)
     } else if cmd == "tool" {
         cmd_tool(&flags)
     } else if cmd == "migrate" {

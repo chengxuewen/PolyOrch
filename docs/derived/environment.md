@@ -149,6 +149,20 @@ later `macos_min_version`/`msvc_runtime_min`. Distribution names never enter pla
 IDs; package names (Debian/Ubuntu libc6/libstdc++6, RPM glibc/libstdc++, Alpine
 musl/libstdc++) are diagnostic hints only.
 
+Phase 2c foundation implemented locally: `HostPlatform::probe_host()` probes the running
+Linux host (libc family, glibc version, libstdc++ GLIBCXX/CXXABI version-definition
+maxima, kernel prefix, os-release id/version); `PlatformPrereqs::inspect_binary` combines
+declared prerequisites with in-tree ELF64 inspection (class/machine, `PT_INTERP`,
+`PT_DYNAMIC`/`verneed` GLIBC/GLIBCXX/CXXABI, non-ELF policy; explicit declarations may
+raise but not lower detected requirements; static artifacts skip libc checks while still
+checking dynamic C++ runtime families). Targets/tasks accept optional closed
+`prerequisites` tables; active nodes are checked against the probed host before lock/
+provider/execution work, with `POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED` exit 2,
+`requires_host` or unsupported host platform slices exit 3 with
+`POLYORCH_PLATFORM_UNSUPPORTED_CAPABILITY`, unknown platforms exit 2, and `doctor` surfaces
+host probe facts and target prerequisite failures. Linux arm64/macOS/Windows CI runner
+evidence remains deferred pending named runner ownership/cost (see PLAN/decisions).
+
 Linux binary compatibility flow (Phase 2c/3 before execution/import):
 
 1. Match canonical platform + libc/linkage/ABI rule; static artifacts skip libc checks

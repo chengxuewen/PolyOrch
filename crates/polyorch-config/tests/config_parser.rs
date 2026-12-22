@@ -765,6 +765,42 @@ secrets = ["TOKEN"]
 }
 
 #[test]
+fn optional_platform_prerequisites_validate_target_and_task() {
+    let good = with_extra(
+        r#"
+[tasks.work]
+kind = "exec"
+command = ["echo", "hi"]
+prerequisites = { libc = "glibc", glibc_min = "2.31", libstdcxx_min = "GLIBCXX_3.4.28", linux_kernel_min = "5.15", distro_constraint = { id = "ubuntu", version_min = "20.04", version_max = "24.04" } }
+"#,
+    );
+    let cfg = Config::parse(&good).unwrap();
+    let task = cfg.tasks.get("work").unwrap();
+    assert_eq!(
+        task.prerequisites.as_ref().unwrap().glibc_min.as_deref(),
+        Some("2.31")
+    );
+    let target = with_extra(
+        "\n[targets.with_prereq]\nadapter = \"process\"\nmanifest = \"process.toml\"\nprerequisites = { libc = \"musl\", linux_kernel_min = \"5.10\" }\n",
+    );
+    assert!(Config::parse(&target).is_ok());
+    for bad in [
+        "prerequisites = { libc = \"uclibc\" }",
+        "prerequisites = { glibc_min = \"2\" }",
+        "prerequisites = { libstdcxx_min = \"GLIBC_2.31\" }",
+    ] {
+        let source = with_extra(&format!(
+            "[targets.with_prereq]\nadapter = \"process\"\nmanifest = \"process.toml\"\n{bad}\n"
+        ));
+        assert_eq!(err_code(&source), "POLYORCH_CONFIG_INVALID_VALUE", "{bad}");
+    }
+    let unknown = with_extra(
+        "[targets.with_prereq]\nadapter = \"process\"\nmanifest = \"process.toml\"\nprerequisites = { unknown = 1 }\n",
+    );
+    assert_eq!(err_code(&unknown), "POLYORCH_CONFIG_UNKNOWN_KEY");
+}
+
+#[test]
 fn version_requirement_evaluation() {
     use polyorch_config::version_satisfies;
     assert!(version_satisfies("0.1.0", ">=0.1,<0.2"));

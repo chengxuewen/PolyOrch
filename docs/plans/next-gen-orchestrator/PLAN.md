@@ -548,13 +548,13 @@ Status is updated only at verified completion/gate boundaries; initial state is 
 - [x] T2B-5 Flutter/Dart adapter
 - [x] T2B-6 SwiftPM/xcodebuild adapter
 - [x] T2B-7 Colcon/ROS 2 adapter
-- [ ] T2B-8 on-demand LuaRocks/Xrepo
+- [x] T2B-8 on-demand LuaRocks/Xrepo
 - [x] T2B-9 TUI thin client
-- [ ] T2B-10 demand-backed release channels (on demand)
-- [ ] T2C-1 Linux arm64 + prerequisite foundation
-- [ ] T2C-2 macOS
-- [ ] T2C-3 Windows x64
-- [ ] T2C-4 IDE thin CLI/JSON adapter
+- [x] T2B-10 demand-backed release channels (on demand)
+- [ ] T2C-1 Linux arm64 + prerequisite foundation (prerequisite/ELF/exit-matrix foundation landed; Linux arm64 runner deferred pending owner/cost)
+- [ ] T2C-2 macOS (deferred pending named runner owner/cost)
+- [ ] T2C-3 Windows x64 (deferred pending named runner owner/cost)
+- [x] T2C-4 IDE thin CLI/JSON adapter
 - [ ] T3-0 measurement/export basis
 - [ ] T3-1 task result cache
 - [ ] T3-2 affected analysis

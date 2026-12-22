@@ -2,10 +2,10 @@
 
 use crate::exporters::{write_run_exports, TaskRecord};
 use crate::lockfile::{
-    apply_lock_identity, build_plan_with_native_deps, config_err, expected_lock, make_adapter,
-    make_container_runner, process_dependencies, process_exec_providers, process_providers,
-    provider_status, provider_to_poly, resolve_dev_override, validate_platform, DevOverrideInfo,
-    ProviderRunResult,
+    apply_lock_identity, build_plan_with_native_deps, config_err, core_platform_prerequisites,
+    expected_lock, make_adapter, make_container_runner, process_dependencies,
+    process_exec_providers, process_providers, provider_status, provider_to_poly,
+    resolve_dev_override, validate_platform, DevOverrideInfo, ProviderRunResult,
 };
 use crate::util::{chunk_text, normalize_output_path, now_rfc3339, sanitize_id_path};
 use crate::{diagnostic_json, lock_mode, pre_run_error, usage_err, Flags};
@@ -16,6 +16,7 @@ use polyorch_core::digest::{
     canonical_tree_digest, digest_bytes, digest_file, digest_paths, input_digest,
 };
 use polyorch_core::fs::{CopyOptions, FsRoot, LinkMode, LinkOptions};
+use polyorch_core::platform::{host_platform_id, HostPlatform};
 use polyorch_core::provenance::{self, Origin, ProvenanceBuilder, RunMode, RunStatus};
 use polyorch_core::redact::SecretRedactor;
 use polyorch_core::release::{ReleaseGuard, StatusKind};
@@ -1899,6 +1900,81 @@ fn write_provenance(
     let _ = root;
 }
 
+fn check_platform_prerequisites(
+    config: &Config,
+    plan: &polyorch_core::graph::Plan,
+    platform: &str,
+) -> Result<(), PolyError> {
+    if plan.active_nodes().next().is_none() {
+        return Ok(());
+    }
+    let host_id = host_platform_id();
+    if platform != host_id {
+        return Err(PolyError::unsupported(
+            Diagnostic::error(
+                "POLYORCH_PLATFORM_UNSUPPORTED_CAPABILITY",
+                format!("platform `{platform}` is not supported by host `{host_id}`"),
+            )
+            .with_help(
+                "Run on a host of the requested canonical platform or select the host platform slice.",
+            ),
+        ));
+    }
+    let host = HostPlatform::probe_host();
+    for node in plan.active_nodes() {
+        if let Some(target_id) = &node.target {
+            let Some(target) = config.targets.get(target_id) else {
+                continue;
+            };
+            if let Some(required_host) = &target.requires_host {
+                if required_host != host_id {
+                    return Err(PolyError::unsupported(
+                        Diagnostic::error(
+                            "POLYORCH_PLATFORM_UNSUPPORTED_CAPABILITY",
+                            format!(
+                                "target `{target_id}` requires host `{required_host}`, host is `{host_id}`"
+                            ),
+                        )
+                        .with_target(target_id.clone()),
+                    ));
+                }
+            }
+            if let Some(prerequisites) = &target.prerequisites {
+                let parsed = core_platform_prerequisites(prerequisites)?;
+                parsed
+                    .check_against(&host)
+                    .map_err(|error| poly_with_target(error, target_id))?;
+            }
+        }
+        if let Some(task_id) = &node.task {
+            let Some(task) = config.tasks.get(task_id) else {
+                continue;
+            };
+            if let Some(prerequisites) = &task.prerequisites {
+                let parsed = core_platform_prerequisites(prerequisites)?;
+                parsed
+                    .check_against(&host)
+                    .map_err(|error| poly_with_task(error, task_id))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn poly_with_target(mut error: PolyError, target: &str) -> PolyError {
+    if error.diagnostic.target.is_none() {
+        error.diagnostic.target = Some(target.to_string());
+    }
+    error
+}
+
+fn poly_with_task(mut error: PolyError, task: &str) -> PolyError {
+    if error.diagnostic.task.is_none() {
+        error.diagnostic.task = Some(task.to_string());
+    }
+    error
+}
+
 pub(crate) fn execute(
     flags: &Flags,
     command: &str,
@@ -1956,6 +2032,9 @@ pub(crate) fn execute(
         Ok(p) => p,
         Err(e) => pre_run_error(flags, command, &e),
     };
+    if let Err(e) = check_platform_prerequisites(&config, &plan, &platform) {
+        pre_run_error(flags, command, &e);
+    }
     let plan_digest = plan
         .plan_digest
         .clone()

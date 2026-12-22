@@ -1,0 +1,172 @@
+{
+  "defaults": {
+    "env": "dev",
+    "exec": "host",
+    "platform_set": "linux"
+  },
+  "deps": {
+    "cpp": {
+      "manifest": "native/vcpkg.json",
+      "provider": "vcpkg",
+      "triplet": "x64-linux"
+    },
+    "py": {
+      "lockfile": "native/conan.lock",
+      "manifest": "native/conanfile.py",
+      "profile": "native/conan-profile",
+      "provider": "conan"
+    }
+  },
+  "env": {
+    "dev": {
+      "environment": "default",
+      "lockfile": "pixi.lock",
+      "manifest": "pixi.toml",
+      "provider": "pixi"
+    }
+  },
+  "exec": {
+    "container": {
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "gid": 1000,
+      "image": "ubuntu:24.04",
+      "mounts": [
+        "native"
+      ],
+      "network": "none",
+      "provider": "docker",
+      "uid": 1000
+    },
+    "host": {
+      "provider": "host"
+    }
+  },
+  "platform_sets": {
+    "linux": {
+      "platforms": [
+        "linux-x64"
+      ]
+    }
+  },
+  "plugins": {
+    "custom_adapter": {
+      "command": [
+        "tools/my-adapter",
+        "--stdio"
+      ],
+      "env": {
+        "A": "1"
+      },
+      "kind": "adapter",
+      "pass_env": [
+        "HOME"
+      ],
+      "secrets": [
+        "TOKEN"
+      ]
+    }
+  },
+  "targets": {
+    "cpp_core": {
+      "adapter": "cmake",
+      "deps": "cpp",
+      "manifest": "native/CMakePresets.json",
+      "prerequisites": {
+        "distro_constraint": {
+          "id": "ubuntu",
+          "version_max": "24.04",
+          "version_min": "20.04"
+        },
+        "glibc_min": "2.31",
+        "libc": "glibc",
+        "libstdcxx_min": "GLIBCXX_3.4.28",
+        "linux_kernel_min": "5.15"
+      },
+      "preset": "release"
+    },
+    "host": {
+      "adapter": "cargo",
+      "all_features": false,
+      "features": [
+        "a"
+      ],
+      "manifest": "crates/host/Cargo.toml",
+      "needs": [
+        "target:cpp_core"
+      ],
+      "no_default_features": true,
+      "package": "host",
+      "profile": "release"
+    }
+  },
+  "tasks": {
+    "copy_assets": {
+      "exclude": [
+        "**/*.map"
+      ],
+      "from": [
+        "web/dist/"
+      ],
+      "kind": "copy",
+      "replace": false,
+      "to": "out/www/"
+    },
+    "gen_bindings": {
+      "args": [
+        "--format",
+        "json"
+      ],
+      "cwd": ".",
+      "env_binding": "dev",
+      "exec_binding": "host",
+      "inputs": [
+        "idl/**/*.idl"
+      ],
+      "kind": "exec",
+      "limits": {
+        "log_buffer": "16MiB",
+        "memory": "256MiB",
+        "stack": "1MiB",
+        "ticks": 10000000,
+        "time": "60s"
+      },
+      "needs": [
+        "target:cpp_core#build"
+      ],
+      "outputs": [
+        "generated/"
+      ],
+      "prerequisites": {
+        "glibc_min": "2.31",
+        "libc": "glibc"
+      },
+      "runtime": "js",
+      "script": "tools/gen.js"
+    },
+    "link_lib": {
+      "from": "build/libengine.so.1",
+      "kind": "link",
+      "mode": "symlink",
+      "replace": true,
+      "to": "out/lib/libengine.so"
+    },
+    "native_check": {
+      "kind": "native",
+      "target": "host",
+      "verb": "test"
+    },
+    "release_check": {
+      "kind": "group",
+      "needs": [
+        "target:host#test",
+        "task:gen_bindings"
+      ]
+    }
+  },
+  "workspace": {
+    "name": "acme",
+    "polyorch": ">=0.1,<0.2",
+    "schema": 1,
+    "version": "0.1.0"
+  }
+}

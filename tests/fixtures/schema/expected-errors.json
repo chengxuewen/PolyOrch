@@ -35,6 +35,7 @@
   "polyorch/invalid/group-outputs.json": "$.tasks.release_check: expected exactly one oneOf branch, got 0; branches: $.tasks.release_check: missing required key target | $.tasks.release_check: missing required key from | $.tasks.release_check: missing required key mode | $.tasks.release_check: missing required key command | $.tasks.release_check: missing required key script | $.tasks.release_check: unknown property outputs",
   "polyorch/invalid/link-from-array.json": "$.tasks.link_lib: expected exactly one oneOf branch, got 0; branches: $.tasks.link_lib: missing required key target | $.tasks.link_lib.kind: expected const 'copy' | $.tasks.link_lib.from: expected type ['string'], got list | $.tasks.link_lib: missing required key command | $.tasks.link_lib: missing required key script | $.tasks.link_lib: missing required key needs",
   "polyorch/invalid/platform-both.json": "$.targets.host: forbidden by not constraint",
+  "polyorch/invalid/platform-prerequisites-invalid.json": "$.targets.cpp_core.prerequisites.libc: value 'uclibc' not in enum",
   "polyorch/invalid/plugin-empty-command.json": "$.plugins.custom_adapter.command: fewer than minItems",
   "polyorch/invalid/plugin-shell-command.json": "$.plugins.custom_adapter.command: expected type ['array'], got str",
   "polyorch/invalid/provider-fallback.json": "$.env.dev.provider: expected type ['string'], got list",

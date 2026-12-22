@@ -65,6 +65,90 @@ pub struct Defaults {
     pub platform_set: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct PrerequisiteDistroConstraint {
+    pub id: String,
+    #[serde(default)]
+    pub version_min: Option<String>,
+    #[serde(default)]
+    pub version_max: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct PlatformPrerequisites {
+    #[serde(default)]
+    pub libc: Option<String>,
+    #[serde(default)]
+    pub glibc_min: Option<String>,
+    #[serde(default)]
+    pub libstdcxx_min: Option<String>,
+    #[serde(default)]
+    pub linux_kernel_min: Option<String>,
+    #[serde(default)]
+    pub distro_constraint: Option<PrerequisiteDistroConstraint>,
+}
+
+impl PlatformPrerequisites {
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if let Some(libc) = &self.libc {
+            if !matches!(libc.as_str(), "glibc" | "musl" | "static") {
+                return Err(invalid_value(format!(
+                    "prerequisite libc must be glibc, musl, or static (got {libc:?})"
+                )));
+            }
+        }
+        if let Some(glibc) = &self.glibc_min {
+            if !is_major_minor(glibc) {
+                return Err(invalid_value(format!(
+                    "prerequisite glibc_min must be <major>.<minor> (got {glibc:?})"
+                )));
+            }
+        }
+        if let Some(libstdcxx) = &self.libstdcxx_min {
+            let (prefix, version) = libstdcxx.split_once('_').ok_or_else(|| {
+                invalid_value(format!(
+                    "prerequisite libstdcxx_min must be GLIBCXX_<v> or CXXABI_<v> (got {libstdcxx:?})"
+                ))
+            })?;
+            if !matches!(prefix, "GLIBCXX" | "CXXABI") || !is_short_version(version) {
+                return Err(invalid_value(format!(
+                    "prerequisite libstdcxx_min must be GLIBCXX_<v> or CXXABI_<v> (got {libstdcxx:?})"
+                )));
+            }
+        }
+        if let Some(kernel) = &self.linux_kernel_min {
+            if !is_short_version(kernel) {
+                return Err(invalid_value(format!(
+                    "prerequisite linux_kernel_min must be <major>.<minor>[.<patch>] (got {kernel:?})"
+                )));
+            }
+        }
+        if let Some(distro) = &self.distro_constraint {
+            if !is_prereq_distro_id(&distro.id) {
+                return Err(invalid_value(format!(
+                    "prerequisite distro_constraint.id is invalid (got {:?})",
+                    distro.id
+                )));
+            }
+            for (field, value) in [
+                ("version_min", &distro.version_min),
+                ("version_max", &distro.version_max),
+            ] {
+                if let Some(value) = value {
+                    if !is_prereq_distro_version(value) {
+                        return Err(invalid_value(format!(
+                            "prerequisite distro_constraint.{field} is invalid (got {value:?})"
+                        )));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
@@ -98,6 +182,8 @@ pub struct Target {
     pub platform_set: Option<String>,
     #[serde(default)]
     pub requires_host: Option<String>,
+    #[serde(default)]
+    pub prerequisites: Option<PlatformPrerequisites>,
     #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
@@ -221,6 +307,7 @@ pub struct Task {
     pub needs: Vec<String>,
     pub platforms: Vec<String>,
     pub platform_set: Option<String>,
+    pub prerequisites: Option<PlatformPrerequisites>,
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
     pub cwd: Option<String>,
@@ -313,6 +400,8 @@ struct RawTask {
     #[serde(default)]
     platform_set: Option<String>,
     #[serde(default)]
+    prerequisites: Option<PlatformPrerequisites>,
+    #[serde(default)]
     inputs: Option<Vec<String>>,
     #[serde(default)]
     outputs: Option<Vec<String>>,
@@ -385,6 +474,7 @@ impl Task {
             ("timeout", raw.timeout.is_some()),
             ("exclusive", raw.exclusive.is_some()),
             ("limits", raw.limits.is_some()),
+            ("prerequisites", raw.prerequisites.is_some()),
         ];
         let allowed: &[&str] = match kind {
             TaskKind::Native => &[
@@ -399,9 +489,26 @@ impl Task {
                 "timeout",
                 "exclusive",
                 "limits",
+                "prerequisites",
             ],
-            TaskKind::Copy => &["from", "to", "exclude", "replace", "timeout", "exclusive"],
-            TaskKind::Link => &["from", "to", "replace", "mode", "timeout", "exclusive"],
+            TaskKind::Copy => &[
+                "from",
+                "to",
+                "exclude",
+                "replace",
+                "timeout",
+                "exclusive",
+                "prerequisites",
+            ],
+            TaskKind::Link => &[
+                "from",
+                "to",
+                "replace",
+                "mode",
+                "timeout",
+                "exclusive",
+                "prerequisites",
+            ],
             TaskKind::Exec => &[
                 "command",
                 "script",
@@ -416,8 +523,9 @@ impl Task {
                 "timeout",
                 "exclusive",
                 "limits",
+                "prerequisites",
             ],
-            TaskKind::Group => &[],
+            TaskKind::Group => &["prerequisites"],
         };
         for (field, is_present) in present {
             if is_present && !allowed.contains(&field) {
@@ -448,6 +556,7 @@ impl Task {
             needs: raw.needs.unwrap_or_default(),
             platforms: raw.platforms.unwrap_or_default(),
             platform_set: raw.platform_set,
+            prerequisites: raw.prerequisites,
             inputs: raw.inputs.unwrap_or_default(),
             outputs: raw.outputs.unwrap_or_default(),
             cwd: raw.cwd,
@@ -592,6 +701,44 @@ fn glob_escape(message: impl Into<String>) -> ConfigError {
 
 fn glob_invalid(message: impl Into<String>) -> ConfigError {
     ConfigError::new("POLYORCH_TASK_GLOB_INVALID", message)
+}
+
+fn is_major_minor(value: &str) -> bool {
+    let mut parts = value.split('.');
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(a), Some(b), None) if !a.is_empty() && !b.is_empty()
+            && a.bytes().all(|c| c.is_ascii_digit())
+            && b.bytes().all(|c| c.is_ascii_digit())
+    )
+}
+
+fn is_short_version(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('.').collect();
+    (parts.len() == 2 || parts.len() == 3)
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
+}
+
+fn is_prereq_distro_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.bytes().enumerate().all(|(index, b)| {
+            if index == 0 {
+                b.is_ascii_lowercase() || b.is_ascii_digit()
+            } else {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
+            }
+        })
+}
+
+fn is_prereq_distro_version(value: &str) -> bool {
+    !value.is_empty()
+        && value.as_bytes()[0].is_ascii_digit()
+        && value.bytes().all(|b| {
+            b.is_ascii_digit() || b.is_ascii_alphabetic() || matches!(b, b'.' | b'_' | b'-')
+        })
 }
 
 fn is_id(s: &str) -> bool {
@@ -1541,6 +1688,9 @@ fn validate_target(
             ));
         }
     }
+    if let Some(prerequisites) = &target.prerequisites {
+        prerequisites.validate()?;
+    }
 
     validate_needs(config, &target.needs, &format!("target `{node}`"))
 }
@@ -1551,6 +1701,9 @@ fn validate_task(
     id: &str,
     node: &str,
 ) -> Result<Vec<String>, ConfigError> {
+    if let Some(prerequisites) = &task.prerequisites {
+        prerequisites.validate()?;
+    }
     if !task.platforms.is_empty() && task.platform_set.is_some() {
         return Err(invalid_value(format!(
             "task `{id}` cannot set both `platforms` and `platform_set`"

@@ -13,7 +13,8 @@
 ```text
 Query:     polyorch graph | list | describe <selector> | plan <selector> | doctor |
            env show <target|env-id> | artifacts | explain <selector> |
-           dependents <selector> | schema
+           dependents <selector> | schema |
+           polyorch ide <query> [selector]
 Execution: polyorch build <target-selector> | test <target-selector> |
            pack <target-selector> | run <target-or-task-selector> |
            clean <target-selector> | env install [--locked|--frozen] [env-id...] |
@@ -89,9 +90,14 @@ dashboard and accepts `schema`, `list`, `graph`, `plan <selector>`, `describe <s
 `doctor`, `artifacts`, `explain <selector>`, `dependents <selector>`, `help`, and
 `quit`/`q`, delegating each view to the same stable JSON query contracts as the CLI/MCP
 (`query_data`); it has no build/test/execute commands, no duplicate engine, no credential
-reads, and disables doctor subprocess probes. IDE thin CLI/JSON adapter is Phase 2c (no
-DAP); Web is deferred (future loopback read-only serve + token for writes); no
-LSP/debugger/full Docker UI. Clients never own subprocesses/credentials.
+reads, and disables doctor subprocess probes. Phase 2c adds the IDE thin CLI/JSON adapter
+`polyorch ide <query> [selector]` over the same read-only query commands
+(`schema/list/graph/plan/describe/doctor/artifacts/explain/dependents`): it always emits
+one stable query JSON envelope, rejects execution commands and extra arguments, has no
+LSP/DAP server or duplicate engine, reads no credentials, and disables doctor subprocess
+probes. Client ordering is MCP (Phase 2a-2) -> TUI (Phase 2b) -> IDE (Phase 2c); Web is
+deferred (future loopback read-only serve + token for writes); no LSP/debugger/full
+Docker UI. Clients never own subprocesses/credentials.
 
 ## Run Logs, Events, and Provenance Paths
 
@@ -136,7 +142,14 @@ Rules (D64 #1-#5/#12):
   target; Cargo package/profile/features native names; Phase 2b language adapters:
   Python/Node/Gradle package, dotnet profile/native_target, Flutter/SwiftPM
   package/profile/native_target, Colcon package/profile); raw build flags/link options/
-  dependency versions forbidden.
+  dependency versions forbidden. Phase 2c adds optional target/task
+  `prerequisites = { libc, glibc_min, libstdcxx_min, linux_kernel_min, distro_constraint }`
+  (same closed object as artifact/provenance `platformPrereqs`; validation errors fail
+  config with exit 2). Before execution, active targets/tasks are checked against the
+  probed host profile: unmet prerequisites fail with
+  `POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED` exit 2, `requires_host` or an unsupported
+  host platform slice fails with `POLYORCH_PLATFORM_UNSUPPORTED_CAPABILITY` exit 3, and
+  `doctor` reports host probe facts plus failing target checks.
 - Typed `needs`: `target:<id>` (default build), `target:<id>#<verb>`, `task:<id>`,
   `artifact:<target>/<artifact-id>` (canonical artifact ref format; `<artifact-id>` key
   grammar fixed in schema). Explicit edges only; adapters never auto-infer cross-target.
@@ -146,8 +159,9 @@ Rules (D64 #1-#5/#12):
   `polyorch migrate` (future, never auto-edit); plugin table `[plugins.<id>]` (kind/
   command array/env/pass_env/secrets) validated by typed plugin schema.
 - `init` generates a v1-valid template; `doctor` checks Pixi/CMake/Cargo (and Phase 2b
-  uv/pnpm/dotnet/gradle/flutter/swift/colcon) presence, lock, platform, plugins, run/cache
-  dir permissions and prints fix hints. Neither installs a
+  uv/pnpm/dotnet/gradle/flutter/swift/colcon) presence, lock, platform/host-prerequisite
+  probes, target prerequisites/requires_host hints, plugins, run/cache dir permissions and
+  prints fix hints. Neither installs a
   Rust/C toolchain or performs repository bootstrap; that is `./bootstrap.sh` on the
   PolyOrch repo itself (D65, v1 Linux x64, `-h`/`--help`, A+ system compiler
   probe/consent auto-install, `--install-compiler`/`--no-install-compiler`,

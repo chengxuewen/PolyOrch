@@ -220,29 +220,34 @@ impl PlatformPrereqs {
     pub fn check_against(&self, host: &HostPlatform) -> Result<()> {
         self.validate()?;
         let required_libc = self.libc.as_deref().and_then(LibcFamily::parse);
+        let static_artifact = required_libc == Some(LibcFamily::Static);
         if let Some(required) = required_libc {
-            if required != host.libc {
+            if !static_artifact && required != host.libc {
                 return Err(unsatisfied(
                     format!("requires libc {required}, host provides {}", host.libc),
                     self,
                 ));
             }
         }
-        if let Some(glibc_min) = &self.glibc_min {
-            match (&host.glibc, required_libc) {
-                (Some(host_glibc), _) => {
-                    if version_cmp(host_glibc, glibc_min) == Ordering::Less {
+        if !static_artifact {
+            if let Some(glibc_min) = &self.glibc_min {
+                match &host.glibc {
+                    Some(host_glibc) => {
+                        if version_cmp(host_glibc, glibc_min) == Ordering::Less {
+                            return Err(unsatisfied(
+                                format!(
+                                    "requires glibc >= {glibc_min}, host provides {host_glibc}"
+                                ),
+                                self,
+                            ));
+                        }
+                    }
+                    None => {
                         return Err(unsatisfied(
-                            format!("requires glibc >= {glibc_min}, host provides {host_glibc}"),
+                            format!("requires glibc >= {glibc_min}, host glibc is unknown"),
                             self,
                         ));
                     }
-                }
-                (None, _) => {
-                    return Err(unsatisfied(
-                        format!("requires glibc >= {glibc_min}, host glibc is unknown"),
-                        self,
-                    ));
                 }
             }
         }
@@ -349,6 +354,199 @@ impl HostPlatform {
             ..Self::default()
         }
     }
+
+    /// Probe the current Linux host profile (libc/glibc, libstdc++ symbol
+    /// versions, kernel, and os-release id/version). Other hosts return a
+    /// minimal profile without invented facts.
+    pub fn probe_host() -> Self {
+        #[cfg(target_os = "linux")]
+        {
+            let libc = if cfg!(target_env = "musl") {
+                LibcFamily::Musl
+            } else {
+                LibcFamily::Glibc
+            };
+            let glibc = probe_glibc_version();
+            let (glibcxx, cxxabi) = probe_host_libstdcxx();
+            let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+                .ok()
+                .and_then(|text| kernel_prefix(text.trim()));
+            let distro = std::fs::read_to_string("/etc/os-release")
+                .ok()
+                .and_then(|text| parse_os_release(&text));
+            Self {
+                libc,
+                glibc,
+                glibcxx,
+                cxxabi,
+                kernel,
+                distro,
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Self::default()
+        }
+    }
+}
+
+impl PlatformPrereqs {
+    /// Probe an ELF artifact and check both explicit declarations and derived
+    /// ELF requirements against the host. Explicit declarations may raise but
+    /// never lower the detected requirements.
+    pub fn inspect_binary(
+        &self,
+        path: &std::path::Path,
+        host: &HostPlatform,
+        require_elf: bool,
+    ) -> Result<Option<crate::elf::ElfInfo>> {
+        let elf_required = require_elf
+            || self.libc.as_deref().is_some_and(|libc| libc != "static")
+            || self.glibc_min.is_some()
+            || self.libstdcxx_min.is_some();
+        let info = crate::elf::inspect_binary(path, elf_required)?;
+        self.check_against(host)?;
+        if let Some(info) = &info {
+            check_elf_against(info, host, self)?;
+        }
+        Ok(info)
+    }
+}
+
+fn check_elf_against(
+    info: &crate::elf::ElfInfo,
+    host: &HostPlatform,
+    declared: &PlatformPrereqs,
+) -> Result<()> {
+    let elf_prereqs = info.to_prereqs();
+    if elf_prereqs.libc.as_deref() != Some("static") {
+        if let Some(required) = elf_prereqs.libc.as_deref().and_then(LibcFamily::parse) {
+            if required != host.libc {
+                return Err(unsatisfied(
+                    format!("ELF requires libc {required}, host provides {}", host.libc),
+                    declared,
+                ));
+            }
+        }
+        if let Some(glibc_min) = &info.glibc_min {
+            match &host.glibc {
+                Some(host_glibc) if version_cmp(host_glibc, glibc_min) != Ordering::Less => {}
+                Some(host_glibc) => {
+                    return Err(unsatisfied(
+                        format!("ELF requires glibc >= {glibc_min}, host provides {host_glibc}"),
+                        declared,
+                    ));
+                }
+                None => {
+                    return Err(unsatisfied(
+                        format!("ELF requires glibc >= {glibc_min}, host glibc is unknown"),
+                        declared,
+                    ));
+                }
+            }
+        }
+    }
+    for (label, required, found) in [
+        (
+            "GLIBCXX",
+            info.glibcxx_min.as_deref(),
+            host.glibcxx.as_deref(),
+        ),
+        ("CXXABI", info.cxxabi_min.as_deref(), host.cxxabi.as_deref()),
+    ] {
+        if let Some(required) = required {
+            match found {
+                Some(found) if version_cmp(found, required) != Ordering::Less => {}
+                Some(found) => {
+                    return Err(unsatisfied(
+                        format!("ELF requires {label}_{required}, host provides {label}_{found}"),
+                        declared,
+                    ));
+                }
+                None => {
+                    return Err(unsatisfied(
+                        format!("ELF requires {label}_{required}, host provides no {label}"),
+                        declared,
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn probe_glibc_version() -> Option<String> {
+    #[cfg(target_env = "gnu")]
+    {
+        unsafe {
+            let ptr = libc::gnu_get_libc_version();
+            if !ptr.is_null() {
+                let text = std::ffi::CStr::from_ptr(ptr).to_string_lossy();
+                let mut parts = text.split('.');
+                if let (Some(major), Some(minor)) = (parts.next(), parts.next()) {
+                    if !major.is_empty() && !minor.is_empty() {
+                        return Some(format!("{major}.{minor}"));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn probe_host_libstdcxx() -> (Option<String>, Option<String>) {
+    for candidate in [
+        "/usr/lib/x86_64-linux-gnu/libstdc++.so.6",
+        "/usr/lib/aarch64-linux-gnu/libstdc++.so.6",
+        "/usr/lib64/libstdc++.so.6",
+        "/lib64/libstdc++.so.6",
+        "/usr/lib/libstdc++.so.6",
+        "/lib/libstdc++.so.6",
+    ] {
+        let path = std::path::Path::new(candidate);
+        if path.is_file() {
+            if let Ok(versions) = crate::elf::host_libstdcxx_versions(path) {
+                if versions.0.is_some() || versions.1.is_some() {
+                    return versions;
+                }
+            }
+        }
+    }
+    (None, None)
+}
+
+fn kernel_prefix(text: &str) -> Option<String> {
+    let core = text.split(['-', '+']).next().unwrap_or(text);
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() >= 2
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    {
+        Some(parts.join("."))
+    } else {
+        None
+    }
+}
+
+/// Parse the `ID` and `VERSION_ID` fields from os-release text.
+pub fn parse_os_release(text: &str) -> Option<(String, String)> {
+    let mut id = None;
+    let mut version = None;
+    for line in text.lines() {
+        let line = line.trim();
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim().trim_matches('"').trim_matches('\'');
+        match key {
+            "ID" => id = Some(value.to_string()),
+            "VERSION_ID" => version = Some(value.to_string()),
+            _ => {}
+        }
+    }
+    id.zip(version)
 }
 
 pub fn satisfied(prereqs: &PlatformPrereqs, host: &HostPlatform) -> bool {
@@ -472,6 +670,60 @@ mod tests {
         assert!(PlatformPrereqs::parse_str(r#"{"libc":"glibc","extra":1}"#).is_err());
         assert!(PlatformPrereqs::parse_str(r#"{"glibc_min":"2"}"#).is_err());
         assert!(PlatformPrereqs::parse_str(r#"{"libstdcxx_min":"GLIBC_2.34"}"#).is_err());
+    }
+
+    #[test]
+    fn host_probe_reports_real_linux_facts() {
+        #[cfg(target_os = "linux")]
+        {
+            let host = HostPlatform::probe_host();
+            assert!(matches!(host.libc, LibcFamily::Glibc | LibcFamily::Musl));
+            assert!(host.kernel.is_some(), "kernel probe");
+            if host.libc == LibcFamily::Glibc {
+                assert!(host.glibc.is_some(), "glibc probe");
+            }
+            assert!(host.distro.is_some() || !std::path::Path::new("/etc/os-release").exists());
+        }
+    }
+
+    #[test]
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    fn inspect_binary_derives_and_checks_elf_against_host() {
+        let host = HostPlatform::probe_host();
+        let exe = std::env::current_exe().unwrap();
+        let declared = PlatformPrereqs::parse_str(r#"{"libc":"glibc"}"#).unwrap();
+        let info = declared.inspect_binary(&exe, &host, false).unwrap();
+        if host.libc == LibcFamily::Glibc {
+            assert!(info.is_some());
+        }
+        let too_new = PlatformPrereqs::parse_str(r#"{"libc":"glibc","glibc_min":"99.0"}"#).unwrap();
+        let error = too_new.inspect_binary(&exe, &host, false).unwrap_err();
+        assert_eq!(error.code(), "POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED");
+
+        let dir =
+            std::env::temp_dir().join(format!("polyorch-platform-elf-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("fake-binary");
+        std::fs::write(&script, b"#!/bin/sh\nexit 0\n").unwrap();
+        let error = declared.inspect_binary(&script, &host, false).unwrap_err();
+        assert_eq!(error.code(), "POLYORCH_PLATFORM_NON_ELF_REJECTED");
+        let no_elf =
+            PlatformPrereqs::parse_str(r#"{"libc":"glibc","linux_kernel_min":"1.0"}"#).unwrap();
+        // linux_kernel_min alone does not force ELF inspection, but libc still does here.
+        assert!(no_elf.inspect_binary(&script, &host, false).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn static_skips_libc_and_host_probe_parses_os_release() {
+        let prereq = PlatformPrereqs::parse_str(r#"{"libc":"static"}"#).unwrap();
+        let host = HostPlatform::new(LibcFamily::Glibc);
+        assert!(prereq.check_against(&host).is_ok());
+        assert_eq!(
+            parse_os_release("NAME=\"Ubuntu\"\nID=ubuntu\nVERSION_ID=\"22.04\"\n"),
+            Some(("ubuntu".into(), "22.04".into()))
+        );
+        assert_eq!(kernel_prefix("6.1.0-13-amd64"), Some("6.1.0".into()));
     }
 
     #[test]

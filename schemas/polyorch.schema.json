@@ -181,6 +181,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "prerequisites": {
+            "$ref": "#/$defs/platformPrereqs"
           }
         },
         "additionalProperties": false,
@@ -443,6 +446,9 @@
               "deps_binding": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "prerequisites": {
+                "$ref": "#/$defs/platformPrereqs"
               }
             },
             "additionalProperties": false,
@@ -541,6 +547,9 @@
               "deps_binding": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "prerequisites": {
+                "$ref": "#/$defs/platformPrereqs"
               }
             },
             "additionalProperties": false,
@@ -625,6 +634,9 @@
               "deps_binding": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "prerequisites": {
+                "$ref": "#/$defs/platformPrereqs"
               }
             },
             "additionalProperties": false,
@@ -762,6 +774,9 @@
               "deps_binding": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "prerequisites": {
+                "$ref": "#/$defs/platformPrereqs"
               }
             },
             "additionalProperties": false,
@@ -903,6 +918,9 @@
               "deps_binding": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "prerequisites": {
+                "$ref": "#/$defs/platformPrereqs"
               }
             },
             "additionalProperties": false,
@@ -961,6 +979,9 @@
               "deps_binding": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_-]*$"
+              },
+              "prerequisites": {
+                "$ref": "#/$defs/platformPrereqs"
               }
             },
             "additionalProperties": false,
@@ -1037,6 +1058,52 @@
       "additionalProperties": {
         "type": "string"
       }
+    },
+    "platformPrereqs": {
+      "type": "object",
+      "properties": {
+        "libc": {
+          "enum": [
+            "glibc",
+            "musl",
+            "static"
+          ]
+        },
+        "glibc_min": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+$"
+        },
+        "libstdcxx_min": {
+          "type": "string",
+          "pattern": "^(GLIBCXX|CXXABI)_[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+        },
+        "linux_kernel_min": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+        },
+        "distro_constraint": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+            },
+            "version_min": {
+              "type": "string",
+              "pattern": "^[0-9][0-9A-Za-z._-]*$"
+            },
+            "version_max": {
+              "type": "string",
+              "pattern": "^[0-9][0-9A-Za-z._-]*$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ]
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

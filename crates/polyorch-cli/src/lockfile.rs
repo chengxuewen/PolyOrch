@@ -10,7 +10,7 @@ use polyorch_adapters::{
 use polyorch_config::{Config, ConfigError, DepBinding, EnvBinding, ExecBinding, TaskKind};
 use polyorch_core::diag::{Diagnostic, PolyError};
 use polyorch_core::graph;
-use polyorch_core::platform::is_canonical_platform;
+use polyorch_core::platform::{is_canonical_platform, PlatformPrereqs};
 use polyorch_core::plugin::{
     command_digest, executable_digest, protocol_digest_check, resolve_program, PluginClient,
     PluginConfig, DEFAULT_TIMEOUT_MS,
@@ -155,6 +155,18 @@ pub(crate) fn make_adapter(
         }
     };
     Ok(adapter)
+}
+
+pub(crate) fn core_platform_prerequisites(
+    prerequisites: &polyorch_config::PlatformPrerequisites,
+) -> Result<PlatformPrereqs, PolyError> {
+    let value = serde_json::to_value(prerequisites).map_err(|error| {
+        PolyError::validation(Diagnostic::error(
+            "POLYORCH_CONFIG_INVALID_VALUE",
+            format!("invalid platform prerequisites: {error}"),
+        ))
+    })?;
+    PlatformPrereqs::parse_json(&value)
 }
 
 pub(crate) fn adapter_to_validation(e: AdapterError) -> PolyError {
