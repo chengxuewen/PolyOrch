@@ -52,14 +52,19 @@ reads them; `--locked` may call `materializeLocked` (Pixi `pixi install --locked
 - **v1 discovery:** explicit config/path (normal/`--locked` only, recorded) -> host PATH
   (record path/version as host-provided); provider returns exact executable paths and
   explicit environment deltas; PATH injection is recorded, never globally prepended.
-- **Phase 2a-2 narrow managed store:** `pixi` and optional `uv` only; built-in pinned
-  catalog version/platform -> official upstream URL + SHA-256; explicit `polyorch tool
-  install <name>@<version>` only; no online `latest`; mirror/proxy override must match
-  same digest; private 0700 cache, temp download, digest verify, secure allowlist
-  extraction (regular files/dirs only), atomic move under file lock, stale-lock recovery;
-  `polyorch tool list|verify|remove`; no background auto-update; build commands never
-  auto-install (including `--locked`); `--frozen` verifies existing locked tools/digests,
-  never installs; cached executables re-verified before use.
+- **Phase 2a-2 narrow managed store (implemented):** `pixi` and optional `uv` only for
+  Linux x64; built-in pinned catalog entries with official GitHub release URL + SHA-256
+  (pixi 0.87.0, uv 0.14.0; checksum files checked 2026-12-22). Explicit `polyorch tool
+  install <name>@<version>` only (no online `latest`); `POLYORCH_TOOL_MIRROR` rewrite must
+  match the same catalog digest; private 0700 cache (`POLYORCH_CACHE_DIR`/XDG cache),
+  temp download, digest verify, allowlist tar.gz extraction (regular files/dirs only;
+  symlink/hardlink/escape/setuid/size rejected through core archive), atomic move under
+  flock with stale-lock recovery; `polyorch tool list|verify|remove`; `verify` is offline
+  and allowed under `--locked`/`--frozen`; install/remove are explicit default-mode only
+  and rejected locked/frozen; no background auto-update; build commands never
+  auto-install; cached executables re-verified before use. Catalog update automation
+  owner: PolyOrch maintainers via explicit reviewed catalog-bump PR verified against
+  upstream `.sha256` files (no background updater in v1).
 - **No automatic breadth:** no `mode = auto|managed|system|path`, no implicit
   adapter-default discovery, no core delegation to rustup/mise/proto, no managed
   compilers/container engines/plugin binaries, no toolchain Bundle. External managers may

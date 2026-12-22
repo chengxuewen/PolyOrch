@@ -7,6 +7,7 @@ mod lockfile;
 mod mcp;
 mod migrate;
 mod run;
+mod tool;
 mod util;
 
 use lockfile::{
@@ -324,6 +325,7 @@ fn query_command_intent(argv: &[String]) -> Option<String> {
             | "dependents"
             | "fs"
             | "migrate"
+            | "tool"
     ) && !(cmd == "env" && sub == Some("install"));
     if !is_query {
         return None;
@@ -1182,6 +1184,63 @@ provider = "host"
     0
 }
 
+fn cmd_tool(flags: &Flags) -> i32 {
+    let action = flags.args.get(1).map(String::as_str).unwrap_or("");
+    let spec = flags.args.get(2).cloned();
+    let mode = match (flags.locked, flags.frozen) {
+        (_, true) => tool::ToolMode::Frozen,
+        (true, false) => tool::ToolMode::Locked,
+        _ => tool::ToolMode::Default,
+    };
+    let catalog = tool::builtin_catalog();
+    let result: Result<Value, PolyError> = (|| {
+        let cache = tool::cache_root()?;
+        match action {
+            "list" => {
+                if spec.is_some() {
+                    return Err(usage_err("tool list takes no operand"));
+                }
+                tool::list_tools(&cache, &catalog)
+            }
+            "install" => {
+                let spec =
+                    spec.ok_or_else(|| usage_err("tool install requires <name>@<version>"))?;
+                if flags.args.len() > 3 {
+                    return Err(usage_err("tool install takes exactly one <name>@<version>"));
+                }
+                let mirror = env::var(concat!("POLYORCH_", "TOOL_MIRROR")).ok();
+                let options = tool::InstallOptions {
+                    mode,
+                    mirror: mirror.as_deref(),
+                };
+                tool::install_tool(&cache, &catalog, &spec, &options)
+            }
+            "verify" => {
+                if flags.args.len() > 3 {
+                    return Err(usage_err("tool verify takes at most one <name>@<version>"));
+                }
+                tool::verify_tools(&cache, &catalog, spec.as_deref())
+            }
+            "remove" => {
+                let spec =
+                    spec.ok_or_else(|| usage_err("tool remove requires <name>@<version>"))?;
+                if flags.args.len() > 3 {
+                    return Err(usage_err("tool remove takes exactly one <name>@<version>"));
+                }
+                tool::remove_tool(&cache, &catalog, &spec, mode)
+            }
+            other => Err(usage_err(format!("unknown tool subcommand `{other}`"))),
+        }
+    })();
+    match result {
+        Ok(data) => {
+            print_query("tool", data, &[], flags.json);
+            0
+        }
+        Err(e) => emit_query_error(flags.json, "tool", &e),
+    }
+}
+
 fn cmd_migrate(flags: &Flags) -> i32 {
     let mut from: Option<u32> = None;
     let mut to: Option<u32> = None;
@@ -1300,6 +1359,8 @@ fn main() {
         cmd_init(&flags)
     } else if cmd == "mcp" {
         mcp::serve(&flags)
+    } else if cmd == "tool" {
+        cmd_tool(&flags)
     } else if cmd == "migrate" {
         cmd_migrate(&flags)
     } else if cmd == "env" && flags.args.get(1).map(String::as_str) == Some("install") {

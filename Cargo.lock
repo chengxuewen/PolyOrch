@@ -163,6 +163,8 @@ dependencies = [
 name = "polyorch-cli"
 version = "0.1.0"
 dependencies = [
+ "flate2",
+ "libc",
  "polyorch-adapters",
  "polyorch-config",
  "polyorch-core",
@@ -171,6 +173,7 @@ dependencies = [
  "polyorch-script",
  "serde",
  "serde_json",
+ "sha2",
  "toml",
 ]
 

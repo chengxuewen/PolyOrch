@@ -2,7 +2,7 @@
 
 > Generated from `schemas/diagnostics.json` by `scripts/ci/check-diagnostics.py --write`. Do not hand-edit.
 
-Registry schemaVersion: 1; entries: 116.
+Registry schemaVersion: 1; entries: 119.
 
 | Code | Severity | Area | Summary | Help |
 |---|---|---|---|---|
@@ -112,7 +112,10 @@ Registry schemaVersion: 1; entries: 116.
 | `POLYORCH_TASK_TIMEOUT` | error | TASK | Task exceeded its timeout. | Task exceeded its timeout. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector. |
 | `POLYORCH_TOOL_ARCHIVE_TOO_LARGE` | error | TOOL | Archive exceeds extraction limits and was rejected. | Archive exceeds extraction limits and was rejected. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check. |
 | `POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY` | error | TOOL | Archive contains an unsafe entry and was rejected. | Archive contains an unsafe entry and was rejected. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check. |
+| `POLYORCH_TOOL_CACHE_UNSAFE` | error | TOOL | Managed tool cache path, permissions, or lock is unsafe. | Use a private 0700 cache directory (POLYORCH_CACHE_DIR) and wait for the other tool operation to finish. |
 | `POLYORCH_TOOL_DIGEST_MISMATCH` | error | TOOL | Tool or archive digest does not match the pinned digest. | Tool or archive digest does not match the pinned digest. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check. |
+| `POLYORCH_TOOL_DOWNLOAD_FAILED` | error | TOOL | Managed tool archive download failed. | Ensure curl or wget is available and the official/mirror URL is reachable, then retry explicit install. |
+| `POLYORCH_TOOL_INSTALL_FORBIDDEN` | error | TOOL | Managed tool mutation is forbidden in this mode. | Run explicit tool install/remove without --locked/--frozen; use tool verify under locked/frozen. |
 | `POLYORCH_TOOL_MISSING` | error | TOOL | Required tool was not found. | Required tool was not found. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check. |
 | `POLYORCH_TOOL_VERSION_MISMATCH` | error | TOOL | Detected tool version does not match the locked version. | Detected tool version does not match the locked version. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check. |
 | `POLYORCH_USAGE_CONFLICTING_FLAGS` | error | USAGE | Mutually exclusive CLI flags were combined. | Mutually exclusive CLI flags were combined. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2). |

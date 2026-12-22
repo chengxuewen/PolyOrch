@@ -28,10 +28,10 @@
     }
   },
   "registry": {
-    "codes": 116,
+    "codes": 119,
     "file": "diagnostics.json",
     "schemaVersion": 1,
-    "sha256": "37c47def12a83f612801699165f91498fe67851d15e3c18ff6fcaa88180b170a"
+    "sha256": "211589717723c5acc17ed87c090d66ac1cde4d74989333c0b17abb173e50d690"
   },
   "schemaVersion": 1,
   "schemas": {
@@ -40,7 +40,7 @@
     "polyorch-lock.schema.json": "7d08f6482502492c0ee4404b599f595b4213b8562fe2330ec2eabd47cadfbccd",
     "polyorch.schema.json": "56f955e10b8fe0b89faf652771bec02403fb4734db550569ad0cfefe02712854",
     "provenance.schema.json": "9ed069fa6b7a30b9dc3f5beb1df5bf6104981a25e72ac7bc2b79ef9dea5b0f01",
-    "query.schema.json": "d85fea36fd942311eba89b2f61998e622c8c04dbf0c82e09bd050d9d0bf7e642"
+    "query.schema.json": "5ce6890c8a661155cc12a8292fd1372c02acbc71eed1b922f6c7c34facd19461"
   },
   "totalFixtures": 83
 }

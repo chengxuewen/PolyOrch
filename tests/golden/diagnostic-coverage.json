@@ -744,10 +744,31 @@
     },
     {
       "area": "TOOL",
+      "code": "POLYORCH_TOOL_CACHE_UNSAFE",
+      "ownerTask": "T1A-3",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_TOOL_CACHE_UNSAFE"
+    },
+    {
+      "area": "TOOL",
       "code": "POLYORCH_TOOL_DIGEST_MISMATCH",
       "ownerTask": "T1A-3",
       "severity": "error",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_TOOL_DIGEST_MISMATCH"
+    },
+    {
+      "area": "TOOL",
+      "code": "POLYORCH_TOOL_DOWNLOAD_FAILED",
+      "ownerTask": "T1A-3",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_TOOL_DOWNLOAD_FAILED"
+    },
+    {
+      "area": "TOOL",
+      "code": "POLYORCH_TOOL_INSTALL_FORBIDDEN",
+      "ownerTask": "T1A-3",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_TOOL_INSTALL_FORBIDDEN"
     },
     {
       "area": "TOOL",

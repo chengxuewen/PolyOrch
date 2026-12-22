@@ -19,3 +19,8 @@ polyorch-lock = { path = "../polyorch-lock" }
 polyorch-script = { path = "../polyorch-script" }
 polyorch-adapters = { path = "../polyorch-adapters" }
 polyorch-providers = { path = "../polyorch-providers" }
+libc = { workspace = true }
+
+[dev-dependencies]
+flate2 = { workspace = true }
+sha2 = { workspace = true }

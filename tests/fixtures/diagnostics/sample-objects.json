@@ -638,10 +638,28 @@
       "help": "Archive contains an unsafe entry and was rejected. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
     },
     {
+      "code": "POLYORCH_TOOL_CACHE_UNSAFE",
+      "severity": "error",
+      "message": "Managed tool cache path, permissions, or lock is unsafe.",
+      "help": "Use a private 0700 cache directory (POLYORCH_CACHE_DIR) and wait for the other tool operation to finish."
+    },
+    {
       "code": "POLYORCH_TOOL_DIGEST_MISMATCH",
       "severity": "error",
       "message": "Tool or archive digest does not match the pinned digest.",
       "help": "Tool or archive digest does not match the pinned digest. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+    },
+    {
+      "code": "POLYORCH_TOOL_DOWNLOAD_FAILED",
+      "severity": "error",
+      "message": "Managed tool archive download failed.",
+      "help": "Ensure curl or wget is available and the official/mirror URL is reachable, then retry explicit install."
+    },
+    {
+      "code": "POLYORCH_TOOL_INSTALL_FORBIDDEN",
+      "severity": "error",
+      "message": "Managed tool mutation is forbidden in this mode.",
+      "help": "Run explicit tool install/remove without --locked/--frozen; use tool verify under locked/frozen."
     },
     {
       "code": "POLYORCH_TOOL_MISSING",

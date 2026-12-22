@@ -23,7 +23,7 @@ target:<id>[#build|test|pack|clean|run] | task:<id> | artifact:<target>/<artifac
 ## Commands
 
 ```text
-execution: build | test | pack | run | clean | env install | init | fs-copy | fs-link | migrate
+execution: build | test | pack | run | clean | env install | init | fs-copy | fs-link | migrate | tool
 leafFs: polyorch fs copy | polyorch fs link
 query: graph | list | describe | plan | doctor | env-show | artifacts | explain | dependents | schema
 ```

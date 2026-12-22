@@ -928,6 +928,30 @@
       "summary": "No explicit config schema migration applies.",
       "explanation": "The requested config schema migration has no registered explicit migration path, or the source/target pair is a no-op.",
       "help": "Review polyorch.toml schema explicitly; polyorch migrate never rewrites files implicitly."
+    },
+    {
+      "code": "POLYORCH_TOOL_INSTALL_FORBIDDEN",
+      "severity": "error",
+      "area": "TOOL",
+      "summary": "Managed tool mutation is forbidden in this mode.",
+      "explanation": "Managed tool install/remove is an explicit default-mode operation and is rejected under --locked/--frozen.",
+      "help": "Run explicit tool install/remove without --locked/--frozen; use tool verify under locked/frozen."
+    },
+    {
+      "code": "POLYORCH_TOOL_CACHE_UNSAFE",
+      "severity": "error",
+      "area": "TOOL",
+      "summary": "Managed tool cache path, permissions, or lock is unsafe.",
+      "explanation": "The managed tool cache is a symlink, not private 0700, not a directory, or currently locked by another process.",
+      "help": "Use a private 0700 cache directory (POLYORCH_CACHE_DIR) and wait for the other tool operation to finish."
+    },
+    {
+      "code": "POLYORCH_TOOL_DOWNLOAD_FAILED",
+      "severity": "error",
+      "area": "TOOL",
+      "summary": "Managed tool archive download failed.",
+      "explanation": "The explicit tool download failed, no downloader was available, or the URL scheme is unsupported.",
+      "help": "Ensure curl or wget is available and the official/mirror URL is reachable, then retry explicit install."
     }
   ]
 }
