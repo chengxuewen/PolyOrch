@@ -30,6 +30,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 static CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -1181,6 +1182,263 @@ fn execute_command_task(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn dispatch_plan_node(
+    root: &Path,
+    run_dir: &Path,
+    config: &Config,
+    adapter_ctx: &AdapterContext,
+    dependency_results: &[ProviderRunResult],
+    provider_results: &[ProviderRunResult],
+    mode: LockMode,
+    platform: &str,
+    node: &polyorch_core::graph::PlanNode,
+    explicit_verb: Option<&str>,
+) -> NodeExecResult {
+    let task_id = node
+        .task
+        .clone()
+        .or_else(|| node.target.clone())
+        .unwrap_or_else(|| node.id.clone());
+    if node.id.starts_with("target:") {
+        let target_id = node.target.clone().unwrap_or_default();
+        let verb = node
+            .verb
+            .clone()
+            .unwrap_or_else(|| explicit_verb.unwrap_or("build").to_string());
+        let meta = NodeMeta {
+            task_id: task_id.clone(),
+            kind: "native".into(),
+            adapter: None,
+            command: Vec::new(),
+            cwd: None,
+            script: None,
+            input_patterns: Vec::new(),
+            outputs: Vec::new(),
+            secret_names: Vec::new(),
+            log_buffer: 16 * 1024 * 1024,
+        };
+        execute_target_adapter(
+            root,
+            config,
+            adapter_ctx,
+            dependency_results,
+            &target_id,
+            &verb,
+            meta,
+            SecretRedactor::default(),
+        )
+    } else if let Some(tid) = &node.task {
+        let Some(task) = config.tasks.get(tid) else {
+            let error = usage_err(format!("unknown task {tid}"));
+            let mut result = parallel_skipped_result(node, "unknown task".into());
+            result.status = TaskStatus::Failed;
+            result.exit_code = error.exit_code;
+            result.error = Some(error);
+            return result;
+        };
+        execute_task_node(
+            root,
+            run_dir,
+            config,
+            tid,
+            task,
+            provider_results,
+            dependency_results,
+            mode,
+            platform,
+        )
+    } else {
+        NodeExecResult {
+            status: TaskStatus::Success,
+            exit_code: 0,
+            error: None,
+            diagnostics: Vec::new(),
+            stdout: String::new(),
+            stderr: String::new(),
+            artifacts: Vec::new(),
+            meta: NodeMeta {
+                task_id: task_id.clone(),
+                kind: node.kind.clone(),
+                adapter: None,
+                command: Vec::new(),
+                cwd: None,
+                script: None,
+                input_patterns: Vec::new(),
+                outputs: Vec::new(),
+                secret_names: Vec::new(),
+                log_buffer: 16 * 1024 * 1024,
+            },
+            redactor: SecretRedactor::default(),
+        }
+    }
+}
+
+fn parallel_skipped_result(
+    node: &polyorch_core::graph::PlanNode,
+    reason: String,
+) -> NodeExecResult {
+    let task_id = node
+        .task
+        .clone()
+        .or_else(|| node.target.clone())
+        .unwrap_or_else(|| node.id.clone());
+    let mut diag = Diagnostic::warning(
+        "POLYORCH_TASK_SKIPPED",
+        format!("{} skipped: {reason}", node.id),
+    )
+    .with_task(task_id.clone());
+    if let Some(target) = &node.target {
+        diag = diag.with_target(target.clone());
+    }
+    NodeExecResult {
+        status: TaskStatus::Skipped,
+        exit_code: 0,
+        error: None,
+        diagnostics: vec![diag],
+        stdout: String::new(),
+        stderr: String::new(),
+        artifacts: Vec::new(),
+        meta: NodeMeta {
+            task_id,
+            kind: node.kind.clone(),
+            adapter: None,
+            command: Vec::new(),
+            cwd: None,
+            script: None,
+            input_patterns: Vec::new(),
+            outputs: Vec::new(),
+            secret_names: Vec::new(),
+            log_buffer: 16 * 1024 * 1024,
+        },
+        redactor: SecretRedactor::default(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_plan_parallel(
+    root: &Path,
+    run_dir: &Path,
+    config: &Config,
+    adapter_ctx: &AdapterContext,
+    dependency_results: &[ProviderRunResult],
+    provider_results: &[ProviderRunResult],
+    mode: LockMode,
+    platform: &str,
+    plan: &polyorch_core::graph::Plan,
+    jobs: u32,
+    keep_going: bool,
+    explicit_verb: Option<String>,
+) -> BTreeMap<String, NodeExecResult> {
+    use polyorch_core::parallel::{run_parallel, NodeOutcome, ScheduledNode};
+    let active: Vec<polyorch_core::graph::PlanNode> = plan
+        .nodes
+        .iter()
+        .filter(|node| !node.skipped)
+        .cloned()
+        .collect();
+    let mut scheduled = Vec::with_capacity(active.len());
+    for node in &active {
+        let mut spec = ScheduledNode::new(node.id.clone()).dependencies(node.dependencies.clone());
+        if node.target.is_some() {
+            // Built-in adapters do not yet declare complete output sets: serialize as exclusive.
+            spec = spec.exclusive(true).bounded(false);
+        } else if let Some(tid) = &node.task {
+            if let Some(task) = config.tasks.get(tid) {
+                spec = spec
+                    .outputs(task.effective_outputs())
+                    .exclusive(task.exclusive);
+            } else {
+                spec = spec.bounded(false);
+            }
+        } else {
+            spec = spec.bounded(false);
+        }
+        scheduled.push(spec);
+    }
+    let nodes = Arc::new(active);
+    let config = Arc::new(config.clone());
+    let root = root.to_path_buf();
+    let run_dir = run_dir.to_path_buf();
+    let adapter_ctx = adapter_ctx.clone();
+    let dependency_results = Arc::new(dependency_results.to_vec());
+    let provider_results = Arc::new(provider_results.to_vec());
+    let platform = platform.to_string();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let failed_results: Arc<std::sync::Mutex<BTreeMap<String, NodeExecResult>>> =
+        Arc::new(std::sync::Mutex::new(BTreeMap::new()));
+    let failed_for_worker = Arc::clone(&failed_results);
+    let runs = run_parallel(&scheduled, jobs, keep_going, cancel, move |spec| {
+        if CANCEL_REQUESTED.load(Ordering::SeqCst) {
+            return Err("cancelled".to_string());
+        }
+        let node = nodes
+            .iter()
+            .find(|node| node.id == spec.id)
+            .expect("scheduled node exists");
+        let result = dispatch_plan_node(
+            &root,
+            &run_dir,
+            &config,
+            &adapter_ctx,
+            &dependency_results,
+            &provider_results,
+            mode,
+            &platform,
+            node,
+            explicit_verb.as_deref(),
+        );
+        if result.status == TaskStatus::Success {
+            Ok::<(NodeExecResult, u64), String>((result, 0))
+        } else {
+            failed_for_worker
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(node.id.clone(), result);
+            Err("task failed".to_string())
+        }
+    });
+    let mut out = BTreeMap::new();
+    for run in runs {
+        let result = match run.outcome {
+            NodeOutcome::Completed((result, _)) => result,
+            NodeOutcome::Failed(reason) => {
+                if let Some(result) = failed_results
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&run.id)
+                {
+                    result
+                } else {
+                    let node = plan
+                        .nodes
+                        .iter()
+                        .find(|n| n.id == run.id)
+                        .expect("node exists");
+                    let mut result = parallel_skipped_result(node, reason);
+                    result.status = TaskStatus::Failed;
+                    result.exit_code = 1;
+                    result.error = Some(PolyError::runtime(Diagnostic::error(
+                        "POLYORCH_TASK_CANCELLED",
+                        "parallel task cancelled",
+                    )));
+                    result
+                }
+            }
+            NodeOutcome::Skipped(reason) => {
+                let node = plan
+                    .nodes
+                    .iter()
+                    .find(|n| n.id == run.id)
+                    .expect("node exists");
+                parallel_skipped_result(node, reason)
+            }
+        };
+        out.insert(run.id, result);
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
 fn execute_task_node(
     root: &Path,
     run_dir: &Path,
@@ -1826,6 +2084,25 @@ pub(crate) fn execute(
     let mut provenance_artifacts: Vec<ArtifactInfo> = Vec::new();
     let mut first_error: Option<PolyError> = None;
     let mut terminal_status: Option<RunStatus> = None;
+    let jobs = flags.jobs.unwrap_or(1);
+    let mut precomputed = if jobs > 1 || flags.keep_going {
+        Some(execute_plan_parallel(
+            &root,
+            &run_dir,
+            &config,
+            &adapter_ctx,
+            &dependency_results,
+            &provider_results,
+            mode,
+            &platform,
+            &plan,
+            jobs,
+            flags.keep_going,
+            explicit_verb.map(str::to_string),
+        ))
+    } else {
+        None
+    };
     for node in &plan.nodes {
         let task_id = node
             .task
@@ -1866,78 +2143,27 @@ pub(crate) fn execute(
         }
         let started = Instant::now();
         events.task_started(&task_id, &node.kind, &node.selector, node.verb.as_deref());
-        let mut result = if node.id.starts_with("target:") {
-            let target_id = node.target.clone().unwrap_or_default();
-            let verb = node
-                .verb
-                .clone()
-                .unwrap_or_else(|| explicit_verb.unwrap_or("build").to_string());
-            let meta = NodeMeta {
-                task_id: task_id.clone(),
-                kind: "native".into(),
-                adapter: None,
-                command: Vec::new(),
-                cwd: None,
-                script: None,
-                input_patterns: Vec::new(),
-                outputs: Vec::new(),
-                secret_names: Vec::new(),
-                log_buffer: 16 * 1024 * 1024,
-            };
-            execute_target_adapter(
-                &root,
-                &config,
-                &adapter_ctx,
-                &dependency_results,
-                &target_id,
-                &verb,
-                meta,
-                SecretRedactor::default(),
-            )
-        } else if let Some(tid) = &node.task {
-            let task = match config.tasks.get(tid) {
-                Some(t) => t,
-                None => {
-                    let e = usage_err(format!("unknown task {tid}"));
-                    pre_run_error(flags, command, &e);
-                }
-            };
-            secret_names.extend(task.secrets.iter().cloned());
-            declared_outputs.extend(task.effective_outputs());
-            execute_task_node(
+        if let Some(tid) = &node.task {
+            if let Some(task) = config.tasks.get(tid) {
+                secret_names.extend(task.secrets.iter().cloned());
+                declared_outputs.extend(task.effective_outputs());
+            }
+        }
+        let mut result = if let Some(pre) = precomputed.as_mut().and_then(|m| m.remove(&node.id)) {
+            pre
+        } else {
+            dispatch_plan_node(
                 &root,
                 &run_dir,
                 &config,
-                tid,
-                task,
-                &provider_results,
+                &adapter_ctx,
                 &dependency_results,
+                &provider_results,
                 mode,
                 &platform,
+                node,
+                explicit_verb,
             )
-        } else {
-            NodeExecResult {
-                status: TaskStatus::Success,
-                exit_code: 0,
-                error: None,
-                diagnostics: Vec::new(),
-                stdout: String::new(),
-                stderr: String::new(),
-                artifacts: Vec::new(),
-                meta: NodeMeta {
-                    task_id: task_id.clone(),
-                    kind: node.kind.clone(),
-                    adapter: None,
-                    command: Vec::new(),
-                    cwd: None,
-                    script: None,
-                    input_patterns: Vec::new(),
-                    outputs: Vec::new(),
-                    secret_names: Vec::new(),
-                    log_buffer: 16 * 1024 * 1024,
-                },
-                redactor: SecretRedactor::default(),
-            }
         };
 
         let log_paths = match emit_task_logs(
@@ -2042,7 +2268,9 @@ pub(crate) fn execute(
                 } else {
                     RunStatus::Failed
                 });
-                first_error = Some(error);
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
                 events.task_finished(
                     &task_id,
                     TaskStatus::Failed,
@@ -2051,7 +2279,9 @@ pub(crate) fn execute(
                     &log_paths,
                     &artifact_ids,
                 );
-                break;
+                if !flags.keep_going {
+                    break;
+                }
             }
             TaskStatus::Cancelled => {
                 cancelled_count += 1;
@@ -2062,7 +2292,9 @@ pub(crate) fn execute(
                     ))
                 });
                 terminal_status = Some(RunStatus::Cancelled);
-                first_error = Some(error);
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
                 events.task_finished(
                     &task_id,
                     TaskStatus::Cancelled,
@@ -2071,7 +2303,9 @@ pub(crate) fn execute(
                     &log_paths,
                     &artifact_ids,
                 );
-                break;
+                if !flags.keep_going {
+                    break;
+                }
             }
             TaskStatus::TimedOut => {
                 timed_out_count += 1;
@@ -2082,7 +2316,9 @@ pub(crate) fn execute(
                     ))
                 });
                 terminal_status = Some(RunStatus::TimedOut);
-                first_error = Some(error);
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
                 events.task_finished(
                     &task_id,
                     TaskStatus::TimedOut,
@@ -2091,9 +2327,21 @@ pub(crate) fn execute(
                     &log_paths,
                     &artifact_ids,
                 );
-                break;
+                if !flags.keep_going {
+                    break;
+                }
             }
-            TaskStatus::Skipped => {}
+            TaskStatus::Skipped => {
+                skipped += 1;
+                events.task_finished(
+                    &task_id,
+                    TaskStatus::Skipped,
+                    0,
+                    duration_ms,
+                    &log_paths,
+                    &artifact_ids,
+                );
+            }
         }
     }
 

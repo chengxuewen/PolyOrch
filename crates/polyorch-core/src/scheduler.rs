@@ -105,23 +105,23 @@ impl RunCommandOutcome {
     }
 }
 
-/// Reject `--jobs > 1` in v1; `--jobs 1` is accepted.
+/// Validate `--jobs N`: positive bounded worker count (default 1).
 pub fn validate_jobs(jobs: u32) -> Result<()> {
     match jobs {
-        1 => Ok(()),
         0 => Err(PolyError::validation(
             Diagnostic::error(
                 "POLYORCH_USAGE_INVALID_ARGUMENT",
                 "--jobs requires a positive integer",
             )
-            .with_help("Use --jobs 1 (the v1 default)."),
+            .with_help("Pass --jobs N with 1 <= N <= 256 (default 1)."),
         )),
+        1..=256 => Ok(()),
         _ => Err(PolyError::validation(
             Diagnostic::error(
-                "POLYORCH_USAGE_UNSUPPORTED_FLAG",
-                format!("--jobs {jobs} is not supported in v1"),
+                "POLYORCH_USAGE_INVALID_ARGUMENT",
+                format!("--jobs {jobs} exceeds the maximum of 256"),
             )
-            .with_help("Parallel scheduling arrives in Phase 2; omit --jobs or pass --jobs 1."),
+            .with_help("Use a bounded worker count 1..=256."),
         )),
     }
 }
@@ -593,13 +593,14 @@ mod tests {
     }
 
     #[test]
-    fn jobs_helper_rejects_parallel_in_v1() {
+    fn jobs_helper_accepts_bounded_parallel_counts() {
         assert!(validate_jobs(1).is_ok());
+        assert!(validate_jobs(2).is_ok());
+        assert!(validate_jobs(256).is_ok());
         assert_eq!(
-            validate_jobs(2).unwrap_err().code(),
-            "POLYORCH_USAGE_UNSUPPORTED_FLAG"
+            validate_jobs(257).unwrap_err().code(),
+            "POLYORCH_USAGE_INVALID_ARGUMENT"
         );
-        assert_eq!(validate_jobs(2).unwrap_err().exit_code, 2);
         assert_eq!(
             validate_jobs(0).unwrap_err().code(),
             "POLYORCH_USAGE_INVALID_ARGUMENT"

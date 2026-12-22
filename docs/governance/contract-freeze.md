@@ -41,8 +41,8 @@ query: graph | list | describe | plan | doctor | env-show | artifacts | explain 
 | `--no-color` | v1 | disable ANSI color |
 | `--verbose` | v1 | verbose human diagnostics/log paths |
 | `--source` | v1 | dev override binary path (rejected locked/frozen) |
-| `--jobs` | Phase 2 | parallel scheduler tokens; >1 rejected in v1 |
-| `--keep-going` | Phase 2 | continue independent tasks after failure; rejected in v1 |
+| `--jobs` | Phase 2 | parallel scheduler bounded worker count 1..=256 (default 1) |
+| `--keep-going` | Phase 2 | continue independent tasks after failure; skip failed dependents |
 | `--event-schema-version` | Phase 2 | event schema negotiation; rejected in v1 |
 | `--diagnostics-format` | Phase 2 | additive SARIF diagnostics export written into the run directory; NDJSON remains canonical |
 | `--test-report` | Phase 2 | additive JUnit XML task report written into the run directory; NDJSON remains canonical |

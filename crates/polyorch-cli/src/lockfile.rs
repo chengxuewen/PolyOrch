@@ -1029,6 +1029,7 @@ pub(crate) fn apply_lock_identity(
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct ProviderRunResult {
     pub id: String,
     pub logs: String,

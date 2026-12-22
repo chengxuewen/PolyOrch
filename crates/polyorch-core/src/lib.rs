@@ -12,6 +12,7 @@ pub mod elf;
 pub mod fs;
 pub mod glob;
 pub mod graph;
+pub mod parallel;
 pub mod platform;
 pub mod plugin;
 pub mod provenance;

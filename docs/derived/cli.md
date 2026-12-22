@@ -33,9 +33,12 @@ Workspace discovery searches upward for `polyorch.toml` unless `--manifest <path
 path to `polyorch.toml`) is given. Flags: `--json`, `--locked`, `--frozen` (mutually
 exclusive; frozen implies locked), `--platform <canonical-id>` (single slice; default
 host), `--dry-run`, `--no-color`, `--verbose` (log level/path documented), dev override
-`--source <path>` / `POLYORCH_DEV_SOURCE`. Phase 2 flags (`--jobs N`, `--keep-going`,
-`--event-schema-version`) are phase-marked and rejected in v1 when unsupported (`--jobs`
->1 rejected exit 2).
+`--source <path>` / `POLYORCH_DEV_SOURCE`. Phase 2a-2 parallel scheduler flags:
+`--jobs N` (default 1, bounded 1..=256) enables up to N concurrent conflict-free tasks
+with deterministic per-task event blocks; `--keep-going` continues independent tasks
+after a failure while skipping failed/skipped dependents (fail-fast default cancels/
+skips remaining unstarted work). `--event-schema-version` remains phase-marked and
+rejected until its Phase 2/3 negotiation contract is implemented.
 
 Explicit schema migration scaffold (Phase 2a-2): `polyorch migrate [--from N] [--to N]`
 uses the version dispatch table exposed in `schema --json` (`versionTable.migrations`);

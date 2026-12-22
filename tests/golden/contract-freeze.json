@@ -64,12 +64,12 @@
     {
       "flag": "--jobs",
       "phase": "Phase 2",
-      "meaning": "parallel scheduler tokens; >1 rejected in v1"
+      "meaning": "parallel scheduler bounded worker count 1..=256 (default 1)"
     },
     {
       "flag": "--keep-going",
       "phase": "Phase 2",
-      "meaning": "continue independent tasks after failure; rejected in v1"
+      "meaning": "continue independent tasks after failure; skip failed dependents"
     },
     {
       "flag": "--event-schema-version",

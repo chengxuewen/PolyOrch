@@ -129,9 +129,6 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
     if let Some(j) = f.jobs {
         validate_jobs(j)?;
     }
-    if f.keep_going {
-        return Err(usage_err("--keep-going is a Phase 2 flag"));
-    }
     if f.event_schema_version.is_some() {
         return Err(usage_err("--event-schema-version is a Phase 2 flag"));
     }

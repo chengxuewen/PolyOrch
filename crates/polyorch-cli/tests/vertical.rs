@@ -448,7 +448,7 @@ fn vertical_fixture_end_to_end() {
     .unwrap();
     // usage errors
     assert_eq!(
-        run(&ws, &["build", "target:host", "--jobs", "2"])
+        run(&ws, &["build", "target:host", "--jobs", "0"])
             .status
             .code(),
         Some(2)
