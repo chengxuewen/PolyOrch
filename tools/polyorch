@@ -3,6 +3,7 @@
 # End-user core execution needs only POSIX shell + curl/wget + tar + sha256sum + flock.
 set -uo pipefail
 export LC_ALL=C
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 
 die() { code="$1"; msg="$2"; shift 2; echo "polyorch wrapper: $code: $msg" >&2; exit "$code"; }
 
@@ -10,6 +11,12 @@ ORIG=("$@")
 MODE="default"
 CLI_SOURCE=""
 MANIFEST=""
+ATTEST_MODE=""
+ATTEST_ARTIFACT=""
+ATTEST_BUNDLE=""
+ATTEST_TRUSTED_ROOT=""
+ATTEST_REPO=""
+ATTEST_WORKFLOW=""
 i=0
 while [ "$i" -lt "${#ORIG[@]}" ]; do
   a="${ORIG[$i]}"
@@ -22,9 +29,51 @@ while [ "$i" -lt "${#ORIG[@]}" ]; do
     --manifest) [ $((i+1)) -lt "${#ORIG[@]}" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "--manifest requires a path"
       MANIFEST="${ORIG[$((i+1))]}"; i=$((i+2)) ;;
     --manifest=*) MANIFEST="${a#--manifest=}"; i=$((i+1)) ;;
+    --verify-attestation|--print-attestation)
+      [ $((i+1)) -lt "${#ORIG[@]}" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "$a requires an artifact path"
+      if [ "$a" = "--print-attestation" ]; then ATTEST_MODE="print"; else ATTEST_MODE="verify"; fi
+      ATTEST_ARTIFACT="${ORIG[$((i+1))]}"; i=$((i+2)) ;;
+    --bundle) [ $((i+1)) -lt "${#ORIG[@]}" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "--bundle requires a path"
+      ATTEST_BUNDLE="${ORIG[$((i+1))]}"; i=$((i+2)) ;;
+    --trusted-root) [ $((i+1)) -lt "${#ORIG[@]}" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "--trusted-root requires a path"
+      ATTEST_TRUSTED_ROOT="${ORIG[$((i+1))]}"; i=$((i+2)) ;;
+    --repository) [ $((i+1)) -lt "${#ORIG[@]}" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "--repository requires owner/repo"
+      ATTEST_REPO="${ORIG[$((i+1))]}"; i=$((i+2)) ;;
+    --workflow) [ $((i+1)) -lt "${#ORIG[@]}" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "--workflow requires a workflow path"
+      ATTEST_WORKFLOW="${ORIG[$((i+1))]}"; i=$((i+2)) ;;
     *) i=$((i+1)) ;;
   esac
 done
+
+if [ -n "$ATTEST_MODE" ]; then
+  [ -n "$ATTEST_ARTIFACT" ] && [ -f "$ATTEST_ARTIFACT" ] || die 2 "POLYORCH_ATTESTATION_INVALID" "artifact is missing: $ATTEST_ARTIFACT"
+  [ -n "$ATTEST_BUNDLE" ] && [ -f "$ATTEST_BUNDLE" ] || die 2 "POLYORCH_ATTESTATION_INVALID" "attestation bundle is missing: $ATTEST_BUNDLE"
+  [ -n "$ATTEST_TRUSTED_ROOT" ] && [ -f "$ATTEST_TRUSTED_ROOT" ] || die 2 "POLYORCH_ATTESTATION_INVALID" "trusted root is missing: $ATTEST_TRUSTED_ROOT"
+  [ -n "$ATTEST_REPO" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "--repository <owner/repo> is required for attestation checks"
+  [ -n "$ATTEST_WORKFLOW" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "--workflow <path> is required for attestation checks"
+  VERIFY_SCRIPT="$SCRIPT_DIR/../scripts/ci/verify-attestation.py"
+  if [ -f "$VERIFY_SCRIPT" ] && command -v python3 >/dev/null 2>&1; then
+    if [ "$ATTEST_MODE" = "print" ]; then
+      python3 "$VERIFY_SCRIPT" --print --artifact "$ATTEST_ARTIFACT" --bundle "$ATTEST_BUNDLE" \
+        --trusted-root "$ATTEST_TRUSTED_ROOT" --repository "$ATTEST_REPO" --workflow "$ATTEST_WORKFLOW"
+      exit $?
+    fi
+    python3 "$VERIFY_SCRIPT" --artifact "$ATTEST_ARTIFACT" --bundle "$ATTEST_BUNDLE" \
+      --trusted-root "$ATTEST_TRUSTED_ROOT" --repository "$ATTEST_REPO" --workflow "$ATTEST_WORKFLOW"
+    exit $?
+  fi
+  if [ "$ATTEST_MODE" = "print" ]; then
+    cat "$ATTEST_BUNDLE"
+    exit 0
+  fi
+  if command -v gh >/dev/null 2>&1; then
+    gh attestation verify "$ATTEST_ARTIFACT" --bundle "$ATTEST_BUNDLE" \
+      --custom-trusted-root "$ATTEST_TRUSTED_ROOT" --repo "$ATTEST_REPO" \
+      --signer-workflow "$ATTEST_REPO/${ATTEST_WORKFLOW#/}" --format json
+    exit $?
+  fi
+  die 1 "POLYORCH_ATTESTATION_VERIFIER_MISSING" "no offline verifier available (install gh or python3+verify-attestation.py)"
+fi
 
 ROOT=""
 if [ -n "$MANIFEST" ]; then

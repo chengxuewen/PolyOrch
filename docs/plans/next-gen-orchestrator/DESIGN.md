@@ -1274,7 +1274,11 @@ External claims used in this design, checked 2026-12-18 via live web research
     Bazel BEP (https://bazel.build/remote/bep,
     https://bazel.build/reference/command-line-reference), GitHub JUnit/SARIF
     (https://docs.github.com/en/actions/tutorials/build-and-test-code/python,
-    https://docs.github.com/en/code-security/concepts/code-scanning/sarif-files).
+    https://docs.github.com/en/code-security/concepts/code-scanning/sarif-files),
+    GitHub CLI attestation verification (`--bundle`, `--custom-trusted-root`,
+    `--repo`, `--signer-workflow`)
+    (https://cli.github.com/manual/gh_attestation_verify), Docker buildx attestations
+    (https://docs.docker.com/build/attestations/) (checked 2026-12-22).
 
 ## 12. Phase 0a Contract Closure (T0A-5)
 

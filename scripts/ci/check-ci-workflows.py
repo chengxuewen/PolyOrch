@@ -26,13 +26,18 @@ def check_workflow_text(name, text, pins):
     if "write-all" in text or re.search(r"permissions:\s*\{[^}]*write", text):
         bad.append("%s: workflow grants write permission (least-privilege violation)" % name)
     if write_lines:
+        writes = {line.strip() for line in write_lines}
+        allowed_writes = {"contents: write", "attestations: write", "id-token: write"}
         allowed = (
             name == "release.yml"
-            and len(write_lines) == 1
-            and write_lines[0].strip() == "contents: write"
+            and "contents: write" in writes
+            and writes <= allowed_writes
             and re.search(r"^\s+tags:\s*$", text, re.M) is not None
             and re.search(r"^\s+environment:\s*release\s*$", text, re.M) is not None
             and "check-agentskit-boundary.py --release-gate" in text
+            and re.search(r"^\s+attestations:\s*write\s*$", text, re.M) is not None
+            and re.search(r"^\s+id-token:\s*write\s*$", text, re.M) is not None
+            and re.search(r"uses:\s*actions/attest-build-provenance@[0-9a-f]{40}", text) is not None
         )
         if not allowed:
             bad.append("%s: workflow grants write permission without protected release job gate" % name)
@@ -192,8 +197,9 @@ def self_test():
             "name: Release\non:\n  push:\n    tags:\n      - \"v*\"\n"
             "permissions:\n  contents: read\n"
             "jobs:\n  release:\n    runs-on: ubuntu-24.04\n    environment: release\n"
-            "    permissions:\n      contents: write\n    steps:\n"
+            "    permissions:\n      contents: write\n      attestations: write\n      id-token: write\n    steps:\n"
             "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262\n"
+            "      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2\n"
             "      - run: |\n          python3 scripts/ci/check-release-metadata.py\n"
             "          python3 scripts/ci/check-licenses.py\n"
             "          python3 scripts/ci/check-agentskit-boundary.py --release-gate\n"
@@ -212,6 +218,9 @@ def self_test():
             rel_good.replace("check-agentskit-boundary.py --release-gate", "true"),
             rel_good.replace("old-glibc-smoke.sh", "true"),
             rel_good.replace("      contents: write\n", ""),
+            rel_good.replace("      attestations: write\n", ""),
+            rel_good.replace("      id-token: write\n", ""),
+            rel_good.replace("actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8", "actions/attest-build-provenance@v4"),
             rel_good.replace("  push:\n", "  pull_request:\n  push:\n"),
         ):
             rel.write_text(rel_bad, encoding="utf-8")

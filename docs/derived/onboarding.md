@@ -61,3 +61,33 @@ image tag. Released-binary users do not need a Dev Container.
 Non-interactive runs never mutate the system without `--install-compiler`;
 `--no-install-compiler` forbids writes and prints the exact command. Existing `CC`,
 `cc`/`gcc`/`clang`, and virtual-env compilers are reused without package installs.
+
+## Optional Release Attestation Verify/Print (Phase 2a-2)
+
+The wrapper is optional for attribution checks and keeps no hard `gh` dependency for
+normal execution (`tools/polyorch <command>` still works with only POSIX shell, curl/wget,
+tar, sha256sum, and flock). To verify a GitHub Artifact Attestation offline bundle with a
+trusted root and an already-downloaded release archive:
+
+```text
+tools/polyorch --verify-attestation <archive> --bundle <bundle.json> \
+  --trusted-root <trusted_root.json> --repository <owner/repo> \
+  --workflow .github/workflows/release.yml
+tools/polyorch --print-attestation <archive> --bundle <bundle.json> \
+  --trusted-root <trusted_root.json> --repository <owner/repo> \
+  --workflow .github/workflows/release.yml
+```
+
+The verifier adapter (`scripts/ci/verify-attestation.py`) checks bundle JSON, in-toto/SLSA
+subject sha256, repository/workflow identity, and trusted-root presence locally, then
+fail-closed delegates Sigstore chain verification to `gh attestation verify` with
+`--bundle` and `--custom-trusted-root` (no custom crypto implementation). If `gh` is
+absent, the optional check fails with `POLYORCH_ATTESTATION_VERIFIER_MISSING`; core
+wrapper execution is unaffected. `--print-attestation` prints bundle metadata without
+claiming cryptographic verification (`verified: false`, `printedOnly: true`). Signing
+workflow: tag-triggered `.github/workflows/release.yml` under the protected `release`
+environment with scoped `contents: write`, `attestations: write`, and `id-token: write`,
+pinned `actions/attest-build-provenance@4d10147...` (v4.2.2), and immutable-release
+repository setting; SHA-256 remains integrity-only and attestations/immutable releases
+provide publisher authenticity.
+

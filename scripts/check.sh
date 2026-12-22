@@ -129,7 +129,7 @@ run_leg() {
     entry) leg_run_cmd "entry front door contract" bash scripts/check-entry.sh ;;
     mcp-probe) leg_mcp_probe ;;
     conventions) leg_run_cmd "C1/C2/C5/C6 conventions" bash -c 'python3 scripts/check-conventions.py --self-test && python3 scripts/check-conventions.py' ;;
-    ci-workflows) leg_run_cmd "CI workflow pins/permissions" bash -c 'python3 scripts/ci/check-ci-workflows.py --self-test && python3 scripts/ci/check-ci-workflows.py' ;;
+    ci-workflows) leg_run_cmd "CI workflow pins/permissions/attestations" bash -c 'python3 scripts/ci/check-ci-workflows.py --self-test && python3 scripts/ci/check-ci-workflows.py && python3 scripts/ci/verify-attestation.py --self-test && python3 scripts/ci/check-docker-buildx.py --self-test && bash scripts/ci/test-attestation.sh' ;;
     quarantine) leg_run_cmd "quarantine contract" bash -c 'python3 scripts/ci/check-quarantine.py --self-test && python3 scripts/ci/check-quarantine.py' ;;
     gate-evidence) leg_run_cmd "gate evidence ledger" bash -c 'python3 scripts/ci/check-gate-evidence.py --self-test && python3 scripts/ci/check-gate-evidence.py' ;;
     tests-layout) leg_run_cmd "tests layout contract" bash -c 'python3 scripts/ci/check-tests-layout.py --self-test && python3 scripts/ci/check-tests-layout.py' ;;
