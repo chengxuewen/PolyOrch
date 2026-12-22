@@ -73,10 +73,17 @@ config/schema/lock/frozen/tool-missing/platform prerequisite unmet/invalid plugi
 task executed. Unknown platform id = 2; `runFinished.exitCode` matches process exit;
 failure/validation beats skip.
 
-v1 clients are CLI/JSON/events only. MCP server adapter follows in Phase 2a-2 after
-contract stability, then TUI thin client in Phase 2b, then IDE thin CLI/JSON adapter in
-Phase 2c (no DAP); Web is deferred (future loopback read-only serve + token for writes);
-no LSP/debugger/full Docker UI. Clients never own subprocesses/credentials.
+v1 clients are CLI/JSON/events only. Phase 2a-2 adds a thin MCP stdio server adapter:
+`polyorch mcp [--manifest <path>]` speaks newline-delimited JSON-RPC 2.0 on stdio
+(`initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`;
+protocolVersion `2026-07-28`), exposes read-only query tools mapping onto stable JSON
+query envelopes (`polyorch_schema`, `_list`, `_graph`, `_plan`, `_describe`, `_doctor`,
+`_artifacts`, `_explain`, `_dependents`), rejects batches/malformed requests with
+standard JSON-RPC errors, and never spawns subprocesses or reads credentials. It is not
+a duplicate execution engine and does not expose build/test execution in this phase.
+TUI thin client follows in Phase 2b, then IDE thin CLI/JSON adapter in Phase 2c (no DAP);
+Web is deferred (future loopback read-only serve + token for writes); no
+LSP/debugger/full Docker UI. Clients never own subprocesses/credentials.
 
 ## Run Logs, Events, and Provenance Paths
 

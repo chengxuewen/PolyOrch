@@ -4,6 +4,7 @@
 
 mod exporters;
 mod lockfile;
+mod mcp;
 mod migrate;
 mod run;
 mod util;
@@ -366,17 +367,8 @@ pub(crate) fn pre_run_error(flags: &Flags, command: &str, err: &PolyError) -> ! 
     emit_terminal_error(flags.json, command, err)
 }
 
-fn cmd_query(flags: &Flags) -> i32 {
-    if flags.args.is_empty() {
-        emit_query_error(flags.json, "", &usage_err("missing command"));
-    }
-    let cmd = flags.args[0].as_str();
-    let arg = flags.args.get(1).cloned();
-    let kebab = query_kebab(cmd, arg.as_deref());
-    if matches!(cmd, "describe" | "plan" | "explain" | "dependents" | "env") && arg.is_none() {
-        emit_query_error(flags.json, &kebab, &usage_err("missing selector/argument"));
-    }
-    let result: Result<Value, PolyError> = (|| match cmd {
+pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, PolyError> {
+    match cmd {
         "schema" => Ok(json!({
             "versionTable": {"configSchema": 1, "lockSchema": 1, "machineSchema": 1, "provenanceSchema": 1, "externalProtocol": "1.0", "cli": env!("CARGO_PKG_VERSION"), "quickjs": polyorch_lock::QUICKJS_VERSION, "migrations": migrate::migration_table()},
             "schemas": {
@@ -421,7 +413,7 @@ fn cmd_query(flags: &Flags) -> i32 {
         "list-targets" => Ok(Value::Null),
         "describe" => {
             let (_root, _m, cfg) = load_config(flags)?;
-            let selector = arg.as_deref().unwrap();
+            let selector = arg.unwrap();
             let sel = cfg.resolve_selector(selector).map_err(config_err)?;
             match sel.kind {
                 SelectorKind::Target => {
@@ -465,7 +457,7 @@ fn cmd_query(flags: &Flags) -> i32 {
                 .clone()
                 .unwrap_or_else(|| polyorch_core::platform::host_platform_id().to_string());
             validate_platform(&platform)?;
-            let plan = build_plan_with_native_deps(&cfg, &platform, arg.as_deref().unwrap())?;
+            let plan = build_plan_with_native_deps(&cfg, &platform, arg.unwrap())?;
             // Read-only adapter probes only; never configure or execute project code.
             let mut target_ids = std::collections::BTreeSet::new();
             for node in &plan.nodes {
@@ -835,7 +827,7 @@ fn cmd_query(flags: &Flags) -> i32 {
             Ok(json!({"checks": checks}))
         }
         "env" => {
-            if arg.as_deref() == Some("show") {
+            if arg == Some("show") {
                 let (_root, _m, cfg) = load_config(flags)?;
                 let target_id = flags.args.get(2).cloned().unwrap_or_default();
                 let id = if cfg.env.contains_key(&target_id) {
@@ -903,7 +895,7 @@ fn cmd_query(flags: &Flags) -> i32 {
                 .platform
                 .clone()
                 .unwrap_or_else(|| polyorch_core::platform::host_platform_id().to_string());
-            let ex = graph::explain(&cfg, &platform, arg.as_deref().unwrap())?;
+            let ex = graph::explain(&cfg, &platform, arg.unwrap())?;
             Ok(json!({
                 "selector": arg,
                 "kind": "target",
@@ -914,11 +906,11 @@ fn cmd_query(flags: &Flags) -> i32 {
         }
         "dependents" => {
             let (_root, _m, cfg) = load_config(flags)?;
-            let deps = graph::dependents(&cfg, arg.as_deref().unwrap())?;
+            let deps = graph::dependents(&cfg, arg.unwrap())?;
             Ok(json!({"selector": arg, "dependents": deps}))
         }
         "fs" => {
-            let sub = arg.as_deref().unwrap_or("");
+            let sub = arg.unwrap_or("");
             let (_root, _m, _cfg) = load_config(flags)?;
             let root = find_manifest(flags.manifest.as_deref())?
                 .parent()
@@ -1036,7 +1028,20 @@ fn cmd_query(flags: &Flags) -> i32 {
             }
         }
         _ => Err(usage_err(format!("unknown command {cmd}"))),
-    })();
+    }
+}
+
+fn cmd_query(flags: &Flags) -> i32 {
+    if flags.args.is_empty() {
+        emit_query_error(flags.json, "", &usage_err("missing command"));
+    }
+    let cmd = flags.args[0].as_str();
+    let arg = flags.args.get(1).cloned();
+    let kebab = query_kebab(cmd, arg.as_deref());
+    if matches!(cmd, "describe" | "plan" | "explain" | "dependents" | "env") && arg.is_none() {
+        emit_query_error(flags.json, &kebab, &usage_err("missing selector/argument"));
+    }
+    let result = query_data(cmd, arg.as_deref(), flags);
     match result {
         Ok(data) => {
             print_query(&kebab, data, &[], flags.json);
@@ -1293,6 +1298,8 @@ fn main() {
     );
     let code = if cmd == "init" {
         cmd_init(&flags)
+    } else if cmd == "mcp" {
+        mcp::serve(&flags)
     } else if cmd == "migrate" {
         cmd_migrate(&flags)
     } else if cmd == "env" && flags.args.get(1).map(String::as_str) == Some("install") {
