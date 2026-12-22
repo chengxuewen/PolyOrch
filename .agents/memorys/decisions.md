@@ -732,3 +732,16 @@ and benchmark protocol schema/harness placeholder (baseline in T1B-3). Evidence:
 `scripts/ci/validate-workspace-fixtures.py`, `tests/golden/schema-freeze.json`. Open
 items: final protocol freeze G2a1, dependency license manifest T1B-1; subsequent frozen
 contract changes follow additive/version rules or a new ruling.
+
+
+## D69: G1a vertical slice passed (2026-12-22)
+
+Phase 1a T1A-1..T1A-11 passed G1a at commit `85279d6`: Rust config/graph/planner,
+portable lock + locked/frozen provider checks, fd-relative fs/archive/redaction/digest,
+provenance/release guard, QuickJS host API/runner, CMake/Cargo/process adapters,
+Pixi/system providers, scheduler lifecycle/backpressure, CLI query/NDJSON/exit matrix,
+and the vertical workspace fixture are implemented and tested (`cargo test --workspace
+--locked` 24 test binaries; `check.sh --strict` 38 legs; integration lane PASS).
+Round-1 (13) and round-2 (5) fresh-context review blockers were remediated; evidence in
+`docs/governance/g1a-evidence.md`. Remaining: Phase 1b release/adoption (T1B-1..T1B-4),
+Phase 2 gates, Phase 3 ruled triggers.
