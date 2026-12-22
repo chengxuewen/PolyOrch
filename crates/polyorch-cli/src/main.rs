@@ -469,11 +469,27 @@ fn cmd_query(flags: &Flags) -> i32 {
                 .map(|n| json!({"id": n.id, "kind": n.kind, "needs": n.needs}))
                 .collect();
             let steps: Vec<String> = plan.nodes.iter().map(|n| n.id.clone()).collect();
+            // Plugins are a code-execution boundary; plan/--dry-run never launches them.
+            let plugins: Vec<Value> = cfg
+                .plugins
+                .iter()
+                .map(|(id, plugin)| {
+                    json!({
+                        "id": id,
+                        "kind": plugin.kind,
+                        "command": plugin.command,
+                        "trust": "code-execution",
+                        "executionBoundary": "external-plugin",
+                        "executed": false
+                    })
+                })
+                .collect();
             Ok(json!({
                 "selector": arg,
                 "platform": platform,
                 "tasks": tasks,
-                "steps": steps
+                "steps": steps,
+                "plugins": plugins
             }))
         }
         "doctor" => {

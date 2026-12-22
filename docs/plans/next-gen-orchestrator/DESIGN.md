@@ -636,7 +636,10 @@ unsupported protocol version, pre-initialize request, unknown method/capability,
 batch/reverse-request rejection, malformed/invalid UTF-8/embedded-newline/oversize line,
 timeout, crash/EOF, shutdown/exit order/codes, error→diagnostic mapping/pluginCode,
 secret redaction, spoofed artifact digest recomputation, plugin executable digest mismatch
-rejection. Protocol open item closes only after these pass.
+rejection. Protocol open item is closed by the T2A1-1 frozen fixture suite
+(`tests/contract/protocol/{tables,cases}.json`, `tests/contract/plugins/`,
+`scripts/ci/check-protocol-fixtures.py`) plus the Rust core/CLI contract tests in
+`crates/polyorch-core/src/plugin.rs` and `crates/polyorch-cli/tests/t2a1_plugins.rs`.
 
 ## 7. CLI, JSON, Events, Diagnostics, Schemas, Exit Codes, Scheduler (D64 #9/#10/#11/#13)
 
@@ -1280,7 +1283,7 @@ license/pin item remains recorded in `docs/governance/agentskit-status.json`).
 | Machine interface | `schemaVersion = 1` | `schemas/query.schema.json`, `schemas/events.schema.json`, `schemas/diagnostics.schema.json` | readers ignore unknown fields/events/enum values; additive only |
 | Diagnostics registry | `schemaVersion = 1` (registry document) | `schemas/diagnostics.json` (98 initial codes) + `diagnostics.schema.json` `$defs.registry` | immutable codes; deprecation keeps `replacement` |
 | Provenance/artifacts | `schemaVersion = 1` | `schemas/provenance.schema.json` | additive/unknown tolerance; breaking bump + migration |
-| External plugin protocol | `protocolVersion = "1.0"` (draft skeleton; final freeze at G2a1) | protocol tables in §12.5 | major/minor negotiation; see §12.5 |
+| External plugin protocol | `protocolVersion = "1.0"` (frozen at G2a1/T2A1-1) | protocol tables in §12.5, `tests/contract/protocol/` | major/minor negotiation; see §12.5 |
 | CLI/package version | `0.1.0` (`Cargo.toml` `[workspace.package]`) | `Cargo.lock` | SemVer; workspace requirement checked before run |
 | Embedded script engine | QuickJS `2026-06-04` snapshot SHA-256 `b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a` | `vendor/quickjs/` | pinned; lock records version+snapshot |
 
@@ -1400,9 +1403,12 @@ AREAs are the fixed 12: `CONFIG`, `LOCK`, `FROZEN`, `TOOL`, `PLATFORM`, `ADAPTER
 registry. Emitted diagnostics always use a registry code; registry/emitted-code
 coverage is checked by T0B-2/T1A-10 (no ad-hoc codes).
 
-### 12.5 External protocol tables (pre-freeze skeleton, final at G2a1)
+### 12.5 External protocol tables (frozen at G2a1/T2A1-1)
 
-- Version: `protocolVersion` matches `^[0-9]+\.[0-9]+$`; this draft defines `"1.0"`,
+The checked-in tables (`tests/contract/protocol/tables.json`) hold the complete machine
+method/event/error/limit/config table; the normative summary follows.
+
+- Version: `protocolVersion` matches `^[0-9]+\.[0-9]+$`; this version defines `"1.0"`,
   supported list `["1.0"]`; client `initialize` lists `supportedProtocolVersions` in
   preference order, server picks the first item it supports, else responds
   `UnsupportedProtocolVersion` listing supported versions and terminates.
@@ -1426,13 +1432,35 @@ coverage is checked by T0B-2/T1A-10 (no ad-hoc codes).
   ProtocolViolation. `error.data` is `{diagnostic?: <diagnostic object>, pluginCode?:
   number|string, retryable?: boolean}`; plugin raw codes stay in `pluginCode`.
 - Limits/transport: newline-delimited UTF-8 JSON-RPC 2.0 over stdio; stdout is
-  protocol-only; batch requests and plugin→core requests are rejected; max inbound
-  message line (excluding trailing LF) 16777216 bytes; max in-flight requests 64;
-  default per-request timeout 60 s (core-configured); cancel grace 2 s then SIGKILL
-  of the plugin process tree; shutdown wait 5 s; `exit` notification exits 0 only if
-  `shutdown` was received, else 1. `$/event` reuses the task-level event subset;
-  plugins cannot emit authoritative `runFinished`/exit/output digests. Final freeze
-  requires the G2a1 four-face fixture suite.
+  protocol-only; stderr logs captured by core; batch requests and plugin→core requests
+  are rejected (reverse requests get MethodNotFound); max inbound message line
+  (excluding trailing LF) 16777216 bytes; max in-flight requests 64; default per-request
+  timeout 60 s (core-configured); cancel grace 2 s then SIGKILL of the plugin process
+  tree; shutdown wait 5 s; `exit` notification exits 0 only if `shutdown` was received,
+  else 1; after `shutdown` only `exit` is accepted (requests get ProtocolViolation).
+- Events/cancellation/core ownership: `$/event` notifications carry
+  `{requestId, event}` where `event.type` is exclusively
+  `taskStarted|taskLog|taskDiagnostic|taskArtifact|taskFinished`; events outside an
+  active request, with mismatched `requestId`, after a response, or with forbidden
+  types (`runFinished`/release/core lifecycle) fail with ProtocolViolation; plugin text
+  fields are redacted with configured secret literals; authored digests/classification/
+  exitCode/seq fields are stripped and events are recorded as `plugin-reported`; plugins
+  must not emit `POLYORCH_*` registry codes (rejected). `$/cancelRequest {id}` leaves a
+  cancelled request with exactly one response (RequestCancelled or a completed-result
+  race); late/unknown response ids are ignored; timeout sends cancel, waits cancel grace,
+  then kills the plugin process tree.
+- Plugin config/pinning: `[plugins.<id>]` requires `kind` and non-empty `command`
+  argument array executed directly (no shell expansion); `command[0]` must be an
+  explicit local path (no implicit PATH lookup, no URL/auto-download); optional
+  `env`/`pass_env`/`secrets` allowlists form a clean launch environment; lock records
+  logical identity (`id/kind/name/version/protocol/commandDigest`) and
+  `.polyorch/local-state.json` records host `plugins[] {id,kind,path,sha256}`;
+  `--locked`/`--frozen` verify local executable digests without downloading or
+  rewriting lock/local-state, reject missing records and digest mismatches, and the
+  release guard treats workspace-relative plugin executables as tracked protected
+  inputs. `plan`/`--dry-run` surface configured plugins with
+  `trust=code-execution`, `executionBoundary=external-plugin`, `executed=false` and
+  never spawn plugin processes.
 
 ### 12.6 Benchmark protocol
 

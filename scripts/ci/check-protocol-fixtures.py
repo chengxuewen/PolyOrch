@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T0B-3 four-face JSON-RPC protocol skeleton fixture harness (pre-freeze)."""
+"""Four-face JSON-RPC protocol fixture harness (T2A1-1 frozen suite)."""
 import argparse
 import json
 import os
@@ -92,15 +92,34 @@ def init(p):
     return resp
 
 
+FACE_METHODS = {
+    "adapter": ["adapter/probe", "adapter/graph", "adapter/plan", "adapter/run", "adapter/artifacts"],
+    "environment": ["env/probe", "env/resolve", "env/lockIdentity", "env/materializeLocked", "env/verifyLocked"],
+    "dependency": ["dep/probe", "dep/resolve", "dep/materialize", "dep/lockIdentity", "dep/explain"],
+    "execution": ["exec/probe", "exec/run", "exec/cancel"],
+}
+
+
 def positive(face):
     with Peer(face) as p:
         init(p)
-        p.send({"jsonrpc": "2.0", "id": 2, "method": PREFIX[face] + "/probe", "params": {}})
-        ev = p.read_msg()
-        assert ev["method"] == "$/event" and ev["params"]["requestId"] == 2, ev
-        resp = p.read_msg()
-        assert resp["id"] == 2 and resp["result"]["face"] == face, resp
-        p.send({"jsonrpc": "2.0", "id": 3, "method": "shutdown"})
+        rid = 2
+        for method in FACE_METHODS[face]:
+            params = {"readonly": True} if method.endswith("/probe") else {"configure": True}
+            p.send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+            ev = p.read_msg()
+            assert ev["method"] == "$/event" and ev["params"]["requestId"] == rid, ev
+            assert ev["params"]["event"]["type"] == "taskLog", ev
+            resp = p.read_msg()
+            assert resp["id"] == rid and resp["result"]["face"] == face, resp
+            assert resp["result"]["method"] == method, resp
+            rid += 1
+        for method in ("doctor", "explain"):
+            p.send({"jsonrpc": "2.0", "id": rid, "method": method, "params": {}})
+            resp = p.read_msg()
+            assert resp["id"] == rid and resp["result"]["ok"] is True, resp
+            rid += 1
+        p.send({"jsonrpc": "2.0", "id": rid, "method": "shutdown"})
         assert p.read_msg()["result"] is None
         p.send({"jsonrpc": "2.0", "method": "exit"})
         assert p.proc.wait(timeout=2) == 0
@@ -221,6 +240,54 @@ def run_case(name):
             p.send({"jsonrpc": "2.0", "id": 3, "method": "adapter/probe", "params": {}})
             assert p.read_msg()["error"]["code"] == -32004
         return
+    if name == "invalid-params":
+        with Peer("adapter") as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe",
+                    "params": {"__invalidParams": True}})
+            assert p.read_msg()["error"]["code"] == -32602
+        return
+    if name == "exit-with-shutdown":
+        with Peer("environment") as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "id": 2, "method": "shutdown"})
+            assert p.read_msg()["result"] is None
+            p.send({"jsonrpc": "2.0", "method": "exit"})
+            assert p.proc.wait(timeout=2) == 0
+        return
+    if name == "post-shutdown-request":
+        with Peer("environment") as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "id": 2, "method": "shutdown"})
+            assert p.read_msg()["result"] is None
+            p.send({"jsonrpc": "2.0", "id": 3, "method": "env/probe", "params": {}})
+            assert p.read_msg()["error"]["code"] == -32007
+        return
+    if name == "stale-response-ignored":
+        with Peer("adapter", "stale_response") as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
+            stale = p.read_msg()
+            assert stale["id"] == 9999 and stale["result"]["stale"] is True, stale
+            fresh = p.read_msg()
+            assert fresh["id"] == 2 and fresh["result"]["fresh"] is True, fresh
+        return
+    if name in ("forbidden-event-scenario", "spoof-artifact-scenario"):
+        mode = "forbidden_event" if name == "forbidden-event-scenario" else "spoof_artifact"
+        with Peer("adapter", mode) as p:
+            init(p)
+            p.send({"jsonrpc": "2.0", "id": 2, "method": "adapter/probe", "params": {}})
+            event = p.read_msg()
+            assert event["method"] == "$/event" and event["params"]["requestId"] == 2, event
+            if name == "forbidden-event-scenario":
+                assert event["params"]["event"]["type"] == "runFinished", event
+            else:
+                art = event["params"]["event"]["artifact"]
+                assert art["digest"] == "sha256:" + ("0" * 64), art
+                assert art["classification"] == "core-computed", art
+            resp = p.read_msg()
+            assert resp["id"] == 2, resp
+        return
     raise AssertionError("unhandled case " + name)
 
 
@@ -283,9 +350,11 @@ def main(argv):
              "pre-init-request", "version-mismatch", "malformed-json", "invalid-utf8",
              "embedded-raw-newline", "oversize-line", "timeout", "crash", "eof",
              "cancel-race", "cancel-ignore-request-cancelled", "error-mapping-pluginCode",
-             "exit-without-shutdown", "unknown-method-capability"}
+             "exit-without-shutdown", "unknown-method-capability", "invalid-params",
+             "exit-with-shutdown", "post-shutdown-request", "stale-response-ignored",
+             "forbidden-event-scenario", "spoof-artifact-scenario"}
     assert names == known, (names ^ known)
-    print("check-protocol-fixtures: ok (%d skeleton cases, four faces, pre-freeze)" % len(cases))
+    print("check-protocol-fixtures: ok (%d frozen cases, four faces)" % len(cases))
     return 0
 
 

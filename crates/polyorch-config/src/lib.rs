@@ -1343,6 +1343,27 @@ fn validate_plugins(config: &Config) -> Result<(), ConfigError> {
                 "plugins.{id}.command entries must be non-empty"
             )));
         }
+        if plugin
+            .command
+            .iter()
+            .any(|arg| arg.contains('\0') || arg.contains('\n') || arg.contains('\r'))
+        {
+            return Err(invalid_value(format!(
+                "plugins.{id}.command entries must not contain NUL or newlines"
+            )));
+        }
+        for (key, value) in &plugin.env {
+            if !is_env_var(key) {
+                return Err(invalid_value(format!(
+                    "plugins.{id}.env key is not a valid environment variable name: `{key}`"
+                )));
+            }
+            if value.contains('\0') || value.contains('\n') || value.contains('\r') {
+                return Err(invalid_value(format!(
+                    "plugins.{id}.env values must not contain NUL or newlines"
+                )));
+            }
+        }
         validate_pass_env(&format!("plugins.{id}.pass_env"), &plugin.pass_env)?;
         validate_secrets(&format!("plugins.{id}.secrets"), &plugin.secrets)?;
     }

@@ -124,15 +124,16 @@ core computes/verifies canonical tree SHA-256 digests in provenance, never lock.
   `env`/`pass_env`/`secrets` allowlist. Lock/provenance record logical identity and local
   executable digest; `--locked`/`--frozen` verify without downloading; release guard covers
   plugin executable. Plugin binaries are not in managed store.
-- External protocol (Phase 2a-1): UTF-8 newline-delimited JSON-RPC 2.0 over stdio, stdout
+- External protocol (frozen at G2a1/T2A1-1): UTF-8 newline-delimited JSON-RPC 2.0 over stdio, stdout
   protocol-only, stderr logs; batch rejected; reverse requests forbidden (notifications
   allowed); `initialize`/`initialized`/`shutdown`/`exit` with protocol version negotiation
   and capability card; methods `adapter/*`, `env/*`, `dep/*`, `exec/*`; `$/event`
   notifications correlated by requestId mapped to authoritative events; `$/cancelRequest`
   (must still respond once; races/late cancel rules; kills child tree); fixed application
   error codes + `error.data` diagnostic/pluginCode mapping; default 16 MiB line/timeout/
-  backpressure/crash/EOF rules. Four-face fake plugins + negative fixtures required before
-  external exposure.
+  backpressure/crash/EOF rules. Four-face fake plugins + negative fixtures pass and close
+  the protocol freeze item; plan/`--dry-run` surfaces the plugin code-execution boundary
+  without launching plugins.
 
 ## References
 

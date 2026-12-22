@@ -9,7 +9,7 @@
         "dependency",
         "execution"
       ],
-      "expect": "initialize/probe/shutdown/exit ok"
+      "expect": "initialize, all face methods + doctor/explain, events, shutdown, exit 0 ok"
     },
     {
       "name": "batch-rejected",
@@ -98,6 +98,39 @@
       "name": "unknown-method-capability",
       "face": "execution",
       "expect": "-32601 unknown + -32004 capability"
+    },
+    {
+      "name": "invalid-params",
+      "face": "adapter",
+      "expect": "-32602"
+    },
+    {
+      "name": "exit-with-shutdown",
+      "face": "environment",
+      "expect": "exit code 0"
+    },
+    {
+      "name": "post-shutdown-request",
+      "face": "environment",
+      "expect": "-32007"
+    },
+    {
+      "name": "stale-response-ignored",
+      "face": "adapter",
+      "mode": "stale_response",
+      "expect": "unknown id ignored"
+    },
+    {
+      "name": "forbidden-event-scenario",
+      "face": "adapter",
+      "mode": "forbidden_event",
+      "expect": "fixture emits runFinished; core rejects -32007"
+    },
+    {
+      "name": "spoof-artifact-scenario",
+      "face": "adapter",
+      "mode": "spoof_artifact",
+      "expect": "fixture emits spoofed core-computed digest; core strips/marks plugin-reported"
     }
   ]
 }

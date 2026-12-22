@@ -96,6 +96,11 @@ pub fn resolve_program(root: &Path, program: &str) -> Result<PathBuf, PolyError>
     if program.is_empty() {
         return Err(invalid_plugin("plugin command must not be empty"));
     }
+    if program.contains("://") {
+        return Err(invalid_plugin(format!(
+            "plugin command must be a local executable path (no URL/download): {program}"
+        )));
+    }
     if !program.contains('/') {
         return Err(invalid_plugin(format!(
             "plugin command must be an explicit path (no implicit PATH lookup): {program}"
@@ -151,6 +156,31 @@ pub fn protocol_digest_check(expected: Option<&str>, actual: &str) -> Result<(),
     Ok(())
 }
 
+impl PluginClient {
+    fn response_error(&self, code: i32, message: &str, error: &Value) -> PolyError {
+        let data = error.get("data");
+        let plugin_code =
+            data.and_then(|d| d.get("pluginCode"))
+                .cloned()
+                .map(|value| match value {
+                    Value::String(text) => Value::String(self.redactor.redact(&text)),
+                    other => other,
+                });
+        let mut detail = json!({
+            "pluginProtocolCode": code,
+            "pluginCode": plugin_code,
+        });
+        if let Some(retryable) = data.and_then(|d| d.get("retryable")) {
+            detail["retryable"] = retryable.clone();
+        }
+        // Plugin-supplied diagnostic objects are untrusted; core constructs its own diagnostic.
+        PolyError::runtime(
+            Diagnostic::error("POLYORCH_INTERNAL_IO_ERROR", self.redactor.redact(message))
+                .with_detail(detail),
+        )
+    }
+}
+
 #[derive(Debug)]
 enum ReadEvent {
     Line(Vec<u8>),
@@ -166,6 +196,7 @@ pub struct PluginClient {
     next_id: u64,
     pub events: Vec<Value>,
     redactor: SecretRedactor,
+    active_request: Option<u64>,
     initialized: bool,
     shutdown_sent: bool,
     pub server_info: Value,
@@ -261,6 +292,7 @@ impl PluginClient {
             next_id: 1,
             events: Vec::new(),
             redactor,
+            active_request: None,
             initialized: false,
             shutdown_sent: false,
             server_info: Value::Null,
@@ -321,6 +353,15 @@ impl PluginClient {
                             None,
                         ));
                     }
+                    if !value.is_object()
+                        || value.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
+                    {
+                        return Err(plugin_error(
+                            ERR_INVALID_REQUEST,
+                            "plugin message must be a JSON-RPC 2.0 object",
+                            None,
+                        ));
+                    }
                     if let Some(method) = value.get("method").and_then(Value::as_str) {
                         if value.get("id").is_some() {
                             // Reverse requests are forbidden in protocol v1: reply MethodNotFound.
@@ -356,11 +397,38 @@ impl PluginClient {
     }
 
     fn handle_event(&mut self, message: &Value) -> Result<(), PolyError> {
+        let Some(active) = self.active_request else {
+            return Err(plugin_error(
+                ERR_PROTOCOL_VIOLATION,
+                "plugin emitted an event outside an active request",
+                None,
+            ));
+        };
         let params = message
             .get("params")
             .ok_or_else(|| plugin_error(ERR_INVALID_PARAMS, "$/event missing params", None))?;
+        let request_id = params
+            .get("requestId")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| {
+                plugin_error(
+                    ERR_INVALID_PARAMS,
+                    "$/event requestId must be an integer",
+                    None,
+                )
+            })?;
+        if request_id != active {
+            return Err(plugin_error(
+                ERR_PROTOCOL_VIOLATION,
+                format!(
+                    "plugin event requestId {request_id} does not match active request {active}"
+                ),
+                None,
+            ));
+        }
         let event = params
             .get("event")
+            .and_then(Value::as_object)
             .ok_or_else(|| plugin_error(ERR_INVALID_PARAMS, "$/event missing event", None))?;
         let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
         if !matches!(
@@ -373,9 +441,61 @@ impl PluginClient {
                 None,
             ));
         }
-        let redacted = redact_value(event, &self.redactor);
+        if event
+            .get("taskId")
+            .and_then(Value::as_str)
+            .map(str::is_empty)
+            .unwrap_or(true)
+        {
+            return Err(plugin_error(
+                ERR_INVALID_PARAMS,
+                "plugin event requires a non-empty taskId",
+                None,
+            ));
+        }
+        if kind == "taskDiagnostic" {
+            let diagnostic_code = event
+                .get("diagnostic")
+                .and_then(|d| d.get("code"))
+                .and_then(Value::as_str)
+                .or_else(|| event.get("code").and_then(Value::as_str));
+            if let Some(code) = diagnostic_code {
+                if code.starts_with("POLYORCH_") {
+                    return Err(plugin_error(
+                        ERR_PROTOCOL_VIOLATION,
+                        "plugin must not emit PolyOrch diagnostic registry codes",
+                        None,
+                    ));
+                }
+            }
+        }
+        let mut redacted = redact_value(&Value::Object(event.clone()), &self.redactor);
+        if let Value::Object(map) = &mut redacted {
+            for key in [
+                "digest",
+                "outputDigest",
+                "digestSource",
+                "authoritative",
+                "exitCode",
+                "seq",
+                "schemaVersion",
+                "runId",
+                "release",
+            ] {
+                map.remove(key);
+            }
+            if kind == "taskArtifact" {
+                map.insert("classification".into(), json!("plugin-reported"));
+                if let Some(Value::Object(artifact)) = map.get_mut("artifact") {
+                    artifact.remove("digest");
+                    artifact.remove("digestSource");
+                    artifact.insert("classification".into(), json!("plugin-reported"));
+                }
+            }
+            map.insert("source".into(), json!("plugin-reported"));
+        }
         self.events
-            .push(json!({"requestId": params.get("requestId"), "event": redacted}));
+            .push(json!({"requestId": request_id, "event": redacted}));
         Ok(())
     }
 
@@ -390,17 +510,16 @@ impl PluginClient {
                 "capabilities": {}
             }
         }))?;
-        let resp = self.wait_response(id, Instant::now() + timeout)?;
+        self.active_request = Some(id);
+        let resp = self.wait_response(id, Instant::now() + timeout);
+        self.active_request = None;
+        let resp = resp?;
         if let Some(err) = resp.get("error") {
             let code = err
                 .get("code")
                 .and_then(Value::as_i64)
                 .unwrap_or(ERR_INTERNAL as i64) as i32;
-            return Err(plugin_error(
-                code,
-                "plugin initialize failed",
-                err.get("data").and_then(|d| d.get("pluginCode")).cloned(),
-            ));
+            return Err(self.response_error(code, "plugin initialize failed", err));
         }
         let result = resp.get("result").cloned().unwrap_or(Value::Null);
         let version = result
@@ -446,21 +565,21 @@ impl PluginClient {
         self.next_id += 1;
         self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
         let deadline = Instant::now() + timeout;
-        match self.wait_response(id, deadline) {
+        self.active_request = Some(id);
+        let first = self.wait_response(id, deadline);
+        self.active_request = None;
+        match first {
             Ok(resp) => {
                 if let Some(err) = resp.get("error") {
                     let code = err
                         .get("code")
                         .and_then(Value::as_i64)
                         .unwrap_or(ERR_INTERNAL as i64) as i32;
-                    let data = err.get("data");
-                    return Err(plugin_error(
-                        code,
-                        err.get("message")
-                            .and_then(Value::as_str)
-                            .unwrap_or("plugin error"),
-                        data.and_then(|d| d.get("pluginCode")).cloned(),
-                    ));
+                    let message = err
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("plugin error");
+                    return Err(self.response_error(code, message, err));
                 }
                 Ok(resp.get("result").cloned().unwrap_or(Value::Null))
             }
@@ -477,17 +596,16 @@ impl PluginClient {
                     json!({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": id}});
                 let _ = self.send(&cancel);
                 let grace_deadline = Instant::now() + Duration::from_millis(CANCEL_GRACE_MS);
-                if let Ok(resp) = self.wait_response(id, grace_deadline) {
+                self.active_request = Some(id);
+                let grace = self.wait_response(id, grace_deadline);
+                self.active_request = None;
+                if let Ok(resp) = grace {
                     if let Some(err) = resp.get("error") {
                         let code =
                             err.get("code")
                                 .and_then(Value::as_i64)
                                 .unwrap_or(ERR_CANCELLED as i64) as i32;
-                        return Err(plugin_error(
-                            code,
-                            "plugin request cancelled",
-                            err.get("data").and_then(|d| d.get("pluginCode")).cloned(),
-                        ));
+                        return Err(self.response_error(code, "plugin request cancelled", err));
                     }
                     return Ok(resp.get("result").cloned().unwrap_or(Value::Null));
                 }
@@ -524,7 +642,22 @@ impl PluginClient {
         self.shutdown_sent = true;
         let _ =
             self.send(&json!({"jsonrpc": "2.0", "id": id, "method": "shutdown", "params": null}));
-        let _ = self.wait_response(id, Instant::now() + Duration::from_millis(SHUTDOWN_WAIT_MS));
+        self.active_request = Some(id);
+        let shutdown_resp =
+            self.wait_response(id, Instant::now() + Duration::from_millis(SHUTDOWN_WAIT_MS));
+        self.active_request = None;
+        if let Err(e) = shutdown_resp {
+            if e.diagnostic
+                .detail
+                .as_ref()
+                .and_then(|d| d.get("pluginProtocolCode"))
+                .and_then(Value::as_i64)
+                == Some(ERR_PROTOCOL_VIOLATION as i64)
+            {
+                self.kill_tree();
+                return Err(e);
+            }
+        }
         let _ = self.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
         self.stdin = None;
         let deadline = Instant::now() + Duration::from_millis(SHUTDOWN_WAIT_MS);
@@ -557,12 +690,12 @@ impl PluginClient {
         #[cfg(unix)]
         {
             let pid = self.child.id() as i32;
-            unsafe {
-                let _ = libc::kill(-pid, libc::SIGTERM);
-            }
-            thread::sleep(Duration::from_millis(50));
-            unsafe {
-                let _ = libc::kill(-pid, libc::SIGKILL);
+            let group_alive = unsafe { libc::kill(-pid, libc::SIGTERM) } == 0;
+            if group_alive {
+                thread::sleep(Duration::from_millis(50));
+                unsafe {
+                    let _ = libc::kill(-pid, libc::SIGKILL);
+                }
             }
         }
         let _ = self.child.kill();
@@ -572,9 +705,8 @@ impl PluginClient {
 
 impl Drop for PluginClient {
     fn drop(&mut self) {
-        if self.child.try_wait().ok().flatten().is_none() {
-            self.kill_tree();
-        }
+        // Always sweep the process group: a crashed/exited plugin may leave children behind.
+        self.kill_tree();
     }
 }
 
@@ -620,9 +752,11 @@ mod tests {
             script.to_string_lossy().into_owned(),
             "adapter".into(),
         ];
-        if !mode.is_empty() {
-            command.push(mode.into());
-        }
+        command.push(if mode.is_empty() {
+            "ok".into()
+        } else {
+            mode.into()
+        });
         command.extend(extra.iter().map(|s| s.to_string()));
         (
             PluginConfig {
@@ -705,6 +839,295 @@ mod tests {
         let detail = err.diagnostic.detail.unwrap();
         assert_eq!(detail["pluginProtocolCode"], ERR_TIMEOUT);
         assert!(protocol_digest_check(Some("bad"), "good").is_err());
+    }
+
+    fn plugin_face(
+        face: &str,
+        mode: &str,
+        extra: &[&str],
+    ) -> (PluginConfig, BTreeMap<String, String>) {
+        let script = repo_root().join("tests/contract/plugins/fake_plugin.py");
+        let mut command = vec![python(), script.to_string_lossy().into_owned(), face.into()];
+        command.push(if mode.is_empty() {
+            "ok".into()
+        } else {
+            mode.into()
+        });
+        command.extend(extra.iter().map(|s| s.to_string()));
+        (
+            PluginConfig {
+                id: "fake".into(),
+                kind: face.into(),
+                command,
+                env: BTreeMap::new(),
+                pass_env: vec![],
+                secrets: vec![],
+            },
+            BTreeMap::new(),
+        )
+    }
+
+    fn wait_pid_dead(pid: i32) {
+        for _ in 0..100 {
+            let alive = unsafe { libc::kill(pid, 0) } == 0;
+            let zombie = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|s| s.split_whitespace().nth(2).map(str::to_string))
+                == Some("Z".into());
+            if !alive || zombie {
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        panic!("child process {pid} survived cleanup");
+    }
+
+    #[test]
+    fn positive_four_faces_all_methods_and_events() {
+        let _serial = crate::PROCESS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let methods = [
+            ("adapter", "adapter/probe"),
+            ("adapter", "adapter/graph"),
+            ("adapter", "adapter/plan"),
+            ("adapter", "adapter/run"),
+            ("adapter", "adapter/artifacts"),
+            ("environment", "env/probe"),
+            ("environment", "env/resolve"),
+            ("environment", "env/lockIdentity"),
+            ("environment", "env/materializeLocked"),
+            ("environment", "env/verifyLocked"),
+            ("dependency", "dep/probe"),
+            ("dependency", "dep/resolve"),
+            ("dependency", "dep/materialize"),
+            ("dependency", "dep/lockIdentity"),
+            ("dependency", "dep/explain"),
+            ("execution", "exec/probe"),
+            ("execution", "exec/run"),
+            ("execution", "exec/cancel"),
+        ];
+        for face in ["adapter", "environment", "dependency", "execution"] {
+            let (cfg, amb) = plugin_face(face, "", &[]);
+            let mut c = PluginClient::spawn(&repo_root(), &cfg, &amb).unwrap();
+            let init = c.initialize(Duration::from_secs(2)).unwrap();
+            assert_eq!(init["protocolVersion"], "1.0");
+            assert_eq!(c.server_info["name"], format!("fake-{face}"));
+            assert_eq!(
+                c.executable_digest,
+                executable_digest(&c.executable_path).unwrap()
+            );
+            assert_eq!(c.command_digest, command_digest(&cfg.command));
+            for (mface, method) in methods.iter().filter(|(f, _)| *f == face) {
+                let result = c
+                    .request(method, json!({"readonly": true}), Duration::from_secs(2))
+                    .unwrap();
+                assert_eq!(result["face"], *mface);
+                assert_eq!(result["method"], *method);
+                assert_eq!(result["readonly"], true);
+                assert!(c.events.iter().any(|e| e["event"]["type"] == "taskLog"));
+            }
+            c.request("doctor", json!({}), Duration::from_secs(2))
+                .unwrap();
+            c.request("explain", json!({}), Duration::from_secs(2))
+                .unwrap();
+            c.shutdown().unwrap();
+        }
+    }
+
+    #[test]
+    fn clean_env_secret_allowlist_no_shell_and_digest_rejection() {
+        let _serial = crate::PROCESS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let marker = std::env::temp_dir().join(format!(
+            "polyorch-plugin-shell-marker-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&marker);
+        let literal = format!("literal ; touch {} $(echo nope)", marker.display());
+        let (mut cfg, mut amb) = plugin_face("adapter", "", &[literal.as_str()]);
+        amb.insert("POLYORCH_TEST_AMBIENT".into(), "leak".into());
+        amb.insert("POLYORCH_TEST_PASS".into(), "visible".into());
+        amb.insert("PLUGIN_TEST_SECRET".into(), "super-secret-value".into());
+        cfg.pass_env = vec!["POLYORCH_TEST_PASS".into()];
+        cfg.secrets = vec!["PLUGIN_TEST_SECRET".into()];
+        let mut c = PluginClient::spawn(&repo_root(), &cfg, &amb).unwrap();
+        c.initialize(Duration::from_secs(2)).unwrap();
+        let result = c
+            .request("adapter/probe", json!({}), Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(result["leakedAmbient"], false);
+        assert_eq!(result["passedEnv"], "visible");
+        assert_eq!(result["secretLen"], "super-secret-value".len());
+        assert_eq!(result["args"], json!([literal]));
+        assert!(!marker.exists(), "command argument was shell-expanded");
+        let serialized = serde_json::to_string(&c.events).unwrap();
+        assert!(!serialized.contains("super-secret-value"));
+        c.shutdown().unwrap();
+
+        let (mut cfg, amb) = plugin_face("adapter", "", &[]);
+        cfg.command[0] = "https://example.invalid/plugin".into();
+        let err = match PluginClient::spawn(&repo_root(), &cfg, &amb) {
+            Err(e) => e,
+            Ok(_) => panic!("expected URL rejection"),
+        };
+        assert_eq!(err.code(), "POLYORCH_CONFIG_INVALID_VALUE");
+    }
+
+    #[test]
+    fn error_mapping_redacts_secret_and_ignores_spoofed_diagnostic() {
+        let _serial = crate::PROCESS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let (mut cfg, mut amb) = plugin_face("adapter", "error_secret", &[]);
+        amb.insert("PLUGIN_TEST_SECRET".into(), "super-secret-value".into());
+        cfg.secrets = vec!["PLUGIN_TEST_SECRET".into()];
+        let mut c = PluginClient::spawn(&repo_root(), &cfg, &amb).unwrap();
+        c.initialize(Duration::from_secs(2)).unwrap();
+        let err = c
+            .request("adapter/probe", json!({}), Duration::from_secs(2))
+            .unwrap_err();
+        assert_eq!(err.diagnostic.code, "POLYORCH_INTERNAL_IO_ERROR");
+        let serialized = serde_json::to_string(&err.diagnostic).unwrap();
+        assert!(!serialized.contains("super-secret-value"), "{serialized}");
+        let detail = err.diagnostic.detail.unwrap();
+        assert_eq!(detail["pluginCode"], "E_SECRET");
+        assert_eq!(detail["retryable"], false);
+        let _ = c.shutdown();
+    }
+
+    #[test]
+    fn event_spoof_forbidden_late_and_cancel_race() {
+        let _serial = crate::PROCESS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        // Spoofed artifact digest/classification is stripped and marked plugin-reported.
+        let (cfg, amb) = plugin_face("adapter", "spoof_artifact", &[]);
+        let mut c = PluginClient::spawn(&repo_root(), &cfg, &amb).unwrap();
+        c.initialize(Duration::from_secs(2)).unwrap();
+        c.request("adapter/probe", json!({}), Duration::from_secs(2))
+            .unwrap();
+        let event = &c.events[0]["event"];
+        assert_eq!(event["source"], "plugin-reported");
+        assert_eq!(event["classification"], "plugin-reported");
+        assert_eq!(event["artifact"]["classification"], "plugin-reported");
+        assert!(event["artifact"].get("digest").is_none());
+        assert!(event.get("exitCode").is_none());
+        assert!(event.get("authoritative").is_none());
+        let _ = c.shutdown();
+
+        // Plugin-emitted PolyOrch registry codes are protocol violations.
+        let (cfg, amb) = plugin_face("adapter", "spoof_diagnostic", &[]);
+        let mut c = PluginClient::spawn(&repo_root(), &cfg, &amb).unwrap();
+        c.initialize(Duration::from_secs(2)).unwrap();
+        let err = c
+            .request("adapter/probe", json!({}), Duration::from_secs(2))
+            .unwrap_err();
+        assert_eq!(
+            err.diagnostic.detail.as_ref().unwrap()["pluginProtocolCode"],
+            ERR_PROTOCOL_VIOLATION
+        );
+        let _ = c.shutdown();
+
+        // Event correlation: event requestId must match the active request.
+        let (cfg, amb) = plugin_face("adapter", "wrong_event_id", &[]);
+        let mut c = PluginClient::spawn(&repo_root(), &cfg, &amb).unwrap();
+        c.initialize(Duration::from_secs(2)).unwrap();
+        let err = c
+            .request("adapter/probe", json!({}), Duration::from_secs(2))
+            .unwrap_err();
+        assert_eq!(
+            err.diagnostic.detail.as_ref().unwrap()["pluginProtocolCode"],
+            ERR_PROTOCOL_VIOLATION
+        );
+        let _ = c.shutdown();
+
+        // Forbidden authoritative event (runFinished) is rejected.
+        let (cfg, amb) = plugin_face("adapter", "forbidden_event", &[]);
+        let mut c = PluginClient::spawn(&repo_root(), &cfg, &amb).unwrap();
+        c.initialize(Duration::from_secs(2)).unwrap();
+        let err = c
+            .request("adapter/probe", json!({}), Duration::from_secs(2))
+            .unwrap_err();
+        assert_eq!(
+            err.diagnostic.detail.as_ref().unwrap()["pluginProtocolCode"],
+            ERR_PROTOCOL_VIOLATION
+        );
+        let _ = c.shutdown();
+
+        // Event after response is rejected during the next request/shutdown.
+        let (cfg, amb) = plugin_face("adapter", "late_event", &[]);
+        let mut c = PluginClient::spawn(&repo_root(), &cfg, &amb).unwrap();
+        c.initialize(Duration::from_secs(2)).unwrap();
+        let result = c
+            .request("adapter/probe", json!({}), Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(result["late"], true);
+        let err = c.shutdown().unwrap_err();
+        assert_eq!(
+            err.diagnostic.detail.as_ref().unwrap()["pluginProtocolCode"],
+            ERR_PROTOCOL_VIOLATION
+        );
+
+        // Cancel race: result already completed wins the single response.
+        let (cfg, amb) = plugin_face("adapter", "cancel_race", &[]);
+        let mut c = PluginClient::spawn(&repo_root(), &cfg, &amb).unwrap();
+        c.initialize(Duration::from_secs(2)).unwrap();
+        let result = c
+            .request("adapter/probe", json!({}), Duration::from_millis(50))
+            .unwrap();
+        assert_eq!(result["late"], true);
+        let _ = c.shutdown();
+    }
+
+    #[test]
+    fn process_tree_killed_on_timeout_crash_eof_and_cancel() {
+        let _serial = crate::PROCESS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for mode in ["child_hang", "child_crash", "child_eof", "child_cancel"] {
+            let pid_file = std::env::temp_dir().join(format!(
+                "polyorch-plugin-child-{mode}-{}-{}.pid",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            let _ = std::fs::remove_file(&pid_file);
+            let (mut cfg, amb) = plugin_face("adapter", mode, &[]);
+            cfg.env.insert(
+                "PLUGIN_CHILD_PID_FILE".into(),
+                pid_file.to_string_lossy().into_owned(),
+            );
+            let mut c = PluginClient::spawn(&repo_root(), &cfg, &amb).unwrap();
+            c.initialize(Duration::from_secs(2)).unwrap();
+            let err = c
+                .request("adapter/probe", json!({}), Duration::from_millis(50))
+                .unwrap_err();
+            let protocol = err
+                .diagnostic
+                .detail
+                .as_ref()
+                .and_then(|d| d.get("pluginProtocolCode"))
+                .and_then(Value::as_i64);
+            if mode == "child_hang" {
+                assert_eq!(protocol, Some(ERR_TIMEOUT as i64));
+            } else if mode == "child_cancel" {
+                assert_eq!(protocol, Some(ERR_CANCELLED as i64));
+            } else {
+                assert_eq!(protocol, Some(ERR_CRASHED as i64));
+            }
+            drop(c);
+            let pid: i32 = std::fs::read_to_string(&pid_file)
+                .unwrap_or_default()
+                .trim()
+                .parse()
+                .unwrap_or_else(|_| panic!("missing child pid for {mode}"));
+            wait_pid_dead(pid);
+            let _ = std::fs::remove_file(&pid_file);
+        }
     }
 
     #[test]

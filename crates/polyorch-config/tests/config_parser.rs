@@ -720,6 +720,15 @@ fn plugin_checks() {
     );
     assert_eq!(err_code(&bad_secret), "POLYORCH_CONFIG_INVALID_VALUE");
 
+    let bad_env_key = with_extra(
+        "[plugins.p]\nkind = \"adapter\"\ncommand = [\"tools/p\"]\nenv = { \"1BAD\" = \"x\" }\n",
+    );
+    assert_eq!(err_code(&bad_env_key), "POLYORCH_CONFIG_INVALID_VALUE");
+
+    let newline_arg =
+        with_extra("[plugins.p]\nkind = \"adapter\"\ncommand = [\"tools/p\", \"a\\nb\"]\n");
+    assert_eq!(err_code(&newline_arg), "POLYORCH_CONFIG_INVALID_VALUE");
+
     let good = with_extra(
         r#"
 [plugins.p]

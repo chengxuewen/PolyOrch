@@ -1,17 +1,55 @@
 {
   "schemaVersion": 1,
-  "status": "pre-freeze skeleton (final external protocol freeze at G2a1)",
+  "status": "frozen (T2A1-1/G2a1)",
   "protocolVersion": "1.0",
-  "supportedProtocolVersions": ["1.0"],
+  "supportedProtocolVersions": [
+    "1.0"
+  ],
   "versionFormat": "^[0-9]+\\.[0-9]+$",
   "transport": "newline-delimited UTF-8 JSON-RPC 2.0 over stdio; stdout protocol-only; no batch; no plugin->core requests",
-  "lifecycle": ["initialize", "initialized", "shutdown", "exit"],
-  "commonMethods": ["initialize", "initialized", "shutdown", "exit", "doctor", "explain", "$/cancelRequest", "$/event"],
+  "lifecycle": [
+    "initialize",
+    "initialized",
+    "shutdown",
+    "exit"
+  ],
+  "commonMethods": [
+    "initialize",
+    "initialized",
+    "shutdown",
+    "exit",
+    "doctor",
+    "explain",
+    "$/cancelRequest",
+    "$/event"
+  ],
   "faces": {
-    "adapter": ["adapter/probe", "adapter/graph", "adapter/plan", "adapter/run", "adapter/artifacts"],
-    "environment": ["env/probe", "env/resolve", "env/lockIdentity", "env/materializeLocked", "env/verifyLocked"],
-    "dependency": ["dep/probe", "dep/resolve", "dep/materialize", "dep/lockIdentity", "dep/explain"],
-    "execution": ["exec/probe", "exec/run", "exec/cancel"]
+    "adapter": [
+      "adapter/probe",
+      "adapter/graph",
+      "adapter/plan",
+      "adapter/run",
+      "adapter/artifacts"
+    ],
+    "environment": [
+      "env/probe",
+      "env/resolve",
+      "env/lockIdentity",
+      "env/materializeLocked",
+      "env/verifyLocked"
+    ],
+    "dependency": [
+      "dep/probe",
+      "dep/resolve",
+      "dep/materialize",
+      "dep/lockIdentity",
+      "dep/explain"
+    ],
+    "execution": [
+      "exec/probe",
+      "exec/run",
+      "exec/cancel"
+    ]
   },
   "errors": {
     "parseError": -32700,
@@ -28,7 +66,11 @@
     "protocolViolation": -32007
   },
   "errorData": {
-    "fields": ["diagnostic", "pluginCode", "retryable"],
+    "fields": [
+      "diagnostic",
+      "pluginCode",
+      "retryable"
+    ],
     "diagnosticObject": "{code, severity, message, help?, target?, task?, related?, detail?}"
   },
   "limits": {
@@ -40,11 +82,43 @@
   },
   "pluginConfigRules": {
     "table": "[plugins.<id>]",
-    "requiredFields": ["kind", "command"],
-    "kindValues": ["adapter", "environment", "dependency", "execution"],
-    "command": "non-empty argument array; no shell expansion; no implicit PATH lookup; no auto-download",
-    "optionalAllowlists": ["env", "pass_env", "secrets"],
+    "requiredFields": [
+      "kind",
+      "command"
+    ],
+    "kindValues": [
+      "adapter",
+      "environment",
+      "dependency",
+      "execution"
+    ],
+    "command": "non-empty argument array executed directly (no shell expansion); command[0] must be an explicit local path (no implicit PATH lookup, no URL/download)",
+    "optionalAllowlists": [
+      "env",
+      "pass_env",
+      "secrets"
+    ],
     "trust": "trust-equivalent to project code; no host sandbox in v1; core revalidates metadata/digests and owns authoritative events/diagnostics/exit",
-    "pinning": "lock stores logical identity (id/kind/name/version/protocol); local executable path+sha256 live in local-state/provenance; mismatch rejected locked/frozen and release guard tracks executable"
+    "pinning": "lock stores logical identity (id/kind/name/version/protocol/commandDigest); local executable path+sha256 live in .polyorch/local-state.json plugins[]; locked/frozen verify digest without download or rewrite; mismatch rejected; release guard tracks workspace-relative plugin executables",
+    "planBoundary": "plan and --dry-run report configured plugins with trust=code-execution and executed=false; never launch plugin code"
+  },
+  "stdioDiscipline": "newline-delimited UTF-8 JSON; no embedded raw newlines; stdout protocol-only; stderr logs captured by core; reverse requests rejected with -32601; unknown notifications ignored",
+  "shutdown": "shutdown returns null; only exit notification accepted after shutdown; exit code 0 if shutdown was received else 1; EOF terminates; core kills plugin process tree on timeout/crash/cancel/EOF",
+  "events": {
+    "method": "$/event",
+    "params": "{requestId: integer matching active request, event: object}",
+    "allowedTypes": [
+      "taskStarted",
+      "taskLog",
+      "taskDiagnostic",
+      "taskArtifact",
+      "taskFinished"
+    ],
+    "forbidden": "runFinished/runStarted/release/core lifecycle/PolyOrch diagnostic registry codes; authoritative digests stripped and recorded as plugin-reported; events outside active request or after response are ProtocolViolation"
+  },
+  "cancellation": {
+    "method": "$/cancelRequest",
+    "params": "{id: integer}",
+    "rules": "cancelled request MUST produce exactly one response (RequestCancelled or completed result race); late/unknown ids ignored; core timeout sends cancel, waits cancelGraceMs, then SIGKILLs process tree"
   }
 }

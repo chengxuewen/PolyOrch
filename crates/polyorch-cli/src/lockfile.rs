@@ -8,10 +8,14 @@ use polyorch_config::{Config, ConfigError, EnvBinding, TaskKind};
 use polyorch_core::diag::{Diagnostic, PolyError};
 use polyorch_core::graph;
 use polyorch_core::platform::is_canonical_platform;
+use polyorch_core::plugin::{
+    command_digest, executable_digest, protocol_digest_check, resolve_program, PluginClient,
+    PluginConfig, DEFAULT_TIMEOUT_MS,
+};
 use polyorch_lock::model::{
     AdapterContract, ArtifactPlanEntry, GeneratedBy, InputDigests, LockInputs, Lockfile,
-    ProviderLock, Providers, ScriptEngine, ToolIdentity, ToolSource, LOCK_SCHEMA_VERSION,
-    QUICKJS_SNAPSHOT_DIGEST, QUICKJS_VERSION,
+    PluginIdentity, PluginKind, ProviderLock, Providers, ScriptEngine, ToolIdentity, ToolSource,
+    LOCK_SCHEMA_VERSION, QUICKJS_SNAPSHOT_DIGEST, QUICKJS_VERSION,
 };
 use polyorch_lock::{digest_json_jcs, digest_sha256, digest_sha256_bytes, Mode as LockMode};
 use polyorch_lock::{
@@ -26,6 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub(crate) fn config_err(e: ConfigError) -> PolyError {
     PolyError::validation(Diagnostic::error(e.code, e.message))
@@ -478,6 +483,219 @@ fn graph_digest(config: &Config, platform: &str) -> String {
     digest_json_jcs(&payload)
 }
 
+fn plugin_kind(kind: &str) -> Result<PluginKind, PolyError> {
+    match kind {
+        "adapter" => Ok(PluginKind::Adapter),
+        "environment" => Ok(PluginKind::Environment),
+        "dependency" => Ok(PluginKind::Dependency),
+        "execution" => Ok(PluginKind::Execution),
+        other => Err(PolyError::validation(Diagnostic::error(
+            "POLYORCH_CONFIG_INVALID_VALUE",
+            format!("unsupported plugin kind `{other}`"),
+        ))),
+    }
+}
+
+fn plugin_config(id: &str, plugin: &polyorch_config::Plugin) -> PluginConfig {
+    PluginConfig {
+        id: id.to_string(),
+        kind: plugin.kind.clone(),
+        command: plugin.command.clone(),
+        env: plugin.env.clone(),
+        pass_env: plugin.pass_env.clone(),
+        secrets: plugin.secrets.clone(),
+    }
+}
+
+fn read_local_state(root: &Path) -> Result<Value, PolyError> {
+    let path = root.join(".polyorch/local-state.json");
+    if !path.is_file() {
+        return Err(PolyError::validation(
+            Diagnostic::error(
+                "POLYORCH_LOCK_MISMATCH",
+                "local-state.json is missing; plugin executable digests cannot be verified",
+            )
+            .with_help("run a default build to record local plugin executable digests"),
+        ));
+    }
+    let text = fs::read_to_string(&path).map_err(|e| PolyError::io("read local-state", &e))?;
+    serde_json::from_str(&text).map_err(|e| {
+        PolyError::validation(Diagnostic::error(
+            "POLYORCH_LOCK_MISMATCH",
+            format!("local-state.json is invalid: {e}"),
+        ))
+    })
+}
+
+fn write_local_state_plugins(
+    root: &Path,
+    platform: &str,
+    records: &[Value],
+) -> Result<(), PolyError> {
+    let path = root.join(".polyorch/local-state.json");
+    let mut state = if path.is_file() {
+        serde_json::from_str(&fs::read_to_string(&path).unwrap_or_default()).unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
+    if !state.is_object() {
+        state = json!({
+            "schemaVersion": 1,
+            "platform": platform,
+            "tools": [],
+            "providers": [],
+            "plugins": [],
+            "updatedAt": "",
+        });
+    }
+    let map = state.as_object_mut().expect("local-state object");
+    map.insert("schemaVersion".into(), json!(1));
+    map.insert("platform".into(), json!(platform));
+    if !map.contains_key("tools") {
+        map.insert("tools".into(), json!([]));
+    }
+    if !map.contains_key("providers") {
+        map.insert("providers".into(), json!([]));
+    }
+    map.insert("plugins".into(), json!(records));
+    map.insert("updatedAt".into(), json!(crate::util::now_rfc3339()));
+    polyorch_core::provenance::ensure_private_dir(&root.join(".polyorch"))?;
+    polyorch_core::provenance::write_private_json(&path, &state)
+}
+
+/// Resolve logical plugin identities (portable lock) and verify local executable digests.
+fn plugin_resolution(
+    root: &Path,
+    config: &Config,
+    mode: LockMode,
+    platform: &str,
+    existing_lock: Option<&Lockfile>,
+) -> Result<Option<Vec<PluginIdentity>>, PolyError> {
+    if config.plugins.is_empty() {
+        return Ok(None);
+    }
+    let mut identities = Vec::new();
+    match mode {
+        LockMode::Default => {
+            let ambient: BTreeMap<String, String> = env::vars().collect();
+            let mut records = Vec::new();
+            for (id, plugin) in &config.plugins {
+                let kind = plugin_kind(&plugin.kind)?;
+                let cfg = plugin_config(id, plugin);
+                let mut client = PluginClient::spawn(root, &cfg, &ambient)?;
+                client.initialize(Duration::from_millis(DEFAULT_TIMEOUT_MS))?;
+                let name = client
+                    .server_info
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let version = client
+                    .server_info
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if name.is_empty() || version.is_empty() {
+                    let _ = client.shutdown();
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_LOCK_MISMATCH",
+                        format!("plugin `{id}` initialize returned empty serverInfo name/version"),
+                    )));
+                }
+                let protocol = client.protocol_version.clone();
+                let path = client.executable_path.to_string_lossy().into_owned();
+                let sha256 = client.executable_digest.clone();
+                let cmd_digest = client.command_digest.clone();
+                client.shutdown()?;
+                identities.push(PluginIdentity {
+                    id: id.clone(),
+                    kind,
+                    name,
+                    version,
+                    protocol,
+                    command_digest: Some(cmd_digest),
+                });
+                records.push(json!({
+                    "id": id,
+                    "kind": plugin.kind,
+                    "path": path,
+                    "sha256": sha256,
+                }));
+            }
+            write_local_state_plugins(root, platform, &records)?;
+        }
+        LockMode::Locked | LockMode::Frozen => {
+            let Some(lock) = existing_lock else {
+                return Err(PolyError::validation(Diagnostic::error(
+                    "POLYORCH_LOCK_MISSING",
+                    "portable lock is required to verify configured plugins",
+                )));
+            };
+            let local_state = read_local_state(root)?;
+            let local_plugins = local_state
+                .get("plugins")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let lock_plugins = lock
+                .platforms
+                .get(platform)
+                .and_then(|p| p.plugins.clone())
+                .unwrap_or_default();
+            for (id, plugin) in &config.plugins {
+                let kind = plugin_kind(&plugin.kind)?;
+                let program = resolve_program(root, &plugin.command[0])?;
+                let actual_digest = executable_digest(&program)?;
+                let record = local_plugins
+                    .iter()
+                    .find(|p| p.get("id").and_then(Value::as_str) == Some(id.as_str()))
+                    .ok_or_else(|| {
+                        PolyError::validation(Diagnostic::error(
+                            "POLYORCH_LOCK_MISMATCH",
+                            format!("plugin `{id}` is missing from local-state"),
+                        ))
+                    })?;
+                if record.get("kind").and_then(Value::as_str) != Some(plugin.kind.as_str()) {
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_LOCK_MISMATCH",
+                        format!("plugin `{id}` kind differs from local-state record"),
+                    )));
+                }
+                let recorded = record.get("sha256").and_then(Value::as_str).unwrap_or("");
+                protocol_digest_check(Some(recorded), &actual_digest)?;
+                let identity = lock_plugins.iter().find(|p| p.id == *id).ok_or_else(|| {
+                    PolyError::validation(Diagnostic::error(
+                        "POLYORCH_LOCK_MISMATCH",
+                        format!("plugin `{id}` is missing from the portable lock"),
+                    ))
+                })?;
+                if identity.kind != kind {
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_LOCK_MISMATCH",
+                        format!("plugin `{id}` kind differs from the portable lock"),
+                    )));
+                }
+                let expected_cmd = command_digest(&plugin.command);
+                if identity
+                    .command_digest
+                    .as_deref()
+                    .is_some_and(|digest| digest != expected_cmd)
+                {
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_LOCK_MISMATCH",
+                        format!("plugin `{id}` command digest differs from the portable lock"),
+                    )));
+                }
+                identities.push(identity.clone());
+            }
+        }
+    }
+    Ok(Some(identities))
+}
+
 pub(crate) fn expected_lock(
     root: &Path,
     manifest: &Path,
@@ -490,23 +708,35 @@ pub(crate) fn expected_lock(
     let config_digest = config_digest(&config_text)?;
     let scripts = scripts_digest(root, config);
     let static_locks = native_lock_files(root, config);
-    if mode.requires_lock_match() {
+    let existing_lock = if mode.requires_lock_match() {
         let lock_path = root.join("polyorch.lock");
         if lock_path.is_file() {
-            if let Ok(existing) = Lockfile::read(&lock_path) {
-                if existing.input_digests.config != config_digest
-                    || existing.input_digests.scripts != scripts
-                    || existing.input_digests.native_locks != static_locks
-                {
-                    return Err(PolyError::validation(Diagnostic::error(
-                        "POLYORCH_LOCK_INPUT_DIGEST_MISMATCH",
-                        "input digests differ from the portable lock",
-                    )));
-                }
-            }
+            Lockfile::read(&lock_path).ok()
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some(existing) = &existing_lock {
+        if existing.input_digests.config != config_digest
+            || existing.input_digests.scripts != scripts
+            || existing.input_digests.native_locks != static_locks
+        {
+            return Err(PolyError::validation(Diagnostic::error(
+                "POLYORCH_LOCK_INPUT_DIGEST_MISMATCH",
+                "input digests differ from the portable lock",
+            )));
         }
     }
     validate_providers_readonly(root, config, requested_platform, mode)?;
+    let plugins = plugin_resolution(
+        root,
+        config,
+        mode,
+        requested_platform,
+        existing_lock.as_ref(),
+    )?;
     let native_identities = native_identities(root, config, adapter_ctx)?;
     let providers = provider_locks(root, config);
     let artifact_plan = artifact_plan(config);
@@ -541,6 +771,7 @@ pub(crate) fn expected_lock(
         inputs.snapshot_digest = QUICKJS_SNAPSHOT_DIGEST.to_string();
         inputs.environment_locked = environment_locked;
         inputs.artifact_plan = artifact_plan.clone();
+        inputs.plugins = plugins.clone();
         let built = Lockfile::build(inputs);
         platform_map.extend(built.platforms);
     }

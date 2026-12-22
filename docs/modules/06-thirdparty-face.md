@@ -1,10 +1,10 @@
 # External Plugins and Third-Party Face
 
-> Part of the [module reference](./00-overview.md). Target design for external
-> adapter/provider plugins and third-party extension protocol (D56-D65); Phase 0a draft
-> protocol tables/schema shape are in progress on `next`, implementation begins in Phase
-> 2a-1 after G0b freeze. Old-line CMake third-party dependency face (D50) retired with old
-> CMake line.
+> Part of the [module reference](./00-overview.md). Target design and Phase 2a-1
+> implementation for external adapter/provider plugins and third-party extension protocol
+> (D56-D65); protocol version 1.0 is frozen in `tests/contract/protocol/tables.json` with
+> four-face fixtures and core/CLI contract tests. Old-line CMake third-party dependency
+> face (D50) retired with old CMake line.
 
 ## Plugin Configuration, Pinning, and Trust (D64 #12)
 
@@ -27,7 +27,7 @@
 - Plugin processes launched at workspace root; stderr collected to logs; stdout must be
   protocol-only; process tree killed on timeout/crash/cancel/EOF.
 
-## JSON-RPC 2.0/stdio Protocol (Phase 2a-1 freeze gate; D64 #12)
+## JSON-RPC 2.0/stdio Protocol (frozen at G2a1/T2A1-1; D64 #12)
 
 Transport: UTF-8 JSON-RPC 2.0 newline-delimited messages (no embedded raw newlines);
 stdout protocol-only; stderr logs; **batch requests rejected**; **reverse requests
@@ -77,17 +77,23 @@ one response (RequestCancelled error or completed result if race; partial result
 late/unknown id ignored; server stops work and kills its child process tree; core timeout
 sends cancel then TERM grace→KILL.
 
-## Freeze Gate Fixtures (Phase 2a-1)
+## Freeze Gate Fixtures (T2A1-1)
 
-Four fake external plugins (adapter/environment/dependency/execution) plus negative tests:
-initialize/capability negotiation, read-only vs explicit configure probe,
+Four fake external plugins (adapter/environment/dependency/execution) plus negative
+tests (`tests/contract/protocol/cases.json`, `scripts/ci/check-protocol-fixtures.py`)
+cover initialize/capability negotiation, read-only vs explicit configure probe,
 resolve/lockIdentity/materializeLocked/verifyLocked, run with `$/event` notifications,
 artifact reporting, cancel response/race/late/after-cancel messages, unsupported version,
-pre-init request, unknown method/capability, batch/reverse rejection, malformed/invalid
-UTF-8/embedded newline/oversize line, timeout, crash/EOF, shutdown/exit order/codes,
-error→diagnostic mapping/pluginCode, secret redaction, spoofed artifact digest
-recomputation, plugin executable digest mismatch rejection. Protocol open item closes only
-after pass.
+pre-init request, unknown method/capability/invalid params, batch/reverse rejection,
+malformed/invalid UTF-8/embedded newline/oversize line, timeout, crash/EOF,
+shutdown/exit order/codes and post-shutdown rejection, error→diagnostic
+mapping/pluginCode. Rust contract tests (`crates/polyorch-core/src/plugin.rs`,
+`crates/polyorch-cli/tests/t2a1_plugins.rs`) cover clean-env ambient exclusion, PATH/
+no-shell/no-download rejection, secret allowlist/missing-secret/error redaction, event
+correlation/spoof stripping/forbidden event rejection, process-tree kill on
+timeout/crash/cancel/EOF, plugin lock identity + local-state digest verification under
+locked/frozen, release-guard executable tracking, and the plan/`--dry-run` plugin
+boundary. The protocol open item is closed with this fixture evidence.
 
 ## Evidence and Sources
 

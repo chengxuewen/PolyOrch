@@ -1379,6 +1379,16 @@ fn protected_paths(config: &Config) -> Vec<String> {
             paths.push(script.clone());
         }
     }
+    for plugin in config.plugins.values() {
+        if let Some(program) = plugin.command.first() {
+            if !Path::new(program).is_absolute()
+                && !program.starts_with("../")
+                && !program.contains("/../")
+            {
+                paths.push(program.trim_start_matches("./").to_string());
+            }
+        }
+    }
     paths.sort();
     paths.dedup();
     paths

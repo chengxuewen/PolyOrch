@@ -138,7 +138,7 @@ run_leg() {
     schema-golden) leg_run_cmd "schema golden freeze" bash -c 'python3 scripts/ci/check-schema-golden.py --self-test && python3 scripts/ci/check-schema-golden.py' ;;
     diagnostics) leg_run_cmd "diagnostic registry/contract" bash -c 'python3 scripts/ci/check-diagnostics.py --self-test && python3 scripts/ci/check-diagnostics.py' ;;
     doc-examples) leg_run_cmd "doc examples" bash -c 'python3 scripts/ci/check-doc-examples.py --self-test && python3 scripts/ci/check-doc-examples.py' ;;
-    protocol-fixtures) leg_run_cmd "protocol skeleton fixtures" bash -c 'python3 scripts/ci/check-protocol-fixtures.py --self-test && python3 scripts/ci/check-protocol-fixtures.py' ;;
+    protocol-fixtures) leg_run_cmd "protocol frozen fixtures" bash -c 'python3 scripts/ci/check-protocol-fixtures.py --self-test && python3 scripts/ci/check-protocol-fixtures.py' ;;
     workspace-fixtures) leg_run_cmd "workspace/benchmark fixtures" bash -c 'python3 scripts/ci/validate-workspace-fixtures.py --self-test && python3 scripts/ci/validate-workspace-fixtures.py' ;;
     quickjs) leg_run_cmd "QuickJS vendor pin" bash -c 'python3 scripts/ci/check-quickjs.py --self-test && python3 scripts/ci/check-quickjs.py' ;;
     agentskit-boundary) leg_run_cmd "AgentsKit license/pin boundary" bash -c 'python3 scripts/ci/check-agentskit-boundary.py --self-test && python3 scripts/ci/check-agentskit-boundary.py' ;;
