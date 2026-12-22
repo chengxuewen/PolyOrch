@@ -3,5 +3,13 @@ python3 scripts/ci/check-ci-workflows.py --self-test
 python3 scripts/ci/check-ci-workflows.py
 python3 scripts/ci/check-licenses.py --self-test
 python3 scripts/ci/check-licenses.py
+python3 scripts/ci/check-release-metadata.py --self-test
+python3 scripts/ci/check-release-metadata.py
+python3 scripts/ci/check-release-credentials.py --self-test
+python3 scripts/ci/check-release-credentials.py
+bash scripts/ci/test-wrapper.sh
+bash scripts/ci/test-release.sh
+bash scripts/ci/test-release-smoke.sh
 bash scripts/ci/test-bootstrap.sh
+bash scripts/ci/test-bootstrap-matrix.sh
 bash scripts/ci/clean-container-smoke.sh

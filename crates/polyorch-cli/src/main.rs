@@ -180,6 +180,16 @@ pub(crate) fn load_config(flags: &Flags) -> Result<(PathBuf, PathBuf, Config), P
     let root = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
     let config = Config::load(&manifest).map_err(config_err)?;
     config.validate_semantics().map_err(config_err)?;
+    let cli_version = env!("CARGO_PKG_VERSION");
+    if !polyorch_config::version_satisfies(cli_version, &config.workspace.polyorch) {
+        return Err(PolyError::validation(Diagnostic::error(
+            "POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED",
+            format!(
+                "CLI version {cli_version} does not satisfy workspace polyorch requirement `{}`",
+                config.workspace.polyorch
+            ),
+        )));
+    }
     Ok((root, manifest, config))
 }
 
@@ -471,13 +481,91 @@ fn cmd_query(flags: &Flags) -> i32 {
             let mut checks = Vec::new();
             checks.push(json!({"name": "config", "status": "ok"}));
             checks.push(json!({
-                "name": "lock",
-                "status": if root.join("polyorch.lock").is_file() {"ok"} else {"warn"},
-                "hint": "run a default build to generate polyorch.lock"
+                "name": "polyorch-version",
+                "status": "ok",
+                "detail": format!("CLI {} satisfies `{}`", env!("CARGO_PKG_VERSION"), cfg.workspace.polyorch)
             }));
+            if root.join("polyorch.lock").is_file() {
+                checks.push(json!({"name": "lock", "status": "ok"}));
+            } else {
+                checks.push(json!({
+                    "name": "lock",
+                    "status": "warn",
+                    "hint": "run a default build to generate polyorch.lock (for example: polyorch build target:<id>)"
+                }));
+            }
+            let path_has = |name: &str| -> bool {
+                env::var_os("PATH")
+                    .map(|paths| env::split_paths(&paths).any(|dir| dir.join(name).is_file()))
+                    .unwrap_or(false)
+            };
             for (id, e) in &cfg.env {
-                let status = if e.provider == "pixi" { "ok" } else { "warn" };
-                checks.push(json!({"name": format!("env:{id}"), "status": status}));
+                let mut hints: Vec<String> = Vec::new();
+                let status = match e.provider.as_str() {
+                    "system" => "ok",
+                    "pixi" => {
+                        if let Some(manifest) = &e.manifest {
+                            if !root.join(manifest).is_file() {
+                                hints.push(format!("create missing pixi manifest `{manifest}` or update env.{id}.manifest"));
+                            }
+                        }
+                        if let Some(lockfile) = &e.lockfile {
+                            if !root.join(lockfile).is_file() {
+                                hints.push(format!(
+                                    "generate missing pixi lockfile `{lockfile}` with `pixi lock`"
+                                ));
+                            }
+                        }
+                        if !path_has("pixi") {
+                            hints.push(
+                                "install pixi from https://pixi.sh and ensure `pixi` is on PATH"
+                                    .into(),
+                            );
+                        }
+                        if hints.iter().any(|h| {
+                            h.starts_with("create missing") || h.starts_with("generate missing")
+                        }) {
+                            "error"
+                        } else if hints.is_empty() {
+                            "ok"
+                        } else {
+                            "warn"
+                        }
+                    }
+                    other => {
+                        hints.push(format!(
+                            "verify env provider `{other}` is supported; v1 supports system/pixi"
+                        ));
+                        "warn"
+                    }
+                };
+                let mut item = json!({"name": format!("env:{id}"), "status": status});
+                if let Some(hint) = hints.first() {
+                    item["hint"] = json!(hint);
+                }
+                checks.push(item);
+            }
+            for (id, e) in &cfg.exec {
+                let status = if e.provider == "host" { "ok" } else { "warn" };
+                let mut item = json!({"name": format!("exec:{id}"), "status": status});
+                if status != "ok" {
+                    item["hint"] = json!(format!(
+                        "unsupported exec provider `{}`; v1 built-in exec provider is host",
+                        e.provider
+                    ));
+                }
+                checks.push(item);
+            }
+            for (id, t) in &cfg.targets {
+                if !root.join(&t.manifest).is_file() {
+                    checks.push(json!({
+                        "name": format!("target:{id}"),
+                        "status": "error",
+                        "hint": format!("create missing manifest `{}` or update targets.{id}.manifest", t.manifest)
+                    }));
+                } else {
+                    checks.push(json!({"name": format!("target:{id}"), "status": "ok"}));
+                }
             }
             Ok(json!({"checks": checks}))
         }

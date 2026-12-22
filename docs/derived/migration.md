@@ -1,0 +1,42 @@
+# Migration and Old-Line Cutover Policy
+
+PolyOrch v1 is a direct replacement on branch `next` with no compatibility layer
+(D61/R1, LR1). The old CMake product tree is maintenance-only until the v0.1.0 cutover
+plus the ruled **90-day post-v0.1.0 maintenance window** (LR2); exact cutoff date is
+**TBD** and is recorded at the v0.1.0 release checkpoint.
+
+## What changes
+
+| Old line (maintenance-only) | New line (`next`, v1) |
+|---|---|
+| CMake helper modules under `cmake/` and old test harness | Rust workspace CLI `polyorch` from `crates/` |
+| CMake cache/variable configuration | closed static `polyorch.toml` schema v1 (`schemas/polyorch.schema.json`) |
+| implicit/old helper wiring | explicit typed `needs`, artifact refs, single-provider bindings |
+| legacy test entrypoints | `polyorch build/test/pack/run/clean`, query JSON contracts, NDJSON events |
+| source build + toolchain assumptions | prebuilt release archive `polyorch-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz`, wrapper `tools/polyorch` |
+
+No old CMake compatibility API is carried into new crates; there is no automatic
+migration of old CMake projects. Follow `docs/tutorials.md` to author a v1
+`polyorch.toml` and native manifests; `polyorch init` scaffolds a minimal workspace.
+Schema migration of v1 configs is explicit (`polyorch migrate` is Phase 2a-2); v1 never
+auto-migrates or rewrites configs implicitly.
+
+## Cutover sequence (v0.1.0)
+
+1. Phase 1b gates pass (release archive/wrapper/notices, old-glibc smoke, benchmark
+   baseline, onboarding/governance docs) and remaining blockers are resolved or the
+   release remains blocked (AgentsKit public license, second-custodian drill).
+2. Tag `v0.1.0` from a clean commit; `scripts/ci/check-release-metadata.py --require-clean
+   --require-tag` verifies tag/Cargo/`.polyorch-version` consistency.
+3. Publish Linux x64 archive + `.sha256` (integrity only) only after release gates pass.
+4. Record the exact cutover date and start the 90-day old-line maintenance window;
+   archive/freeze old-line docs and tests after the window, preserving history and
+   notices. Until then old-line fixes are maintenance-only and new features land on
+   `next`.
+
+## Release checklist pointers
+
+- `CONTRIBUTING.md` — contributor bootstrap, DCO sign-off, gates.
+- `docs/derived/onboarding.md` — fresh CI setup-pixi, Dev Container, package-manager matrix.
+- `docs/governance/release-credentials-drill.md` — backup/second-custodian drill (pending).
+- `docs/governance/agentskit-status.json` — public-distribution license blocker.

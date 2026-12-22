@@ -32,6 +32,8 @@ PolyOrch/
 ├── CONSTRAINTS.md # generated constraints hub (from check.sh --list)
 ├── Cargo.toml / Cargo.lock / rust-toolchain.toml / rustfmt.toml / clippy.toml
 ├── bootstrap.sh / polyorch.sh   # contributor bootstrap + governance front door
+├── CONTRIBUTING.md, SECURITY.md # DCO/security
+├── benchmarks/    # 100/1k/10k baseline
 ├── package.json / package-lock.json
 ├── .github/       # CI workflows
 ├── .opencode/     # opencode config + generated agents/, lsp scripts

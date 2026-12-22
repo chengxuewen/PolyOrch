@@ -62,6 +62,24 @@ contract stability, then TUI thin client in Phase 2b, then IDE thin CLI/JSON ada
 Phase 2c (no DAP); Web is deferred (future loopback read-only serve + token for writes);
 no LSP/debugger/full Docker UI. Clients never own subprocesses/credentials.
 
+## Run Logs, Events, and Provenance Paths
+
+Execution and `env install` runs use `.polyorch/runs/<run-id>/` (private dirs 0700,
+files 0600), where `<run-id>` is reported in `runStarted`/`runFinished` and exposed via
+`runDir`/`provenancePath` fields:
+
+- `.polyorch/runs/<run-id>/events.ndjson` — full NDJSON event history (including task
+  log/diagnostic/artifact events; stdout forwarding may coalesce only `taskLog` under
+  backpressure, lifecycle/diagnostic events are never dropped);
+- `.polyorch/runs/<run-id>/provenance.json` — origin marker/guards/secrets names only/
+  artifacts/timestamps;
+- `.polyorch/runs/<run-id>/logs/<safe-task-id>.stdout.log` and `.stderr.log` — per-task
+  logs (paths also emitted in `taskFinished.logPaths`).
+
+v1 does not automatically prune old run directories; delete old
+`.polyorch/runs/<run-id>/` directories manually if disk cleanup is needed.
+`doctor` reports config/version/lock/env/exec/target checks with actionable hints.
+
 ## `polyorch.toml` Schema v1 (Draft, closed per D64 #4)
 
 Top-level tables: `[workspace]`, `[defaults]`, `[targets.<id>]`, `[env.<id>]`,

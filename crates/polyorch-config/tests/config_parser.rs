@@ -754,3 +754,18 @@ secrets = ["TOKEN"]
     assert_eq!(descriptor["tasks"]["e"]["secrets"][0], "TOKEN");
     assert_eq!(descriptor, cfg.cache_key_descriptor());
 }
+
+#[test]
+fn version_requirement_evaluation() {
+    use polyorch_config::version_satisfies;
+    assert!(version_satisfies("0.1.0", ">=0.1,<0.2"));
+    assert!(version_satisfies("0.1.5", "0.1"));
+    assert!(!version_satisfies("0.2.0", "0.1"));
+    assert!(version_satisfies("0.1.2", "^0.1.0"));
+    assert!(!version_satisfies("0.2.0", "^0.1.0"));
+    assert!(version_satisfies("1.5.0", "^1.2.3"));
+    assert!(version_satisfies("0.1.9", "~0.1.2"));
+    assert!(!version_satisfies("0.2.0", "~0.1.2"));
+    assert!(!version_satisfies("0.1.0", ">0.1,<0.2"));
+    assert!(!version_satisfies("bogus", ">=0.1,<0.2"));
+}

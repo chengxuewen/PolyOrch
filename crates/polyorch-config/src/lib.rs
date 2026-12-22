@@ -743,6 +743,113 @@ fn is_version_literal(s: &str) -> bool {
     }
 }
 
+/// Parse a version core (`X[.Y[.Z]]`) into a padded triple.
+fn version_core(s: &str) -> Option<(u64, u64, u64, usize)> {
+    let core = s.split_once(['-', '+']).map(|(c, _)| c).unwrap_or(s);
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.is_empty() || parts.len() > 3 {
+        return None;
+    }
+    let mut nums = [0u64; 3];
+    for (i, part) in parts.iter().enumerate() {
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        nums[i] = part.parse().ok()?;
+    }
+    Some((nums[0], nums[1], nums[2], parts.len()))
+}
+
+fn cmp_triple(a: (u64, u64, u64), b: (u64, u64, u64)) -> std::cmp::Ordering {
+    a.cmp(&b)
+}
+
+fn clause_satisfied(version: (u64, u64, u64), clause: &str) -> Option<bool> {
+    let clause = clause.trim();
+    if clause.is_empty() {
+        return None;
+    }
+    let (op, rest) = if let Some(r) = clause.strip_prefix(">=") {
+        (">=", r)
+    } else if let Some(r) = clause.strip_prefix("<=") {
+        ("<=", r)
+    } else if let Some(r) = clause.strip_prefix('>') {
+        (">", r)
+    } else if let Some(r) = clause.strip_prefix('<') {
+        ("<", r)
+    } else if let Some(r) = clause.strip_prefix('=') {
+        ("=", r)
+    } else if let Some(r) = clause.strip_prefix('^') {
+        ("^", r)
+    } else if let Some(r) = clause.strip_prefix('~') {
+        ("~", r)
+    } else {
+        ("", clause)
+    };
+    let (maj, min, pat, len) = version_core(rest)?;
+    let v = (maj, min, pat);
+    let order = cmp_triple(version, v);
+    match op {
+        ">=" => Some(order != std::cmp::Ordering::Less),
+        "<=" => Some(order != std::cmp::Ordering::Greater),
+        ">" => Some(order == std::cmp::Ordering::Greater),
+        "<" => Some(order == std::cmp::Ordering::Less),
+        "=" => Some(order == std::cmp::Ordering::Equal),
+        "^" => {
+            let upper = if maj > 0 {
+                (maj + 1, 0, 0)
+            } else if len >= 2 && min > 0 {
+                (0, min + 1, 0)
+            } else if len >= 3 {
+                (0, 0, pat + 1)
+            } else {
+                (1, 0, 0)
+            };
+            Some(
+                order != std::cmp::Ordering::Less
+                    && cmp_triple(version, upper) == std::cmp::Ordering::Less,
+            )
+        }
+        "~" => {
+            let upper = (maj, min + 1, 0);
+            Some(
+                order != std::cmp::Ordering::Less
+                    && cmp_triple(version, upper) == std::cmp::Ordering::Less,
+            )
+        }
+        "" if len < 3 => {
+            // Shorthand `0.1` => `>=0.1.0,<0.2.0`; `1` => `>=1.0.0,<2.0.0`.
+            let upper = if len == 1 {
+                (maj + 1, 0, 0)
+            } else {
+                (maj, min + 1, 0)
+            };
+            Some(
+                order != std::cmp::Ordering::Less
+                    && cmp_triple(version, upper) == std::cmp::Ordering::Less,
+            )
+        }
+        "" => Some(order == std::cmp::Ordering::Equal),
+        _ => None,
+    }
+}
+
+/// Evaluate a workspace `polyorch` semver requirement against the running CLI version.
+pub fn version_satisfies(version: &str, requirement: &str) -> bool {
+    let Some((maj, min, pat, _)) = version_core(version) else {
+        return false;
+    };
+    let v = (maj, min, pat);
+    let mut saw_clause = false;
+    for clause in requirement.split(',') {
+        match clause_satisfied(v, clause) {
+            Some(true) => saw_clause = true,
+            _ => return false,
+        }
+    }
+    saw_clause
+}
+
 fn is_version_req(s: &str) -> bool {
     // ^(>=|<=|>|<|=|\^|~)?[0-9]+(\.[0-9]+){0,2}(,[<>=^~]+[0-9]+(\.[0-9]+){0,2})*$
     fn parse_core(s: &str) -> Option<&str> {

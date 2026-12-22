@@ -12,9 +12,9 @@ ROOT_ALLOWED = {
     ".agents", ".gitattributes", ".github", ".gitignore", ".gitmodules", ".mcp.json", ".omo",
     ".opencode", "AGENTS.md", "CONSTRAINTS.md", "Cargo.lock", "Cargo.toml", "LICENSE",
     "LICENSE-APACHE", "LICENSE-MIT", "README.md", "README_zh.md", "SKILL.md",
-    "THIRD_PARTY_NOTICES", "bootstrap.sh", "clippy.toml", "crates", "docs", "package-lock.json",
-    "package.json", "polyorch.sh", "rust-toolchain.toml", "rustfmt.toml", "schemas", "scripts", "tests",
-    "tools", "vendor",
+    "THIRD_PARTY_NOTICES", "CONTRIBUTING.md", "SECURITY.md", "benchmarks", "bootstrap.sh",
+    "clippy.toml", "crates", "docs", "package-lock.json", "package.json", "polyorch.sh",
+    "rust-toolchain.toml", "rustfmt.toml", "schemas", "scripts", "tests", "tools", "vendor",
 }
 TESTS_ALLOWED = {"contract", "fixtures", "golden", "negative", "quarantine.toml"}
 

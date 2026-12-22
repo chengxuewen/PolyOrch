@@ -22,11 +22,13 @@
 | [Whitepaper](./whitepaper.md) | **Frozen v1.0 record** -- historical snapshot for brand naming, historical decisions, system architecture, and technical positioning. Not the working authority |
 | [This index](./README.md) | Documentation index, navigation table, and reading paths for three audience types |
 | [Architecture Design](./architecture.md) | **Target design baseline (D56-D65)**: invariants, system overview, core/embedded QuickJS/operation registry, four extension faces, config authority, platforms/Linux compatibility, lock/frozen/provenance, contributor bootstrap, security, phases, superseded whitepaper statements |
-| [Tutorials](./tutorials.md) | **Target workflow learning path** -- planned v0.1 CLI/config/tasks/JS scripts/lock/frozen/platform prerequisites (not executable yet) |
+| [Tutorials](./tutorials.md) | Workflow learning path: v1 CLI/config/tasks/JS scripts/lock/frozen/platform prerequisites (G1a passed; Phase 1b pending) |
 | [Module Reference](./modules/00-overview.md) | Target module/crate internals reference: contracts, dependency workflow, error model, testing strategy, planned surface inventory, external providers/third-party face |
 | [Adapters and Providers](./derived/adapters.md) | Working product surface: four extension faces, v1/Phase 2 adapters/providers, built-in ops vs native packaging |
 | [Environment, Platforms, Dependencies](./derived/environment.md) | Embedded QuickJS script stack, Pixi/host-first tool discovery, narrow managed store, contributor bootstrap/onboarding, platform IDs + structured prerequisites, Linux binary compatibility, DependencyProvider |
-| [CLI and Configuration](./derived/cli.md) | Target `polyorch` command surface, `polyorch.toml` schema/rules/tasks, lock/frozen modes, diagnostics/exit codes |
+| [CLI and Configuration](./derived/cli.md) | `polyorch` command surface, `polyorch.toml` schema/rules/tasks, lock/frozen modes, log paths, diagnostics/exit codes |
+| [Onboarding](./derived/onboarding.md) | Fresh CI setup-pixi, Dev Container notes, mirror persistence, bootstrap package-manager matrix |
+| [Migration and Cutover](./derived/migration.md) | Old-line maintenance/90-day archive policy, v0.1.0 cutover checklist, explicit migration rules |
 | [Naming](./derived/naming.md) | Brand naming origin, naming rules, PBOS, historical decisions and positioning convergence |
 | [Competitive Analysis](./derived/competitive-analysis.md) | Sourced comparison summary and PolyOrch differentiation (unverified historical competitor claims marked TBD) |
 | [Project Outline](./derived/outline.md) | Goals/non-goals, architecture summary, roadmap summary linked to the tracked plan |

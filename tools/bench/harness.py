@@ -1,18 +1,35 @@
 #!/usr/bin/env python3
-"""Benchmark harness scaffold (placeholder + artifact validation) for T0B-4/T1B-3."""
+"""Benchmark harness: placeholder/validation (T0B-4) + synthetic 100/1k/10k baseline (T1B-3)."""
+import argparse
+import hashlib
 import importlib.util
 import json
+import os
 import pathlib
+import platform
+import re
+import shutil
+import socket
+import statistics
+import subprocess
 import sys
 import tempfile
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
 SCHEMA = HERE / "protocol.schema.json"
+SCENARIOS = {"targets-100": 100, "targets-1000": 1000, "targets-10000": 10000}
+MODES = ("cold", "warm")
+BASELINE_FILES = [
+    "%s-%s.json" % (scenario, mode)
+    for scenario in sorted(SCENARIOS, key=lambda s: SCENARIOS[s])
+    for mode in MODES
+]
 
 
 def load_validator():
-    root = HERE.parent.parent
-    spec = importlib.util.spec_from_file_location("vs", str(root / "scripts/ci/validate-schemas.py"))
+    spec = importlib.util.spec_from_file_location("vs", str(ROOT / "scripts/ci/validate-schemas.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -56,6 +73,290 @@ def placeholder_record():
     }
 
 
+def _read_key_value(path):
+    out = {}
+    try:
+        for line in pathlib.Path(path).read_text(encoding="utf-8", errors="ignore").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip().strip('"')
+    except OSError:
+        pass
+    return out
+
+
+def hardware_context():
+    cpu = "unknown"
+    try:
+        for line in pathlib.Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.lower().startswith("model name"):
+                cpu = line.split(":", 1)[1].strip()
+                break
+    except OSError:
+        pass
+    mem = 0
+    try:
+        for line in pathlib.Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("MemTotal:"):
+                mem = int(line.split()[1]) * 1024
+                break
+    except (OSError, ValueError, IndexError):
+        pass
+    osr = _read_key_value("/etc/os-release")
+    return {
+        "hardware": {"cpuModel": cpu, "logicalCpus": os.cpu_count() or 1, "memoryBytes": mem},
+        "os": {
+            "name": "linux" if sys.platform.startswith("linux") else sys.platform,
+            "version": osr.get("VERSION_ID") or osr.get("PRETTY_NAME") or "unknown",
+            "arch": platform.machine(),
+            "kernel": platform.release(),
+        },
+    }
+
+
+def toolchain_context(binary):
+    pins = json.loads((ROOT / "scripts/ci/pins.json").read_text(encoding="utf-8"))
+    return {"rust": pins["rust_toolchain"], "quickjs": pins["quickjs"]["version"]}
+
+
+def git_commit():
+    try:
+        r = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
+                           capture_output=True, text=True, check=False)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    except OSError:
+        pass
+    return "unknown"
+
+
+def generate_workspace(dir_path, n):
+    ws = pathlib.Path(dir_path)
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "process.toml").write_text('[build]\ncommand = ["true"]\n', encoding="utf-8")
+    lines = [
+        "[workspace]",
+        'name = "bench"',
+        "schema = 1",
+        'polyorch = ">=0.1,<0.2"',
+        "",
+        "[defaults]",
+        'env = "dev"',
+        'exec = "host"',
+        "",
+        "[env.dev]",
+        'provider = "system"',
+        "",
+        "[exec.host]",
+        'provider = "host"',
+        "",
+    ]
+    for i in range(n):
+        tid = "t%06d" % i
+        lines.append("[targets.%s]" % tid)
+        lines.append('adapter = "process"')
+        lines.append('manifest = "process.toml"')
+        if i > 0:
+            lines.append('needs = ["target:t%06d"]' % (i - 1))
+        lines.append("")
+    (ws / "polyorch.toml").write_text("\n".join(lines), encoding="utf-8")
+    return ws
+
+
+def _run_measured(cmd, cwd, timeout):
+    start = time.perf_counter()
+    with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
+        proc = subprocess.Popen(cmd, cwd=str(cwd), stdout=out_f, stderr=err_f, start_new_session=True)
+        pid = 0
+        status = 0
+        usage = None
+        while True:
+            try:
+                pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
+            except ChildProcessError:
+                raise RuntimeError("child disappeared while measuring: %s" % " ".join(cmd))
+            if pid:
+                break
+            if (time.perf_counter() - start) > timeout:
+                try:
+                    os.killpg(proc.pid, 9)
+                except OSError:
+                    proc.kill()
+                try:
+                    os.wait4(proc.pid, 0)
+                except ChildProcessError:
+                    pass
+                raise RuntimeError("command timed out (> %d s): %s" % (timeout, " ".join(cmd)))
+            time.sleep(0.002)
+        elapsed = (time.perf_counter() - start) * 1000.0
+        out_f.seek(0); err_f.seek(0)
+        out = out_f.read().decode("utf-8", errors="replace")
+        err = err_f.read().decode("utf-8", errors="replace")
+    code = os.WEXITSTATUS(status) if os.WIFEXITED(status) else (128 + os.WTERMSIG(status))
+    if code != 0:
+        raise RuntimeError("command failed (%d): %s\n%s" % (code, " ".join(cmd), err[:400]))
+    peak_bytes = int(usage.ru_maxrss) * 1024
+    return elapsed, peak_bytes, out
+
+
+def run_scenario(binary, workdir, scenario, mode, repeats, timeout,
+                 runner_kind="local", runner_label=None, runner_image=None):
+    binary = str(pathlib.Path(binary).resolve())
+    if scenario not in SCENARIOS:
+        raise ValueError("unknown scenario %s" % scenario)
+    if mode not in MODES:
+        raise ValueError("unknown mode %s" % mode)
+    if repeats < 5:
+        raise ValueError("repeats must be >= 5")
+    n = SCENARIOS[scenario]
+    ws = generate_workspace(workdir, n)
+    manifest = str(ws / "polyorch.toml")
+    last = "t%06d" % (n - 1)
+    if mode == "cold":
+        shutil.rmtree(ws / ".polyorch", ignore_errors=True)
+    else:
+        # One warmup invocation with state intact (graph/plan are read-only).
+        _run_measured([binary, "graph", "--json", "--manifest", manifest], ws, timeout)
+        _run_measured([binary, "plan", "target:" + last, "--json", "--manifest", manifest], ws, timeout)
+    measurements = []
+    for i in range(repeats):
+        if mode == "cold":
+            shutil.rmtree(ws / ".polyorch", ignore_errors=True)
+        g_ms, g_rss, g_out = _run_measured(
+            [binary, "graph", "--json", "--manifest", manifest], ws, timeout)
+        g_json = json.loads(g_out)
+        if len(g_json.get("data", {}).get("nodes", [])) < n:
+            raise RuntimeError("graph returned fewer than %d nodes" % n)
+        p_ms, p_rss, p_out = _run_measured(
+            [binary, "plan", "target:" + last, "--json", "--manifest", manifest], ws, timeout)
+        p_json = json.loads(p_out)
+        if len(p_json.get("data", {}).get("steps", [])) < n:
+            raise RuntimeError("plan returned fewer than %d steps" % n)
+        measurements.append({
+            "graphMs": round(g_ms, 3),
+            "planMs": round(p_ms, 3),
+            "peakMemoryBytes": max(g_rss, p_rss),
+        })
+    totals = [m["graphMs"] + m["planMs"] for m in measurements]
+    peaks = sorted(m["peakMemoryBytes"] for m in measurements)
+    stats = {
+        "medianMs": round(statistics.median(totals), 3),
+        "minMs": round(min(totals), 3),
+        "maxMs": round(max(totals), 3),
+        "medianPeakMemoryBytes": int(statistics.median(peaks)),
+    }
+    ctx_hw = hardware_context()
+    version = subprocess.run([binary, "--version"], capture_output=True, text=True, check=True).stdout.strip()
+    runner = {
+        "kind": runner_kind,
+        "label": runner_label or socket.gethostname(),
+        "image": runner_image or (ctx_hw["os"]["name"] + " " + ctx_hw["os"]["version"]),
+    }
+    record = {
+        "schemaVersion": 1,
+        "placeholderRecord": False,
+        "scenario": scenario,
+        "mode": mode,
+        "repeats": repeats,
+        "measurements": measurements,
+        "statistics": stats,
+        "context": {
+            "commit": git_commit(),
+            "polyorchVersion": version,
+            "hardware": ctx_hw["hardware"],
+            "os": ctx_hw["os"],
+            "runner": runner,
+            "toolchain": toolchain_context(binary),
+        },
+    }
+    errs = validate_record(record)
+    if errs:
+        raise RuntimeError("generated benchmark record invalid: %s" % errs)
+    return record
+
+
+def sha256_file(path):
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+def write_baseline(out_dir, binary, repeats, timeout, runner_kind, runner_label, runner_image):
+    out = pathlib.Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="polyorch-bench-ws-") as tmp:
+        for scenario in sorted(SCENARIOS, key=lambda s: SCENARIOS[s]):
+            for mode in MODES:
+                rec = run_scenario(binary, pathlib.Path(tmp) / ("%s-%s" % (scenario, mode)),
+                                   scenario, mode, repeats, timeout,
+                                   runner_kind, runner_label, runner_image)
+                name = "%s-%s.json" % (scenario, mode)
+                (out / name).write_text(json.dumps(rec, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+                print("benchmark: wrote %s/%s (median %.2f ms, peak %d bytes)" % (
+                    out_dir, name, rec["statistics"]["medianMs"], rec["statistics"]["medianPeakMemoryBytes"]))
+    sums = []
+    for name in sorted(BASELINE_FILES):
+        sums.append("%s  %s" % (sha256_file(out / name), name))
+    (out / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
+    (out / "README.md").write_text(
+        "# Benchmark Baseline\n\n"
+        "Generated by `python3 tools/bench/harness.py --write-baseline benchmarks/baseline --binary target/release/polyorch --repeats 5`.\n\n"
+        "Records: 100/1k/10k synthetic chain targets, cold (fresh process after removing\n"
+        "transient `.polyorch/`) and warm (after one warmup invocation with state intact),\n"
+        ">=5 repeats, median/min/max total graph+plan ms, median peak RSS (including child\n"
+        "processes via wait4), hardware/OS/runner/toolchain context. Artifacts are\n"
+        "checksummed in `SHA256SUMS`; `--verify-baseline benchmarks/baseline` validates\n"
+        "schema, checksums, and record invariants.\n\n"
+        "Re-baseline invalidation rule: re-run and update these artifacts whenever the\n"
+        "measured commit, runner/image, toolchain, harness measurement code, or synthetic\n"
+        "scenario changes. Numeric SLO/regression thresholds are not set here; they require\n"
+        "the T3-9 ruling with this baseline as evidence.\n",
+        encoding="utf-8")
+    return 0
+
+
+def verify_baseline(dir_path):
+    base = pathlib.Path(dir_path)
+    bad = []
+    sums_path = base / "SHA256SUMS"
+    if not sums_path.is_file():
+        return ["%s missing" % sums_path]
+    lines = [l for l in sums_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    seen = {}
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+            bad.append("malformed SHA256SUMS line: %r" % line)
+            continue
+        seen[parts[1]] = parts[0]
+    for name in BASELINE_FILES:
+        p = base / name
+        if not p.is_file():
+            bad.append("baseline artifact missing: %s" % name)
+            continue
+        if name not in seen:
+            bad.append("SHA256SUMS missing %s" % name)
+        elif sha256_file(p) != seen[name]:
+            bad.append("SHA256SUMS mismatch for %s" % name)
+        try:
+            rec = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            bad.append("%s invalid JSON: %s" % (name, exc))
+            continue
+        errs = validate_record(rec)
+        bad.extend("%s: %s" % (name, e) for e in errs)
+        if rec.get("placeholderRecord") is not False:
+            bad.append("%s: placeholderRecord must be false" % name)
+        if rec.get("scenario") != name.rsplit("-", 1)[0]:
+            bad.append("%s: scenario mismatch" % name)
+        if rec.get("mode") != name[:-5].rsplit("-", 1)[1]:
+            bad.append("%s: mode mismatch" % name)
+        if rec.get("repeats", 0) < 5:
+            bad.append("%s: repeats must be >= 5" % name)
+    extra = sorted(set(seen) - set(BASELINE_FILES))
+    for name in extra:
+        bad.append("SHA256SUMS has unexpected entry %s" % name)
+    return bad
+
+
 def self_test():
     good = placeholder_record()
     if validate_record(good):
@@ -67,12 +368,49 @@ def self_test():
         print("harness self-test FAIL: missing-context record accepted")
         return 1
     with tempfile.TemporaryDirectory(prefix="polyorch-bench-") as tmp:
-        p = pathlib.Path(tmp) / "r.json"
+        t = pathlib.Path(tmp)
+        p = t / "r.json"
         p.write_text(json.dumps(good), encoding="utf-8")
         if validate_record(json.loads(p.read_text(encoding="utf-8"))):
             print("harness self-test FAIL: round-trip record rejected")
             return 1
-    print("harness self-test ok: placeholder schema-valid, planted missing-field red")
+        ws = generate_workspace(t / "ws", 7)
+        cfg = (ws / "polyorch.toml").read_text(encoding="utf-8")
+        if cfg.count("[targets.") != 7 or 'needs = ["target:t000005"]' not in cfg:
+            print("harness self-test FAIL: synthetic workspace generation incorrect")
+            return 1
+        rec = dict(placeholder_record())
+        rec["placeholderRecord"] = False
+        rec["measurements"] = [dict(m, graphMs=1, planMs=2) for m in rec["measurements"]]
+        rec["statistics"] = {"medianMs": 3, "minMs": 3, "maxMs": 3, "medianPeakMemoryBytes": 1000}
+        if validate_record(rec):
+            print("harness self-test FAIL: valid non-placeholder record rejected: %s" % validate_record(rec))
+            return 1
+        rec["repeats"] = 6
+        if not validate_record(rec):
+            print("harness self-test FAIL: repeats mismatch not caught")
+            return 1
+        # baseline verify red/green in temp dir
+        bdir = t / "baseline"
+        bdir.mkdir()
+        for name in BASELINE_FILES:
+            scenario, mode = name[:-5].rsplit("-", 1)
+            r = json.loads(json.dumps(rec))
+            r["repeats"] = 5
+            r["scenario"] = scenario
+            r["mode"] = mode
+            r["measurements"] = r["measurements"][:5]
+            (bdir / name).write_text(json.dumps(r), encoding="utf-8")
+        (bdir / "SHA256SUMS").write_text(
+            "".join("%s  %s\n" % (sha256_file(bdir / n), n) for n in BASELINE_FILES), encoding="utf-8")
+        if verify_baseline(bdir):
+            print("harness self-test FAIL: valid baseline rejected: %s" % verify_baseline(bdir)[:2])
+            return 1
+        (bdir / BASELINE_FILES[0]).write_text("{}", encoding="utf-8")
+        if not verify_baseline(bdir):
+            print("harness self-test FAIL: tampered/malformed baseline accepted")
+            return 1
+    print("harness self-test ok: placeholder/synthetic/repeats/baseline checksum red, valid green")
     return 0
 
 
@@ -103,7 +441,62 @@ def main(argv):
             return 1
         print("harness: valid benchmark artifact")
         return 0
-    print("usage: harness.py [--self-test | --placeholder | --validate FILE]", file=sys.stderr)
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument("--binary", default=str(ROOT / "target/release/polyorch"))
+    ap.add_argument("--workdir", default=None)
+    ap.add_argument("--scenario", choices=sorted(SCENARIOS), default="targets-100")
+    ap.add_argument("--mode", choices=MODES, default="cold")
+    ap.add_argument("--repeats", type=int, default=5)
+    ap.add_argument("--timeout", type=int, default=120)
+    ap.add_argument("--out")
+    ap.add_argument("--write-baseline")
+    ap.add_argument("--verify-baseline")
+    ap.add_argument("--runner-kind", choices=["local", "ci"], default="local")
+    ap.add_argument("--runner-label")
+    ap.add_argument("--runner-image")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit:
+        print("usage: harness.py [--self-test | --placeholder | --validate FILE | "
+              "--scenario S --mode M --repeats N --binary B --out FILE | "
+              "--write-baseline DIR | --verify-baseline DIR]", file=sys.stderr)
+        return 2
+    if args.verify_baseline:
+        bad = verify_baseline(args.verify_baseline)
+        if bad:
+            print("harness: baseline invalid:\n  " + "\n  ".join(bad), file=sys.stderr)
+            return 1
+        print("harness: baseline valid (schema, checksums, invariants)")
+        return 0
+    if args.write_baseline:
+        if not pathlib.Path(args.binary).is_file():
+            print("harness: binary missing: %s (build with cargo build --release --locked --bin polyorch)" % args.binary,
+                  file=sys.stderr)
+            return 1
+        try:
+            return write_baseline(args.write_baseline, args.binary, args.repeats, args.timeout,
+                                  args.runner_kind, args.runner_label, args.runner_image)
+        except (RuntimeError, ValueError, OSError) as exc:
+            print("harness: baseline failed: %s" % exc, file=sys.stderr)
+            return 1
+    if args.out:
+        if not pathlib.Path(args.binary).is_file():
+            print("harness: binary missing: %s" % args.binary, file=sys.stderr)
+            return 1
+        try:
+            with tempfile.TemporaryDirectory(prefix="polyorch-bench-ws-") as tmp:
+                rec = run_scenario(args.binary, pathlib.Path(args.workdir or tmp) / args.scenario,
+                                   args.scenario, args.mode, args.repeats, args.timeout,
+                                   args.runner_kind, args.runner_label, args.runner_image)
+            pathlib.Path(args.out).write_text(json.dumps(rec, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            print("harness: wrote %s" % args.out)
+            return 0
+        except (RuntimeError, ValueError, OSError) as exc:
+            print("harness: run failed: %s" % exc, file=sys.stderr)
+            return 1
+    print("usage: harness.py [--self-test | --placeholder | --validate FILE | "
+          "--scenario S --mode M --repeats N --binary B --out FILE | "
+          "--write-baseline DIR | --verify-baseline DIR]", file=sys.stderr)
     return 2
 
 

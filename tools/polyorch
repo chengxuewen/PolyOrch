@@ -1,0 +1,335 @@
+#!/usr/bin/env bash
+# polyorch wrapper -- pinned release download/verify/cache/exec for Linux x64 (T1B-1).
+# End-user core execution needs only POSIX shell + curl/wget + tar + sha256sum + flock.
+set -uo pipefail
+export LC_ALL=C
+
+die() { code="$1"; msg="$2"; shift 2; echo "polyorch wrapper: $code: $msg" >&2; exit "$code"; }
+
+ORIG=("$@")
+MODE="default"
+CLI_SOURCE=""
+MANIFEST=""
+i=0
+while [ "$i" -lt "${#ORIG[@]}" ]; do
+  a="${ORIG[$i]}"
+  case "$a" in
+    --locked) MODE="locked"; i=$((i+1)) ;;
+    --frozen) MODE="frozen"; i=$((i+1)) ;;
+    --source) [ $((i+1)) -lt "${#ORIG[@]}" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "--source requires a path"
+      CLI_SOURCE="${ORIG[$((i+1))]}"; i=$((i+2)) ;;
+    --source=*) CLI_SOURCE="${a#--source=}"; i=$((i+1)) ;;
+    --manifest) [ $((i+1)) -lt "${#ORIG[@]}" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "--manifest requires a path"
+      MANIFEST="${ORIG[$((i+1))]}"; i=$((i+2)) ;;
+    --manifest=*) MANIFEST="${a#--manifest=}"; i=$((i+1)) ;;
+    *) i=$((i+1)) ;;
+  esac
+done
+
+ROOT=""
+if [ -n "$MANIFEST" ]; then
+  MDIR="$(cd "$(dirname "$MANIFEST")" 2>/dev/null && pwd -P)" || die 2 "POLYORCH_USAGE_MANIFEST_NOT_FOUND" "manifest directory not found: $MANIFEST"
+  ROOT="$MDIR"
+else
+  cur="$(pwd -P)"
+  while :; do
+    if [ -f "$cur/polyorch.toml" ]; then ROOT="$cur"; break; fi
+    [ "$cur" = "/" ] && break
+    cur="$(dirname "$cur")"
+  done
+fi
+
+# Dev override precedence: CLI --source > POLYORCH_DEV_SOURCE > .polyorch.local.toml.
+LOCAL_SOURCE=""
+if [ -n "$CLI_SOURCE" ]; then
+  DEV_SOURCE="$CLI_SOURCE"; DEV_KIND="cli"
+elif [ -n "${POLYORCH_DEV_SOURCE:-}" ]; then
+  DEV_SOURCE="$POLYORCH_DEV_SOURCE"; DEV_KIND="env"
+elif [ -n "$ROOT" ] && [ -f "$ROOT/.polyorch.local.toml" ]; then
+  # Minimal parser: only `source = "..."` is allowed; full validation stays in the CLI.
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%%#*}"
+    [ -z "${line//[[:space:]]/}" ] && continue
+    case "$line" in
+      source*=*\"*\")
+        v="${line#*=}"; v="${v#*\"}"; v="${v%%\"*}"
+        [ -n "$v" ] && LOCAL_SOURCE="$v" ;;
+      *) die 2 "POLYORCH_CONFIG_INVALID_VALUE" "invalid .polyorch.local.toml (only source = \"<path>\" is allowed)" ;;
+    esac
+  done < "$ROOT/.polyorch.local.toml"
+  [ -n "$LOCAL_SOURCE" ] || die 2 "POLYORCH_CONFIG_INVALID_VALUE" ".polyorch.local.toml requires a non-empty string source"
+  DEV_SOURCE="$LOCAL_SOURCE"; DEV_KIND="local-file"
+else
+  DEV_SOURCE=""; DEV_KIND=""
+fi
+
+if [ -n "$DEV_SOURCE" ]; then
+  if [ "$MODE" = "locked" ] || [ "$MODE" = "frozen" ]; then
+    die 2 "POLYORCH_FROZEN_DEV_OVERRIDE_REJECTED" "dev override ($DEV_KIND) is not allowed under --locked/--frozen"
+  fi
+  case "$DEV_SOURCE" in
+    /*) ;;
+    *) if [ -n "$ROOT" ]; then DEV_SOURCE="$ROOT/$DEV_SOURCE"; fi ;;
+  esac
+  [ -x "$DEV_SOURCE" ] || die 2 "POLYORCH_DEV_OVERRIDE_MISSING" "dev override is not an executable: $DEV_SOURCE"
+  exec "$DEV_SOURCE" "${ORIG[@]}"
+fi
+
+# ---- semver requirement parser (matches polyorch-config::version_satisfies) ----
+parse_ver() {
+  local s="$1" core a b c rest
+  core="${s%%-*}"; core="${core%%+*}"
+  a="${core%%.*}"; rest="${core#*.}"
+  if [ "$rest" = "$core" ]; then b=0; c=0; else
+    b="${rest%%.*}"; if [ "$b" = "$rest" ]; then c=0; else
+      c="${rest#*.}"; c="${c%%.*}"
+    fi
+  fi
+  case "$a$b$c" in *[!0-9]*|"") return 1 ;; esac
+  [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] || return 1
+  VER=($((10#$a)) $((10#$b)) $((10#$c)))
+}
+cmp_ver() { # sets CMP (-1/0/1) comparing VERSION_VER array with args maj min pat
+  if [ "${VERSION_VER[0]}" -lt "$1" ] || { [ "${VERSION_VER[0]}" -eq "$1" ] && [ "${VERSION_VER[1]}" -lt "$2" ]; } || \
+     { [ "${VERSION_VER[0]}" -eq "$1" ] && [ "${VERSION_VER[1]}" -eq "$2" ] && [ "${VERSION_VER[2]}" -lt "$3" ]; }; then CMP=-1
+  elif [ "${VERSION_VER[0]}" -eq "$1" ] && [ "${VERSION_VER[1]}" -eq "$2" ] && [ "${VERSION_VER[2]}" -eq "$3" ]; then CMP=0
+  else CMP=1; fi
+}
+clause_ok() {
+  local clause="$1" op="" rest="$1" maj min pat len upper_maj upper_min upper_pat
+  case "$clause" in
+    ">="*) op=">="; rest="${clause#>=}" ;;
+    "<="*) op="<="; rest="${clause#<=}" ;;
+    ">"*) op=">"; rest="${clause#>}" ;;
+    "<"*) op="<"; rest="${clause#<}" ;;
+    "="*) op="="; rest="${clause#=}" ;;
+    "^"*) op="^"; rest="${clause#^}" ;;
+    "~"*) op="~"; rest="${clause#~}" ;;
+  esac
+  parse_ver "$rest" || return 1
+  maj="${VER[0]}"; min="${VER[1]}"; pat="${VER[2]}"
+  # segment count controls bare shorthand / caret boundaries
+  len=1; case "$rest" in *.*.*) len=3 ;; *.*) len=2 ;; esac
+  cmp_ver "$maj" "$min" "$pat"
+  case "$op" in
+    ">=") [ "$CMP" -ge 0 ] ;;
+    "<=") [ "$CMP" -le 0 ] ;;
+    ">") [ "$CMP" -gt 0 ] ;;
+    "<") [ "$CMP" -lt 0 ] ;;
+    "=") [ "$CMP" -eq 0 ] ;;
+    "^")
+      if [ "$maj" -gt 0 ]; then upper_maj=$((maj+1)); upper_min=0; upper_pat=0
+      elif [ "$len" -ge 2 ] && [ "$min" -gt 0 ]; then upper_maj=0; upper_min=$((min+1)); upper_pat=0
+      elif [ "$len" -ge 3 ]; then upper_maj=0; upper_min=0; upper_pat=$((pat+1))
+      else upper_maj=1; upper_min=0; upper_pat=0; fi
+      [ "$CMP" -ge 0 ] && { cmp_ver "$upper_maj" "$upper_min" "$upper_pat"; [ "$CMP" -lt 0 ]; } ;;
+    "~")
+      [ "$CMP" -ge 0 ] && { cmp_ver "$maj" "$((min+1))" 0; [ "$CMP" -lt 0 ]; } ;;
+    "")
+      if [ "$len" -lt 3 ]; then
+        if [ "$len" -eq 1 ]; then upper_maj=$((maj+1)); upper_min=0; else upper_maj=$maj; upper_min=$((min+1)); fi
+        [ "$CMP" -ge 0 ] && { cmp_ver "$upper_maj" "$upper_min" 0; [ "$CMP" -lt 0 ]; }
+      else
+        [ "$CMP" -eq 0 ]
+      fi ;;
+    *) return 1 ;;
+  esac
+}
+version_satisfies() {
+  local version="$1" req="$2" clause old_ifs
+  parse_ver "$version" || return 1
+  VERSION_VER=("${VER[@]}")
+  old_ifs="$IFS"; IFS=','; local clauses=($req); IFS="$old_ifs"
+  local ok=1 count=0
+  for clause in "${clauses[@]}"; do
+    clause_ok "$clause" || { ok=0; break; }
+    count=$((count+1))
+  done
+  [ "$ok" -eq 1 ] && [ "$count" -gt 0 ]
+}
+
+# Workspace requirement check before any download.
+if [ -n "$ROOT" ] && [ -f "$ROOT/polyorch.toml" ]; then
+  REQ=""
+  in_ws=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%%#*}"
+    case "$line" in
+      "[workspace]") in_ws=1 ;;
+      "["*) if [ "$in_ws" -eq 1 ] && [ -n "$REQ" ]; then break; fi; in_ws=0 ;;
+    esac
+    if [ "$in_ws" -eq 1 ]; then
+      case "$line" in
+        polyorch*=*\"*\")
+          v="${line#*=}"; v="${v#*\"}"; v="${v%%\"*}"; REQ="$v" ;;
+      esac
+    fi
+  done < "$ROOT/polyorch.toml"
+  if [ -f "$ROOT/.polyorch-version" ]; then
+    PV="$(tr -d '[:space:]' < "$ROOT/.polyorch-version")"
+    case "$PV" in ''|*[!0-9.]*|.*|*.|*..*) die 2 "POLYORCH_CONFIG_INVALID_VALUE" ".polyorch-version must be exact X.Y.Z" ;; esac
+    [ "$(printf '%s' "$PV" | awk -F. '{print NF}')" = "3" ] || die 2 "POLYORCH_CONFIG_INVALID_VALUE" ".polyorch-version must be exact X.Y.Z"
+    if [ -n "$REQ" ] && ! version_satisfies "$PV" "$REQ"; then
+      die 2 "POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED" "pinned version $PV does not satisfy workspace polyorch requirement \`$REQ\`"
+    fi
+  fi
+fi
+
+# Resolve exact version to install.
+if [ -n "$ROOT" ] && [ -f "$ROOT/.polyorch-version" ]; then
+  VERSION="$(tr -d '[:space:]' < "$ROOT/.polyorch-version")"
+elif [ -n "${POLYORCH_WRAPPER_VERSION:-}" ]; then
+  VERSION="$POLYORCH_WRAPPER_VERSION"
+else
+  # Optional .polyorch-version file: resolve the latest GitHub release tag.
+  command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || die 1 "POLYORCH_WRAPPER_DOWNLOAD_FAILED" "curl or wget required to resolve latest release"
+  api="https://api.github.com/repos/polyorch/polyorch/releases/latest"
+  if command -v curl >/dev/null 2>&1; then
+    latest="$(curl -fsSL --max-time 30 "$api" 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -1)"
+  else
+    latest="$(wget -qO- --timeout=30 "$api" 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -1)"
+  fi
+  [ -n "$latest" ] || die 1 "POLYORCH_WRAPPER_DOWNLOAD_FAILED" "cannot resolve latest release; create .polyorch-version or set POLYORCH_WRAPPER_VERSION"
+  VERSION="$latest"
+fi
+case "$VERSION" in
+  [0-9]*.[0-9]*.[0-9]*) ;;
+  *) die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "version must be X.Y.Z: $VERSION" ;;
+esac
+case "$VERSION" in *[!0-9.]*) die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "version must be X.Y.Z: $VERSION" ;; esac
+[ "$(printf '%s' "$VERSION" | awk -F. '{print NF}')" = "3" ] || die 2 "POLYORCH_USAGE_INVALID_ARGUMENT" "version must be X.Y.Z: $VERSION"
+
+os="$(uname -s)"; arch="$(uname -m)"
+if [ "$os" != "Linux" ] || { [ "$arch" != "x86_64" ] && [ "$arch" != "amd64" ]; }; then
+  die 2 "POLYORCH_WRAPPER_UNSUPPORTED_PLATFORM" "v1 release wrapper supports Linux x86_64 only (got $os/$arch)"
+fi
+TARGET="x86_64-unknown-linux-gnu"
+ARCHIVE_NAME="polyorch-v${VERSION}-${TARGET}.tar.gz"
+CACHE="${POLYORCH_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/polyorch}"
+[ -L "$CACHE" ] && die 1 "POLYORCH_WRAPPER_CACHE_UNSAFE" "cache path must not be a symlink: $CACHE"
+mkdir -p "$CACHE" || die 1 "POLYORCH_WRAPPER_CACHE_UNSAFE" "cannot create cache dir: $CACHE"
+chmod 700 "$CACHE" || die 1 "POLYORCH_WRAPPER_CACHE_UNSAFE" "cannot set cache permissions 0700"
+INSTALL_DIR="$CACHE/v${VERSION}-${TARGET}"
+BIN="$INSTALL_DIR/polyorch"
+DIGEST_FILE="$INSTALL_DIR/.polyorch-bin.sha256"
+
+TMP=""
+DL_PID=""
+cleanup() {
+  if [ -n "$DL_PID" ]; then kill "$DL_PID" 2>/dev/null || true; fi
+  if [ -n "$TMP" ] && [ -d "$TMP" ]; then rm -rf "$TMP"; fi
+}
+trap cleanup EXIT INT TERM HUP
+
+# Serialize cache installs across concurrent invocations.
+exec 9>"$CACHE/.lock"
+chmod 600 "$CACHE/.lock" 2>/dev/null || true
+flock -w 120 9 || die 1 "POLYORCH_WRAPPER_CACHE_LOCKED" "timed out waiting for cache lock: $CACHE/.lock"
+
+verify_cached() {
+  [ -x "$BIN" ] && [ -f "$DIGEST_FILE" ] || return 1
+  local want got
+  want="$(tr -d '[:space:]' < "$DIGEST_FILE")"
+  got="$(sha256sum "$BIN" | awk '{print $1}')"
+  [ -n "$want" ] && [ "$want" = "$got" ]
+}
+
+if [ -e "$INSTALL_DIR" ]; then
+  if ! verify_cached; then
+    die 1 "POLYORCH_WRAPPER_CACHE_CORRUPT" "cached executable digest mismatch; remove $INSTALL_DIR and retry"
+  fi
+  exec 9>&-
+  exec "$BIN" "${ORIG[@]}"
+fi
+
+if [ "$MODE" = "frozen" ]; then
+  die 2 "POLYORCH_WRAPPER_FROZEN_CACHE_MISS" "no cached release v$VERSION under --frozen (downloads/installs forbidden)"
+fi
+
+BASE="${POLYORCH_RELEASE_BASE_URL:-https://github.com/polyorch/polyorch/releases/download}"
+ARCHIVE_URL="${BASE%/}/v${VERSION}/${ARCHIVE_NAME}"
+SUM_URL="${ARCHIVE_URL}.sha256"
+
+download() {
+  local url="$1" out="$2" rc=0
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 --max-time 300 -o "$out" "$url" &
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -T 300 -O "$out" "$url" &
+  else
+    return 127
+  fi
+  DL_PID=$!
+  wait "$DL_PID" || rc=$?
+  DL_PID=""
+  return "$rc"
+}
+
+TMP="$(mktemp -d "$CACHE/.tmp.XXXXXX")" || die 1 "POLYORCH_WRAPPER_CACHE_UNSAFE" "cannot create private temp dir in cache"
+chmod 700 "$TMP"
+ARCHIVE_TMP="$TMP/$ARCHIVE_NAME"
+SUM_TMP="$TMP/$ARCHIVE_NAME.sha256"
+if ! download "$ARCHIVE_URL" "$ARCHIVE_TMP"; then
+  die 1 "POLYORCH_WRAPPER_DOWNLOAD_FAILED" "failed to download $ARCHIVE_URL"
+fi
+if ! download "$SUM_URL" "$SUM_TMP"; then
+  die 1 "POLYORCH_WRAPPER_DOWNLOAD_FAILED" "failed to download checksum $SUM_URL"
+fi
+SUM_LINE="$(head -n 1 "$SUM_TMP" | tr -d '\r')"
+SUM_HASH="${SUM_LINE%%[[:space:]]*}"
+SUM_FILE="${SUM_LINE#*[[:space:]]}"
+SUM_FILE="${SUM_FILE# }"
+case "$SUM_HASH" in *[!0-9a-f]*|"") die 1 "POLYORCH_WRAPPER_CHECKSUM_MISMATCH" "malformed checksum file from $SUM_URL" ;; esac
+[ "${#SUM_HASH}" -eq 64 ] || die 1 "POLYORCH_WRAPPER_CHECKSUM_MISMATCH" "malformed checksum file from $SUM_URL"
+[ "$SUM_FILE" = "$ARCHIVE_NAME" ] || die 1 "POLYORCH_WRAPPER_CHECKSUM_MISMATCH" "checksum filename mismatch: $SUM_FILE"
+GOT_HASH="$(sha256sum "$ARCHIVE_TMP" | awk '{print $1}')"
+if [ "$GOT_HASH" != "$SUM_HASH" ]; then
+  die 1 "POLYORCH_WRAPPER_CHECKSUM_MISMATCH" "SHA-256 mismatch for $ARCHIVE_NAME (expected $SUM_HASH, got $GOT_HASH)"
+fi
+
+# Secure archive validation before extraction: no links/devices, no absolute/.. paths.
+TAR_LIST="$(tar --list --verbose --numeric-owner --file "$ARCHIVE_TMP" 2>/dev/null)" || die 1 "POLYORCH_WRAPPER_ARCHIVE_UNSAFE" "archive is unreadable or not a tar.gz"
+while IFS= read -r line; do
+  [ -z "$line" ] && continue
+  t="${line:0:1}"
+  case "$t" in
+    -|d) ;;
+    *) die 1 "POLYORCH_WRAPPER_ARCHIVE_UNSAFE" "archive contains forbidden entry type: $line" ;;
+  esac
+done <<< "$TAR_LIST"
+TAR_NAMES="$(tar --list --gzip --file "$ARCHIVE_TMP" 2>/dev/null)" || die 1 "POLYORCH_WRAPPER_ARCHIVE_UNSAFE" "archive is unreadable"
+while IFS= read -r name; do
+  [ -z "$name" ] && continue
+  n="${name#./}"
+  case "$n" in /*) die 1 "POLYORCH_WRAPPER_ARCHIVE_UNSAFE" "archive contains absolute path: $name" ;; esac
+  case "/$n/" in */../*) die 1 "POLYORCH_WRAPPER_ARCHIVE_UNSAFE" "archive contains path traversal: $name" ;; esac
+done <<< "$TAR_NAMES"
+
+EXTRACT="$TMP/extract"
+mkdir "$EXTRACT" || die 1 "POLYORCH_WRAPPER_EXTRACT_FAILED" "cannot create extraction dir"
+chmod 700 "$EXTRACT"
+if ! tar --extract --gzip --file "$ARCHIVE_TMP" --directory "$EXTRACT" --no-same-owner --no-same-permissions 2>/dev/null; then
+  die 1 "POLYORCH_WRAPPER_EXTRACT_FAILED" "archive extraction failed (partial extraction removed)"
+fi
+if [ ! -f "$EXTRACT/polyorch" ] || [ -L "$EXTRACT/polyorch" ]; then
+  die 1 "POLYORCH_WRAPPER_ARCHIVE_UNSAFE" "archive does not contain a regular top-level polyorch binary"
+fi
+chmod -R u=rwX,go= "$EXTRACT" || die 1 "POLYORCH_WRAPPER_EXTRACT_FAILED" "permission sanitization failed"
+chmod 700 "$EXTRACT" "$EXTRACT/polyorch"
+BIN_HASH="$(sha256sum "$EXTRACT/polyorch" | awk '{print $1}')"
+printf '%s\n' "$BIN_HASH" > "$EXTRACT/.polyorch-bin.sha256"
+chmod 600 "$EXTRACT/.polyorch-bin.sha256"
+if [ -e "$INSTALL_DIR" ]; then
+  die 1 "POLYORCH_WRAPPER_CACHE_CORRUPT" "install directory appeared concurrently: $INSTALL_DIR"
+fi
+if ! mv -T "$EXTRACT" "$INSTALL_DIR" 2>/dev/null; then
+  die 1 "POLYORCH_WRAPPER_EXTRACT_FAILED" "atomic cache install failed for $INSTALL_DIR"
+fi
+rm -rf "$TMP" || true
+TMP=""
+# Re-verify cached executable digest immediately before execution.
+if ! verify_cached; then
+  die 1 "POLYORCH_WRAPPER_CACHE_CORRUPT" "cached executable digest mismatch after install"
+fi
+exec 9>&-
+exec "$BIN" "${ORIG[@]}"

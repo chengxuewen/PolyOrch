@@ -1,12 +1,11 @@
 # PolyOrch Tutorials
 
-> **Target workflow guide — Phase 0a in progress; commands not executable yet.** These
-> tutorials describe the planned Phase 1 (v0.1.0) workflows and contracts from D56-D65.
-> Branch `next` carries the Phase 0a foundation and draft schema v1; product execution
-> starts after G0b freeze. The old CMake helper surface lives on the old line
-> (maintenance-only, D61/R1). Commands/examples are target contracts, not claims of
-> shipped behavior. The v1 TOML example below validates against the draft schema via
-> `scripts/ci/check-doc-examples.py`.
+> **Workflow guide — Phase 1a vertical slice implemented (G1a passed); Phase 1b
+> release/adoption in progress.** These tutorials describe the v1 workflows and contracts
+> from D56-D65. Branch `next` carries the implemented Rust CLI/config/graph/lock/fs/
+> QuickJS/adapter/provider stack; release wrapper/archive and v0.1.0 evidence are Phase 1b.
+> The old CMake helper surface lives on the old line (maintenance-only, D61/R1). The v1
+> TOML examples below validate against schema v1 via `scripts/ci/check-doc-examples.py`.
 
 ## Who This Is For
 

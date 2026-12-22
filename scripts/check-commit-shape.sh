@@ -29,7 +29,7 @@ if [ -n "${body//[[:space:]]/}" ]; then
   while IFS= read -r line; do
     [ -z "$line" ] && continue
     case "$line" in
-      "- "*|"* "*|"  "*) : ;;
+      "- "*|"* "*|"  "*|"Signed-off-by: "*) : ;;
       *) echo "commit-shape: FAIL body line not a bullet/continuation: $line"; rc=1 ;;
     esac
     if [ "${#line}" -gt 72 ]; then

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "policy": "Developer Certificate of Origin (DCO) sign-off; no CLA (LR5)",
+  "cutoffCommit": "89775412c733fd0d65d653a569c8a74e38674a5e",
+  "cutoffDate": "2026-12-22",
+  "cutoffNote": "New commits after G1a close require a matching Signed-off-by trailer; historical commits are exempt and never rewritten.",
+  "enforcement": "scripts/ci/check-dco.py --range <git-range>; CI fast job uses POLYORCH_COMMIT_RANGE",
+  "signoffFormat": "Signed-off-by: Name <email> (must match author or committer email)",
+  "owner": "PolyOrch maintainer"
+}

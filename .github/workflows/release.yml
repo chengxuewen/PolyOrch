@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  CI: "1"
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+      - name: toolchain
+        run: bash scripts/ci/setup-ci-toolchain.sh
+      - name: release gates
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/check-release-metadata.py --require-clean --require-tag --tag "${GITHUB_REF_NAME}"
+          python3 scripts/ci/check-licenses.py
+          python3 scripts/ci/dependency_license_manifest.py
+          python3 scripts/ci/check-agentskit-boundary.py --release-gate
+          python3 scripts/ci/check-release-credentials.py --release-gate
+      - name: build archive in pinned compatibility image
+        run: |
+          set -euo pipefail
+          IMAGE="$(python3 -c 'import json; print(json.load(open("scripts/ci/pins.json"))["build_image"]["ref"])')"
+          mkdir -p dist
+          docker run --rm -v "$PWD:/src" -w /src "$IMAGE" bash -lc '
+            set -euo pipefail
+            apt-get -o APT::Sandbox::User=root update >/dev/null
+            apt-get -o APT::Sandbox::User=root install -y --no-install-recommends build-essential ca-certificates curl python3 git >/dev/null
+            bash scripts/ci/setup-ci-toolchain.sh
+            bash scripts/release/build-release.sh --out-dir dist
+          '
+      - name: verify archive and checksum
+        run: |
+          set -euo pipefail
+          ARCHIVE="$(ls dist/polyorch-v*-x86_64-unknown-linux-gnu.tar.gz)"
+          python3 scripts/ci/check-release-metadata.py --require-clean --require-tag --tag "${GITHUB_REF_NAME}" \
+            --archive "$ARCHIVE" --sha256 "$ARCHIVE.sha256"
+      - name: unconditional old-glibc smoke
+        run: |
+          set -euo pipefail
+          ARCHIVE="$(ls dist/polyorch-v*-x86_64-unknown-linux-gnu.tar.gz)"
+          bash scripts/ci/old-glibc-smoke.sh --archive "$ARCHIVE"
+      - name: minimal smoke image without compilers/interpreters
+        run: |
+          set -euo pipefail
+          ARCHIVE="$(ls dist/polyorch-v*-x86_64-unknown-linux-gnu.tar.gz)"
+          bash scripts/ci/release-smoke.sh --archive "$ARCHIVE"
+      - name: publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ARCHIVE="$(ls dist/polyorch-v*-x86_64-unknown-linux-gnu.tar.gz)"
+          gh release create "${GITHUB_REF_NAME}" "$ARCHIVE" "$ARCHIVE.sha256" \
+            --title "PolyOrch ${GITHUB_REF_NAME}" --generate-notes

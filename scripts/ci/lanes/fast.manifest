@@ -17,5 +17,10 @@ python3 scripts/ci/check-ci-workflows.py --self-test
 python3 scripts/ci/check-ci-workflows.py
 python3 scripts/ci/check-licenses.py --self-test
 python3 scripts/ci/check-licenses.py
+python3 scripts/ci/dependency_license_manifest.py --self-test
+python3 scripts/ci/dependency_license_manifest.py
+python3 scripts/ci/check-dco.py --self-test
+python3 scripts/ci/check-release-metadata.py --self-test
+python3 scripts/ci/check-release-metadata.py
 python3 scripts/ci/check-agentskit-boundary.py --self-test
 python3 scripts/ci/check-agentskit-boundary.py

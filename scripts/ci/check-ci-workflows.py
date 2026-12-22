@@ -22,11 +22,31 @@ def check_workflow_text(name, text, pins):
                 bad.append("ci.yml: missing required job %s" % job)
     if not re.search(r"^permissions:\s*$", text, re.M):
         bad.append("%s: missing top-level permissions:" % name)
-    if "write-all" in text or re.search(r"^\s+\S+:\s*write\s*$", text, re.M) or \
-       re.search(r"permissions:\s*\{[^}]*write", text):
+    write_lines = re.findall(r"^\s+\S+:\s*write\s*$", text, re.M)
+    if "write-all" in text or re.search(r"permissions:\s*\{[^}]*write", text):
         bad.append("%s: workflow grants write permission (least-privilege violation)" % name)
+    if write_lines:
+        allowed = (
+            name == "release.yml"
+            and len(write_lines) == 1
+            and write_lines[0].strip() == "contents: write"
+            and re.search(r"^\s+tags:\s*$", text, re.M) is not None
+            and re.search(r"^\s+environment:\s*release\s*$", text, re.M) is not None
+            and "check-agentskit-boundary.py --release-gate" in text
+        )
+        if not allowed:
+            bad.append("%s: workflow grants write permission without protected release job gate" % name)
     if re.search(r"^permissions:\s*$", text, re.M) and "contents: read" not in text:
         bad.append("%s: permissions must include contents: read" % name)
+    if name == "release.yml":
+        for needle in ("check-release-metadata.py", "check-licenses.py", "check-agentskit-boundary.py --release-gate",
+                       "build-release.sh", "old-glibc-smoke.sh", "release-smoke.sh", "check-release-credentials.py --release-gate", "release create"):
+            if needle not in text:
+                bad.append("release.yml missing release gate step/marker: %s" % needle)
+        if "pull_request:" in text:
+            bad.append("release.yml must not trigger on pull_request")
+        if "contents: write" not in text:
+            bad.append("release.yml missing scoped contents: write for release publish")
     for line in text.splitlines():
         m = re.search(r"\buses:\s*(\S+)", line)
         if m:
@@ -167,6 +187,38 @@ def self_test():
                 print("check-ci-workflows self-test FAIL: planted case %d not caught" % i)
                 return 1
         wf.write_text(good, encoding="utf-8")
+        rel = t / ".github/workflows/release.yml"
+        rel_good = (
+            "name: Release\non:\n  push:\n    tags:\n      - \"v*\"\n"
+            "permissions:\n  contents: read\n"
+            "jobs:\n  release:\n    runs-on: ubuntu-24.04\n    environment: release\n"
+            "    permissions:\n      contents: write\n    steps:\n"
+            "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262\n"
+            "      - run: |\n          python3 scripts/ci/check-release-metadata.py\n"
+            "          python3 scripts/ci/check-licenses.py\n"
+            "          python3 scripts/ci/check-agentskit-boundary.py --release-gate\n"
+            "          bash scripts/release/build-release.sh\n"
+            "          bash scripts/ci/old-glibc-smoke.sh\n"
+            "          bash scripts/ci/release-smoke.sh\n"
+            "          python3 scripts/ci/check-release-credentials.py --release-gate\n"
+            "          gh release create\n"
+        )
+        rel.write_text(rel_good, encoding="utf-8")
+        if scan(t):
+            print("check-ci-workflows self-test FAIL: valid release fixture rejected: %s" % scan(t))
+            return 1
+        for rel_bad in (
+            rel_good.replace("    environment: release\n", ""),
+            rel_good.replace("check-agentskit-boundary.py --release-gate", "true"),
+            rel_good.replace("old-glibc-smoke.sh", "true"),
+            rel_good.replace("      contents: write\n", ""),
+            rel_good.replace("  push:\n", "  pull_request:\n  push:\n"),
+        ):
+            rel.write_text(rel_bad, encoding="utf-8")
+            if not scan(t):
+                print("check-ci-workflows self-test FAIL: invalid release fixture accepted")
+                return 1
+        rel.write_text(rel_good, encoding="utf-8")
         (t / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "9.9.9"\n', encoding="utf-8")
         if not scan(t):
             print("check-ci-workflows self-test FAIL: pin mismatch not caught")

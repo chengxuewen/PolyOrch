@@ -1,3 +1,6 @@
-# perf lane scaffold: benchmark harness placeholder until T0A-5/T0B-4/T1B-3
+# perf lane: benchmark baseline checks + repeatable baseline run (T1B-3)
 python3 tools/bench/harness.py --self-test
 python3 tools/bench/harness.py --placeholder
+python3 tools/bench/harness.py --verify-baseline benchmarks/baseline
+bash -c 'if [ ! -x target/release/polyorch ]; then cargo build --release --locked --bin polyorch; fi; python3 tools/bench/harness.py --write-baseline target/bench-baseline --binary target/release/polyorch --repeats 5 --runner-kind ci --runner-label ubuntu-24.04 --runner-image ubuntu-24.04'
+python3 tools/bench/harness.py --verify-baseline target/bench-baseline

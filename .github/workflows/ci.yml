@@ -32,6 +32,8 @@ jobs:
             range="${{ github.event.before }}..${{ github.sha }}"
           fi
           echo "POLYORCH_COMMIT_RANGE=$range" >> "$GITHUB_ENV"
+      - name: DCO sign-off check
+        run: python3 scripts/ci/check-dco.py --range "${POLYORCH_COMMIT_RANGE:-}"
       - name: toolchain
         run: bash scripts/ci/setup-ci-toolchain.sh
       - name: run fast lane

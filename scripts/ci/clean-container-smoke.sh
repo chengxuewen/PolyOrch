@@ -71,4 +71,21 @@ for needle in "downloading pinned rustup-init 1.29.4" "installing pinned toolcha
   grep -qF "$needle" "$T/smoke.log" || { echo "clean-container-smoke: missing log line: $needle" >&2; exit 1; }
 done
 grep -q "installing missing C compiler" "$T/smoke.log" && { echo "clean-container-smoke: unexpected compiler install attempt" >&2; exit 1; }
-echo "clean-container-smoke: PASS (pinned image rootfs, fresh HOME downloaded rustup/toolchain, built target/debug/polyorch)"
+echo "clean-container-smoke: rerunning bootstrap in the same clean rootfs (idempotency)"
+timeout 240 bwrap --bind "$T/rootfs" / --proc /proc --dev /dev --unshare-user --uid 0 --gid 0 \
+  --bind "$T/repo" /mnt --chdir /mnt \
+  env -i HOME=/home/user PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  "${PROXY_ENV[@]}" bash ./bootstrap.sh </dev/null > "$T/smoke2.log" 2>&1
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "clean-container-smoke: bootstrap rerun failed (exit $rc)" >&2
+  tail -40 "$T/smoke2.log" >&2
+  exit 1
+fi
+if grep -qF "downloading pinned rustup-init" "$T/smoke2.log"; then
+  echo "clean-container-smoke: rerun downloaded rustup-init again (not idempotent)" >&2; exit 1
+fi
+for needle in "bootstrap: built" "target/debug/polyorch"; do
+  grep -qF "$needle" "$T/smoke2.log" || { echo "clean-container-smoke: rerun missing log line: $needle" >&2; exit 1; }
+done
+echo "clean-container-smoke: PASS (pinned image rootfs: first run + idempotent rerun, fresh HOME built target/debug/polyorch)"

@@ -31,6 +31,12 @@ def scan(root):
         text = f.read_text(encoding="utf-8")
         if "license.workspace = true" not in text:
             bad.append("%s missing license.workspace = true" % f.relative_to(root))
+    if (root / "Cargo.lock").is_file():
+        import subprocess
+        dep = subprocess.run([sys.executable, str(ROOT / "scripts/ci/dependency_license_manifest.py"), "--root", str(root)],
+                             capture_output=True, text=True)
+        if dep.returncode != 0:
+            bad.append("dependency license inventory failed: " + (dep.stdout + dep.stderr).strip())
     return bad
 
 

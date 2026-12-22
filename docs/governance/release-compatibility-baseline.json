@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "measuredDate": "2026-12-22",
+  "measuredBy": "scripts/ci/old-glibc-smoke.sh (readelf --version-info on release binary)",
+  "glibcMinimum": "2.30",
+  "glibcBaselineNote": "highest GLIBC symbol version required by the release binary; no glibc bundling",
+  "libstdcxxMinimum": null,
+  "libstdcxxNote": "Rust/C release binary does not link libstdc++",
+  "smokeImage": "debian:bullseye-slim@sha256:e5b6442dd2e9684cf5e87d8338b5968f3b348636fc0be6d7850a381e3731a2bd",
+  "compatClaim": "Linux x64 binary verified to start on the pinned Debian bullseye (glibc 2.31) image; unsupported platforms fail with structured prerequisites in T2C-1"
+}
