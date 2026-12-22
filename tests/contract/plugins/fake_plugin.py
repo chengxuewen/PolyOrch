@@ -117,10 +117,12 @@ def main():
                 sys.stdout.write('{"jsonrpc":"2.0","id":%s,"result":{"blob":"%s"}}\n' % (json.dumps(mid), blob))
                 sys.stdout.flush()
                 continue
+            import os
+            text = os.environ.get("PLUGIN_TEST_SECRET", "plugin-event")
             send({"jsonrpc": "2.0", "method": "$/event",
                   "params": {"requestId": mid,
                              "event": {"type": "taskLog", "taskId": "fake",
-                                       "stream": "stdout", "text": "plugin-event"}}})
+                                       "stream": "stdout", "text": text}}})
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "face": face, "method": method,
                 "capabilities": {"readonlyProbe": True},

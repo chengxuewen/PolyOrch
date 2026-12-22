@@ -13,6 +13,7 @@ pub mod fs;
 pub mod glob;
 pub mod graph;
 pub mod platform;
+pub mod plugin;
 pub mod provenance;
 pub mod redact;
 pub mod release;
@@ -31,3 +32,6 @@ pub use provenance::{
     QUICKJS_SNAPSHOT, QUICKJS_VERSION,
 };
 pub use redact::{RedactionStream, SecretRedactor};
+
+#[cfg(test)]
+pub(crate) static PROCESS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

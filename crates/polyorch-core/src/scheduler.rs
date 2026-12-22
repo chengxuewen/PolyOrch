@@ -573,11 +573,8 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
 
-    // Process-tree tests share the subreaper/orphan cleanup state, so serialize them.
-    static PROCESS_TEST_LOCK: Mutex<()> = Mutex::new(());
-
     fn process_test_lock() -> std::sync::MutexGuard<'static, ()> {
-        PROCESS_TEST_LOCK
+        crate::PROCESS_TEST_LOCK
             .lock()
             .unwrap_or_else(|err| err.into_inner())
     }

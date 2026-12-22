@@ -23,7 +23,7 @@
 ## Phase
 
 **G1b passed locally 2026-12-22 (D72); Phase 2a-1 next.**
-Phase 1a+1b complete locally: 26 test binaries pass, `check.sh --strict` 38 legs, six lanes PASS; release gates pass (AgentsKit MIT D71; solo-maintainer credential waiver D71); v0.1.0 not pushed/published. Next: Phase 2a-1 protocol freeze/four-face plugin contract.
+Phase 1a+1b complete locally: 26 test binaries pass, `check.sh --strict` 38 legs, six lanes PASS; release gates pass (AgentsKit MIT D71; solo-maintainer credential waiver D71); v0.1.0 not pushed/published. Next: Phase 2a-1 in progress (protocol client vertical slice landed; lock/local digest wiring and full four-face negative suite next).
 T0B-1 schema golden + 54 exact expected errors (82 fixtures); T0B-2 diagnostics/CLI/
 contract version freeze + generated docs; T0B-3 four-face JSON-RPC fixture skeleton
 (final protocol freeze G2a1); T0B-4 workspace-min + negative corpus + benchmark schema.
