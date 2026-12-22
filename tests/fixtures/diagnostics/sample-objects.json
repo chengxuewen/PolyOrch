@@ -110,6 +110,12 @@
       "help": "Configuration value is outside its allowed domain. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
+      "code": "POLYORCH_CONFIG_MIGRATION_UNSUPPORTED",
+      "severity": "error",
+      "message": "No explicit config schema migration applies.",
+      "help": "Review polyorch.toml schema explicitly; polyorch migrate never rewrites files implicitly."
+    },
+    {
       "code": "POLYORCH_CONFIG_MISSING_KEY",
       "severity": "error",
       "message": "Configuration is missing a required key.",

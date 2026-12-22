@@ -540,7 +540,7 @@ Status is updated only at verified completion/gate boundaries; initial state is 
 - [x] T2A2-6 conda provider
 - [x] T2A2-7 SARIF/JUnit exporters
 - [ ] T2A2-8 MCP server adapter
-- [ ] T2A2-9 explicit `polyorch migrate` contract scaffold
+- [x] T2A2-9 explicit `polyorch migrate` contract scaffold
 - [ ] T2B-1 Python adapter
 - [ ] T2B-2 Node/pnpm adapter
 - [ ] T2B-3 dotnet/NuGet adapter

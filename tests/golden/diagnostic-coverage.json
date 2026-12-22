@@ -128,6 +128,13 @@
     },
     {
       "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_MIGRATION_UNSUPPORTED",
+      "ownerTask": "T1A-1",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_CONFIG_MIGRATION_UNSUPPORTED"
+    },
+    {
+      "area": "CONFIG",
       "code": "POLYORCH_CONFIG_MISSING_KEY",
       "ownerTask": "T1A-1",
       "severity": "error",

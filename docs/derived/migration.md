@@ -18,8 +18,12 @@ plus the ruled **90-day post-v0.1.0 maintenance window** (LR2); exact cutoff dat
 No old CMake compatibility API is carried into new crates; there is no automatic
 migration of old CMake projects. Follow `docs/tutorials.md` to author a v1
 `polyorch.toml` and native manifests; `polyorch init` scaffolds a minimal workspace.
-Schema migration of v1 configs is explicit (`polyorch migrate` is Phase 2a-2); v1 never
-auto-migrates or rewrites configs implicitly.
+Schema migration of v1 configs is explicit: Phase 2a-2 provides the `polyorch migrate`
+contract scaffold (version dispatch table exposed in `schema --json`; empty in v1).
+Every v1 invocation is an explicit refusal (`POLYORCH_CONFIG_MIGRATION_UNSUPPORTED`,
+exit 2, detail lists source/target/current schema and available migrations) and performs
+no file writes; v1 never auto-migrates or rewrites configs implicitly. Future schema
+bumps add explicit migration entries/version dispatch without silent migration.
 
 ## Cutover sequence (v0.1.0)
 

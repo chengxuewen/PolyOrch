@@ -4,6 +4,7 @@
 
 mod exporters;
 mod lockfile;
+mod migrate;
 mod run;
 mod util;
 
@@ -321,6 +322,7 @@ fn query_command_intent(argv: &[String]) -> Option<String> {
             | "explain"
             | "dependents"
             | "fs"
+            | "migrate"
     ) && !(cmd == "env" && sub == Some("install"));
     if !is_query {
         return None;
@@ -376,7 +378,7 @@ fn cmd_query(flags: &Flags) -> i32 {
     }
     let result: Result<Value, PolyError> = (|| match cmd {
         "schema" => Ok(json!({
-            "versionTable": {"configSchema": 1, "lockSchema": 1, "machineSchema": 1, "provenanceSchema": 1, "externalProtocol": "1.0", "cli": env!("CARGO_PKG_VERSION"), "quickjs": polyorch_lock::QUICKJS_VERSION},
+            "versionTable": {"configSchema": 1, "lockSchema": 1, "machineSchema": 1, "provenanceSchema": 1, "externalProtocol": "1.0", "cli": env!("CARGO_PKG_VERSION"), "quickjs": polyorch_lock::QUICKJS_VERSION, "migrations": migrate::migration_table()},
             "schemas": {
                 "polyorch": "schemas/polyorch.schema.json", "polyorch-lock": "schemas/polyorch-lock.schema.json",
                 "query": "schemas/query.schema.json", "events": "schemas/events.schema.json",
@@ -1175,6 +1177,62 @@ provider = "host"
     0
 }
 
+fn cmd_migrate(flags: &Flags) -> i32 {
+    let mut from: Option<u32> = None;
+    let mut to: Option<u32> = None;
+    let mut i = 1;
+    while i < flags.args.len() {
+        match flags.args[i].as_str() {
+            "--from" => {
+                let value = flags.args.get(i + 1).cloned().unwrap_or_default();
+                match value.parse::<u32>() {
+                    Ok(v) => from = Some(v),
+                    Err(_) => emit_query_error(
+                        flags.json,
+                        "migrate",
+                        &usage_err("--from requires a non-negative integer schema version"),
+                    ),
+                }
+                i += 2;
+            }
+            "--to" => {
+                let value = flags.args.get(i + 1).cloned().unwrap_or_default();
+                match value.parse::<u32>() {
+                    Ok(v) => to = Some(v),
+                    Err(_) => emit_query_error(
+                        flags.json,
+                        "migrate",
+                        &usage_err("--to requires a non-negative integer schema version"),
+                    ),
+                }
+                i += 2;
+            }
+            other => emit_query_error(
+                flags.json,
+                "migrate",
+                &usage_err(format!("unexpected migrate argument `{other}`")),
+            ),
+        }
+    }
+    let from = from.unwrap_or(migrate::CURRENT_CONFIG_SCHEMA);
+    let to = to.unwrap_or(migrate::CURRENT_CONFIG_SCHEMA);
+    match migrate::dispatch(from, to) {
+        Ok(m) => {
+            let data = json!({"migration": m.id, "from": m.from, "to": m.to});
+            print_query("migrate", data, &[], flags.json);
+            0
+        }
+        Err(e) => {
+            if flags.json {
+                emit_query_error(true, "migrate", &e);
+            } else {
+                eprintln!("polyorch: {}: {}", e.code(), e.diagnostic.message);
+            }
+            e.exit_code
+        }
+    }
+}
+
 fn main() {
     let argv: Vec<String> = env::args().collect();
     if argv.len() >= 2 && argv[1] == "__script-runner" {
@@ -1235,6 +1293,8 @@ fn main() {
     );
     let code = if cmd == "init" {
         cmd_init(&flags)
+    } else if cmd == "migrate" {
+        cmd_migrate(&flags)
     } else if cmd == "env" && flags.args.get(1).map(String::as_str) == Some("install") {
         run::cmd_env_install(&flags)
     } else if query_cmds {

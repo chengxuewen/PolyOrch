@@ -920,6 +920,14 @@
       "summary": "Container image verification failed under --frozen.",
       "explanation": "The digest-pinned image is not available locally or the verify-only inspect command failed.",
       "help": "Make the pinned image available locally before using --frozen; never pull during frozen verification."
+    },
+    {
+      "code": "POLYORCH_CONFIG_MIGRATION_UNSUPPORTED",
+      "severity": "error",
+      "area": "CONFIG",
+      "summary": "No explicit config schema migration applies.",
+      "explanation": "The requested config schema migration has no registered explicit migration path, or the source/target pair is a no-op.",
+      "help": "Review polyorch.toml schema explicitly; polyorch migrate never rewrites files implicitly."
     }
   ]
 }

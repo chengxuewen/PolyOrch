@@ -2,7 +2,7 @@
 
 > Generated from `schemas/diagnostics.json` by `scripts/ci/check-diagnostics.py --write`. Do not hand-edit.
 
-Registry schemaVersion: 1; entries: 115.
+Registry schemaVersion: 1; entries: 116.
 
 | Code | Severity | Area | Summary | Help |
 |---|---|---|---|---|
@@ -24,6 +24,7 @@ Registry schemaVersion: 1; entries: 115.
 | `POLYORCH_CONFIG_INVALID_SYNTAX` | error | CONFIG | Configuration file is not valid TOML. | Configuration file is not valid TOML. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
 | `POLYORCH_CONFIG_INVALID_TYPE` | error | CONFIG | Configuration value has the wrong type. | Configuration value has the wrong type. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
 | `POLYORCH_CONFIG_INVALID_VALUE` | error | CONFIG | Configuration value is outside its allowed domain. | Configuration value is outside its allowed domain. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
+| `POLYORCH_CONFIG_MIGRATION_UNSUPPORTED` | error | CONFIG | No explicit config schema migration applies. | Review polyorch.toml schema explicitly; polyorch migrate never rewrites files implicitly. |
 | `POLYORCH_CONFIG_MISSING_KEY` | error | CONFIG | Configuration is missing a required key. | Configuration is missing a required key. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
 | `POLYORCH_CONFIG_MULTIPLE_PRIMARY_ADAPTER` | error | CONFIG | Target declares more than one primary adapter. | Target declares more than one primary adapter. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
 | `POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED` | error | CONFIG | CLI version does not satisfy the workspace polyorch requirement. | CLI version does not satisfy the workspace polyorch requirement. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |

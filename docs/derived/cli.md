@@ -37,6 +37,12 @@ host), `--dry-run`, `--no-color`, `--verbose` (log level/path documented), dev o
 `--event-schema-version`) are phase-marked and rejected in v1 when unsupported (`--jobs`
 >1 rejected exit 2).
 
+Explicit schema migration scaffold (Phase 2a-2): `polyorch migrate [--from N] [--to N]`
+uses the version dispatch table exposed in `schema --json` (`versionTable.migrations`);
+v1 has no registered migrations, so every invocation returns query-envelope refusal
+`POLYORCH_CONFIG_MIGRATION_UNSUPPORTED` (exit 2, `data: null`) and never edits files or
+auto-migrates configs. Unknown/no-op/from-target pairs are refused the same way.
+
 Additive CI exporters (Phase 2a-2): `--diagnostics-format sarif` writes
 `.polyorch/runs/<run-id>/diagnostics.sarif` (SARIF 2.1.0; diagnostic codes as rules,
 severity error/warning/note mapping, message/help/target/task/related/detail in result
