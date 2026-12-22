@@ -62,6 +62,14 @@ def main():
         if isinstance(msg, dict) and "method" not in msg:
             if mode == "reverse":
                 return 0
+            if mode == "reverse_probe" and msg.get("id") == "rev-1":
+                err = msg.get("error") or {}
+                if err.get("code") != -32601:
+                    return 3
+                original = pending.pop("rev-1", None)
+                if original is not None:
+                    send({"jsonrpc": "2.0", "id": original,
+                          "result": {"face": face, "reverseRejected": True}})
             continue
         method = msg.get("method")
         mid = msg.get("id")
@@ -73,6 +81,8 @@ def main():
                 if mode == "reverse":
                     send({"jsonrpc": "2.0", "id": "rev1", "method": "core/ping", "params": {}})
             elif method == "exit":
+                if mode == "exit_error":
+                    return 2
                 return 0 if shutdown else 1
             elif method == "$/cancelRequest":
                 rid = params.get("id")
@@ -91,7 +101,7 @@ def main():
                       {"supportedProtocolVersions": [PROTOCOL]})
                 return 0
             send({"jsonrpc": "2.0", "id": mid, "result": {
-                "protocolVersion": PROTOCOL,
+                "protocolVersion": "9.9" if mode == "bad_version" else PROTOCOL,
                 "serverInfo": {"name": "fake-" + face, "version": "0.1.0"},
                 "capabilities": {"face": face, "protocolContract": "1.0"},
             }})
@@ -103,6 +113,18 @@ def main():
             error(mid, -32007, "ProtocolViolation: only exit is allowed after shutdown")
             continue
         if method == "shutdown":
+            if mode == "shutdown_eof":
+                return 0
+            if mode == "shutdown_hang":
+                time.sleep(10)
+                return 0
+            if mode == "shutdown_error":
+                error(mid, -32603, "shutdown failed", {"pluginCode": "E_SHUTDOWN"})
+                continue
+            if mode == "shutdown_not_null":
+                shutdown = True
+                send({"jsonrpc": "2.0", "id": mid, "result": {"ok": True}})
+                continue
             shutdown = True
             send({"jsonrpc": "2.0", "id": mid, "result": None})
             continue
@@ -112,6 +134,70 @@ def main():
         if method in METHODS[face]:
             if params.get("__invalidParams") is True:
                 error(mid, -32602, "Invalid params")
+                continue
+            if mode in ("malformed_json", "invalid_utf8", "embedded_newline", "batch_message"):
+                raw = {
+                    "malformed_json": b"{not json\n",
+                    "invalid_utf8": b"\xff\xfe\n",
+                    "embedded_newline": ('{"jsonrpc":"2.0","id":%d,"result":{"x":"a\nb"}}\n'
+                                         % mid).encode(),
+                    "batch_message": b'[{"jsonrpc":"2.0","id":1,"result":{}}]\n',
+                }[mode]
+                sys.stdout.buffer.write(raw)
+                sys.stdout.buffer.flush()
+                time.sleep(10)
+                return 0
+            if mode == "reverse_probe":
+                import json as _json
+                pending["rev-1"] = mid
+                send({"jsonrpc": "2.0", "id": "rev-1", "method": "core/ping", "params": {}})
+                continue
+            if mode == "bad_version":
+                # initialize never succeeded, so report not initialized like a real server.
+                error(mid, -32003, "NotInitialized")
+                continue
+            if mode == "event_flood":
+                for index in range(5000):
+                    send({"jsonrpc": "2.0", "method": "$/event",
+                          "params": {"requestId": mid,
+                                     "event": {"type": "taskLog", "taskId": "fake",
+                                               "stream": "stdout", "text": str(index)}}})
+                send({"jsonrpc": "2.0", "id": mid, "result": {"face": face}})
+                continue
+            if mode == "stderr_flood":
+                secret = os.environ.get("PLUGIN_TEST_SECRET", "")
+                sys.stderr.write("stderr-start " + secret + "\n")
+                for index in range(5000):
+                    sys.stderr.write("stderr-line-%d\n" % index)
+                sys.stderr.write("stderr-end\n")
+                sys.stderr.flush()
+            if mode == "error_bad_data":
+                secret = os.environ.get("PLUGIN_TEST_SECRET", "missing")
+                error(mid, -32603, "plugin failed with " + secret,
+                      {"pluginCode": {"nested": secret}, "retryable": "yes",
+                       "diagnostic": {"code": "POLYORCH_TASK_FAILED", "severity": "error",
+                                      "message": secret}})
+                continue
+            if mode == "spoof_artifact_real":
+                send({"jsonrpc": "2.0", "method": "$/event",
+                      "params": {"requestId": mid,
+                                 "event": {"type": "taskArtifact", "taskId": "fake",
+                                           "outputs": ["spoof"], "digests": ["spoof"],
+                                           "artifact": {"id": "real", "kind": "file",
+                                                        "locator": "tests/fixtures/workspace-min/README.md",
+                                                        "digest": "sha256:" + ("0" * 64),
+                                                        "outputs": ["spoof"],
+                                                        "classification": "core-computed"}}}})
+                send({"jsonrpc": "2.0", "id": mid, "result": {"face": face}})
+                continue
+            if mode == "spoof_artifact_escape":
+                send({"jsonrpc": "2.0", "method": "$/event",
+                      "params": {"requestId": mid,
+                                 "event": {"type": "taskArtifact", "taskId": "fake",
+                                           "artifact": {"id": "escape", "kind": "file",
+                                                        "locator": "../escape.txt",
+                                                        "digest": "sha256:" + ("0" * 64)}}}})
+                send({"jsonrpc": "2.0", "id": mid, "result": {"face": face}})
                 continue
             if mode in ("crash", "child_crash"):
                 if mode == "child_crash":

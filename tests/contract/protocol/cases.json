@@ -124,13 +124,13 @@
       "name": "forbidden-event-scenario",
       "face": "adapter",
       "mode": "forbidden_event",
-      "expect": "fixture emits runFinished; core rejects -32007"
+      "expect": "fixture emits runFinished event; core PluginClient test rejects -32007"
     },
     {
       "name": "spoof-artifact-scenario",
       "face": "adapter",
       "mode": "spoof_artifact",
-      "expect": "fixture emits spoofed core-computed digest; core strips/marks plugin-reported"
+      "expect": "fixture emits spoofed core-computed digest; core PluginClient test strips/marks plugin-reported"
     }
   ]
 }

@@ -309,6 +309,52 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "plugins": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "kind",
+                      "command",
+                      "trust",
+                      "executionBoundary",
+                      "executed"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_-]*$"
+                      },
+                      "kind": {
+                        "enum": [
+                          "adapter",
+                          "environment",
+                          "dependency",
+                          "execution"
+                        ]
+                      },
+                      "command": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "minItems": 1
+                      },
+                      "trust": {
+                        "const": "code-execution"
+                      },
+                      "executionBoundary": {
+                        "const": "external-plugin"
+                      },
+                      "executed": {
+                        "const": false
+                      }
+                    }
+                  }
                 }
               }
             },

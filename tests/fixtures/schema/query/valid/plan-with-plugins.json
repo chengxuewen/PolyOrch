@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "command": "plan",
+  "data": {
+    "selector": "task:noop",
+    "platform": "linux-x64",
+    "tasks": [
+      {
+        "id": "task:noop",
+        "kind": "copy",
+        "needs": []
+      }
+    ],
+    "steps": [
+      "task:noop"
+    ],
+    "plugins": [
+      {
+        "id": "fake",
+        "kind": "adapter",
+        "command": [
+          "tools/fake-plugin",
+          "--stdio"
+        ],
+        "trust": "code-execution",
+        "executionBoundary": "external-plugin",
+        "executed": false
+      }
+    ]
+  },
+  "diagnostics": []
+}

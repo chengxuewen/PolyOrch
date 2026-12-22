@@ -24,7 +24,7 @@
     },
     "query": {
       "invalid": 6,
-      "valid": 13
+      "valid": 14
     }
   },
   "registry": {
@@ -40,7 +40,7 @@
     "polyorch-lock.schema.json": "7d08f6482502492c0ee4404b599f595b4213b8562fe2330ec2eabd47cadfbccd",
     "polyorch.schema.json": "9d2b5b18ea37178eaf7f29769c25f42e6ed2f312ffecfff8bf00e527de3351e6",
     "provenance.schema.json": "9ed069fa6b7a30b9dc3f5beb1df5bf6104981a25e72ac7bc2b79ef9dea5b0f01",
-    "query.schema.json": "00ed9ca1398d315931ac05f762cd0a899e976d045349e37810e68bec4f320ce3"
+    "query.schema.json": "e6d1c25823d76c1c7e119cb54c4d422917aefbed78d86ac4127aa701041b9084"
   },
-  "totalFixtures": 82
+  "totalFixtures": 83
 }

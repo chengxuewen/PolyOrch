@@ -153,6 +153,22 @@ fn plan_dry_run_surfaces_plugin_boundary_without_executing() {
     write_executable(&ws.join("tools/marker-plugin"), &script);
     let (code, v) = run_json(&ws, &fakebin, &["plan", "task:noop", "--json"]);
     assert_eq!(code, 0, "{v}");
+    let plan_json = ws.join("plan-envelope.json");
+    fs::write(&plan_json, serde_json::to_vec(&v).unwrap()).unwrap();
+    let validated = Command::new("python3")
+        .current_dir(repo())
+        .args([
+            "-c",
+            "import importlib.util,json,sys; s=importlib.util.spec_from_file_location('v','scripts/ci/validate-schemas.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); schema=json.load(open('schemas/query.schema.json')); doc=json.load(open(sys.argv[1])); errs=m.validate(doc,schema); print(errs); sys.exit(1 if errs else 0)",
+            plan_json.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        validated.status.success(),
+        "plan envelope violates query schema: {}",
+        String::from_utf8_lossy(&validated.stdout)
+    );
     assert_eq!(v["data"]["plugins"][0]["id"], "fake");
     assert_eq!(v["data"]["plugins"][0]["trust"], "code-execution");
     assert_eq!(
@@ -281,6 +297,54 @@ fn plugin_lock_local_state_modes_and_release_guard() {
     let out = run_with_path(&ws, &fakebin, &["run", "task:noop", "--json"]);
     assert_eq!(out.status.code(), Some(0));
     assert!(local_path.is_file());
+
+    // Tampered executable bytes are rejected by the locked local-state digest check.
+    fs::write(&executable, format!("{plugin_script}\n# tampered\n")).unwrap();
+    let (code, v) = run_json(&ws, &fakebin, &["run", "task:noop", "--locked", "--json"]);
+    assert_eq!(code, 2, "{v}");
+    assert!(
+        diagnostic_codes(&v)
+            .iter()
+            .any(|c| c == "POLYORCH_TOOL_DIGEST_MISMATCH"),
+        "{v}"
+    );
+    fs::write(&executable, &plugin_script).unwrap();
+
+    // Malformed local-state is rejected instead of silently reset.
+    let good_local = fs::read_to_string(&local_path).unwrap();
+    fs::write(&local_path, "{not json").unwrap();
+    let (code, v) = run_json(&ws, &fakebin, &["run", "task:noop", "--json"]);
+    assert_eq!(code, 2, "{v}");
+    assert!(
+        diagnostic_codes(&v)
+            .iter()
+            .any(|c| c == "POLYORCH_LOCK_MISMATCH"),
+        "{v}"
+    );
+    fs::write(&local_path, &good_local).unwrap();
+
+    // Locked/frozen require commandDigest in the portable lock.
+    let lock_path = ws.join("polyorch.lock");
+    let good_lock = fs::read_to_string(&lock_path).unwrap();
+    let mut mutated: Value = serde_json::from_str(&good_lock).unwrap();
+    mutated["platforms"]["linux-x64"]["plugins"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("commandDigest");
+    fs::write(
+        &lock_path,
+        format!("{}\n", serde_json::to_string_pretty(&mutated).unwrap()),
+    )
+    .unwrap();
+    let (code, v) = run_json(&ws, &fakebin, &["run", "task:noop", "--locked", "--json"]);
+    assert_eq!(code, 2, "{v}");
+    assert!(
+        diagnostic_codes(&v)
+            .iter()
+            .any(|c| c == "POLYORCH_LOCK_MISMATCH"),
+        "{v}"
+    );
+    fs::write(&lock_path, &good_lock).unwrap();
 
     // Release guard tracks the workspace-relative plugin executable.
     fs::write(ws.join(".gitignore"), ".polyorch/\n.pixi/\nout.txt\n").unwrap();

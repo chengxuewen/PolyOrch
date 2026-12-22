@@ -1432,23 +1432,36 @@ method/event/error/limit/config table; the normative summary follows.
   ProtocolViolation. `error.data` is `{diagnostic?: <diagnostic object>, pluginCode?:
   number|string, retryable?: boolean}`; plugin raw codes stay in `pluginCode`.
 - Limits/transport: newline-delimited UTF-8 JSON-RPC 2.0 over stdio; stdout is
-  protocol-only; stderr logs captured by core; batch requests and plugin→core requests
-  are rejected (reverse requests get MethodNotFound); max inbound message line
-  (excluding trailing LF) 16777216 bytes; max in-flight requests 64; default per-request
-  timeout 60 s (core-configured); cancel grace 2 s then SIGKILL of the plugin process
-  tree; shutdown wait 5 s; `exit` notification exits 0 only if `shutdown` was received,
-  else 1; after `shutdown` only `exit` is accepted (requests get ProtocolViolation).
+  protocol-only; stderr is drained to EOF and captured redacted up to 1 MiB
+  (`maxStderrBytes`) so a chatty plugin cannot block or break the pipe; batch requests
+  and plugin→core requests are rejected (reverse requests get MethodNotFound); max
+  inbound message line (excluding trailing LF) 16777216 bytes with a bounded reader that
+  stops at limit+1 even without LF; max in-flight requests 64; bounded event buffer
+  4096 and read queue depth 256 (backpressure); default per-request timeout 60 s
+  (core-configured); cancel grace 2 s then SIGKILL of the plugin process tree; shutdown
+  wait 5 s; `exit` notification exits 0 only if `shutdown` was received, else 1; after
+  `shutdown` only `exit` is accepted (requests get ProtocolViolation); `shutdown` must
+  return null and errors/timeouts/EOF/nonzero exit fail the lifecycle.
 - Events/cancellation/core ownership: `$/event` notifications carry
   `{requestId, event}` where `event.type` is exclusively
   `taskStarted|taskLog|taskDiagnostic|taskArtifact|taskFinished`; events outside an
   active request, with mismatched `requestId`, after a response, or with forbidden
   types (`runFinished`/release/core lifecycle) fail with ProtocolViolation; plugin text
-  fields are redacted with configured secret literals; authored digests/classification/
-  exitCode/seq fields are stripped and events are recorded as `plugin-reported`; plugins
-  must not emit `POLYORCH_*` registry codes (rejected). `$/cancelRequest {id}` leaves a
-  cancelled request with exactly one response (RequestCancelled or a completed-result
-  race); late/unknown response ids are ignored; timeout sends cancel, waits cancel grace,
-  then kills the plugin process tree.
+  fields are redacted with configured secret literals; payloads are rebuilt from a
+  per-type allowlist (taskLog stream/text, taskDiagnostic diagnostic object without
+  `POLYORCH_*` registry codes, taskArtifact id/kind/locator/mediaType, taskFinished
+  status/durationMs), nested authoritative/output/exitCode/seq fields are dropped, and
+  records are stored with core-assigned `seq` and `source=plugin-reported`; artifact
+  locators must be confined workspace-relative paths and core recomputes their canonical
+  digest (`core-computed`); plugin-supplied digests are ignored. `$/cancelRequest {id}`
+  leaves a cancelled request with exactly one response (RequestCancelled or a
+  completed-result race); late/unknown response ids are ignored; timeout sends cancel,
+  waits cancel grace, then kills the plugin process tree; crash/EOF/protocol errors kill
+  the process tree before returning. Error mapping: every JSON-RPC/transport/protocol
+  failure surfaces as core diagnostic `POLYORCH_INTERNAL_IO_ERROR` with detail
+  `{pluginProtocolCode, pluginCode?, retryable?}`; `pluginCode` is number|string
+  (strings redacted, invalid types become null), `retryable` boolean only, plugin
+  `error.data.diagnostic` objects are ignored, and message/detail strings are redacted.
 - Plugin config/pinning: `[plugins.<id>]` requires `kind` and non-empty `command`
   argument array executed directly (no shell expansion); `command[0]` must be an
   explicit local path (no implicit PATH lookup, no URL/auto-download); optional
@@ -1456,9 +1469,10 @@ method/event/error/limit/config table; the normative summary follows.
   logical identity (`id/kind/name/version/protocol/commandDigest`) and
   `.polyorch/local-state.json` records host `plugins[] {id,kind,path,sha256}`;
   `--locked`/`--frozen` verify local executable digests without downloading or
-  rewriting lock/local-state, reject missing records and digest mismatches, and the
-  release guard treats workspace-relative plugin executables as tracked protected
-  inputs. `plan`/`--dry-run` surface configured plugins with
+  rewriting lock/local-state, require lock `commandDigest`, reject missing/malformed
+  local-state records and digest/commandDigest mismatches, and the release guard treats
+  workspace-relative plugin executables as tracked protected inputs. `plan`/`--dry-run`
+  surface configured plugins in the query schema plan data with
   `trust=code-execution`, `executionBoundary=external-plugin`, `executed=false` and
   never spawn plugin processes.
 

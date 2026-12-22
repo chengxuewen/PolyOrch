@@ -20,12 +20,18 @@
   and cleanliness.
 - Trust boundary: plugin is code execution boundary with user privileges (can read
   workspace/network; no host sandbox in v1, equal to project build scripts). Plugin-
-  reported events/logs/artifacts/platform prerequisites/metadata are untrusted input: core
-  validates locators, recomputes canonical digests (D64 #10), owns authoritative NDJSON
-  events, diagnostic codes, final exit code; plugin cannot emit `runFinished`/final exit/
-  registry codes; raw plugin error preserved in `error.data.pluginCode`.
-- Plugin processes launched at workspace root; stderr collected to logs; stdout must be
-  protocol-only; process tree killed on timeout/crash/cancel/EOF.
+  reported events/logs/artifacts/platform prerequisites/metadata are untrusted input:
+  core validates payloads/locators against allowlists, strips nested authoritative/
+  output/exit fields, recomputes canonical workdir-confined artifact digests when a
+  locator is present, and records normalized task-level events with core-assigned `seq`
+  and `source=plugin-reported` (plugin task dispatch consumes these via core event
+  sinks). Core owns registry diagnostics and final exit; plugin cannot emit
+  `runFinished`/final exit/registry codes; raw plugin error preserved in
+  `error.data.pluginCode` with scalar validation/redaction.
+- Plugin processes launched at workspace root; stderr drained to EOF and captured
+  redacted (bounded 1 MiB); stdout must be protocol-only with bounded 16 MiB line
+  reading; process tree killed on timeout/crash/cancel/EOF and on protocol/lifecycle
+  failure; bounded event buffer (4096) and read queue (256) provide backpressure.
 
 ## JSON-RPC 2.0/stdio Protocol (frozen at G2a1/T2A1-1; D64 #12)
 
@@ -68,9 +74,12 @@ Methods (capability-gated):
 
 Events/logs: plugin sends `$/event` notifications `{requestId, event}` during a request;
 event reuses machine-interface task-level subset (taskStarted/taskLog/taskDiagnostic/
-taskArtifact/taskFinished); core validates, redacts, remaps to authoritative NDJSON events
-with global `seq` and task ids; plugin cannot emit runFinished/core lifecycle/release; no
-events after a request's response; cancelled request stops further non-final messages.
+taskArtifact/taskFinished); core validates requestId correlation and payload allowlists,
+redacts secrets, drops authoritative/output/exit fields, recomputes artifact digests from
+validated workspace-confined locators, and assigns core `seq`; plugin cannot emit
+runFinished/core lifecycle/release/PolyOrch registry codes; no events after a request's
+response; events outside an active request or above the 4096 buffer limit are protocol
+violations; cancelled request stops further non-final messages.
 
 Cancellation: `$/cancelRequest` notification; cancelled request MUST still produce exactly
 one response (RequestCancelled error or completed result if race; partial result allowed);

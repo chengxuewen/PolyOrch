@@ -76,6 +76,9 @@
   "limits": {
     "maxMessageBytes": 16777216,
     "maxInflightRequests": 64,
+    "maxEventsBuffered": 4096,
+    "maxStderrBytes": 1048576,
+    "readQueueDepth": 256,
     "defaultTimeoutMs": 60000,
     "cancelGraceMs": 2000,
     "shutdownWaitMs": 5000
@@ -99,10 +102,10 @@
       "secrets"
     ],
     "trust": "trust-equivalent to project code; no host sandbox in v1; core revalidates metadata/digests and owns authoritative events/diagnostics/exit",
-    "pinning": "lock stores logical identity (id/kind/name/version/protocol/commandDigest); local executable path+sha256 live in .polyorch/local-state.json plugins[]; locked/frozen verify digest without download or rewrite; mismatch rejected; release guard tracks workspace-relative plugin executables",
+    "pinning": "lock stores logical identity (id/kind/name/version/protocol/commandDigest); commandDigest is required for locked/frozen plugin verification; local executable path+sha256 live in .polyorch/local-state.json plugins[]; locked/frozen verify digest without download or rewrite; missing/malformed local-state or digest/commandDigest mismatch rejected; release guard tracks workspace-relative plugin executables",
     "planBoundary": "plan and --dry-run report configured plugins with trust=code-execution and executed=false; never launch plugin code"
   },
-  "stdioDiscipline": "newline-delimited UTF-8 JSON; no embedded raw newlines; stdout protocol-only; stderr logs captured by core; reverse requests rejected with -32601; unknown notifications ignored",
+  "stdioDiscipline": "newline-delimited UTF-8 JSON; bounded reader stops at maxMessageBytes+1 even without LF; no embedded raw newlines; stdout protocol-only; stderr drained to EOF and captured redacted up to maxStderrBytes; reverse requests rejected with -32601; unknown notifications ignored",
   "shutdown": "shutdown returns null; only exit notification accepted after shutdown; exit code 0 if shutdown was received else 1; EOF terminates; core kills plugin process tree on timeout/crash/cancel/EOF",
   "events": {
     "method": "$/event",
@@ -114,11 +117,17 @@
       "taskArtifact",
       "taskFinished"
     ],
-    "forbidden": "runFinished/runStarted/release/core lifecycle/PolyOrch diagnostic registry codes; authoritative digests stripped and recorded as plugin-reported; events outside active request or after response are ProtocolViolation"
+    "forbidden": "runFinished/runStarted/release/core lifecycle/PolyOrch diagnostic registry codes; events outside active request or after response and events after maxEventsBuffered are ProtocolViolation; payloads are allowlisted/redacted and recorded with core-assigned seq/source=plugin-reported; plugin digests are ignored and artifact locators are validated and digest-recomputed as core-computed when present; exitCode/seq/schemaVersion/runId/release/authoritative/nested output fields are stripped"
   },
   "cancellation": {
     "method": "$/cancelRequest",
     "params": "{id: integer}",
     "rules": "cancelled request MUST produce exactly one response (RequestCancelled or completed result race); late/unknown ids ignored; core timeout sends cancel, waits cancelGraceMs, then SIGKILLs process tree"
+  },
+  "errorMapping": "all JSON-RPC/transport/protocol errors surface as core diagnostic POLYORCH_INTERNAL_IO_ERROR with detail {pluginProtocolCode, pluginCode?, retryable?}; pluginCode only number|string (string redacted, otherwise null), retryable only boolean; plugin-supplied diagnostic objects are ignored; error message strings are secret-redacted",
+  "verification": {
+    "wireFixtures": "tests/contract/protocol/cases.json via scripts/ci/check-protocol-fixtures.py (fixture peer behavior)",
+    "coreContract": "crates/polyorch-core/src/plugin.rs tests drive PluginClient for positive four-face, framing, version, reverse, unknown/capability/params, oversized/event bounds, stderr capture, cancel race, shutdown errors, redaction, artifact recompute, process-tree kill",
+    "cliContract": "crates/polyorch-cli/tests/t2a1_plugins.rs covers lock/local-state/trust/plan boundary/release guard"
   }
 }

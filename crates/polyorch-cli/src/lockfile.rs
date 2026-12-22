@@ -534,20 +534,30 @@ fn write_local_state_plugins(
 ) -> Result<(), PolyError> {
     let path = root.join(".polyorch/local-state.json");
     let mut state = if path.is_file() {
-        serde_json::from_str(&fs::read_to_string(&path).unwrap_or_default()).unwrap_or(Value::Null)
+        let text = fs::read_to_string(&path).map_err(|e| PolyError::io("read local-state", &e))?;
+        let parsed: Value = serde_json::from_str(&text).map_err(|e| {
+            PolyError::validation(Diagnostic::error(
+                "POLYORCH_LOCK_MISMATCH",
+                format!("local-state.json is invalid: {e}"),
+            ))
+        })?;
+        if !parsed.is_object() {
+            return Err(PolyError::validation(Diagnostic::error(
+                "POLYORCH_LOCK_MISMATCH",
+                "local-state.json must be a JSON object",
+            )));
+        }
+        parsed
     } else {
-        Value::Null
-    };
-    if !state.is_object() {
-        state = json!({
+        json!({
             "schemaVersion": 1,
             "platform": platform,
             "tools": [],
             "providers": [],
             "plugins": [],
             "updatedAt": "",
-        });
-    }
+        })
+    };
     let map = state.as_object_mut().expect("local-state object");
     map.insert("schemaVersion".into(), json!(1));
     map.insert("platform".into(), json!(platform));
@@ -679,15 +689,20 @@ fn plugin_resolution(
                     )));
                 }
                 let expected_cmd = command_digest(&plugin.command);
-                if identity
-                    .command_digest
-                    .as_deref()
-                    .is_some_and(|digest| digest != expected_cmd)
-                {
-                    return Err(PolyError::validation(Diagnostic::error(
-                        "POLYORCH_LOCK_MISMATCH",
-                        format!("plugin `{id}` command digest differs from the portable lock"),
-                    )));
+                match identity.command_digest.as_deref() {
+                    Some(digest) if digest == expected_cmd => {}
+                    Some(_) => {
+                        return Err(PolyError::validation(Diagnostic::error(
+                            "POLYORCH_LOCK_MISMATCH",
+                            format!("plugin `{id}` command digest differs from the portable lock"),
+                        )));
+                    }
+                    None => {
+                        return Err(PolyError::validation(Diagnostic::error(
+                            "POLYORCH_LOCK_MISMATCH",
+                            format!("plugin `{id}` is missing commandDigest in the portable lock"),
+                        )));
+                    }
                 }
                 identities.push(identity.clone());
             }
