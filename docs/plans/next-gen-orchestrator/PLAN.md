@@ -117,6 +117,20 @@ the single core script stack; native build tools/packagers remain environment-pr
 | LR8 | Bootstrap pin/update policy | A | Pin exact `rustup-init` version and SHA-256 in-repo with named update owner/procedure; verify per-distro package-manager matrix in clean containers; revalidate mirror endpoints on updates; Dev Container docs optional; no private Zig compiler without demand plus ruling |
 | LR9 | QuickJS maintenance/CVE/fuzz | A | Named owner watches advisories; pinned snapshot/patch series; bounded nightly fuzz + ASan/UBSan with corpus/crash triage/retention; CVE path re-vendors exact fix, reruns regression/sanitizers, updates lock/provenance/notices and release note; never auto-follow latest upstream |
 
+### 2.7 Examples, self-hosting, and executable TUI adjudications (D78, user-adjudicated one by one, 2026-12-22)
+
+| # | Decision | Ruling | Consequence |
+|---|---|---|---|
+| EX1 | Self-hosting / dogfooding | A | Dual-track: repo-root dogfood `polyorch.toml` plus a standalone public multi-language example workspace with examples, tutorial chapters, and tests; staged delivery |
+| EX2 | TUI execution boundary | B | `polyorch tui` becomes an executable thin frontend reusing the existing CLI execution engine/scheduler; no duplicate engine or credentials; non-TTY/CI disables execution and falls back safely; supersedes the read-only-TUI-only boundary for this workstream; docs/contracts/tests/tutorials update with implementation |
+| EX3 | Example/tutorial language scope | A | Core five stacks first: C/C++ (CMake), Rust (Cargo), C# (dotnet), Python (uv), JS/TS (pnpm); Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, and Colcon/ROS 2 public examples/tutorials are deferred to a later phase (existing adapters/fixtures remain) |
+
+Implementation is pending a writing-plans brief and explicit Execution Confirmation Gate
+approval; no code/examples have landed under D78 yet. Addendum (2026-12-22): TUI target
+view ruling A chooses a line-oriented target count/tree/detail snapshot first and defers a
+full-screen interactive CMake-style TUI to a later plan/ruling; expert-panel hardening
+fixes are incorporated in `docs/plans/d78-executable-tui/PLAN.md`.
+
 ## 3. Delivery Dependency Graph
 
 ```text
@@ -251,6 +265,7 @@ Each candidate requires evidence from opt-in exported events/provenance (no sile
 - Demand-backed channels/Xrepo: LR7 resolved a mandatory recorded demand record (requester/use case, target link or rockspec, owner, credentials, rollback), one channel at a time, and explicit user deferral ruling when no demand exists; actual demand records are required only when a channel/Xrepo task is proposed (T2B-8/T2B-10).
 - D65 bootstrap: LR8 resolved exact pinned `rustup-init` version+SHA-256 with named update owner/procedure, clean-container per-distro package-manager matrix, mirror endpoint revalidation, optional Dev Container docs, and no private Zig compiler without demand plus ruling; exact values/commands are recorded in T0A-3/T1B-4.
 - Phase 0a closure ledger: §12.1a must be filled with owner, resolved value/DESIGN section and verification evidence for every G0a item before G0a; §12.1b later-gate items need only a recorded owner/disposition at G0a.
+- D78 examples/TUI/language rulings (2026-12-22): dual-track dogfood config + public multi-language example workspace; executable thin TUI reusing the CLI engine; core five stacks first, with Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, and Colcon/ROS 2 public examples deferred; implementation plan/brief and explicit Execution Confirmation Gate approval remain open.
 - Phase 3 items remain evidence-gated with defined measurement formulas but thresholds/implementation require new ruling (cache/affected/remote/WASM/offline mirrors/Bundle+CAS/SBOM/Starlark/Bazel evaluation).
 - Historical current-line open items (T-H7 legacy knob removal, python face beta, Rust deferred register, O2/O5 whitepaper claim cleanup) remain on old line; O4 closed in history archive.
 - Resolved by D64 (closed): lock portability/multi-platform/QuickJS placeholder; frozen/hermetic/probe purity; artifact handoff/provider composition; config schema closure/matrix/metadata/native/process fields; v1 adapter/provider contracts + capability fields; QuickJS source/version/security/notices; JS host API/module/determinism/limits; fs/archive security; scheduler/jobserver/determinism/output conflicts/timeouts/cancel/exit matrix/workspace lock/backpressure; provenance/artifact digest/redaction/release guard; CLI/schema/diagnostics/version table; plugin config/trust/JSON-RPC protocol; phase split/init/doctor/dependents/cache-key readiness/measurement/governance.
@@ -850,8 +865,10 @@ gate is rerun.
    Blocking findings stop the gate.
 5. **Scope control:** v1 stays within §1 non-goals; Phase 2 additions require plan updates
    and explicit rulings when reopened; Phase 3 requires measured triggers plus a new
-   ruling. Do not add cache/CAS/Bundle/WASM/extra runtimes/TUI/Web/IDE or old CMake
-   compatibility to v1.
+   ruling. Do not add cache/CAS/Bundle/WASM/extra runtimes/Web or old CMake
+   compatibility to v1. D78 permits an executable TUI thin frontend reusing the CLI
+   execution engine (no duplicate engine or credentials; non-TTY/CI execution disabled);
+   docs/contracts/tests/tutorials update with that implementation.
 6. **First execution sequence after approval:** use the adjudicated branch `next` (LR1);
    execute T0A-1→T0A-8 (T0A-7 builds the lane entrypoint/validators/CI scaffolds before
    T0A-3/T0A-4/T0A-5/T0A-6; user adjudicates retained non-delegated fields one by one as

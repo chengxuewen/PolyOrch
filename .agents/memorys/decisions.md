@@ -877,3 +877,29 @@ scripts/ci/validate-workspace-fixtures.py`. Artifact wiring is tested by
 `cargo test --locked -p polyorch-cli --test t2c_platform`. T3-1..9 remain pending
 measured trigger + new ruling; platform CI runners Linux arm64/macOS/Windows remain
 deferred, G2c/G3 pending; no push/public release/remote CI claim.
+
+
+## D78: Examples/tutorials, self-hosting, and executable TUI adjudications (2026-12-22)
+
+User-adjudicated one by one (2026-12-22):
+- **Adjudication 1 (A)**: self-hosting is dual-track: add a repo-root dogfood
+  `polyorch.toml` to exercise PolyOrch on its own Rust workspace and a standalone public
+  multi-language example workspace with examples, tutorial chapters, and tests; staged
+  delivery.
+- **Adjudication 2 (B)**: upgrade `polyorch tui` from a read-only query panel to an
+  executable thin frontend that reuses the existing CLI execution engine/scheduler; no
+  duplicate engine or credential ownership; non-TTY/CI environments disable execution and
+  fall back safely. This supersedes the read-only-TUI-only boundary for this workstream;
+  contract docs/tests/tutorials must be updated with the implementation.
+- **Adjudication 3 (A)**: core five language stacks first: C/C++ (CMake), Rust (Cargo),
+  C# (dotnet), Python (uv), and JS/TS (pnpm). Public examples/tutorials for
+  Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, and Colcon/ROS 2 are deferred to a
+  later implementation phase; existing adapters/fixtures remain unchanged.
+
+Status: rulings recorded; implementation plan/brief and explicit Execution Confirmation
+Gate approval are still pending; no code or examples landed under this ruling yet.
+Addendum (2026-12-22): target-view adjudication A selected a line-oriented target
+count/tree/detail snapshot first; full-screen interactive CMake-style TUI is deferred to a
+later plan/ruling. Expert-panel review fixes (dry-run gate, concurrent stderr drain,
+streaming/sanitization, status fallback/signals, test/doc hardening) were adopted into
+`docs/plans/d78-executable-tui/PLAN.md`.

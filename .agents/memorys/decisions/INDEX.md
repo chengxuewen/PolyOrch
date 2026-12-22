@@ -95,3 +95,4 @@
 | D75 | G2b passed locally with explicit LR7 deferrals (2026-12-22) | [active](../decisions.md) |
 | D76 | Phase 2c local prerequisite/ELF foundation and IDE adapter; platform runners deferred (2026-12-22) | [active](../decisions.md) |
 | D77 | T2C-1 artifact ELF import wiring and T3-0 opt-in metrics basis (2026-12-22) | [active](../decisions.md) |
+| D78 | Examples/tutorials, self-hosting, and executable TUI adjudications (2026-12-22) | [active](../decisions.md) |

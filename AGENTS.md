@@ -33,21 +33,22 @@ PolyOrch/
 ├── Cargo.toml / Cargo.lock / .polyorch-version / rust-toolchain.toml / rustfmt.toml / clippy.toml
 ├── bootstrap.sh / polyorch.sh   # contributor bootstrap + governance front door
 ├── CONTRIBUTING.md, SECURITY.md # DCO
-├── benchmarks/    # baseline
+├── benchmarks/ # baseline
 ├── package.json / package-lock.json
 ├── .github/       # CI workflows
-├── .opencode/     # opencode config + generated agents/, lsp scripts
+├── .opencode/     # opencode config + generated agents
 ├── .omo/          # omo config; plans/session state git-excluded
 ├── crates/        # Rust workspace crates (config/core/lock/script/adapters/providers/cli)
 ├── schemas/       # versioned machine-contract schemas + diagnostic registry
 ├── vendor/        # vendored pinned third-party sources (quickjs/)
-├── docs/          # README, frozen whitepaper.md, target architecture.md, tutorials.md
+├── docs/          # hub, whitepaper, architecture, tutorials
 │   ├── derived/   # working product surface (adapters/cli/environment/outline/etc.)
 │   ├── modules/   # target internals reference (contract/workflow/errors/tests/surfaces)
 │   ├── reference/ # externally sourced profiles + xmake-skills/ vendored corpus
 │   ├── governance/# generated CONTEXT-BUDGET + reuse-first projection
 │   └── plans/     # governance plan + next-gen-orchestrator (WHITEPAPER/ARCHITECTURE/DESIGN/PLAN)
-├── scripts/       # gate/CI scripts + scripts/agents/ governance + lib/ + hooks/
+├── examples/      # public example workspaces
+├── scripts/       # gate/CI + scripts/agents governance + lib/ + hooks/
 ├── tools/         # tool submodules
 │   └── AgentsKit/ # agent governance toolkit submodule (Gitee)
 ├── tests/         # contract/fixtures/negative/golden + quarantine.toml
@@ -218,7 +219,7 @@ Rust workspace commands (cargo fmt/clippy/test, schema/diagnostic gates) arrive 
 <!-- BEGIN:agents-memory -->
 ## MEMORY DIGEST (generated summary; full text on demand)
 
-- D77: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
-- Corpus: 81 D entries (D1-D77); 1 verbatim chunks (D1-D51) + active tail D52-D77; full history via `.agents/memorys/decisions/INDEX.md`.
+- D78: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 82 D entries (D1-D78); 1 verbatim chunks (D1-D51) + active tail D52-D78; full history via `.agents/memorys/decisions/INDEX.md`.
 - Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
 <!-- END:agents-memory -->

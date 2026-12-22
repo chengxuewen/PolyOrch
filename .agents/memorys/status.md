@@ -83,6 +83,11 @@ T3-1..9 pending measured trigger + new ruling (`docs/governance/t3-0-evidence.md
   macOS x64/arm64, Windows x64; T2C-1 runner evidence and T2C-2/T2C-3 pending.
 - [ ] **Phase 3 candidates T3-1..9**: measured-trigger evidence + new user rulings; not
   started (T3-0 basis only).
+- [ ] **Examples/TUI/self-hosting (D78, user-adjudicated 2026-12-22)**: dual-track
+  repo-root dogfood config + public multi-language example workspace; executable thin
+  TUI reusing CLI engine; core five stacks first (C/C++ CMake, Rust Cargo, C# dotnet,
+  Python uv, JS/TS pnpm), Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild,
+  Colcon/ROS 2 public examples later; implementation brief/confirmation pending.
 - [ ] **Operational follow-ups**: GitHub release credentials/protected environment setup
   (solo-maintainer backup policy D71); exact v0.1.0 cutoff date/migration guide; real
   remote attestation UX/Docker-inner-jobserver follow-ups; benchmark baseline/threshold
