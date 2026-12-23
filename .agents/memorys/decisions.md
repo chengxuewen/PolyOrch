@@ -1018,3 +1018,33 @@ wrapper. All A1-A13 automated evidence, six lanes, negative proofs, and known li
 (Linux x64; setsid-escape shortcut; no push/public release/remote CI claim) are recorded
 in `docs/governance/d80-tui-evidence.md`. D78/D79/D80 plans are completed and
 `docs/plans/README.md` has no active implementation plan.
+
+
+## D81: TUI usability, mouse, Workspace Outline, and Action Palette (2026-12-23)
+
+User adopted P0+P1 for the TUI usability upgrade, then required the four P2 candidates
+to be adjudicated one by one before implementation; all four were ruled into the
+initial scope:
+- Adjudication 1 (target presentation): **B** -- VS Code CMake-style outline with flat
+  top-level Targets/Tasks nodes and expandable `Needs` / `Used by` reference children;
+  no forced single-parent dependency tree (multi-dependency/DAG edges preserved as
+  reference rows). Rejected pure default tree and toggle-only tree.
+- Adjudication 2 (tasks): **D** -- tasks are first-class in the initial implementation
+  via unified Workspace Outline sections `Targets (N)` / `Tasks (M)`; target keys
+  `b/t/p/r/c`, task run via `r`; task support not deferred and not hidden in a separate
+  tab. Rejected targets-only deferral, mixed flat list, separate Tasks tab.
+- Adjudication 3 (scrollbars): **B** -- visible 1-column scrollbars when overflowing
+  plus thumb drag, track-click jump, wheel and keyboard; `--no-mouse` keeps keyboard and
+  position indication. Rejected no-scrollbar and non-interactive indicator.
+- Adjudication 4 (action palette): **B** -- lightweight context-aware searchable action
+  palette (`Ctrl-P` / `:`), keyboard + mouse, disabled reasons, no arbitrary shell/
+  parameters/full command center. Rejected no palette and full command center.
+
+Scope also includes P0/P1: mouse capture with automatic capture-failure fallback and
+`--no-mouse`/`--no-color`, keyboard parity, responsive layout, persistent two-row
+status+hints footer, visible focus/styles, details/log scroll+wrap+follow without
+drift, filter/refresh/elapsed/cancelling/quit feedback, help rewrite, and automated
+unit/PTY/negative-proof evidence. Plan:
+`docs/plans/d81-tui-usability/PLAN.md`; evidence to be recorded in
+`docs/governance/d81-tui-evidence.md` after implementation. Implementation is pending
+explicit start approval; no source code changed during adjudication.
