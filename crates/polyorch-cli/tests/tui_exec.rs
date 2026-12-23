@@ -136,13 +136,232 @@ mod pty {
     use std::thread::JoinHandle;
     use std::time::Instant;
 
+    #[derive(Clone)]
+    struct Screen {
+        rows: usize,
+        cols: usize,
+        cells: Vec<Vec<char>>,
+        row: usize,
+        col: usize,
+    }
+
+    impl Screen {
+        fn new(rows: usize, cols: usize) -> Self {
+            Self {
+                rows,
+                cols,
+                cells: vec![vec![' '; cols]; rows],
+                row: 0,
+                col: 0,
+            }
+        }
+
+        fn put(&mut self, ch: char) {
+            if self.rows == 0 || self.cols == 0 {
+                return;
+            }
+            if self.row >= self.rows || self.col >= self.cols {
+                return;
+            }
+            self.cells[self.row][self.col] = ch;
+            self.col += 1;
+        }
+
+        fn newline(&mut self) {
+            if self.rows == 0 {
+                return;
+            }
+            self.col = 0;
+            if self.row + 1 < self.rows {
+                self.row += 1;
+            } else {
+                self.cells.remove(0);
+                self.cells.push(vec![' '; self.cols]);
+            }
+        }
+
+        #[allow(clippy::collapsible_match)]
+        fn csi(&mut self, final_ch: char, nums: &[usize]) {
+            let n0 = nums.first().copied().unwrap_or(0);
+            let count = if n0 == 0 { 1 } else { n0 };
+            match final_ch {
+                'H' | 'f' => {
+                    let row = if n0 == 0 { 1 } else { n0 };
+                    let col = nums.get(1).copied().unwrap_or(0);
+                    let col = if col == 0 { 1 } else { col };
+                    self.row = (row - 1).min(self.rows.saturating_sub(1));
+                    self.col = (col - 1).min(self.cols.saturating_sub(1));
+                }
+                'A' => self.row = self.row.saturating_sub(count),
+                'B' => self.row = (self.row + count).min(self.rows.saturating_sub(1)),
+                'C' => self.col = (self.col + count).min(self.cols.saturating_sub(1)),
+                'D' => self.col = self.col.saturating_sub(count),
+                'G' => self.col = (count - 1).min(self.cols.saturating_sub(1)),
+                'd' => self.row = (count - 1).min(self.rows.saturating_sub(1)),
+                'J' => match n0 {
+                    2 | 3 => {
+                        for row in &mut self.cells {
+                            for cell in row.iter_mut() {
+                                *cell = ' ';
+                            }
+                        }
+                    }
+                    0 => {
+                        let row = self.row.min(self.rows.saturating_sub(1));
+                        let col = self.col.min(self.cols.saturating_sub(1));
+                        if row < self.rows {
+                            for cell in self.cells[row].iter_mut().skip(col) {
+                                *cell = ' ';
+                            }
+                            for r in self.cells.iter_mut().skip(row + 1) {
+                                for cell in r.iter_mut() {
+                                    *cell = ' ';
+                                }
+                            }
+                        }
+                    }
+                    1 => {
+                        if self.row < self.rows {
+                            for r in 0..self.row {
+                                for cell in self.cells[r].iter_mut() {
+                                    *cell = ' ';
+                                }
+                            }
+                            for cell in self.cells[self.row]
+                                .iter_mut()
+                                .take(self.col.min(self.cols))
+                            {
+                                *cell = ' ';
+                            }
+                        }
+                    }
+                    _ => {}
+                },
+                'K' => {
+                    if self.row < self.rows {
+                        let col = self.col.min(self.cols);
+                        match n0 {
+                            2 => {
+                                for cell in self.cells[self.row].iter_mut() {
+                                    *cell = ' ';
+                                }
+                            }
+                            0 => {
+                                for cell in self.cells[self.row].iter_mut().skip(col) {
+                                    *cell = ' ';
+                                }
+                            }
+                            1 => {
+                                for cell in self.cells[self.row].iter_mut().take(col) {
+                                    *cell = ' ';
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                'X' => {
+                    if self.row < self.rows {
+                        let col = self.col.min(self.cols);
+                        for cell in self.cells[self.row].iter_mut().skip(col).take(count) {
+                            *cell = ' ';
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        fn feed(&mut self, bytes: &[u8]) {
+            let text = String::from_utf8_lossy(bytes);
+            let chars: Vec<char> = text.chars().collect();
+            let mut i = 0;
+            while i < chars.len() {
+                let ch = chars[i];
+                if ch == '\x1b' {
+                    if i + 1 >= chars.len() {
+                        break;
+                    }
+                    match chars[i + 1] {
+                        '[' => {
+                            let mut j = i + 2;
+                            let mut params = String::new();
+                            while j < chars.len() && !('\u{40}'..='\u{7e}').contains(&chars[j]) {
+                                params.push(chars[j]);
+                                j += 1;
+                            }
+                            if j >= chars.len() {
+                                break;
+                            }
+                            let final_ch = chars[j];
+                            let private = params.starts_with('?')
+                                || params.starts_with('>')
+                                || params.starts_with('!');
+                            let clean = if private {
+                                &params[1..]
+                            } else {
+                                params.as_str()
+                            };
+                            let nums: Vec<usize> = clean
+                                .split(';')
+                                .map(|part| part.parse::<usize>().unwrap_or(0))
+                                .collect();
+                            if !private {
+                                self.csi(final_ch, &nums);
+                            }
+                            i = j + 1;
+                        }
+                        ']' => {
+                            let mut j = i + 2;
+                            while j < chars.len() {
+                                if chars[j] == '\x07' {
+                                    j += 1;
+                                    break;
+                                }
+                                if chars[j] == '\x1b' && j + 1 < chars.len() && chars[j + 1] == '\\'
+                                {
+                                    j += 2;
+                                    break;
+                                }
+                                j += 1;
+                            }
+                            i = j;
+                        }
+                        _ => i += 2,
+                    }
+                } else {
+                    match ch {
+                        '\r' => self.col = 0,
+                        '\n' => self.newline(),
+                        '\x08' => self.col = self.col.saturating_sub(1),
+                        c if (c as u32) >= 0x20 && c != '\x7f' => self.put(c),
+                        _ => {}
+                    }
+                    i += 1;
+                }
+            }
+        }
+
+        fn text(&self) -> String {
+            self.cells
+                .iter()
+                .map(|row| row.iter().collect::<String>().trim_end().to_string())
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+    }
+
     struct PtySession {
         pid: u32,
         child: Option<std::process::Child>,
         master: Option<File>,
         state: Arc<(Mutex<Vec<u8>>, Condvar)>,
         done: Arc<AtomicBool>,
+        stop: Arc<AtomicBool>,
         reader: Option<JoinHandle<()>>,
+        slave: Option<File>,
+        baseline: libc::termios,
+        last_termios: Option<libc::termios>,
     }
 
     unsafe fn set_cloexec(fd: RawFd) {
@@ -159,9 +378,25 @@ mod pty {
             term.c_oflag &= !libc::ONLCR;
             libc::tcsetattr(fd, libc::TCSANOW, &term);
         }
+        let winsize = libc::winsize {
+            ws_row: 30,
+            ws_col: 100,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        libc::ioctl(fd, libc::TIOCSWINSZ as _, &winsize);
     }
 
     fn spawn_tui(ws: &Path, args: &[&str], envs: &[(&str, &str)]) -> PtySession {
+        spawn_program(Path::new(env!("CARGO_BIN_EXE_polyorch")), ws, args, envs)
+    }
+
+    fn spawn_program(
+        program: &Path,
+        ws: &Path,
+        args: &[&str],
+        envs: &[(&str, &str)],
+    ) -> PtySession {
         let mut master_fd: RawFd = 0;
         let mut slave_fd: RawFd = 0;
         let rc = unsafe {
@@ -181,12 +416,21 @@ mod pty {
         }
         let master = unsafe { File::from_raw_fd(master_fd) };
         let slave = unsafe { File::from_raw_fd(slave_fd) };
+        let mut winsize: libc::winsize = unsafe { std::mem::zeroed() };
+        let winsize_ok = unsafe {
+            libc::ioctl(master.as_raw_fd(), libc::TIOCGWINSZ as _, &mut winsize) == 0
+                && winsize.ws_row == 30
+                && winsize.ws_col == 100
+        };
+        assert!(winsize_ok, "PTY winsize not 100x30");
+        let mut baseline: libc::termios = unsafe { std::mem::zeroed() };
+        let baseline_ok = unsafe { libc::tcgetattr(slave.as_raw_fd(), &mut baseline) } == 0;
+        assert!(baseline_ok, "tcgetattr failed on PTY slave");
         let stdin_s = slave.try_clone().unwrap();
         let stdout_s = slave.try_clone().unwrap();
         let stderr_s = slave.try_clone().unwrap();
-        drop(slave);
 
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_polyorch"));
+        let mut cmd = Command::new(program);
         cmd.args(args)
             .current_dir(ws)
             .env_remove("CI")
@@ -200,21 +444,45 @@ mod pty {
         cmd.stdin(Stdio::from(stdin_s))
             .stdout(Stdio::from(stdout_s))
             .stderr(Stdio::from(stderr_s));
-        cmd.process_group(0);
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
         let child = cmd.spawn().expect("spawn TUI");
         drop(cmd);
         let pid = child.id();
+        let pgrp_deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let mut fg: libc::pid_t = 0;
+            let rc = unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCGPGRP as _, &mut fg) };
+            if rc == 0 && fg == pid as i32 {
+                break;
+            }
+            if Instant::now() >= pgrp_deadline {
+                panic!("controlling TTY pgrp mismatch: expected {pid}, got {fg} (rc={rc})");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let reader_file = master.try_clone().unwrap();
         let state = Arc::new((Mutex::new(Vec::<u8>::new()), Condvar::new()));
         let done = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
         let reader_state = Arc::clone(&state);
         let reader_done = Arc::clone(&done);
+        let reader_stop = Arc::clone(&stop);
         let deadline = Instant::now() + Duration::from_secs(25);
         let reader = std::thread::spawn(move || {
             let mut file = reader_file;
             let mut chunk = [0u8; 4096];
             loop {
-                if Instant::now() >= deadline {
+                if Instant::now() >= deadline || reader_stop.load(Ordering::SeqCst) {
                     break;
                 }
                 let mut pfd = libc::pollfd {
@@ -257,7 +525,11 @@ mod pty {
             master: Some(master),
             state,
             done,
+            stop,
             reader: Some(reader),
+            slave: Some(slave),
+            baseline,
+            last_termios: None,
         }
     }
 
@@ -265,6 +537,39 @@ mod pty {
         fn snapshot(&self) -> String {
             let guard = self.state.0.lock().unwrap();
             String::from_utf8_lossy(&guard).into_owned()
+        }
+
+        fn screen(&self) -> String {
+            let bytes = {
+                let guard = self.state.0.lock().unwrap();
+                guard.clone()
+            };
+            let mut screen = Screen::new(30, 100);
+            screen.feed(&bytes);
+            screen.text()
+        }
+
+        fn wait_screen_for(&self, needle: &str, timeout: Duration) -> bool {
+            let deadline = Instant::now() + timeout;
+            loop {
+                if self.screen().contains(needle) {
+                    return true;
+                }
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+
+        fn expect_screen_for(&self, needle: &str, timeout: Duration) {
+            if !self.wait_screen_for(needle, timeout) {
+                panic!(
+                    "timed out waiting for screen token {needle:?}; screen:\n{}\nraw:\n{}",
+                    self.screen(),
+                    self.snapshot()
+                );
+            }
         }
 
         fn wait_for(&self, needle: &str, timeout: Duration) -> bool {
@@ -320,11 +625,32 @@ mod pty {
                 panic!("timed out waiting for TUI exit; output:\n{snapshot}");
             }
             self.child.take();
+            if let Some(slave) = self.slave.as_ref() {
+                let mut term: libc::termios = unsafe { std::mem::zeroed() };
+                if unsafe { libc::tcgetattr(slave.as_raw_fd(), &mut term) } == 0 {
+                    self.last_termios = Some(term);
+                }
+            }
+            self.slave.take();
             let deadline = Instant::now() + Duration::from_secs(2);
             while !self.done.load(Ordering::SeqCst) && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(10));
             }
+            if !self.done.load(Ordering::SeqCst) {
+                self.stop.store(true, Ordering::SeqCst);
+            }
             status.unwrap()
+        }
+
+        fn termios_restored(&self) -> bool {
+            let Some(last) = self.last_termios.as_ref() else {
+                return false;
+            };
+            last.c_iflag == self.baseline.c_iflag
+                && last.c_oflag == self.baseline.c_oflag
+                && last.c_cflag == self.baseline.c_cflag
+                && last.c_lflag == self.baseline.c_lflag
+                && last.c_cc == self.baseline.c_cc
         }
 
         fn terminate(&mut self) {
@@ -335,6 +661,8 @@ mod pty {
                 let _ = child.kill();
                 let _ = child.wait();
             }
+            self.slave.take();
+            self.stop.store(true, Ordering::SeqCst);
         }
     }
 
@@ -377,10 +705,57 @@ mod pty {
         ws
     }
 
+    fn write_fs_workspace(ws: &Path) {
+        fs::write(
+            ws.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf alpha > alpha.txt\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            ws.join("beta.toml"),
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf beta > beta.txt\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            ws.join("polyorch.toml"),
+            r#"[workspace]
+name = "fullscreen-test"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.alpha]
+adapter = "process"
+manifest = "alpha.toml"
+
+[targets.beta]
+adapter = "process"
+manifest = "beta.toml"
+needs = ["target:alpha"]
+"#,
+        )
+        .unwrap();
+    }
+
+    fn fs_workspace(tag: &str) -> PathBuf {
+        let ws = temp_ws(tag);
+        write_fs_workspace(&ws);
+        ws
+    }
+
     #[test]
     fn tty_success_executes_and_streams_contract_events() {
         let ws = pty_workspace("success");
-        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        let mut session = spawn_tui(&ws, &["--plain", "tui"], &[]);
         session.expect_for("execution: enabled", Duration::from_secs(5));
         session.send("run task:hello\nquit\n");
         let status = session.wait_exit(Duration::from_secs(10));
@@ -405,7 +780,7 @@ mod pty {
     #[test]
     fn tty_failure_keeps_tui_usable_and_quit_exits_zero() {
         let ws = pty_workspace("failure");
-        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        let mut session = spawn_tui(&ws, &["--plain", "tui"], &[]);
         session.expect_for("execution: enabled", Duration::from_secs(5));
         session.send("run task:fail\nlist\nquit\n");
         let status = session.wait_exit(Duration::from_secs(10));
@@ -431,7 +806,7 @@ mod pty {
     #[test]
     fn tty_large_task_log_streams_without_deadlock() {
         let ws = pty_workspace("noisy");
-        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        let mut session = spawn_tui(&ws, &["--plain", "tui"], &[]);
         session.expect_for("execution: enabled", Duration::from_secs(5));
         session.send("run task:noisy\nquit\n");
         let status = session.wait_exit(Duration::from_secs(15));
@@ -482,7 +857,7 @@ mod pty {
     #[test]
     fn tty_secret_output_stays_redacted() {
         let ws = pty_workspace("secret");
-        let mut session = spawn_tui(&ws, &["tui"], &[("SECRET_VAL", "topsecret123")]);
+        let mut session = spawn_tui(&ws, &["--plain", "tui"], &[("SECRET_VAL", "topsecret123")]);
         session.expect_for("execution: enabled", Duration::from_secs(5));
         session.send("run task:secret\nquit\n");
         let status = session.wait_exit(Duration::from_secs(10));
@@ -498,7 +873,7 @@ mod pty {
     #[test]
     fn tty_child_crash_falls_back_and_stays_usable() {
         let ws = pty_workspace("crash");
-        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        let mut session = spawn_tui(&ws, &["--plain", "tui"], &[]);
         session.expect_for("execution: enabled", Duration::from_secs(5));
         session.send("run task:crash\nlist\nquit\n");
         let status = session.wait_exit(Duration::from_secs(15));
@@ -524,7 +899,7 @@ mod pty {
     #[test]
     fn tty_ctrl_c_cancels_reaps_and_stays_usable() {
         let ws = pty_workspace("sigint");
-        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        let mut session = spawn_tui(&ws, &["--plain", "tui"], &[]);
         session.expect_for("execution: enabled", Duration::from_secs(5));
         session.send("run task:sleepy\n");
         session.expect_for("task sleepy start", Duration::from_secs(10));
@@ -564,7 +939,7 @@ mod pty {
     #[test]
     fn tty_directed_sigterm_cancels_reaps_and_stays_usable() {
         let ws = pty_workspace("sigterm");
-        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        let mut session = spawn_tui(&ws, &["--plain", "tui"], &[]);
         session.expect_for("execution: enabled", Duration::from_secs(5));
         session.send("run task:sleepy\n");
         session.expect_for("task sleepy start", Duration::from_secs(10));
@@ -598,6 +973,178 @@ mod pty {
         let out = session.snapshot();
         assert!(out.contains("targets (0): -"), "{out}");
         assert!(out.contains("bye"), "{out}");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn screen_parser_handles_private_modes_osc_and_redraw() {
+        let mut screen = Screen::new(4, 20);
+        screen.feed(b"\x1b[?1049h\x1b[?25lHello\x1b[2;3HWorld");
+        let text = screen.text();
+        assert!(text.contains("Hello"), "{text}");
+        assert!(text.contains("  World"), "{text}");
+        screen.feed(b"\x1b]0;title\x07\x1b[1;1H\x1b[KNew\x1b[?25h");
+        let text = screen.text();
+        assert!(text.starts_with("New"), "{text}");
+        assert!(!text.contains("Hello"), "{text}");
+        screen.feed(b"\x1b[2J\x1b[HReset");
+        assert!(screen.text().starts_with("Reset"), "{}", screen.text());
+        screen.feed(b"\x1b]8;;http://x\x1b\\Link\x1b]8;;\x1b\\");
+        assert!(screen.text().contains("Link"), "{}", screen.text());
+    }
+
+    #[test]
+    fn pty_spawn_verifies_controlling_tty_and_winsize() {
+        let ws = pty_workspace("pty-contract");
+        let mut session = spawn_tui(&ws, &["--plain", "tui"], &[]);
+        session.expect_for("execution: enabled", Duration::from_secs(5));
+        session.send("quit\n");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0));
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_renders_workspace_and_restores() {
+        let ws = fs_workspace("fullscreen-render");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        for token in [
+            "PolyOrch TUI",
+            "targets: 2  tasks: 0  envs: 1",
+            "execution: enabled",
+            "Targets (2)",
+            "Details",
+            "Events (0 lines)",
+        ] {
+            session.expect_screen_for(token, Duration::from_secs(5));
+        }
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049h"), "missing alt enter: {raw:?}");
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave: {raw:?}");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_idle_ctrl_c_exits_zero() {
+        let ws = fs_workspace("fullscreen-ctrlc");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("\x03");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_missing_manifest_fails_before_terminal() {
+        let ws = temp_ws("fullscreen-missing");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(1), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("error list:"), "raw:\n{raw}");
+        assert!(!raw.contains("\x1b[?1049"), "alt screen entered:\n{raw:?}");
+        assert!(!raw.contains("\x1b[?25l"), "cursor hidden:\n{raw:?}");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_empty_workspace_usable() {
+        let ws = temp_ws("fullscreen-empty");
+        fs::write(
+            ws.join("polyorch.toml"),
+            r#"[workspace]
+name = "empty-ws"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+"#,
+        )
+        .unwrap();
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (0)", Duration::from_secs(5));
+        session.expect_screen_for("no targets in workspace", Duration::from_secs(5));
+        session.send("jb");
+        session.expect_screen_for("no target selected", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_panic_restores_terminal() {
+        let ws = fs_workspace("fullscreen-panic");
+        let mut session = spawn_tui(&ws, &["tui"], &[("POLYORCH_TUI_TEST_PANIC", "1")]);
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_ne!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049h"), "missing alt enter");
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave: {raw:?}");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_wrapper_tui_enters_fullscreen() {
+        let ws = fs_workspace("wrapper-tui");
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let wrapper = repo.join("polyorch.sh");
+        let manifest = ws.join("polyorch.toml");
+        let manifest_text = manifest.to_string_lossy().into_owned();
+        let bin = env!("CARGO_BIN_EXE_polyorch");
+        let mut session = spawn_program(
+            &wrapper,
+            &ws,
+            &["tui", "--manifest", &manifest_text],
+            &[("POLYORCH_BIN", bin)],
+        );
+        session.expect_screen_for("PolyOrch TUI", Duration::from_secs(10));
+        session.expect_screen_for("Targets (2)", Duration::from_secs(10));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049h"), "missing alt enter");
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_line_fallback_never_enters_alt_screen() {
+        let ws = fs_workspace("line-fallback");
+        let mut session = spawn_tui(&ws, &["--plain", "tui"], &[]);
+        session.expect_for("PolyOrch TUI (thin frontend)", Duration::from_secs(5));
+        session.expect_for("execution: enabled", Duration::from_secs(5));
+        session.send("quit\n");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "output:\n{}", session.snapshot());
+        let raw = session.snapshot();
+        assert!(!raw.contains("\x1b[?1049"), "alt screen entered:\n{raw:?}");
+        assert!(raw.contains("bye"), "{raw}");
+        assert!(session.termios_restored(), "termios changed");
         let _ = fs::remove_dir_all(&ws);
     }
 }

@@ -1,0 +1,995 @@
+//! Full-screen interactive TUI frontend over the existing query and execution
+//! engine. Terminal/session ownership and rendering live here; scheduling and
+//! secret redaction stay in the CLI child engine.
+
+use std::cell::Cell;
+use std::collections::VecDeque;
+use std::io::{self, IsTerminal, Write};
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::{Once, OnceLock};
+use std::time::Duration;
+
+use polyorch_core::diag::PolyError;
+use ratatui::backend::CrosstermBackend;
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::terminal::{disable_raw_mode, enable_raw_mode};
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::text::Line;
+use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
+use ratatui::{Frame, Terminal};
+use serde_json::Value;
+
+use crate::tui::{render_error, sanitize_terminal_text};
+use crate::{query_data, Flags};
+
+static TERMINATE_REQUESTED: AtomicI32 = AtomicI32::new(0);
+static PANIC_ACTIVE: AtomicBool = AtomicBool::new(false);
+static PANIC_RAW: AtomicBool = AtomicBool::new(false);
+static PANIC_ALT: AtomicBool = AtomicBool::new(false);
+static PANIC_HOOK: Once = Once::new();
+static ORIGINAL_TERMIOS: OnceLock<libc::termios> = OnceLock::new();
+
+thread_local! {
+    static IS_UI_THREAD: Cell<bool> = const { Cell::new(false) };
+}
+
+static TERM_ENTER_ALT: &[u8] = b"\x1b[?1049h";
+static TERM_LEAVE_ALT: &[u8] = b"\x1b[?1049l";
+static TERM_HIDE_CURSOR: &[u8] = b"\x1b[?25l";
+static TERM_SHOW_CURSOR: &[u8] = b"\x1b[?25h";
+
+trait TerminalOps {
+    fn enable_raw(&mut self) -> io::Result<()>;
+    fn disable_raw(&mut self) -> io::Result<()>;
+    fn enter_alt(&mut self) -> io::Result<()>;
+    fn leave_alt(&mut self) -> io::Result<()>;
+    fn hide_cursor(&mut self) -> io::Result<()>;
+    fn show_cursor(&mut self) -> io::Result<()>;
+    fn disarm_panic(&mut self) {}
+}
+
+struct RealOps;
+
+fn write_stdout(bytes: &[u8]) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    out.write_all(bytes)?;
+    out.flush()
+}
+
+impl TerminalOps for RealOps {
+    fn enable_raw(&mut self) -> io::Result<()> {
+        let mut term: libc::termios = unsafe { std::mem::zeroed() };
+        if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut term) } == 0 {
+            let _ = ORIGINAL_TERMIOS.set(term);
+        }
+        enable_raw_mode()?;
+        PANIC_RAW.store(true, Ordering::SeqCst);
+        PANIC_ACTIVE.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn disable_raw(&mut self) -> io::Result<()> {
+        let result = disable_raw_mode();
+        if let Some(term) = ORIGINAL_TERMIOS.get() {
+            unsafe {
+                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, term);
+            }
+        }
+        PANIC_RAW.store(false, Ordering::SeqCst);
+        result
+    }
+
+    fn enter_alt(&mut self) -> io::Result<()> {
+        write_stdout(TERM_ENTER_ALT)?;
+        PANIC_ALT.store(true, Ordering::SeqCst);
+        PANIC_ACTIVE.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn leave_alt(&mut self) -> io::Result<()> {
+        let result = write_stdout(TERM_LEAVE_ALT);
+        PANIC_ALT.store(false, Ordering::SeqCst);
+        result
+    }
+
+    fn hide_cursor(&mut self) -> io::Result<()> {
+        write_stdout(TERM_HIDE_CURSOR)?;
+        PANIC_ACTIVE.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn show_cursor(&mut self) -> io::Result<()> {
+        write_stdout(TERM_SHOW_CURSOR)
+    }
+
+    fn disarm_panic(&mut self) {
+        PANIC_ACTIVE.store(false, Ordering::SeqCst);
+        PANIC_RAW.store(false, Ordering::SeqCst);
+        PANIC_ALT.store(false, Ordering::SeqCst);
+    }
+}
+
+struct TerminalSession<O: TerminalOps = RealOps> {
+    ops: O,
+    raw: bool,
+    alt: bool,
+    cursor_hidden: bool,
+    restored: bool,
+}
+
+impl TerminalSession<RealOps> {
+    fn enter() -> io::Result<Self> {
+        Self::enter_with(RealOps)
+    }
+}
+
+impl<O: TerminalOps> TerminalSession<O> {
+    fn enter_with(ops: O) -> io::Result<Self> {
+        let mut session = Self {
+            ops,
+            raw: false,
+            alt: false,
+            cursor_hidden: false,
+            restored: false,
+        };
+        if let Err(error) = session.ops.enable_raw() {
+            session.restore();
+            return Err(error);
+        }
+        session.raw = true;
+        if let Err(error) = session.ops.enter_alt() {
+            session.restore();
+            return Err(error);
+        }
+        session.alt = true;
+        if let Err(error) = session.ops.hide_cursor() {
+            session.restore();
+            return Err(error);
+        }
+        session.cursor_hidden = true;
+        Ok(session)
+    }
+
+    fn restore(&mut self) {
+        if self.restored {
+            return;
+        }
+        self.restored = true;
+        if self.raw {
+            let _ = self.ops.disable_raw();
+            self.raw = false;
+        }
+        if self.alt {
+            let _ = self.ops.leave_alt();
+            self.alt = false;
+        }
+        if self.cursor_hidden {
+            let _ = self.ops.show_cursor();
+            self.cursor_hidden = false;
+        }
+        self.ops.disarm_panic();
+    }
+}
+
+impl<O: TerminalOps> Drop for TerminalSession<O> {
+    fn drop(&mut self) {
+        self.restore();
+    }
+}
+
+fn emergency_restore() {
+    if !PANIC_ACTIVE.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    let bytes: &[u8] = b"\x1b[?25h\x1b[?1049l";
+    unsafe {
+        libc::write(
+            libc::STDOUT_FILENO,
+            bytes.as_ptr() as *const libc::c_void,
+            bytes.len(),
+        );
+    }
+    if PANIC_RAW.swap(false, Ordering::SeqCst) {
+        if let Some(term) = ORIGINAL_TERMIOS.get() {
+            unsafe {
+                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, term);
+            }
+        }
+    }
+    PANIC_ALT.store(false, Ordering::SeqCst);
+}
+
+fn install_panic_hook() {
+    PANIC_HOOK.call_once(|| {
+        let previous = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            if IS_UI_THREAD.with(Cell::get) {
+                emergency_restore();
+                previous(info);
+            } else if !PANIC_ACTIVE.load(Ordering::SeqCst) {
+                previous(info);
+            }
+        }));
+    });
+}
+
+#[cfg(unix)]
+extern "C" fn request_terminate(signal: i32) {
+    TERMINATE_REQUESTED.store(signal, Ordering::SeqCst);
+    let _ = crate::tui_exec::signal_active_child(signal);
+}
+
+#[cfg(unix)]
+struct SignalGuard {
+    old_int: libc::sigaction,
+    old_term: libc::sigaction,
+    old_hup: libc::sigaction,
+    installed_int: bool,
+    installed_term: bool,
+    installed_hup: bool,
+    restored: bool,
+}
+
+#[cfg(unix)]
+impl SignalGuard {
+    fn install() -> Self {
+        TERMINATE_REQUESTED.store(0, Ordering::SeqCst);
+        let mut guard = Self {
+            old_int: unsafe { std::mem::zeroed() },
+            old_term: unsafe { std::mem::zeroed() },
+            old_hup: unsafe { std::mem::zeroed() },
+            installed_int: false,
+            installed_term: false,
+            installed_hup: false,
+            restored: false,
+        };
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = request_terminate as *const () as usize;
+            action.sa_flags = libc::SA_RESTART;
+            libc::sigemptyset(&mut action.sa_mask);
+            if libc::sigaction(libc::SIGINT, &action, &mut guard.old_int) == 0 {
+                guard.installed_int = true;
+            }
+            if libc::sigaction(libc::SIGTERM, &action, &mut guard.old_term) == 0 {
+                guard.installed_term = true;
+            }
+            if libc::sigaction(libc::SIGHUP, &action, &mut guard.old_hup) == 0 {
+                guard.installed_hup = true;
+            }
+        }
+        guard
+    }
+
+    fn restore(&mut self) {
+        if self.restored {
+            return;
+        }
+        self.restored = true;
+        unsafe {
+            if self.installed_int {
+                libc::sigaction(libc::SIGINT, &self.old_int, std::ptr::null_mut());
+            }
+            if self.installed_term {
+                libc::sigaction(libc::SIGTERM, &self.old_term, std::ptr::null_mut());
+            }
+            if self.installed_hup {
+                libc::sigaction(libc::SIGHUP, &self.old_hup, std::ptr::null_mut());
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for SignalGuard {
+    fn drop(&mut self) {
+        self.restore();
+    }
+}
+
+#[cfg(not(unix))]
+struct SignalGuard;
+
+#[cfg(not(unix))]
+impl SignalGuard {
+    fn install() -> Self {
+        Self
+    }
+    fn restore(&mut self) {}
+}
+
+#[derive(Clone, Debug)]
+struct TargetInfo {
+    id: String,
+    selector: String,
+    adapter: String,
+    needs: Vec<String>,
+    platforms: Vec<String>,
+    platform_set: Option<String>,
+}
+
+fn sanitize_or_dash(value: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        "-".to_string()
+    } else {
+        sanitize_terminal_text(trimmed)
+    }
+}
+
+fn join_ids(ids: &[String]) -> String {
+    if ids.is_empty() {
+        "-".to_string()
+    } else {
+        ids.iter()
+            .map(|id| sanitize_or_dash(id))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+fn string_list(value: &Value, key: &str) -> Vec<String> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn detail_lines(target: &TargetInfo) -> Vec<String> {
+    vec![
+        format!("selector: {}", sanitize_or_dash(&target.selector)),
+        format!("adapter: {}", sanitize_or_dash(&target.adapter)),
+        format!("needs: {}", join_ids(&target.needs)),
+        format!("platforms: {}", join_ids(&target.platforms)),
+        format!(
+            "platformSet: {}",
+            target
+                .platform_set
+                .as_deref()
+                .map(sanitize_or_dash)
+                .unwrap_or_else(|| "-".to_string())
+        ),
+    ]
+}
+
+fn target_from_describe(
+    selector: &str,
+    described: Result<Value, PolyError>,
+) -> (TargetInfo, Option<String>) {
+    match described {
+        Ok(data) => {
+            let id = data
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_default();
+            let info = TargetInfo {
+                id,
+                selector: data
+                    .get("selector")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| selector.to_string()),
+                adapter: data
+                    .get("adapter")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_default(),
+                needs: string_list(&data, "needs"),
+                platforms: string_list(&data, "platforms"),
+                platform_set: data
+                    .get("platformSet")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            };
+            (info, None)
+        }
+        Err(error) => (
+            TargetInfo {
+                id: selector
+                    .strip_prefix("target:")
+                    .unwrap_or(selector)
+                    .to_string(),
+                selector: selector.to_string(),
+                adapter: "?".to_string(),
+                needs: Vec::new(),
+                platforms: Vec::new(),
+                platform_set: None,
+            },
+            Some(render_error("describe", &error)),
+        ),
+    }
+}
+
+const MAX_LOG_LINES: usize = 5000;
+const MAX_LOG_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Debug, Default)]
+struct LogBuffer {
+    lines: VecDeque<String>,
+    bytes: usize,
+}
+
+impl LogBuffer {
+    fn push(&mut self, line: String) {
+        self.bytes = self.bytes.saturating_add(line.len());
+        self.lines.push_back(line);
+        while self.lines.len() > MAX_LOG_LINES || self.bytes > MAX_LOG_BYTES {
+            let Some(removed) = self.lines.pop_front() else {
+                break;
+            };
+            self.bytes = self.bytes.saturating_sub(removed.len());
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    fn visible(&self, scroll: usize, height: usize) -> Vec<String> {
+        if self.lines.is_empty() || height == 0 {
+            return Vec::new();
+        }
+        let len = self.lines.len();
+        let scroll = scroll.min(len);
+        let end = len - scroll;
+        let start = end.saturating_sub(height);
+        self.lines
+            .iter()
+            .skip(start)
+            .take(end - start)
+            .cloned()
+            .collect()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Focus {
+    Targets,
+    Logs,
+}
+
+struct App {
+    target_count: usize,
+    task_count: usize,
+    env_count: usize,
+    disabled: Option<&'static str>,
+    targets: Vec<TargetInfo>,
+    selected: usize,
+    focus: Focus,
+    logs: LogBuffer,
+    log_scroll: usize,
+    help_open: bool,
+    status: String,
+}
+
+impl App {
+    fn load(flags: &Flags, list: &Value) -> Self {
+        let target_ids: Vec<String> = list
+            .get("targets")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let task_count = list
+            .get("tasks")
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0);
+        let env_count = list
+            .get("envs")
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0);
+        let mut targets = Vec::new();
+        let mut logs = LogBuffer::default();
+        for id in &target_ids {
+            let selector = format!("target:{id}");
+            let described = query_data("describe", Some(&selector), flags);
+            let (info, error) = target_from_describe(&selector, described);
+            targets.push(info);
+            if let Some(line) = error {
+                logs.push(sanitize_terminal_text(&line));
+            }
+        }
+        Self {
+            target_count: target_ids.len(),
+            task_count,
+            env_count,
+            disabled: crate::tui_exec::disabled_reason(flags),
+            targets,
+            selected: 0,
+            focus: Focus::Targets,
+            logs,
+            log_scroll: 0,
+            help_open: false,
+            status: String::new(),
+        }
+    }
+
+    fn current_target(&self) -> Option<&TargetInfo> {
+        self.targets.get(self.selected)
+    }
+
+    fn execution_status(&self) -> String {
+        match self.disabled {
+            Some(reason) => format!("execution: disabled ({})", sanitize_terminal_text(reason)),
+            None => "execution: enabled".to_string(),
+        }
+    }
+
+    fn select_next(&mut self) {
+        if self.targets.is_empty() {
+            return;
+        }
+        if self.selected + 1 < self.targets.len() {
+            self.selected += 1;
+        }
+        self.log_scroll = 0;
+    }
+
+    fn select_previous(&mut self) {
+        if self.targets.is_empty() {
+            return;
+        }
+        self.selected = self.selected.saturating_sub(1);
+        self.log_scroll = 0;
+    }
+}
+
+fn draw_help(frame: &mut Frame, area: Rect) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let width = area.width.saturating_sub(4).clamp(1, 78).min(area.width);
+    let height = area.height.saturating_sub(2).clamp(1, 20).min(area.height);
+    let x = area.x + (area.width - width) / 2;
+    let y = area.y + (area.height - height) / 2;
+    let popup = Rect::new(x, y, width, height);
+    let lines = vec![
+        Line::from("Keybindings"),
+        Line::from("↑↓/j k     select target / scroll logs"),
+        Line::from("Tab        toggle Targets/Logs focus"),
+        Line::from("PgUp/PgDn  Home/End scroll logs"),
+        Line::from("b/t/p/r/c  build/test/pack/run/clean selected target"),
+        Line::from("x/Ctrl-C   cancel running execution"),
+        Line::from("?/Esc      toggle/close help or clear status"),
+        Line::from("q          quit (cancels and reaps a running child)"),
+        Line::from(""),
+        Line::from("Thin frontend: existing engine/NDJSON, child redaction/cleanup."),
+        Line::from("Line mode: --plain or non-TTY/CI/TERM/dry-run."),
+    ];
+    let help = Paragraph::new(lines)
+        .wrap(Wrap { trim: true })
+        .block(Block::default().borders(Borders::ALL).title("Help"));
+    frame.render_widget(ratatui::widgets::Clear, popup);
+    frame.render_widget(help, popup);
+}
+
+fn draw(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ])
+        .split(area);
+    if chunks.len() < 3 {
+        return;
+    }
+    let header = Paragraph::new(vec![
+        Line::from("PolyOrch TUI"),
+        Line::from(format!(
+            "targets: {}  tasks: {}  envs: {}",
+            app.target_count, app.task_count, app.env_count
+        )),
+        Line::from(app.execution_status()),
+    ]);
+    frame.render_widget(header, chunks[0]);
+
+    let body = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(30),
+            Constraint::Percentage(36),
+            Constraint::Percentage(34),
+        ])
+        .split(chunks[1]);
+
+    let mut target_lines: Vec<Line> = Vec::new();
+    if app.targets.is_empty() {
+        target_lines.push(Line::from("no targets in workspace"));
+    } else {
+        for (index, target) in app.targets.iter().enumerate() {
+            let marker = if index == app.selected { "▸ " } else { "  " };
+            target_lines.push(Line::from(format!(
+                "{}{}",
+                marker,
+                sanitize_or_dash(&target.id)
+            )));
+        }
+    }
+    let targets_pane = Paragraph::new(target_lines).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .title(format!("Targets ({})", app.targets.len())),
+    );
+    frame.render_widget(targets_pane, body[0]);
+
+    let detail = match app.current_target() {
+        Some(target) => detail_lines(target)
+            .into_iter()
+            .map(Line::from)
+            .collect::<Vec<_>>(),
+        None => vec![Line::from("no target selected")],
+    };
+    let details_pane = Paragraph::new(detail)
+        .wrap(Wrap { trim: true })
+        .block(Block::default().borders(Borders::ALL).title("Details"));
+    frame.render_widget(details_pane, body[1]);
+
+    let events_height = body[2].height.saturating_sub(2) as usize;
+    let event_lines: Vec<Line> = if app.logs.is_empty() {
+        vec![Line::from("no events yet")]
+    } else {
+        app.logs
+            .visible(app.log_scroll, events_height.max(1))
+            .into_iter()
+            .map(Line::from)
+            .collect()
+    };
+    let events_pane = Paragraph::new(event_lines).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .title(format!("Events ({} lines)", app.logs.len())),
+    );
+    frame.render_widget(events_pane, body[2]);
+
+    let footer_text = if app.status.is_empty() {
+        "q quit  ? help  Tab focus  b/t/p/r/c execute  x cancel".to_string()
+    } else {
+        sanitize_terminal_text(&app.status)
+    };
+    let footer = Paragraph::new(Line::from(footer_text));
+    frame.render_widget(footer, chunks[2]);
+
+    if app.help_open {
+        draw_help(frame, area);
+    }
+}
+
+fn handle_key(app: &mut App, key: KeyEvent) -> bool {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
+        return true;
+    }
+    if key.code == KeyCode::Char('q') {
+        return true;
+    }
+    if key.code == KeyCode::Char('?') {
+        app.help_open = !app.help_open;
+        return false;
+    }
+    if key.code == KeyCode::Esc {
+        if app.help_open {
+            app.help_open = false;
+        } else {
+            app.status.clear();
+        }
+        return false;
+    }
+    if app.help_open {
+        return false;
+    }
+    match key.code {
+        KeyCode::Tab | KeyCode::BackTab => {
+            app.focus = match app.focus {
+                Focus::Targets => Focus::Logs,
+                Focus::Logs => Focus::Targets,
+            };
+        }
+        KeyCode::Up | KeyCode::Char('k') => match app.focus {
+            Focus::Targets => app.select_previous(),
+            Focus::Logs => {
+                app.log_scroll = (app.log_scroll + 1).min(app.logs.len());
+            }
+        },
+        KeyCode::Down | KeyCode::Char('j') => match app.focus {
+            Focus::Targets => app.select_next(),
+            Focus::Logs => {
+                app.log_scroll = app.log_scroll.saturating_sub(1);
+            }
+        },
+        KeyCode::PageUp => {
+            app.log_scroll = (app.log_scroll + 10).min(app.logs.len());
+        }
+        KeyCode::PageDown => {
+            app.log_scroll = app.log_scroll.saturating_sub(10);
+        }
+        KeyCode::Home => app.log_scroll = app.logs.len(),
+        KeyCode::End => app.log_scroll = 0,
+        KeyCode::Char('b') if app.current_target().is_some() => {
+            app.status = "execution wiring pending".to_string();
+        }
+        KeyCode::Char('t') | KeyCode::Char('p') | KeyCode::Char('r') | KeyCode::Char('c')
+            if app.current_target().is_some() => {}
+        KeyCode::Char('b')
+        | KeyCode::Char('t')
+        | KeyCode::Char('p')
+        | KeyCode::Char('r')
+        | KeyCode::Char('c') => {
+            app.status = "no target selected".to_string();
+        }
+        _ => {}
+    }
+    false
+}
+
+fn poll_event(timeout: Duration) -> io::Result<Option<Event>> {
+    loop {
+        match event::poll(timeout) {
+            Ok(true) => match event::read() {
+                Ok(ev) => return Ok(Some(ev)),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            },
+            Ok(false) => return Ok(None),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn event_loop(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    app: &mut App,
+) -> io::Result<i32> {
+    let mut first_draw = true;
+    loop {
+        if TERMINATE_REQUESTED.load(Ordering::SeqCst) != 0 {
+            return Ok(1);
+        }
+        if let Some(ev) = poll_event(Duration::from_millis(50))? {
+            match ev {
+                Event::Key(key)
+                    if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
+                {
+                    if handle_key(app, key) {
+                        return Ok(0);
+                    }
+                }
+                Event::Resize(_, _) => {}
+                _ => {}
+            }
+        }
+        terminal.draw(|frame| draw(frame, app))?;
+        if first_draw {
+            first_draw = false;
+            if cfg!(debug_assertions)
+                && std::env::var("POLYORCH_TUI_TEST_PANIC").ok().as_deref() == Some("1")
+            {
+                panic!("POLYORCH_TUI_TEST_PANIC");
+            }
+        }
+    }
+}
+
+pub(crate) fn run(flags: &Flags) -> i32 {
+    let list = match query_data("list", None, flags) {
+        Ok(data) => data,
+        Err(error) => {
+            eprintln!("{}", render_error("list", &error));
+            return 1;
+        }
+    };
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return 1;
+    }
+    let mut app = App::load(flags, &list);
+    install_panic_hook();
+    let mut signal_guard = SignalGuard::install();
+    let mut session = match TerminalSession::enter() {
+        Ok(session) => session,
+        Err(error) => {
+            signal_guard.restore();
+            eprintln!("error tui: {}", sanitize_terminal_text(&error.to_string()));
+            return 1;
+        }
+    };
+    let backend = CrosstermBackend::new(io::stdout());
+    let mut terminal = match Terminal::new(backend) {
+        Ok(terminal) => terminal,
+        Err(error) => {
+            session.restore();
+            signal_guard.restore();
+            eprintln!("error tui: {}", sanitize_terminal_text(&error.to_string()));
+            return 1;
+        }
+    };
+    IS_UI_THREAD.with(|flag| flag.set(true));
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| event_loop(&mut terminal, &mut app)));
+    IS_UI_THREAD.with(|flag| flag.set(false));
+    drop(terminal);
+    session.restore();
+    signal_guard.restore();
+    match outcome {
+        Ok(Ok(code)) => code,
+        Ok(Err(error)) => {
+            eprintln!("error tui: {}", sanitize_terminal_text(&error.to_string()));
+            1
+        }
+        Err(_) => {
+            let _ = crate::tui_exec::abort_active_child();
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use polyorch_core::diag::Diagnostic;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct FakeOps {
+        calls: Rc<RefCell<Vec<&'static str>>>,
+        fail_at: Option<&'static str>,
+    }
+
+    impl FakeOps {
+        fn new(fail_at: Option<&'static str>) -> (Self, Rc<RefCell<Vec<&'static str>>>) {
+            let calls = Rc::new(RefCell::new(Vec::new()));
+            (
+                Self {
+                    calls: Rc::clone(&calls),
+                    fail_at,
+                },
+                calls,
+            )
+        }
+
+        fn record(&mut self, name: &'static str) -> io::Result<()> {
+            self.calls.borrow_mut().push(name);
+            if self.fail_at == Some(name) {
+                Err(io::Error::other(name))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    impl TerminalOps for FakeOps {
+        fn enable_raw(&mut self) -> io::Result<()> {
+            self.record("raw_on")
+        }
+        fn disable_raw(&mut self) -> io::Result<()> {
+            self.record("raw_off")
+        }
+        fn enter_alt(&mut self) -> io::Result<()> {
+            self.record("alt_on")
+        }
+        fn leave_alt(&mut self) -> io::Result<()> {
+            self.record("alt_off")
+        }
+        fn hide_cursor(&mut self) -> io::Result<()> {
+            self.record("cursor_on")
+        }
+        fn show_cursor(&mut self) -> io::Result<()> {
+            self.record("cursor_off")
+        }
+        fn disarm_panic(&mut self) {
+            self.calls.borrow_mut().push("disarm");
+        }
+    }
+
+    #[test]
+    fn terminal_session_restore_is_idempotent() {
+        let (ops, calls) = FakeOps::new(None);
+        let mut session = TerminalSession::enter_with(ops).unwrap();
+        assert_eq!(*calls.borrow(), vec!["raw_on", "alt_on", "cursor_on"]);
+        session.restore();
+        assert_eq!(
+            *calls.borrow(),
+            vec![
+                "raw_on",
+                "alt_on",
+                "cursor_on",
+                "raw_off",
+                "alt_off",
+                "cursor_off",
+                "disarm"
+            ]
+        );
+        session.restore();
+        drop(session);
+        assert_eq!(calls.borrow().len(), 7);
+    }
+
+    #[test]
+    fn terminal_session_partial_init_rolls_back() {
+        let (ops, calls) = FakeOps::new(Some("alt_on"));
+        assert!(TerminalSession::enter_with(ops).is_err());
+        assert_eq!(
+            *calls.borrow(),
+            vec!["raw_on", "alt_on", "raw_off", "disarm"]
+        );
+
+        let (ops, calls) = FakeOps::new(Some("cursor_on"));
+        assert!(TerminalSession::enter_with(ops).is_err());
+        assert_eq!(
+            *calls.borrow(),
+            vec![
+                "raw_on",
+                "alt_on",
+                "cursor_on",
+                "raw_off",
+                "alt_off",
+                "disarm"
+            ]
+        );
+
+        let (ops, calls) = FakeOps::new(Some("raw_on"));
+        assert!(TerminalSession::enter_with(ops).is_err());
+        assert_eq!(*calls.borrow(), vec!["raw_on", "disarm"]);
+    }
+
+    #[test]
+    fn describe_error_marks_unknown_adapter_and_sanitizes_event() {
+        let error = PolyError::validation(Diagnostic::error(
+            "POLYORCH_TEST_DESCRIBE",
+            "bad \x1b[31m adapter",
+        ));
+        let (target, event) = target_from_describe("target:demo", Err(error));
+        assert_eq!(target.adapter, "?");
+        assert_eq!(target.selector, "target:demo");
+        let event = event.expect("event line");
+        assert!(!event.contains('\x1b'), "{event:?}");
+        assert!(event.contains("\\x1b"), "{event:?}");
+        let details = detail_lines(&target);
+        assert!(details.contains(&"adapter: ?".to_string()));
+        assert!(details.contains(&"needs: -".to_string()));
+        assert!(details.contains(&"platforms: -".to_string()));
+        assert!(details.contains(&"platformSet: -".to_string()));
+    }
+
+    #[test]
+    fn detail_lines_render_all_fields_with_dashes_for_absent() {
+        let target = TargetInfo {
+            id: "demo".into(),
+            selector: "target:demo".into(),
+            adapter: "process".into(),
+            needs: vec!["task:secret".into(), "target:alpha".into()],
+            platforms: Vec::new(),
+            platform_set: None,
+        };
+        let lines = detail_lines(&target);
+        assert_eq!(lines[0], "selector: target:demo");
+        assert_eq!(lines[1], "adapter: process");
+        assert_eq!(lines[2], "needs: task:secret, target:alpha");
+        assert_eq!(lines[3], "platforms: -");
+        assert_eq!(lines[4], "platformSet: -");
+    }
+}

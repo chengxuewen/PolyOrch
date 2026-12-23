@@ -33,8 +33,15 @@ pub(crate) fn sanitize_terminal_text(text: &str) -> String {
                 out.push_str(&format!("\\x{:02x}", c as u32));
             }
             c if ('\u{80}'..='\u{9f}').contains(&c)
+                || c == '\u{061c}'
+                || ('\u{200b}'..='\u{200f}').contains(&c)
+                || c == '\u{2028}'
+                || c == '\u{2029}'
                 || ('\u{202a}'..='\u{202e}').contains(&c)
-                || ('\u{2066}'..='\u{2069}').contains(&c) =>
+                || ('\u{2066}'..='\u{2069}').contains(&c)
+                || c == '\u{feff}'
+                || c == '\u{e0001}'
+                || ('\u{e0020}'..='\u{e007f}').contains(&c) =>
             {
                 out.push_str(&format!("\\u{{{:04X}}}", c as u32));
             }
@@ -463,6 +470,9 @@ pub(crate) fn serve(flags: &Flags) -> i32 {
     safe_flags.no_subprocess_probes = true;
     let flags = &safe_flags;
     let disabled = crate::tui_exec::disabled_reason(flags);
+    if !flags.plain && disabled.is_none() {
+        return crate::tui_fullscreen::run(flags);
+    }
     let stdin = io::stdin();
     let mut stdout = io::stdout().lock();
     if writeln!(
@@ -522,6 +532,29 @@ mod tests {
                 "id": id, "kind": "target", "needs": needs
             })).collect::<Vec<_>>()
         })
+    }
+
+    #[test]
+    fn terminal_sanitizer_escapes_format_and_bidi_controls_exactly() {
+        let input = "a\u{061c}b\u{200b}c\u{200f}d\u{2028}e\u{2029}f\u{feff}g\u{e0001}h\u{e007f}i";
+        let escaped = sanitize_terminal_text(input);
+        for expected in [
+            "\\u{061C}",
+            "\\u{200B}",
+            "\\u{200F}",
+            "\\u{2028}",
+            "\\u{2029}",
+            "\\u{FEFF}",
+            "\\u{E0001}",
+            "\\u{E007F}",
+        ] {
+            assert!(
+                escaped.contains(expected),
+                "missing {expected:?} in {escaped:?}"
+            );
+        }
+        assert_eq!(sanitize_terminal_text("x\ty"), "x\ty");
+        assert_eq!(sanitize_terminal_text("a\r\x1b"), "a\\r\\x1b");
     }
 
     #[test]

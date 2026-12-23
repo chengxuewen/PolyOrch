@@ -22,16 +22,100 @@ QUICKJS = {
 }
 
 
+def _license_tokens(expr):
+    tokens = []
+    i = 0
+    while i < len(expr):
+        ch = expr[i]
+        if ch.isspace():
+            i += 1
+        elif ch in "()/":
+            tokens.append(ch)
+            i += 1
+        else:
+            j = i
+            while j < len(expr) and not expr[j].isspace() and expr[j] not in "()/":
+                j += 1
+            tokens.append(expr[i:j])
+            i = j
+    return tokens
+
+
 def license_ok(expr):
-    if not expr:
+    """SPDX expression check: allowlisted licenses, WITH only for Apache-2.0 LLVM-exception, legacy slash alternatives."""
+    if not expr or not expr.strip():
         return False
-    tokens = expr.replace("(", " ").replace(")", " ").replace("/", " ").split()
-    for tok in tokens:
-        if tok in ("OR", "AND", "WITH"):
-            continue
+    tokens = _license_tokens(expr)
+    if not tokens:
+        return False
+    pos = 0
+
+    def peek():
+        return tokens[pos] if pos < len(tokens) else None
+
+    def take():
+        nonlocal pos
+        tok = peek()
+        if tok is None:
+            raise ValueError("unexpected end")
+        pos += 1
+        return tok
+
+    def parse_primary():
+        tok = take()
+        if tok == "(":
+            if not parse_or():
+                return False
+            if take() != ")":
+                raise ValueError("expected )")
+            return True
+        if tok in (")", "/") or tok in ("OR", "AND", "WITH"):
+            raise ValueError("unexpected operator")
         if tok not in ALLOWED_LICENSES:
             return False
-    return True
+        return True
+
+    def parse_with():
+        tok = peek()
+        if tok == "(":
+            if not parse_primary():
+                return False
+        else:
+            if not parse_primary():
+                return False
+        if peek() == "WITH":
+            take()
+            if tokens[pos - 2] != "Apache-2.0":
+                raise ValueError("exception only allowed for Apache-2.0")
+            exc = take()
+            if exc != "LLVM-exception":
+                raise ValueError("unknown exception")
+        return True
+
+    def parse_and():
+        if not parse_with():
+            return False
+        while peek() == "AND":
+            take()
+            if not parse_with():
+                return False
+        return True
+
+    def parse_or():
+        if not parse_and():
+            return False
+        while peek() in ("OR", "/"):
+            take()
+            if not parse_and():
+                return False
+        return True
+
+    try:
+        if not parse_or():
+            return False
+        return pos == len(tokens)
+    except (ValueError, IndexError):
+        return False
 
 
 def cargo_metadata(root):
@@ -190,7 +274,38 @@ def self_test():
         if not check(t):
             print("dependency-license-manifest self-test FAIL: missing manifest reference accepted")
             return 1
-        print("dependency-license-manifest self-test ok: unknown/gpl/missing/missing-ref red, valid green")
+        good_exprs = [
+            "MIT",
+            "MIT OR Apache-2.0",
+            "MIT/Apache-2.0",
+            "(MIT OR Apache-2.0) AND BSD-3-Clause",
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+        ]
+        bad_exprs = [
+            "",
+            "GPL-3.0",
+            "LLVM-exception",
+            "MIT WITH LLVM-exception",
+            "Apache-2.0 WITH",
+            "WITH Apache-2.0",
+            "Apache-2.0 WITH Apache-2.0",
+            "Apache-2.0 WITH Unknown-exception",
+            "MIT OR",
+            "OR MIT",
+            "MIT AND AND Apache-2.0",
+            "(MIT OR Apache-2.0",
+            "MIT OR Apache-2.0)",
+            "MIT/Apache-2.0/",
+        ]
+        for expr in good_exprs:
+            if not license_ok(expr):
+                print("dependency-license-manifest self-test FAIL: valid SPDX rejected: %r" % expr)
+                return 1
+        for expr in bad_exprs:
+            if license_ok(expr):
+                print("dependency-license-manifest self-test FAIL: invalid SPDX accepted: %r" % expr)
+                return 1
+        print("dependency-license-manifest self-test ok: unknown/gpl/missing/missing-ref/spdx red, valid green")
         return 0
 
 

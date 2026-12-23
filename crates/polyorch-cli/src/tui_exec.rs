@@ -33,6 +33,29 @@ static STREAM_RUN_LOCK: Mutex<()> = Mutex::new(());
 static CHILD_PGID: AtomicI32 = AtomicI32::new(0);
 static PARENT_SIGNAL: AtomicI32 = AtomicI32::new(0);
 
+pub(crate) fn signal_active_child(signal: i32) -> bool {
+    #[cfg(unix)]
+    {
+        let pgid = CHILD_PGID.load(Ordering::SeqCst);
+        if pgid > 0 && unsafe { libc::kill(-pgid, signal) } == 0 {
+            return true;
+        }
+    }
+    let _ = signal;
+    false
+}
+
+pub(crate) fn abort_active_child() -> bool {
+    #[cfg(unix)]
+    {
+        let pgid = CHILD_PGID.load(Ordering::SeqCst);
+        if pgid > 0 && unsafe { libc::kill(-pgid, libc::SIGKILL) } == 0 {
+            return true;
+        }
+    }
+    false
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct TuiExecRequest {
     pub(crate) verb: &'static str,
@@ -693,6 +716,19 @@ mod tests {
         let elapsed = started.elapsed();
         let _ = fs::remove_file(&path);
         (code, String::from_utf8_lossy(&out).into_owned(), elapsed)
+    }
+
+    #[test]
+    fn child_args_never_forward_plain_flag() {
+        let flags = Flags {
+            plain: true,
+            ..Flags::default()
+        };
+        let request = parse_exec_request("build", Some("target:demo")).unwrap();
+        let args = child_args(&request, &flags).unwrap();
+        assert!(args.iter().all(|arg| arg != "--plain"), "{args:?}");
+        assert_eq!(args[0], "build");
+        assert_eq!(args[1], "target:demo");
     }
 
     #[test]

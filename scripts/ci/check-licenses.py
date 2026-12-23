@@ -66,7 +66,13 @@ def self_test():
         if not scan(t):
             print("check-licenses self-test FAIL: wrong workspace license not caught")
             return 1
-        print("check-licenses self-test ok: missing/wrong metadata red, valid green")
+        import subprocess
+        dep = subprocess.run([sys.executable, str(ROOT / "scripts/ci/dependency_license_manifest.py"), "--self-test"],
+                             capture_output=True, text=True)
+        if dep.returncode != 0:
+            print("check-licenses self-test FAIL: dependency license SPDX self-test failed: " + (dep.stdout + dep.stderr).strip())
+            return 1
+        print("check-licenses self-test ok: missing/wrong metadata/SPDX red, valid green")
         return 0
 
 

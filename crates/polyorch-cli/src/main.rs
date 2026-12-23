@@ -11,6 +11,7 @@ mod run;
 mod tool;
 mod tui;
 mod tui_exec;
+mod tui_fullscreen;
 mod util;
 
 use lockfile::{
@@ -38,6 +39,7 @@ pub(crate) struct Flags {
     pub(crate) locked: bool,
     pub(crate) frozen: bool,
     pub(crate) dry_run: bool,
+    pub(crate) plain: bool,
     pub(crate) verbose: bool,
     pub(crate) platform: Option<String>,
     pub(crate) manifest: Option<String>,
@@ -52,7 +54,7 @@ pub(crate) struct Flags {
 }
 
 fn usage() -> &'static str {
-    "usage: polyorch <command> [args] [--json --locked --frozen --platform <id> --manifest <path> --dry-run --verbose --source <path>]"
+    "usage: polyorch <command> [args] [--json --locked --frozen --platform <id> --manifest <path> --dry-run --plain --verbose --source <path>]"
 }
 
 fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
@@ -65,6 +67,7 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
             "--locked" => f.locked = true,
             "--frozen" => f.frozen = true,
             "--dry-run" => f.dry_run = true,
+            "--plain" => f.plain = true,
             "--verbose" => f.verbose = true,
             "--no-color" => {}
             "--keep-going" => f.keep_going = true,
