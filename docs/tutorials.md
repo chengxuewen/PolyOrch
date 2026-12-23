@@ -388,9 +388,14 @@ help):
 ```bash
 ./polyorch.sh tui -h
 ./polyorch.sh tui
+./polyorch.sh tui examples/tutorial
 ./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
 ./polyorch.sh tui --plain --manifest examples/tutorial/polyorch.toml
 ```
+
+`polyorch tui` treats a positional argument as the manifest path when `--manifest` is not
+given; it may be a manifest file or a directory containing `polyorch.toml`, relative to
+the invocation working directory or absolute.
 
 The underlying product form works with a released/standalone binary too:
 
@@ -400,7 +405,8 @@ polyorch --manifest examples/tutorial/polyorch.toml tui --plain
 ```
 
 For the public example workspace from an interactive terminal, run
-`./polyorch.sh tui --manifest examples/tutorial/polyorch.toml`.
+`./polyorch.sh tui examples/tutorial` (or
+`./polyorch.sh tui --manifest examples/tutorial/polyorch.toml`).
 
 The full-screen UI shows a header with `execution: enabled` (or
 `execution: disabled (<reason>)`) and counts such as `targets: 6  tasks: 0  envs: 1`, a

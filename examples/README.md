@@ -23,6 +23,7 @@ From the repository root after `./bootstrap.sh`:
 ```bash
 ./polyorch.sh cli --manifest examples/tutorial/polyorch.toml list --json
 ./polyorch.sh cli --manifest examples/tutorial/polyorch.toml plan target:rust --json
+./polyorch.sh tui examples/tutorial
 ./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
 ```
 

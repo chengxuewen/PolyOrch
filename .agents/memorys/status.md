@@ -23,7 +23,7 @@
 **G2b passed locally 2026-12-22 (D75); Phase 2c local foundation/IDE landed (D76), platform
 runners deferred; D78 examples/self-host/TUI, D79 front door, D80 full-screen TUI, and
 D81 TUI usability landed 2026-12-22/23.** G0a/G0b/G1a/G1b/G2a1/G2a2/G2b passed locally:
-`cargo test --workspace --locked` rc=0 (46 result groups, 389 tests, 46 test targets);
+`cargo test --workspace --locked` rc=0 (46 result groups, 390 tests, 46 test targets);
 `check.sh --strict` 38 legs, six lanes PASS; protocol v1.0 frozen (23 cases), schemas
 6/85 fixtures/7 JSON, diagnostics 122 codes; v0.1.0 not pushed/published.
 T2B-1..7 adapters + T2B-9 TUI landed; T2B-8 LuaRocks/Xrepo and T2B-10 release
@@ -56,7 +56,7 @@ scroll, SIGSTOP suspend, filter/help/refresh, Action Palette (clean confirm, no 
 
 | Check | Command | Result |
 |---|---|---|
-| Workspace tests | `cargo test --workspace --locked` | rc=0; 46 result groups ok, 389 passed, 0 failed/ignored, 46 targets (2026-12-23; D81) |
+| Workspace tests | `cargo test --workspace --locked` | rc=0; 46 result groups ok, 390 passed, 0 failed/ignored, 46 targets (2026-12-23) |
 | Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 optional_skip=0 fail=0 (2026-12-23; D81) |
 | CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-23 (D81) |
 | Schema/diagnostics/docs | `validate-schemas.py`; `check-schema-golden.py`; `check-diagnostics.py`; `check-doc-examples.py`; `check-conventions.py` | 6 schemas/85 fixtures/7 JSON; 122 codes; doc examples/conventions PASS |

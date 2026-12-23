@@ -377,6 +377,34 @@ pub(crate) fn pre_run_error(flags: &Flags, command: &str, err: &PolyError) -> ! 
     emit_terminal_error(flags.json, command, err)
 }
 
+fn tui_flags(flags: &Flags) -> Result<Flags, PolyError> {
+    let positional: Vec<&String> = flags.args.iter().skip(1).collect();
+    if positional.len() > 1 {
+        return Err(usage_err("tui accepts at most one manifest path"));
+    }
+    let Some(path) = positional.first() else {
+        return Ok(flags.clone());
+    };
+    if flags.manifest.is_some() {
+        return Err(usage_err(
+            "tui accepts either --manifest or a positional manifest path, not both",
+        ));
+    }
+    if path.starts_with('-') {
+        return Err(usage_err(format!("unknown flag {path}")));
+    }
+    let p = Path::new(path.as_str());
+    let manifest = if p.is_dir() {
+        p.join("polyorch.toml")
+    } else {
+        p.to_path_buf()
+    };
+    let mut out = flags.clone();
+    out.manifest = Some(manifest.to_string_lossy().into_owned());
+    out.args = vec!["tui".into()];
+    Ok(out)
+}
+
 pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, PolyError> {
     match cmd {
         "schema" => Ok(json!({
@@ -1432,7 +1460,10 @@ fn main() {
     } else if cmd == "mcp" {
         mcp::serve(&flags)
     } else if cmd == "tui" {
-        tui::serve(&flags)
+        match tui_flags(&flags) {
+            Ok(flags) => tui::serve(&flags),
+            Err(e) => pre_run_error(&flags, "tui", &e),
+        }
     } else if cmd == "ide" {
         ide::serve(&flags)
     } else if cmd == "tool" {

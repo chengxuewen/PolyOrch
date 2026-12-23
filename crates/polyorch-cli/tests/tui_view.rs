@@ -79,6 +79,70 @@ fn tui_view_renders_counts_tree_and_details_without_state_writes() {
     let _ = fs::remove_dir_all(&ws);
 }
 
+fn run_tui_plain(cwd: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_polyorch"))
+        .current_dir(cwd)
+        .env_remove("CI")
+        .env("TERM", "xterm")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn tui_accepts_positional_manifest_file_or_directory() {
+    let ws = std::env::temp_dir().join(format!(
+        "polyorch-tui-positional-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    copy_dir(&repo().join("tests/fixtures/workspace-min"), &ws);
+    let abs_file = ws.join("polyorch.toml");
+    let abs_file = abs_file.to_str().unwrap();
+    for args in [
+        vec!["tui", "--plain", "polyorch.toml"],
+        vec!["tui", "--plain", "."],
+        vec!["tui", "--plain", abs_file],
+    ] {
+        let out = run_tui_plain(&ws, &args);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "args={args:?} stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            text.contains("targets: 2  tasks: 4  envs: 1"),
+            "args={args:?} output={text}"
+        );
+    }
+    let conflict = run_tui_plain(
+        &ws,
+        &[
+            "tui",
+            "--plain",
+            "--manifest",
+            "polyorch.toml",
+            "polyorch.toml",
+        ],
+    );
+    assert_eq!(conflict.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&conflict.stderr);
+    assert!(err.contains("not both"), "stderr={err}");
+    let extra = run_tui_plain(&ws, &["tui", "--plain", "a", "b"]);
+    assert_eq!(extra.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&extra.stderr);
+    assert!(err.contains("at most one manifest path"), "stderr={err}");
+    let _ = fs::remove_dir_all(&ws);
+}
+
 #[test]
 fn tui_contract_docs_match_implemented_markers() {
     let cli = fs::read_to_string(repo().join("docs/derived/cli.md")).unwrap();

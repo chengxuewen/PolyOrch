@@ -121,7 +121,7 @@ AGENTS.md / SKILL.md / CONSTRAINTS.md generated/agent knowledge hubs
 | New to the project | [`docs/README.md`](./docs/README.md) — documentation hub |
 | Evaluating the design | [`docs/architecture.md`](./docs/architecture.md), then [`docs/plans/next-gen-orchestrator/DESIGN.md`](./docs/plans/next-gen-orchestrator/DESIGN.md) |
 | Implementing Phase 0/1 | [`docs/plans/next-gen-orchestrator/PLAN.md`](./docs/plans/next-gen-orchestrator/PLAN.md), [`docs/tutorials.md`](./docs/tutorials.md) |
-| Running the examples | [`examples/README.md`](./examples/README.md), [`docs/tutorials.md`](./docs/tutorials.md); `./polyorch.sh cli --manifest examples/tutorial/polyorch.toml list --json` or `./polyorch.sh tui --manifest examples/tutorial/polyorch.toml` |
+| Running the examples | [`examples/README.md`](./examples/README.md), [`docs/tutorials.md`](./docs/tutorials.md); `./polyorch.sh cli --manifest examples/tutorial/polyorch.toml list --json` or `./polyorch.sh tui examples/tutorial` |
 | An agent working here | [`AGENTS.md`](./AGENTS.md) — knowledge base and binding rules |
 | Looking for a skill | [`SKILL.md`](./SKILL.md) — skills registry |
 

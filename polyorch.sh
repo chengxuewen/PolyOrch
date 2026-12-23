@@ -12,6 +12,7 @@
 # Exit codes: -h/--help -> 0, no args/unknown -> 2. cli/tui propagate product
 # exit codes; missing product binary -> 1.
 set -euo pipefail
+INVOKED_PWD="$(pwd -P)"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$ROOT"
 
@@ -29,7 +30,8 @@ commands:
   ci [legs...]        alias of check
 
 cli/tui run from the repository root, discover polyorch.toml or accept
---manifest <path>, and pass all arguments to the product binary. Binary lookup:
+--manifest <path>; tui also accepts a positional manifest file or directory
+path (relative to the repository root or absolute). Binary lookup:
 POLYORCH_BIN, then target/debug/polyorch, then target/release/polyorch.
 USAGE_EOF
 }
@@ -58,7 +60,8 @@ tui_usage() {
 usage: ./polyorch.sh tui [polyorch args...]
 
 Run the thin `polyorch tui` frontend from the repository root against the
-repo-root dogfood polyorch.toml (or an explicit --manifest). On an interactive
+repo-root dogfood polyorch.toml (or an explicit --manifest / positional
+manifest file or directory path). On an interactive
 TTY with execution gates passing it opens the full-screen interactive
 ratatui/crossterm alternate-screen UI:
 - Workspace Outline combines Targets (N) and Tasks (M) with expandable Needs
@@ -80,6 +83,8 @@ ratatui/crossterm alternate-screen UI:
 
 examples:
   ./polyorch.sh tui
+  ./polyorch.sh tui examples/tutorial
+  ./polyorch.sh tui /abs/path/to/polyorch.toml
   ./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
   ./polyorch.sh tui --plain --manifest examples/tutorial/polyorch.toml
   ./polyorch.sh tui -h
@@ -141,7 +146,20 @@ case "${1:-}" in
     esac
     bin="$(resolve_product_bin)" || exit 1
     prepare_product_path
-    exec "$bin" tui "$@"
+    args=("$@")
+    for ((i = 0; i < ${#args[@]}; i++)); do
+      case "${args[$i]}" in
+        --manifest|--platform|--source|--jobs|--event-schema-version|--diagnostics-format|--test-report|--from|--to|--mode|--exclude)
+          ((i += 1)); continue ;;
+        --*) continue ;;
+        *)
+          if [[ "${args[$i]}" != /* && -e "$INVOKED_PWD/${args[$i]}" ]]; then
+            args[$i]="$INVOKED_PWD/${args[$i]}"
+          fi
+          break ;;
+      esac
+    done
+    exec "$bin" tui "${args[@]}"
     ;;
   agents)
     shift

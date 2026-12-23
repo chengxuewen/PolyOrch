@@ -79,6 +79,10 @@ if [ "$(cat "$args")" = "$(pwd -P)
 tui
 --manifest
 examples/tutorial/polyorch.toml" ]; then echo "check-entry: ok tui-args"; else echo "check-entry: FAIL tui-args"; rc=1; fi
+POLYORCH_BIN="$fake" "$ENTRY" tui examples/tutorial >/dev/null 2>&1; chk "tui-positional-passthrough" 0 $?
+if [ "$(cat "$args")" = "$(pwd -P)
+tui
+$(pwd -P)/examples/tutorial" ]; then echo "check-entry: ok tui-positional-args"; else echo "check-entry: FAIL tui-positional-args"; rc=1; fi
 err="$tmp/product.err"
 if POLYORCH_BIN="$tmp/missing" "$ENTRY" cli >/dev/null 2>"$err"; then
   echo "check-entry: FAIL missing-binary unexpectedly succeeded"; rc=1

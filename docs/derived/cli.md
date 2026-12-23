@@ -121,7 +121,12 @@ error/success styling. The lightweight Action Palette opens with `Ctrl-P` or `:`
 filters title/id/shortcut, selects with Up/Down (including disabled rows with reasons),
 runs with Enter, closes with Esc/`Ctrl-P`, has no quit action, and requires a two-step
 confirmation for destructive clean; it never accepts arbitrary shell or parameters.
-Usage and help are documented in the UI footer, Help overlay, and `./polyorch.sh tui -h`.
+`polyorch tui` also accepts an optional positional manifest path as shorthand for
+`--manifest`: a `polyorch.toml` file or a workspace directory containing it, relative to
+the invocation working directory or absolute (`./polyorch.sh tui examples/tutorial`).
+Passing both a positional path and `--manifest`, or more than one positional path, is a
+usage error. Usage and help are documented in the UI footer, Help overlay, and
+`./polyorch.sh tui -h`.
 
 The UI is thin: it renders `query_data` results, lazily describes selected nodes, spawns
 the current `polyorch` executable through the existing engine/scheduler with `--json`
