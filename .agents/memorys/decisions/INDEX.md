@@ -104,3 +104,4 @@
 | D84 | T3-0 metrics formula v2 (2026-12-23) | [active](../decisions.md) |
 | D85 | T3-9 performance regression threshold ruling (2026-12-23, user-adjudicated one by one) | [active](../decisions.md) |
 | D86 | TUI IDE layout adjudications (2026-12-23, user-adjudicated one by one) | [active](../decisions.md) |
+| D87 | TUI IDE layout panel-response adjudications (2026-12-23, user-adjudicated one by one) | [active](../decisions.md) |

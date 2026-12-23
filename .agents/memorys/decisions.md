@@ -1219,3 +1219,36 @@ explicit approval.
 No adjudication skipped. Deferred: copy/move/paste, trash/delete undo, tabs/syntax/
 formatter/search-replace, external editor, digit jumps, drag resize/persisted layout.
 Plan status and index updated; no source code changed.
+
+
+## D87: TUI IDE layout panel-response adjudications (2026-12-23, user-adjudicated one by one)
+
+Six follow-up points from the four-role expert panel were walked and ruled; DESIGN/PLAN
+updated (7 tasks incl. core FsRoot Task 0); implementation not started pending approval.
+
+1. **Edit master gate (A):** runtime `edit_enabled` default false, action
+   `files.toggle_edit` suggested `Ctrl-E`, all write routes gated, status `edit:on/off`.
+2. **FsRoot contract (A):** strengthen `FsRoot` with additive strict no-symlink paths,
+   bounded file/dir reads, exclusive create, exact `0o777` mode write and no-replace
+   rename; save conflict is pre-write byte compare + atomic replace with documented
+   concurrent-writer window (no OS CAS claim).
+3. **New-file/text fidelity (A):** new files exist only as in-memory drafts until first
+   save (exclusive create); existing files preserve LF/CRLF and final newline; edit
+   accepts only valid UTF-8 (preview lossy+marker); non-UTF-8 filenames inert; mixed EOL/
+   binary/oversized not editable.
+4. **Show all / mode gating (A):** `.git`, `.polyorch`, `.pixi` view-only even with
+   Show all+edit; edit forced off under `--dry-run`/`--frozen`; default/`--locked` allow
+   after gate; update credential wording to distinguish task/provider credentials from
+   user-selected local files.
+5. **Collapse/maximize/focus state (A):** region-preserving maximize (right Main/Logs,
+   left Workspace/Files), layered visibility/maximize with remembered sidebar focus,
+   fallback Single/Compact/Stacked Tab never traps, strict Confirm > Prompt > Edit >
+   Help/Palette/Filter > Normal precedence, Ctrl-C/unsaved guards, modal click/repeat/
+   tiny-terminal rules.
+6. **Execution context (A):** `b/t/p/r/c` enabled only in Normal Workspace focus or Main
+   Details; disabled reason elsewhere; palette/footer use same `execution_context`;
+   `x`/Ctrl-C cancel running job globally.
+
+Also fixed plan commands to bin-only `--bin polyorch`/`--test` targets, FsRoot ownership
+accessor, canonical workspace root helper, preview cache, cursor wrapping, docs/evidence
+and test migration lists. No code changed.

@@ -1,306 +1,345 @@
 # TUI IDE Layout Design
 
-> **Status: adjudicated, 2026-12-23; implementation not started.** The user walked
-> the layout adjudications one by one (8/8 rulings below). D80/D81/D82 remain the
-> binding implemented TUI contract until this design is approved for execution.
+> **Status: adjudicated twice, 2026-12-23; implementation not started.** The first
+> eight layout rulings (1-6a) and six panel-response rulings (P1-P6) are closed below.
+> D80/D81/D82 remain the binding implemented TUI contract until execution is approved.
 
-## Adjudication Summary (user-adjudicated one by one, 2026-12-23)
+## Adjudication Summary — Layout (user-adjudicated one by one, 2026-12-23)
 
 | # | Decision | Ruling | Key note |
 |---|---|---|---|
-| 1 | Left sidebar lower pane | **A** | `Workspace` on top, `Files` below; Details stays in Main (no duplicate). |
-| 2 | Details vs file text in Main | **A** | One context-driven Main reading board: Workspace node -> `Details`; Files selection -> file preview; no tabs. |
-| 3 | Logs placement | **A** | Logs under Main only, sidebar full height (VS Code default Center alignment). |
-| 4 | Files scope + safety | **A + additions** | Read-only workspace tree by default; optional `Show all` toggle and optional `Edit` toggle (see 4a). |
-| 4a | Editable scope (supplement) | **B** | Built-in basic text editor plus complete file management (new file/folder, rename, delete with confirmation); no external `$EDITOR`; basic undo/redo included; no copy/move/paste. |
-| 5 | Keymap additions | **A** | Contextual keys, no digit pane jumps, Action Palette/footer mirrors every new action; panel collapse/maximize later added by 6a. |
-| 6 | Breakpoint and ratios | **A** | Ide at `w >= 100 && body_h >= 18`; width `30/70` (clamped sidebar 28-48), sidebar `55/45`, right `60/40`; fallbacks hide Files. |
-| 6a | Collapse/expand (supplement) | **B** | `Ctrl-B` toggle sidebar, `Ctrl-J` toggle logs, `+` maximize focused pane, `_` restore normal Ide layout; toggles only in Ide; no drag resize, no persistence. |
+| 1 | Left sidebar lower pane | **A** | `Workspace` on top, `Files` below; Details stays in context-driven Main. |
+| 2 | Details vs file text in Main | **A** | Single context-driven Main reading board; Workspace node -> Details; Files selection -> preview/edit; no tabs. |
+| 3 | Logs placement | **A** | Logs under Main only; sidebar full height. |
+| 4 | Files scope/safety | **A + additions** | Lazy FsRoot-confined workspace tree; optional Show all and Edit switches, default off. |
+| 4a | Editable scope (supplement) | **B** | Built-in basic UTF-8 text editor plus new file/folder, rename, confirmed delete; undo/redo; no copy/move/paste, trash/delete undo, tabs, syntax highlight, or external `$EDITOR`. |
+| 5 | Keymap additions | **A** | Contextual keys, no digit pane jumps, palette/footer mirrors; panel controls added by 6a. |
+| 6 | Breakpoint and ratios | **A** | Ide at `w >= 100 && body_h >= 18`; width 30/70 (sidebar clamp 28-48), sidebar 55/45, right 60/40; fallbacks hide Files. |
+| 6a | Collapse/expand (supplement) | **B** | `Ctrl-B` sidebar toggle, `Ctrl-J` logs toggle, `+` maximize focused pane, `_` restore; toggles only in Ide; in-memory only. |
 
-No adjudication was skipped. Implementations below assume these rulings; the plan was
-updated to include file operations, edit session, collapse/maximize, and their negative
-proofs. Implementation requires explicit user approval.
+## Adjudication Summary — Panel Follow-up (user-adjudicated one by one, 2026-12-23)
+
+| # | Decision | Ruling | Key note |
+|---|---|---|---|
+| P1 | Edit master switch | **A** | Runtime `edit_enabled` gate default false; action `files.toggle_edit` suggested key `Ctrl-E`; all write routes gated; status shows `edit:on/off`. |
+| P2 | FsRoot contract direction | **A** | Strengthen `FsRoot` with additive strict-path, bounded-read, exclusive-create, exact-permission primitives; save conflict is check-before-replace (concurrent-writer window documented). |
+| P3 | New-file/save text semantics | **A** | New file lives in memory until first save; existing files preserve newline/style/final newline; editing accepts only valid UTF-8; preview lossy with marker; non-UTF-8 filenames inert. |
+| P4 | Show all / mode gating | **A** | `.git`, `.polyorch`, `.pixi` are view-only even with Show all + edit; editing disabled under `--dry-run`/`--frozen`; allowed under default/`--locked` when edit gate on. |
+| P5 | Collapse/maximize/focus state | **A** | Region-preserving maximize (right Main/Logs or left Workspace/Files), layered visibility/maximize, remembered sidebar focus, strict Edit/modal/mouse precedence table. |
+| P6 | Execution context | **A** | `b/t/p/r/c` only in Normal Workspace focus or Main showing Details; elsewhere disabled with reason; palette/footer share the same context; `x`/Ctrl-C cancel running job globally. |
+
+No adjudication was skipped. Deferred: copy/move/paste, trash/delete undo, tabs/syntax/
+formatter/search-replace, external editor, digit pane jumps, drag-resize/persisted
+layout, arbitrary file writes beyond existing/new UTF-8 files.
 
 ## Goal and Boundary
 
-Turn the full-screen TUI into a fixed, semantic IDE-like workbench:
+Turn the full-screen TUI into a fixed semantic IDE workbench:
 
-- **Left sidebar:** `Workspace` outline (top) and `Files` tree (bottom); full body height.
-- **Center Main:** single context-driven read-only/editable text area (`Details` for a
-  Workspace node, file preview/edit for a Files entry), scrollable/wrappable.
-- **Bottom Logs:** existing event stream under Main (right region only), with existing
-  follow/wrap/scroll/cancel behavior.
-- **Optional layout controls:** hide/show sidebar and logs; maximize/restore the focused
-  pane; show-all files; explicit edit mode. Layout state is in memory only (no config or
-  persistence).
-- **Header/footer:** preserve existing counts/status/footer hints; footer becomes
-  focus-aware for the four panes and mirrors clickable actions through the Action Palette.
+- **Left sidebar:** `Workspace` outline top, `Files` tree bottom; full body height.
+- **Center Main:** single context-driven area: Workspace node -> `Details`; Files file ->
+  read-only preview or explicit `EDIT` session; scrollable and display-width wrapped.
+- **Bottom Logs:** existing event stream under Main; follow/wrap/scroll/cancel preserved.
+- **Optional controls:** Show all (default off); Edit master gate (default off);
+  `Ctrl-B`/`Ctrl-J` sidebar/log visibility; `+`/`_` region-preserving maximize/restore.
+  All layout/edit toggles are in-memory only.
+- **File operations (when edit gate on):** edit existing/new UTF-8 files <=262144 bytes,
+  new file (in-memory draft until first save), new folder, rename, confirmed delete;
+  basic undo/redo; no copy/move/paste.
+- **Header/footer:** existing counts/status plus explicit mode indicators and
+  focus-aware deterministic footer hints/clickable actions; Action Palette mirrors all
+  actions and shares execution context.
 
-PolyOrch is an orchestration workbench, not a general editor. Non-goals: copy/move/paste
-file operations, trash/delete undo, multi-file tabs/splits, syntax highlighting,
-formatters/search-replace, external `$EDITOR`, LSP/debugger/DAP, plugins/dock/drag-resize,
-persisted layout profiles, and visual themes. `--plain`/non-TTY/disabled line mode and
-all query/execution contracts remain unchanged.
+Non-goals: external `$EDITOR`, plugin/dock/drag-resize/persisted layout, tabs/splits,
+syntax highlighting/formatting/search-replace, trash/delete undo, copy/move/paste, LSP/
+debugger, credential access, and any write path outside workspace-confined FsRoot.
+`--plain`/non-TTY/disabled line mode and query/execution contracts stay unchanged.
 
 ## Current State (in-repo first-hand)
 
-- `crates/polyorch-cli/src/tui_fullscreen.rs:1549-1706` defines `LayoutMode::{Wide,
-  Compact, Stacked, Single}`, `LayoutAreas { header, body, footer_status, footer_hints,
-  panes: [Rect; 3], inner: [Rect; 3], mode }`, and `layout_areas(area, focus)`.
-- `crates/polyorch-cli/src/tui_fullscreen.rs:2072-2076` has `Focus::{Targets, Details,
-  Logs}`; `App` (`:2365-2480`) stores workspace selection/details cache,
-  `detail_scroll`, `LogBuffer`, mouse drag, and action/footer state.
-- Workspace data loads through `query_data("list"|"graph"|"doctor"|"describe")`
-  (`:3520-3530`); TUI execution uses the existing CLI engine; `--plain` and non-TTY
-  paths are separate.
-- `crates/polyorch-core/src/fs.rs:134-432` provides fd-relative `FsRoot` with `stat`,
-  `read_dir`, `read_file`, `write_file_with_mode`, `mkdir`, `remove`,
-  `remove_dir_all`, `rename`; reuse it for all Files reads and writes (no new dependency,
-  no symlink escape).
-- Existing responsive/PTY tests pin 100x30 coordinates (e.g.
-  `crates/polyorch-cli/tests/tui_exec.rs:2400`, `:2504`) and layout boundaries.
+- Layout/focus/App: `crates/polyorch-cli/src/tui_fullscreen.rs:1549-1706` (3-pane
+  layout geometry), `:2072-2076` (Focus), `:2359-2480` (App state), `:3520-3530`
+  (query loading).
+- Existing dispatch: `Ctrl-C` Normal quits (`:4682-4704`), `Ctrl-Z` suspends
+  (`:4678-4680`), execution keys `:4865-4869`; footer/palette context `:2299-2333`,
+  `:3589-3695`.
+- Filesystem layer: `crates/polyorch-core/src/fs.rs:134-504,999-1065,1302-1325`
+  (`FsRoot` reads/writes, `rename`, `remove`/`remove_dir_all`, confinement). It has no
+  bounded-read, strict intermediate no-symlink, exclusive-create or exact-mode
+  primitives; `write_file_with_mode` normalizes mode and `rename` fallback can replace.
+- Manifest root: `crates/polyorch-cli/src/main.rs:194-218` (`find_manifest` returns
+  explicit relative flags unchanged; `load_config` canonicalizes and falls back to
+  `.`). `docs/derived/cli.md:153-156,213-215` states TUI launches only current
+  `polyorch` and reads no credentials.
 
 ## Community and Mainstream Practice
 
-Evidence-caliber legend: **in-repo** = verified source in this repository;
-**live-web-full** = official docs/repo file fetched 2026-12-23 and read;
-**live-web-snippet** = search result snippet only; **model** = model knowledge (not used
-for claims below).
+Evidence-caliber legend: **in-repo** = repository source; **live-web-full** = official
+docs/repo file fetched 2026-12-23 and read; **live-web-snippet** = search result snippet;
+**model** = not used.
 
-| Project | Observed practice | Evidence caliber | What PolyOrch borrows / rejects |
-| :--- | :--- | :--- | :--- |
-| VS Code | Six workbench areas: Activity Bar, Primary/Secondary Side Bar, Editor, Panel below editor, Status Bar; Panel default alignment Center spans editor width only; layout density Compact; Maximize Panel command/chevron; Explorer creates/deletes/renames files; editing uses explicit save, unsaved badge, hot-exit backup. | live-web-full: `https://code.visualstudio.com/docs/getting-started/userinterface`, `https://code.visualstudio.com/docs/configure/custom-layout`, `https://code.visualstudio.com/docs/editor/codebasics`; live-web-snippet: `https://code.visualstudio.com/docs/reference/default-keybindings` (checked 2026-12-23) | Borrow sidebar-over-panel geometry, Panel Center default, focus-aware hide/show, explicit save/unsaved guard, standard create/delete/rename. Reject movable/persisted layout and plugin surfaces. |
-| VS Code extension UX guidelines | Panel is for supporting functionality benefiting from horizontal space; do not put always-visible content there because users minimize it. | live-web-full: `https://code.visualstudio.com/api/ux-guidelines/panel` (checked 2026-12-23) | Logs belong in the bottom panel; Workspace/Files stay visible in the sidebar; Main remains primary. |
-| JetBrains IDEs | Tool windows surround the editor, have show/hide shortcuts, hide-all/restore-all (`Ctrl+Shift+F12`), view tabs/dropdowns; Project tool window creates/opens items. | live-web-full: `https://www.jetbrains.com/help/idea/tool-windows.html` (checked 2026-12-23); live-web-snippet: Project tool window docs | Borrow focus-return and hide/restore; keep fixed four semantic panes, no movable dock framework. |
-| lazygit | Side panels left drive one main view right; `Tab`/`Shift-Tab` cycle, digits jump, `+`/`_` cycle normal/half/fullscreen; default side panel width ~0.3333; external editor via `e` (lazygit uses an external editor; PolyOrch chose an internal minimal editor by ruling 4a). | live-web-full: `https://raw.githubusercontent.com/jesseduffield/lazygit/master/docs/Config.md` and `pkg/config/user_config.go`; live-web-snippet: `https://lazygit.dev/docs/guide/`, `https://lazygit.dev/keybindings` (checked 2026-12-23) | Borrow selection-driven Main, ~1/3 sidebar, maximize screen mode; reject digit jumps (ruling 5) and external editor (ruling 4a). |
-| k9s | Primary table plus YAML/logs/details views; `f` toggles fullscreen for Log/YAML/Details; logs configurable history/wrap/autoscroll. | live-web-full: `https://raw.githubusercontent.com/derailed/k9s/master/README.md` (checked 2026-12-23) | Borrow fullscreen-able detail/log views; keep PolyOrch log bounds/follow/wrap already implemented. |
-| Neovim / Vim | Windows/buffers/tabs; quickfix error window defaults ~10 lines and can close; `:w` writes whole buffer; external file-change warnings before overwrite; `:checktime` checks timestamps/content. | live-web-full: `https://neovim.io/doc/user/windows/`, `https://neovim.io/doc/user/quickfix/`; live-web-snippet: `https://neovim.io/doc/user/editing` and GitHub runtime docs (checked 2026-12-23) | Borrow explicit save and save-time conflict check; reject modal editing outside explicit Edit mode. |
-| btop | Fixed layout presets (preset 0 all boxes; max 9) and tree/detail views. | live-web-full: `https://raw.githubusercontent.com/aristocratos/btop/main/README.md` (checked 2026-12-23) | Borrow small deterministic presets/responsive modes, not a layout editor. |
-| Atom | GitHub announced retirement 2022-06-08 and archived Atom 2022-12-15; package management stopped and no security updates followed. | live-web-full: `https://github.blog/news-insights/product-news/sunsetting-atom/` (checked 2026-12-23) | Cautionary: do not build a plugin/dock/customization platform around the workbench; keep fixed opinionated panes. |
+| Project | Observed practice | Evidence caliber | Borrow / reject |
+|---|---|---|---|
+| VS Code | Six workbench areas; Panel default alignment Center spans editor only; Maximize Panel fills editor area while sidebar remains; sidebar/panel visibility toggles; Explorer creates/deletes/renames; editing has save, unsaved badge, hot exit, dirty-write conflict block with Compare/Accept/Revert; `files.exclude` hides `.git` by default; `files.readonlyInclude` marks paths read-only. | live-web-full: `https://code.visualstudio.com/docs/getting-started/userinterface`, `https://code.visualstudio.com/docs/configure/custom-layout`, `https://code.visualstudio.com/docs/editor/codebasics`; live-web-snippet: `https://code.visualstudio.com/docs/reference/default-settings`, `https://code.visualstudio.com/docs/editing/tips-and-tricks` (checked 2026-12-23) | Borrow shell, minimize/maximize, explicit save/conflict, read-only path concept; reject movable/persisted layout and plugin surfaces. |
+| VS Code extension UX | Panel for supporting functionality; don't put always-visible content there because users minimize it. | live-web-full: `https://code.visualstudio.com/api/ux-guidelines/panel` (checked 2026-12-23) | Logs in panel; Workspace/Files always visible in sidebar. |
+| VS Code Workspace Trust | Restricted Mode disables tasks/debugging/extensions but explicitly still allows browsing/editing source code. | live-web-snippet: `https://code.visualstudio.com/docs/editing/workspaces/workspace-trust` (checked 2026-12-23) | Informs explicit product choice P4: PolyOrch dry-run/frozen still gate editing (its mode means no writes). |
+| JetBrains | Tool windows around editor; show/hide shortcuts (`Alt+1..`, `Shift+Esc`), hide/restore all (`Ctrl+Shift+F12`), Esc returns to editor; Project tool window manages items. | live-web-full: `https://www.jetbrains.com/help/idea/tool-windows.html`; live-web-snippet: Project tool window docs (checked 2026-12-23) | Borrow focus return/hide; fixed four panes only. |
+| lazygit | Side panels left drive one context main view; `Tab`/`Shift-Tab`, digits jump, `+`/`_` screen modes; default side width 0.3333; external editor via `e`; keys act on focused panel; `?` per-panel keys. | live-web-full: `https://raw.githubusercontent.com/jesseduffield/lazygit/master/docs/Config.md`, `pkg/config/user_config.go`; live-web-snippet: `https://lazygit.dev/docs/guide/`, `https://lazygit.dev/keybindings` (checked 2026-12-23) | Borrow context-driven Main, ~1/3 sidebar, panel-scoped execution; reject digits and external editor. |
+| k9s | Table plus YAML/logs/details views; `f` toggles fullscreen; logs configurable history/wrap/autoscroll. | live-web-full: `https://raw.githubusercontent.com/derailed/k9s/master/README.md` (checked 2026-12-23) | Borrow fullscreen-able detail/log; keep existing log bounds. |
+| Neovim / Vim | Windows/buffers/tabs; quickfix window ~10 lines and closable; `:w` writes buffer; external-change warning before overwrite; `writebackup`/`backupcopy` trade file attributes vs atomic rename; `fileformat` detects/preserves DOS/Unix; `nofixeol` preserves final EOL exactly; `files.insertFinalNewline`-style default off in VS Code. | live-web-full: `https://neovim.io/doc/user/windows/`, `https://neovim.io/doc/user/quickfix/`; live-web-snippet: `https://neovim.io/doc/user/editing`, `https://neovim.io/doc/user/options` (checked 2026-12-23) | Borrow explicit save/conflict/EOL preservation; reject modal editing outside explicit Edit. |
+| btop | Fixed layout presets (max 9), tree/detail views. | live-web-full: `https://raw.githubusercontent.com/aristocratos/btop/main/README.md` (checked 2026-12-23) | Borrow small deterministic responsive presets, not layout editor. |
+| Atom | Archived 2022-12-15; package management stopped; no security updates. | live-web-full: `https://github.blog/news-insights/product-news/sunsetting-atom/` (checked 2026-12-23) | Caution against plugin/dock/customization platform; fixed panes. |
 
 ## Three Lenses
 
-### 1. Community / mainstream practice
+- **Community/mainstream:** IDE grammar is fixed navigator + content + bottom panel with
+  explicit visibility/maximize and standard file management; terminal tools keep few
+  panes and panel-scoped keys; editors preserve line endings and guard external changes;
+  VS Code hides `.git` by default and supports marking paths read-only; Atom cautions
+  against overbuilding customization.
+- **Long-term (v1/v2/v3+):** v1 adds a strict FsRoot foundation (`read_dir_strict`,
+  `read_file_limited`, `create_file_exclusive`, `write_file_exact_mode`,
+  `rename_noreplace`), fixed UI semantics and memory-only layout/edit state. v2 can add
+  copy/move/paste, trash/delete undo, larger streaming preview/edit, history, syntax
+  highlight, tabs, resize. v3+ would need new rulings. Growth is bounded by lazy tree,
+  2000-entry/262144-byte caps, 64-step/1 MiB undo, protected state dirs and explicit
+  edit/mode gates.
+- **Most reasonable stand:** fixed semantic IDE shell + context-driven Main +
+  region-preserving maximize + strict write primitives and explicit edit/mode gates; no
+  dock/persistence/editor-platform scope.
 
-Desktop IDEs converge on navigator-left, primary content-center, output-bottom, with
-explicit hide/maximize commands and standard file management in the explorer. Terminal
-tools simplify further: few panes, strong focus, context-driven main view, preset screen
-modes. Vim/Neovim provide primitives and explicit save/conflict checks; lazygit validates
-context-driven main and screen modes but delegates editing; Atom is a cautionary example
-of customization/extension weight. PolyOrch takes: fixed IDE shell, context-driven
-Main, standard file operations plus a bounded built-in editor, explicit save/conflict
-handling, and small preset layout toggles; it rejects dock/plugin/tab/modal-editor scope.
+## Region Geometry and PanelState
 
-### 2. Long-term account (v1 / v2 / v3+)
+Header/footer rows keep D81 formulas; `LayoutMode::{Ide, Compact, Stacked, Single}`.
 
-- **v1 (this design):** fixed four semantic panes; layout visibility/maximize in memory;
-  Files lazy tree via `FsRoot` with `Show all` toggle; explicit `Edit` mode with bounded
-  text editing, basic undo/redo, new file/folder, rename, confirmed delete, atomic save
-  with conflict detection and unsaved-change guard. Locks in: `FsRoot`-only writes,
-  named panes, layout pure geometry, `MainView`/`EditSession` boundaries. Reversible:
-  layout state is in memory; edit/write path isolated; default read-only/off.
-- **v2 (if real use asks):** copy/move/paste, trash or delete undo, larger preview/edit
-  window with streaming, jump history, syntax highlighting, multi-file tabs, panel
-  resize. Additive over v1 boundaries; no rewrite of engine/query contracts.
-- **v3+ (not planned):** external editor delegation, plugin views, full code editor
-  features. Each needs a new ruling and security model; fixed shell leaves room but does
-  not pre-build them.
-- **Growth:** last-used layout/state is not persisted; very large repos rely on lazy
-  directory loads, 2000-entry cap, 256 KiB preview/edit cap, 64-step/1 MiB undo cap;
-  hidden state dirs stay behind `Show all`; writes are user-initiated only and never
-  silent.
-
-### 3. Most reasonable option (stand)
-
-**Fixed semantic IDE shell + context-driven Main + built-in basic file management/editor**
-(rulings 1-6a). It delivers the complete IDE workbench the user asked for with bounded,
-reviewable write semantics, standard VS Code-like collapse/maximize controls, and no
-dock/persistence/editor-platform complexity.
-
-## Region Geometry and Layout State
-
-Header/footer rows keep D81 formulas. `LayoutMode` becomes:
-
-- **Ide** when `w >= 100 && body_h >= 18` (minimum terminal 100x23):
-  - `sidebar_w = ((w as u32 * 30) / 100).clamp(28, 48) as u16`, `main_w = w - sidebar_w`.
-  - `workspace_h = (body_h as u32 * 55 / 100) as u16`, `files_h = body_h - workspace_h`.
-  - `main_h = (body_h as u32 * 60 / 100) as u16`, `logs_h = body_h - main_h`.
-  - Normal state at 100x30: sidebar 30 cols; Workspace outer 30x13/inner 28x11; Files
-    30x12/inner 28x10; Main 70x15/inner 68x13; Logs 70x10/inner 68x8.
-  - Layout state: `PanelState { sidebar_visible: bool, logs_visible: bool, maximized:
-    Option<PaneId> }`, defaults `true, true, None`. All state is memory-only.
-  - `Ctrl-B` toggles `sidebar_visible`: hidden -> Main/Logs span full body width; focus
-    on Workspace/Files falls back to Main; reopening restores last sidebar focus.
-  - `Ctrl-J` toggles `logs_visible`: hidden -> Main fills right region height, sidebar
-    split uses full body height; focus on Logs falls back to Main; reopening restores
-    Logs focus. Both hidden -> Main fills entire body.
-  - `+` sets `maximized = Some(focus)` (visible pane fills body; hides others), `_` or
-    pressing `+` again clears maximized; collapse flags are preserved. Hidden pane is
-    never maximized; focus always moves to a visible pane. Toggles apply only in Ide;
-    resizing to fallback modes ignores these flags (state retained for next Ide resize).
+- **Ide** when `w >= 100 && body_h >= 18`:
+  - `sidebar_w = clamp(floor(w*30/100), 28, 48)`, `main_w = w - sidebar_w`.
+  - `workspace_h = floor(body_h*55/100)`, `files_h = body_h - workspace_h`.
+  - `main_h = floor(body_h*60/100)`, `logs_h = body_h - main_h`.
+  - Normal 100x30: sidebar 30; Workspace inner 28x11; Files inner 28x10; Main inner
+    68x13; Logs inner 68x8.
+  - `PanelState { sidebar_visible: bool, logs_visible: bool, maximized: Option<PaneId>,
+    last_sidebar_focus: PaneId }`, default `true, true, None, Workspace`.
+  - **Region-preserving maximize (P5):** `+` maximizes focus within its region:
+    Main/Logs fills right region (sidebar stays); Workspace/Files fills left sidebar
+    (right stays); sibling in same region hidden; another `+` or `_` clears.
+  - Visibility and maximize are separate layers: hiding the currently maximized pane
+    clears maximize and focuses Main/Workspace fallback; toggling another pane's
+    visibility stores the flag for when maximize is restored. `_` clears only maximize,
+    preserves sidebar/logs flags.
+  - `Ctrl-B`/`Ctrl-J` toggle sidebar/logs. Showing sidebar focuses remembered
+    `last_sidebar_focus`; showing logs focuses Logs; hiding focus returns to Main (or
+    Workspace if Main hidden). Hidden pane never focusable/maximized; resize to fallback
+    retains state; focus normalizes on return.
 - **Compact** (`w >= 64 && body_h >= 5`, not Ide): columns Workspace/Main/Logs
-  `28/30/42`; Files hidden/Rect::ZERO.
+  `28/30/42`; Files hidden.
 - **Stacked** (`w < 64 && body_h >= 9`): vertical rows Workspace/Main/Logs `30/30/40`;
   Files hidden.
-- **Single** otherwise: focused visible pane fills body; Files visible only in Ide.
+- **Single** otherwise: focused visible pane full body; Files visible only Ide. In
+  fallback modes Tab still cycles visible Workspace/Main/Logs as before; in Single only
+  focus-visible cycle is used but focus itself still cycles among visible panes (no
+  trap).
 - `w == 0 || h == 0`: no layout/draw.
 
-## Modules and Interfaces
+## Core FsRoot Additions (Task 0, P2)
 
-- Create `crates/polyorch-cli/src/tui_layout.rs`:
-  - `pub(crate) enum PaneId { Workspace, Files, Main, Logs }` with `index()`,
-    `is_visible(LayoutMode, PanelState)`, `cycle_visible(LayoutMode, PanelState,
-    forward)`.
-  - `pub(crate) struct PanelState { pub sidebar_visible: bool, pub logs_visible: bool,
-    pub maximized: Option<PaneId> }` (`Default = true/true/None`).
-  - `pub(crate) enum LayoutMode { Ide, Compact, Stacked, Single }`.
-  - `pub(crate) struct LayoutAreas { header, body, footer_status, footer_hints,
-    panes: [Rect; 4], inner: [Rect; 4], mode }` with `pane(id)`, `inner_pane(id)`.
-  - `pub(crate) fn layout_areas(area: Rect, focus: PaneId, state: PanelState) ->
-    Option<LayoutAreas>`; `pane_inner(outer)`.
-- Create `crates/polyorch-cli/src/tui_files.rs`:
-  - `FILE_PREVIEW_LIMIT_BYTES = 262_144`, `FILE_ENTRY_LIMIT = 2000`,
-    `EDIT_LIMIT_BYTES = 262_144`, `UNDO_STEP_LIMIT = 64`, `UNDO_BYTE_LIMIT = 1_048_576`.
-  - `FileTree { root: FsRoot, expanded: HashSet<String>, show_all: bool, rows:
-    Vec<FileRow>, error: Option<String> }`: `open(root)`, `rows()`, `toggle(rel)`,
-    `set_expanded`, `refresh()`, `set_show_all(bool)`, `preview(rel)`, and mutation
-    operations `create_file(parent_dir, name) -> Result<String, String>`,
-    `create_dir(parent_dir, name) -> Result<String, String>`,
-    `rename(rel, new_name) -> Result<String, String>`, `delete(rel) -> Result<(), String>`.
-  - `FileRow { rel, label, kind: Dir|File|Symlink|Truncated|Error, depth, expanded }`,
-    `FilePreview { rel, bytes, lines, binary, truncated }`.
-  - All reads/writes go through `FsRoot`; `show_all=false` skips `.git`, `.polyorch`,
-    `.pixi` (and show_all=true shows them); symlinks always inert/not followed; create
-    name must be a single non-empty component without `/`, `\`, NUL, control chars, `.`
-    or `..`; no overwrite on create/rename; delete handles file or recursive dir via
-    FsRoot; entry cap/symlink/no-follow apply in both modes.
-- Create `crates/polyorch-cli/src/tui_edit.rs`:
-  - `EditSession { rel: String, original_bytes: Vec<u8>, lines: Vec<String>,
-    cursor_row: usize, cursor_col: usize, dirty: bool, undo: Vec<Vec<String>>,
-    redo: Vec<Vec<String>> }`.
-  - Methods: `open(root: &FsRoot, rel: &str) -> Result<Self, String>` (rejects binary/
-    >EDIT_LIMIT_BYTES; empty new file allowed); `insert_char(char)`,
-    `insert_newline()`, `backspace()`, `delete_forward()`, `move_left/right/up/down()`,
-    `home()`, `end()`, `page_up/page_down(viewport)`, `undo() -> bool`,
-    `redo() -> bool`, `text() -> String`, `save(root: &FsRoot) -> Result<(), String>`.
-  - Save: re-read current file through FsRoot and compare bytes with `original_bytes`
-    (new-file deletion/change counts as conflict); if changed return conflict error
-    without writing; otherwise preserve mode via `stat` and call
-    `write_file_with_mode(rel, text.as_bytes(), mode, true)`; update original bytes and
-    clear `dirty`. Undo/redo snapshots capped by 64 steps or 1 MiB retained.
-- Extend `App` in `tui_fullscreen.rs`:
-  - Fields: `panel: PanelState`, `show_all: bool`, `files: Option<FileTree>`,
-    `files_error: Option<String>`, `files_selection: Option<String>`, `files_scroll`,
-    `files_filter_query`, `files_filter_active`, `main_view: MainView` (`Details |
-    File(String)`), `main_scroll`, `main_wrap`, `edit: Option<EditSession>`,
-    `last_navigator: PaneId`, plus modal state for text prompts/file confirm/unsaved
-    chooser. `workspace_selection` remains existing `selection`.
-  - Startup builds FileTree from `find_manifest(flags.manifest.as_deref())` parent via
-    `FsRoot::open`; failure shows inert Files error and leaves other panes usable.
-  - Workspace node selection sets `MainView::Details`; Files selection sets
-    `MainView::File(rel)` and previews lazily; `e` opens `EditSession` for selected
-    editable file; new file creates empty file through FileTree then opens editor.
-  - Main rendering: Details existing; File preview with binary/truncated markers; Edit
-    draws lines with visible cursor and title `EDIT <rel>` plus `*` when dirty;
-    edit/write content is memory-only and never appended to Logs/events/provenance;
-    all rendered text passes sanitize.
-  - Unsaved guard on: Esc exiting edit, changing file/workspace selection, refresh,
-    rename/delete of edited file, starting execution (`b/t/p/r/c`), `q` quit; modal
-    choices Save (`s`)/Discard (`d`)/Cancel (`Esc`). Delete confirmation requires
-    explicit confirm (`y` or Enter on Confirm; `n`/Esc cancels); recursive directory
-    delete shows a second warning in the same confirm text.
-  - Refresh reloads Workspace, FileTree (preserve still-existing expanded dirs and
-    selection), clears preview cache; on failure keep old state; if edited file exists
-    unchanged keep edit state, if conflict show status and keep buffer.
+Additive in `crates/polyorch-core/src/fs.rs`; existing signatures unchanged:
 
-## Keymap (final, from rulings 5 and 6a)
+- `pub struct StrictDirEntry { pub name: String, pub name_is_utf8: bool, pub kind:
+  FileKind, pub mode: u32, pub size: u64 }` and
+  `pub struct StrictDirListing { pub entries: Vec<StrictDirEntry>, pub truncated:
+  bool }`.
+- `pub fn read_dir_strict(&self, rel: &str, limit: usize) -> Result<StrictDirListing>`:
+  rejects any symlink component; reads at most `limit + 1` entries then stops and sets
+  `truncated`; marks non-UTF-8 names without lossy collisions.
+- `pub fn read_file_limited(&self, rel: &str, limit: u64) -> Result<Vec<u8>>`: strict
+  no-symlink components, no-follow leaf, reads at most `limit + 1` bytes and errors if
+  exceeded; rejects non-file.
+- `pub fn stat_strict(&self, rel: &str) -> Result<StatInfo>`: strict no-symlink
+  intermediate components.
+- `pub fn create_file_exclusive(&self, rel: &str, data: &[u8], mode: u32) ->
+  Result<()>`: parent strict, `openat(O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC)`, EEXIST fails,
+  fchmod exact `mode & 0o777` (special bits stripped).
+- `pub fn write_file_exact_mode(&self, rel: &str, data: &[u8], mode: u32, replace:
+  bool) -> Result<()>`: strict parent, temp+rename atomic replace when `replace=true`;
+  preserves `mode & 0o777` exactly (special bits stripped, read-only/executable kept);
+  `replace=false` fails if target exists.
+- `pub fn rename_noreplace(&self, from: &str, to: &str) -> Result<()>`: strict paths;
+  `renameat2(RENAME_NOREPLACE)` or atomic link+unlink fallback for files; returns error
+  instead of falling back to replacing rename.
+- `pub fn mkdir_strict(&self, rel: &str) -> Result<()>` / `remove_strict` /
+  `remove_dir_all_strict` with strict no-symlink path components; EEXIST fails.
+- Save conflict contract: `EditSession::save` re-reads with `read_file_limited`
+  (limit+1), compares bytes to `original_bytes`; if changed/deleted -> refuse without
+  write. Check-to-replace concurrent-writer window is a documented limitation (no OS
+  CAS); tests cover sequential external change. Existing `openat2` fallback also uses
+  strict per-component O_NOFOLLOW walk.
 
-- **Global Normal:** `Tab`/`BackTab` cycle visible panes; `Ctrl-B` toggle sidebar;
-  `Ctrl-J` toggle logs; `+` maximize focused pane; `_` restore normal Ide; `?` help;
-  `:`/`Ctrl-P` Action Palette; `/` filter focused navigator; `F5`/`Ctrl-R` refresh;
-  `q` quit; `b/t/p/r/c` and `x` unchanged (act on Workspace selection); no digit pane
-  jumps.
-- **Workspace:** existing selection/expand/reference/filter keys unchanged.
-- **Files:** `j/k/Up/Down`, `Enter/Space/Right/Left` expand/open, `n` new file, `N` new
-  folder, `F2` rename, `Delete` delete, `e` edit selected file, `a` toggle Show all;
-  `/` filters loaded relative paths; prompt keys `Enter` confirm/`Esc` cancel.
-- **Main:** `j/k/Up/Down/PgUp/PgDn/Home/End` scroll, `w` toggle wrap, `e` edit current
-  file preview, `Esc` returns to last navigator (precedence: modal/filter -> Main back
-  -> clear status).
-- **Edit mode:** printable chars insert; `Enter` newline; `Backspace/Delete`; arrows/
-  `Home/End/PgUp/PgDn`; `Tab` inserts two spaces; `Ctrl-S` save; `Ctrl-Z` undo; `Ctrl-Y`
-  redo; `Esc` exits with unsaved guard; action/execution keys are text while editing.
-  `Ctrl-Z` outside Edit still suspends the UI as before.
-- **Action Palette/footer:** new actions (`files.open`, `files.new_file`,
-  `files.new_folder`, `files.rename`, `files.delete`, `files.edit`,
-  `files.toggle_show_all`, `view.toggle_sidebar`, `view.toggle_logs`,
-  `view.toggle_maximize`, `main.toggle_wrap`, `edit.save`, `edit.undo`, `edit.redo`) are
-  reachable from palette and footer hints where space permits; mouse clicks mirror
-  keyboard; `--no-mouse` parity preserved. Maximum/deletion/unsaved dialogs are modal and
-  swallow underlying clicks.
+## TUI Modules and Interfaces
+
+- `tui_layout.rs`: `PaneId { Workspace, Files, Main, Logs }` with `index`,
+  `is_visible(mode, state)`, `cycle_visible(mode, state, forward)`; `PanelState`;
+  `LayoutMode`; `LayoutAreas { header, body, footer_status, footer_hints, panes:
+  [Rect;4], inner: [Rect;4], mode }` with `pane(id)`, `inner_pane(id)`;
+  `layout_areas(area, focus, state) -> Option<LayoutAreas>`; `normalize_focus(focus,
+  mode, state) -> PaneId`. Tab cycle in Single/Compact/Stacked excludes hidden Files but
+  never traps (cycles visible set independent of focus rect).
+- `tui_files.rs`: `FileTree` owns `FsRoot` and exposes `fs_root(&self) -> &FsRoot`;
+  `open(root)`; `rows`, `toggle`, `set_expanded`, `refresh`, `set_show_all`,
+  `preview`; mutations `create_file` (exclusive create; parent dir), `create_dir`,
+  `rename` (noreplace), `delete` (file or recursive dir).
+  - Fields: `root: FsRoot, expanded, show_all, rows, error`.
+  - Constants: `FILE_PREVIEW_LIMIT_BYTES = 262_144`, `FILE_ENTRY_LIMIT = 2000`.
+  - Protected state dirs `.git`, `.polyorch`, `.pixi`: always listed when `show_all`
+    on, but all mutations reject any rel equal/inside them; symlinks inert; invalid
+    UTF-8 names render as inert error rows.
+  - `FilePreview { rel, bytes, lines, binary, truncated, invalid_utf8 }`; read preview
+    via `read_file_limited(limit)`; binary if NUL in first 8 KiB; invalid UTF-8 rendered
+    lossy with marker and not editable.
+- `tui_edit.rs`: `EDIT_LIMIT_BYTES = 262_144`, `UNDO_STEP_LIMIT = 64`,
+  `UNDO_BYTE_LIMIT = 1_048_576`.
+  - `EditSession { rel: Option<String>, parent: Option<String>, name: Option<String>,
+    new_file: bool, original_bytes: Vec<u8>, line_ending: LineEnding, had_final_newline:
+    bool, lines: Vec<String>, cursor_row, cursor_col, dirty, undo, redo }`.
+  - `LineEnding { Lf, CrLf }`. `open(root, rel)` rejects non-UTF-8/binary/oversized/
+    mixed-newline (`\r` alone or mixed LF/CRLF); new draft via `new_file(parent, name)`
+    with no disk access; `save(root)`:
+    - new draft: exclusive create (target exists -> error, stay dirty), write LF, no
+      final newline unless content ends with newline (lines model explicit flag);
+    - existing: re-read current bytes via limited read, compare `original_bytes`;
+      mismatch/delete -> conflict error no write; else write exact original EOL and
+      final-newline flag with `write_file_exact_mode(..., mode & 0o777, true)`; update
+      original bytes/dirty.
+  - Editing rejects invalid UTF-8 entirely; cursor column is Unicode scalar index;
+    Home/End/word wrap handled in renderer; editing commands/edit helpers from previous
+    interface plus `rename_target(new_rel)` for rename updates.
+- `App` state: `edit_enabled: bool` (default false; forced false under dry-run/frozen;
+  toggle action `files.toggle_edit` suggested `Ctrl-E`, status shows `edit:on/off`);
+  `show_all`, `panel: PanelState`, `files: Option<FileTree>`, `files_error`,
+  `files_selection`, `files_scroll`, `files_filter_query`, `files_filter_active`,
+  `preview_cache: Option<(String, Result<FilePreview, String>)>`, `main_view: MainView`,
+  `main_scroll`, `main_wrap`, `edit: Option<EditSession>`, `last_navigator: PaneId`,
+  modal state (`FilePrompt`, `ConfirmKind::Delete{rel, recursive}`,
+  `ConfirmKind::Unsaved{pending: PendingAction}`).
+- Root calculation: reuse canonicalized config/workspace root helper (same as
+  `load_config`: canonicalize manifest/fallback `.`), not `find_manifest` parent raw.
+- Main/Edit viewport: display-width soft-wrap for Details/File preview/Edit; no
+  horizontal scroll; edit viewport auto-scrolls vertically to keep cursor visible;
+  scrollbar reserves one right column; `w` toggles wrap for Main preview (Edit always
+  wraps to keep cursor visible); Details wrap always.
+- Unsaved guard: `PendingAction` enum covers Quit, ExitEdit, SelectWorkspaceNode,
+  SelectFile, Refresh, FileOperation(rename/delete incl ancestor of edited rel),
+  ExecutionStart, CloseEditByToggleOff, Mouse/Footer/Palette transitions. All
+  transitions call `resolve_unsaved`; modal choices Save (`s`)/Discard(`d`)/Cancel
+  (`Esc`); Save failure/conflict keeps buffer/modal and shows error; Discard new draft
+  creates nothing; Save then pending action continues; rename updates
+  `EditSession`/`MainView` rel/parent and original path; clean edit closes on delete.
+  `Ctrl-C` idle in Normal/Edit enters same guard; while job running Ctrl-C cancels job
+  first as today; external SIGTERM/SIGHUP cannot prompt and are documented as losing
+  in-memory unsaved buffers.
+- Modal/precedence table:
+  1. Confirm (Delete/Unsaved) owns all keys/mouse; only its explicit controls work;
+     ignores KeyEventKind::Repeat; tiny terminal shows prompt in status row with
+     keyboard-only fallback; Esc cancels (Unsaved Esc = Cancel).
+  2. FilePrompt (new file/folder/rename) owns printable chars/Backspace/Enter/Esc and
+     swallows mouse outside/inside except click own prompt field; rejects `/`, `\`, NUL,
+     control, `.`, `..`, empty.
+  3. Edit mode owns all keys as text/edit controls; `?`, `:`, `Ctrl-P`, `/`, `b/t/p/r/c`
+     are text; `Ctrl-S` save, `Ctrl-Z` undo, `Ctrl-Y` redo, `Esc` guard-exit; `Ctrl-C`
+     cancels running job if any else guard-quit; global layout keys are text/disabled.
+  4. Help / Palette / Filter modal modes as existing.
+  5. Normal mode: final keymap below.
+- Execution context: `execution_context(app) -> Result<Selection, &'static str>` returns
+  Workspace selection only when focus Workspace or Main with `MainView::Details`;
+  otherwise error reason `execution needs a Workspace target`; `b/t/p/r/c` dispatch,
+  Action Palette enablement/order and footer hints all use it; while a job is running
+  `x` and `Ctrl-C` cancel globally except modal/Edit rules above.
+- Keymap final:
+  - Global Normal: Tab/BackTab, `Ctrl-B`, `Ctrl-J`, `+`, `_`, `Ctrl-E` edit gate,
+    `?`, `:`/`Ctrl-P`, `/` (Workspace or Files filter by focus; Main/Logs keeps opening
+    Workspace filter as before), F5/Ctrl-R, q, Esc, no digits.
+  - Workspace: existing keys + b/t/p/r/c via execution context; x cancel when running.
+  - Files: j/k/Up/Down; Enter/Space toggle dir or focus Main for file; Right expand dir;
+    Left collapse dir (file: focus parent? no-op); n/N/F2/Delete/e/a as earlier, all
+    mutations require `edit_enabled`; a toggles Show all; `/` filters Files.
+  - Main: j/k scroll, w wrap, e edit selected file (requires edit_enabled), Esc back to
+    last navigator; in Details execution allowed; in File preview execution keys show
+    disabled reason.
+  - Edit: as modal table; no layout/palette/help keys.
+  - Action Palette registry additions: `files.toggle_edit`, `files.new_file`,
+    `files.new_folder`, `files.rename`, `files.delete`, `files.edit`,
+    `files.toggle_show_all`, `view.toggle_sidebar`, `view.toggle_logs`,
+    `view.maximize_pane`, `view.restore_layout`, `main.toggle_wrap`, `edit.save`,
+    `edit.undo`, `edit.redo`; palette orders/enables by active focus/mode/context and
+    shows disabled reasons (execution actions disabled outside Workspace/Main-Details;
+    write actions disabled when edit gate off or protected/dry-run/frozen; `+`/`_`
+    actions reflect maximize state). Footer deterministic token table per focus/mode;
+    Edit hints `Ctrl-S save`, `Esc exit`, `Ctrl-Z undo`; Files includes `n/N/F2/Del/e/a`
+    in compact form; status shows `edit:on/off` and `show-all:on/off`/max state.
+  - Mouse mirrors keys; clicks in hidden/maximized sibling rects ignored; modal prompts/
+    confirms swallow clicks outside; scrollbar drag cancels on visibility/maximize/
+    selection/refresh/layout changes.
 
 ## Security and Data Boundary
 
-- All file reads and writes use existing `FsRoot` (fd-relative, no-follow); no new crate,
-  no arbitrary path input, no glob recursion, no external process/editor. `FsRoot::open`
-  failure leaves Workspace/Details/Logs usable and Files inert.
-- Show-all only changes listing visibility; symlinks stay inert; directory entries cap
-  2000 with `Truncated`; preview/edit cap 262144 bytes before read; binary detection NUL
-  in first 8 KiB; rendered lines sanitize terminal controls and bidi/format characters.
-- Preview/edit contents stay in memory; never appended to Logs/events/provenance/status;
-  file operations never run in read-only default state; edit mode requires explicit `e`;
-  saving never silently overwrites an externally changed file; rename/create never
-  overwrite existing paths; delete requires confirmation and has no undo/trash.
-- Layout and toggles are in memory only (no config/lock/local-state schema changes);
-  `--plain`/non-TTY paths unchanged; TUI still launches only current `polyorch`.
+- All file reads/writes through FsRoot strict primitives (Task 0); no `std::fs` writes;
+  no new crate; no arbitrary path input/glob recursion/external process; TUI launches
+  only current `polyorch`.
+- Default read-only: `edit_enabled=false`, `show_all=false`, `edit=None`; mutations and
+  Edit entry require gate on; `--dry-run`/`--frozen` force edit off; default/`--locked`
+  permit only after explicit gate; `.git/.polyorch/.pixi` view-only even Show all+gate.
+- New files exist only in memory until save; exclusive create; existing saves preserve
+  EOL/final newline/mode `& 0o777`; conflict detected before replace; concurrent writer
+  window documented (no OS CAS); mixed newline/binary/oversized/invalid UTF-8 not
+  editable; non-UTF-8 names inert.
+- Preview/edit contents memory-only, never logged/events/provenance/status; terminal
+  controls/bidi sanitized in rendering; Show all credential boundary explicit:
+  TUI never reads task/provider/plugin credentials; user-selected workspace files are
+  local data and contents are not recorded. Update `derived/cli.md` wording.
+- Layout/edit toggles memory-only, no config/lock/local-state schema; `--plain`/non-TTY
+  unchanged; external SIGTERM/SIGHUP loss boundary documented.
 
 ## Risks and Mitigations
 
-- **Cramped 100x30:** exact geometry plus collapse/maximize; fallback below 100 cols or
-  body < 18; tests at 100x30, 100x23, 120x40, 99x30, 80x24, 60x18, 40x10, 1x1.
-- **Write safety:** FsRoot-only writes, atomic write preserving mode, conflict compare
-  before save, default read-only, confirmed delete/no overwrite, negative proofs for
-  read-only writes, symlink escape, oversized/binary edit rejection, conflict save,
-  unsaved prompts, undo cap.
-- **Layout state bugs:** pure layout/panel-state helpers; focus fallback tests for
-  hidden/maximized panes and resize back/forth; mouse/scrollbar zero-rect skips; PTY
-  coordinates updated from named rects.
-- **Scope:** no copy/move, trash, tabs, syntax highlight, external editor, persisted
-  layout; those require future rulings.
+- Cramped 100x30: fixed geometry, region-preserving maximize, fallbacks, boundary tests.
+- Write races/symlinks/mode: Task 0 strict primitives + sequential conflict tests +
+  documented concurrent window; no absolute CAS claim.
+- State/modal bugs: explicit PanelState/PendingAction/InputMode tables; tiny-terminal
+  keyboard fallback; repeat-key ignored in confirmations; mouse swallow tests.
+- Scope: only existing/new UTF-8 text files; deferred features listed above.
+- Testing: bin-only crate commands use `--bin polyorch`; integration tests use
+  `--test tui_exec`/`--test tui_view`; PTY coordinate constants mirrored from pinned
+  geometry helper; existing Focus/Wide/Ctrl-Z tests explicitly migrated.
 
 ## Deferred / Future Rulings
 
-- Copy/move/paste and multi-file operations; trash/recycle bin or delete undo.
-- Syntax highlighting, formatting, search/replace, multi-file tabs/splits.
-- External `$EDITOR` handoff; digit pane jumps; drag-resize/persisted layout profiles.
-- Any TUI write path outside existing files (e.g., creating binary assets/templates).
+- Copy/move/paste, trash/delete undo, tabs/splits/editing multiple files, syntax
+  highlighting/formatting/search-replace, external `$EDITOR`, digit pane jumps,
+  drag-resize/persisted layout, arbitrary binary asset creation.
 
 ## Sources
 
-- Repo: `crates/polyorch-cli/src/tui_fullscreen.rs:1549-1706` (layout modes/geometry),
-  `:2072-2076` (`Focus`), `:2365-2480` (`App` state), `:3520-3530` (query loading);
-  `crates/polyorch-core/src/fs.rs:134-432` (`FsRoot` confinement and fs operations);
-  `crates/polyorch-cli/src/main.rs:194` (`find_manifest`); `docs/derived/cli.md:213`
-  (TUI launches only current `polyorch`); `docs/plans/tui-ide-layout/PLAN.md`.
-- VS Code: `https://code.visualstudio.com/docs/getting-started/userinterface`,
+- Repo anchors: `crates/polyorch-cli/src/tui_fullscreen.rs:1549-1706,2072-2076,2299-2333,2359-2480,3589-3695,4676-4704,4858-4869,5048-5057`;
+  `crates/polyorch-core/src/fs.rs:134-504,999-1065,1302-1325`;
+  `crates/polyorch-cli/src/main.rs:194-218`;
+  `crates/polyorch-cli/Cargo.toml:8-10`;
+  `docs/derived/cli.md:153-156,213-215`;
+  existing tests `crates/polyorch-cli/tests/tui_exec.rs`, `tests/tui_view.rs`.
+- External sources (2026-12-23): VS Code `https://code.visualstudio.com/docs/getting-started/userinterface`,
   `https://code.visualstudio.com/docs/configure/custom-layout`,
   `https://code.visualstudio.com/docs/editor/codebasics`,
-  `https://code.visualstudio.com/api/ux-guidelines/panel`,
-  `https://code.visualstudio.com/docs/reference/default-keybindings` (checked
-  2026-12-23; full pages except default-keybindings snippet).
-- JetBrains: `https://www.jetbrains.com/help/idea/tool-windows.html`,
-  Project tool window docs `https://www.jetbrains.com/help/idea/project-tool-window.html`
-  (checked 2026-12-23; full page/snippet).
-- lazygit: `https://raw.githubusercontent.com/jesseduffield/lazygit/master/docs/Config.md`,
+  `https://code.visualstudio.com/docs/reference/default-settings`,
+  `https://code.visualstudio.com/docs/editing/tips-and-tricks`,
+  `https://code.visualstudio.com/docs/editing/workspaces/workspace-trust`,
+  `https://code.visualstudio.com/api/ux-guidelines/panel`;
+  JetBrains `https://www.jetbrains.com/help/idea/tool-windows.html`,
+  Project tool window docs;
+  lazygit `https://raw.githubusercontent.com/jesseduffield/lazygit/master/docs/Config.md`,
   `https://github.com/jesseduffield/lazygit/blob/master/pkg/config/user_config.go`,
-  `https://lazygit.dev/docs/guide/`, `https://lazygit.dev/keybindings` (checked
-  2026-12-23; full raw files + search snippets for rendered docs).
-- k9s: `https://raw.githubusercontent.com/derailed/k9s/master/README.md` (checked
-  2026-12-23, full raw file).
-- Neovim/Vim: `https://neovim.io/doc/user/windows/`,
-  `https://neovim.io/doc/user/quickfix/`, `https://neovim.io/doc/user/editing`
-  (checked 2026-12-23; full pages/snippet).
-- btop: `https://raw.githubusercontent.com/aristocratos/btop/main/README.md` (checked
-  2026-12-23, full raw file).
-- Atom sunset: `https://github.blog/news-insights/product-news/sunsetting-atom/`
-  (checked 2026-12-23, official GitHub Blog full page).
+  `https://lazygit.dev/docs/guide/`, `https://lazygit.dev/keybindings`;
+  k9s `https://raw.githubusercontent.com/derailed/k9s/master/README.md`;
+  Neovim `https://neovim.io/doc/user/windows/`, `https://neovim.io/doc/user/quickfix/`,
+  `https://neovim.io/doc/user/editing`, `https://neovim.io/doc/user/options`;
+  btop `https://raw.githubusercontent.com/aristocratos/btop/main/README.md`;
+  Atom `https://github.blog/news-insights/product-news/sunsetting-atom/`.
+  Full pages unless marked snippet in the table above.
