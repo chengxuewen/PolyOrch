@@ -325,22 +325,32 @@ fn native_lock_files(root: &Path, config: &Config) -> BTreeMap<String, String> {
                 sibling_rel(&manifest, "uv.lock"),
                 Some("uv.lock".to_string()),
             ],
-            "node" => match t.package_manager.as_deref().unwrap_or("pnpm") {
-                "npm" => vec![
-                    sibling_rel(&manifest, "package-lock.json"),
-                    sibling_rel(&manifest, "npm-shrinkwrap.json"),
-                    Some("package-lock.json".to_string()),
-                    Some("npm-shrinkwrap.json".to_string()),
-                ],
-                "yarn" => vec![
-                    sibling_rel(&manifest, "yarn.lock"),
-                    Some("yarn.lock".to_string()),
-                ],
-                _ => vec![
-                    sibling_rel(&manifest, "pnpm-lock.yaml"),
-                    Some("pnpm-lock.yaml".to_string()),
-                ],
-            },
+            "node" => {
+                let names: Vec<&str> = match t.package_manager.as_deref().unwrap_or("pnpm") {
+                    "npm" => vec!["npm-shrinkwrap.json", "package-lock.json"],
+                    "yarn" => vec!["yarn.lock"],
+                    _ => vec!["pnpm-lock.yaml"],
+                };
+                let mut candidates = Vec::new();
+                for name in &names {
+                    if let Some(sibling) = sibling_rel(&manifest, name) {
+                        if !candidates.contains(&sibling) {
+                            candidates.push(sibling);
+                        }
+                    }
+                }
+                for name in &names {
+                    if !candidates.iter().any(|path| path == name) {
+                        candidates.push((*name).to_string());
+                    }
+                }
+                candidates
+                    .into_iter()
+                    .find(|rel| root.join(rel).is_file())
+                    .into_iter()
+                    .map(Some)
+                    .collect()
+            }
             "dotnet" => vec![
                 sibling_rel(&manifest, "packages.lock.json"),
                 Some("packages.lock.json".to_string()),

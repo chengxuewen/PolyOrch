@@ -863,3 +863,83 @@ fn node_package_manager_rejects_bad_and_mismatched_locks_without_autodetect() {
         "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID"
     );
 }
+
+#[test]
+fn node_root_package_commands_and_npm_shrinkwrap_precedence() {
+    for (fixture, manager, program) in [
+        ("node", None, "pnpm"),
+        ("node-npm", Some("npm"), "npm"),
+        ("node-yarn", Some("yarn"), "yarn"),
+    ] {
+        let workspace = node_manager_workspace(fixture);
+        let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+        let adapter = LanguageAdapter::node(
+            "node",
+            "node/package.json",
+            LanguageSelector {
+                package_manager: manager.map(str::to_string),
+                ..LanguageSelector::default()
+            },
+        )
+        .unwrap();
+        let build = adapter.plan(&ctx, Verb::Build).expect("root build plan");
+        assert_eq!(build.commands[0].program, program);
+        assert_eq!(build.commands[0].args, vec!["run", "build"], "{fixture}");
+        let pack = adapter.plan(&ctx, Verb::Pack).expect("root pack plan");
+        let args = &pack.commands[0].args;
+        match program {
+            "yarn" => {
+                assert_eq!(args[0], "pack");
+                assert_eq!(args[1], "--filename");
+                assert!(
+                    args[2].ends_with("/polyorch-node-yarn-fixture.tgz"),
+                    "{args:?}"
+                );
+            }
+            _ => {
+                assert_eq!(args[0], "pack");
+                assert_eq!(args[1], "--pack-destination");
+            }
+        }
+    }
+
+    // npm-shrinkwrap.json wins over package-lock.json in the same directory, and
+    // a sibling shrinkwrap must not be shadowed by a root package-lock.json.
+    let workspace = node_manager_workspace("node-npm");
+    fs::rename(
+        workspace.path.join("node/package-lock.json"),
+        workspace.path.join("node/npm-shrinkwrap.json"),
+    )
+    .unwrap();
+    fs::write(workspace.path.join("node/package-lock.json"), "{}\n").unwrap();
+    fs::write(
+        workspace.path.join("package-lock.json"),
+        "{\"lockfileVersion\":3,\"packages\":{\"\":{},\"packages/core\":{}}}\n",
+    )
+    .unwrap();
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let adapter = node_adapter(Some("npm"));
+    let probe = adapter.probe_readonly(&ctx).expect("shrinkwrap probe");
+    assert_eq!(
+        probe.native_identity.unwrap()["native_lock"],
+        "node/npm-shrinkwrap.json"
+    );
+
+    // Malformed yarn locks (indented-only fields, garbage, mismatched member).
+    let workspace = node_manager_workspace("node-yarn");
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let yarn = node_adapter(Some("yarn"));
+    for bad in [
+        "# yarn lockfile v1\n  version \"1.0.0\"\n",
+        "# yarn lockfile v1\nnot a lockfile\n",
+        "# yarn lockfile v1\n\"other@^1.0.0\":\n  version \"1.0.0\"\n",
+        "__metadata:\n  version: 8\n\n\"other@^1.0.0\":\n  version: 1.0.0\n",
+    ] {
+        fs::write(workspace.path.join("node/yarn.lock"), bad).unwrap();
+        assert_eq!(
+            yarn.probe_readonly(&ctx).expect_err("bad yarn lock").code(),
+            "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
+            "{bad}"
+        );
+    }
+}

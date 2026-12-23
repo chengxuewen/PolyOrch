@@ -225,6 +225,36 @@ fn node_managers_execute_commands_and_locked_frozen_validate_selected_lock() {
         let trace = fs::read_to_string(&env.trace).unwrap();
         assert_eq!(trace.lines().last(), Some(test_trace), "{trace}");
 
+        let (code, events) = run_events(&env.ws, &env.path, &["pack", "target:node", "--json"]);
+        assert_eq!(code, 0, "{program} pack failed: {}", events.last().unwrap());
+        let trace = fs::read_to_string(&env.trace).unwrap();
+        let pack_line = trace.lines().last().unwrap_or("");
+        match program {
+            "pnpm" => assert!(
+                pack_line.starts_with("--filter @fixture/core pack --pack-destination"),
+                "{pack_line}"
+            ),
+            "npm" => assert!(
+                pack_line.starts_with("--workspace @fixture/core pack --pack-destination"),
+                "{pack_line}"
+            ),
+            "yarn" => assert!(
+                pack_line.starts_with("workspace @fixture/core pack --filename")
+                    && pack_line.ends_with("fixture-core.tgz"),
+                "{pack_line}"
+            ),
+            _ => unreachable!(),
+        }
+        let trace_before_clean = trace.clone();
+        let (code, events) = run_events(&env.ws, &env.path, &["clean", "target:node", "--json"]);
+        assert_eq!(
+            code,
+            0,
+            "{program} clean failed: {}",
+            events.last().unwrap()
+        );
+        assert_eq!(fs::read_to_string(&env.trace).unwrap(), trace_before_clean);
+
         let (code, events) = run_events(
             &env.ws,
             &env.path,
@@ -271,5 +301,89 @@ fn invalid_node_package_manager_config_fails_with_config_value_error() {
             .iter()
             .any(|d| d["code"] == "POLYORCH_CONFIG_INVALID_VALUE"),
         "{v}"
+    );
+}
+
+#[test]
+fn node_shrinkwrap_locked_validation_and_missing_tool_clean_env() {
+    let env = node_ws("shrinkwrap", "node-npm", Some("npm"));
+    fs::rename(
+        env.ws.join("node/package-lock.json"),
+        env.ws.join("node/npm-shrinkwrap.json"),
+    )
+    .unwrap();
+    let (code, events) = run_events(&env.ws, &env.path, &["build", "target:node", "--json"]);
+    assert_eq!(code, 0, "{events:?}");
+    let lock: Value =
+        serde_json::from_str(&fs::read_to_string(env.ws.join("polyorch.lock")).unwrap()).unwrap();
+    assert!(lock["inputDigests"]["nativeLocks"]
+        .get("node/npm-shrinkwrap.json")
+        .is_some());
+    assert!(lock["inputDigests"]["nativeLocks"]
+        .get("node/package-lock.json")
+        .is_none());
+
+    // Malformed selected lock fails validation under --locked without a lockfile.
+    let bad = node_ws("badlock", "node-npm", Some("npm"));
+    fs::write(bad.ws.join("node/package-lock.json"), "{}\n").unwrap();
+    let (code, events) = run_events(
+        &bad.ws,
+        &bad.path,
+        &["build", "target:node", "--locked", "--json"],
+    );
+    assert_eq!(code, 2, "{events:?}");
+    let last = events.last().unwrap();
+    assert!(
+        last["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID"),
+        "{last}"
+    );
+
+    // Missing selected lock with a foreign lock present is not auto-detected.
+    let missing = node_ws("missinglock", "node-npm", Some("npm"));
+    fs::remove_file(missing.ws.join("node/package-lock.json")).unwrap();
+    fs::write(
+        missing.ws.join("node/pnpm-lock.yaml"),
+        "lockfileVersion: '9.0'\nimporters:\n  .: {}\n",
+    )
+    .unwrap();
+    let (code, events) = run_events(
+        &missing.ws,
+        &missing.path,
+        &["build", "target:node", "--locked", "--json"],
+    );
+    assert_eq!(code, 2, "{events:?}");
+    assert!(events.last().unwrap()["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["code"] == "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID"));
+
+    // Missing selected manager is not resolved from host PATH.
+    let clean = node_ws("hostfallback", "node-npm", Some("npm"));
+    fs::remove_file(clean.ws.join(".pixi/envs/default/bin/npm")).unwrap();
+    let hostbin = clean.ws.join("hostbin");
+    write_executable(
+        &hostbin.join("npm"),
+        "#!/bin/sh\nprintf host > host_fallback.txt\n",
+    );
+    let path = format!(
+        "{}:{}",
+        clean.ws.join("fakebin").display(),
+        hostbin.display()
+    );
+    let (code, events) = run_events(&clean.ws, &path, &["build", "target:node", "--json"]);
+    assert_eq!(code, 1, "{events:?}");
+    assert!(!clean.ws.join("host_fallback.txt").exists());
+    assert!(
+        events.last().unwrap()["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "POLYORCH_ADAPTER_NATIVE_RUN_FAILED"),
+        "{events:?}"
     );
 }

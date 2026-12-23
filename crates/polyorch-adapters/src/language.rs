@@ -213,13 +213,31 @@ impl LanguageAdapter {
     fn lock_names(&self) -> &'static [&'static str] {
         if self.kind == LanguageKind::Node {
             match self.node_manager() {
-                "npm" => &["package-lock.json", "npm-shrinkwrap.json"],
+                "npm" => &["npm-shrinkwrap.json", "package-lock.json"],
                 "yarn" => &["yarn.lock"],
                 _ => &["pnpm-lock.yaml"],
             }
         } else {
             self.kind.lock_names()
         }
+    }
+
+    fn lock_candidates(&self) -> Vec<String> {
+        let names = self.lock_names();
+        let mut out = Vec::new();
+        for name in names {
+            if let Some(sibling) = sibling_rel(&self.manifest, name) {
+                if !out.contains(&sibling) {
+                    out.push(sibling);
+                }
+            }
+        }
+        for name in names {
+            if !out.iter().any(|path| path == name) {
+                out.push((*name).to_string());
+            }
+        }
+        out
     }
 
     fn program(&self, ctx: &RunContext, cwd_rel: &str) -> String {
@@ -313,23 +331,27 @@ impl LanguageAdapter {
             &self.selector,
         )?;
         let lock_names = self.lock_names();
-        let lock = find_native_lock(&workspace_root, &self.manifest, lock_names);
+        let lock_candidates = self.lock_candidates();
+        let lock = find_native_lock(&workspace_root, &lock_candidates);
         if let Some((rel, lock_text)) = lock {
             let manager = if self.kind == LanguageKind::Node {
                 Some(self.node_manager())
             } else {
                 None
             };
-            validate_native_lock(self.kind, manager, &lock_text, &parsed).map_err(|reason| {
-                AdapterError::new(
-                    LOCK_CODE,
-                    format!(
-                        "native lock `{rel}` does not identify `{}`: {reason}",
-                        parsed.name
-                    ),
-                )
-                .with_target(self.target.clone())
-            })?;
+            let lock_file = rel.rsplit('/').next().unwrap_or(&rel);
+            validate_native_lock(self.kind, manager, lock_file, &lock_text, &parsed).map_err(
+                |reason| {
+                    AdapterError::new(
+                        LOCK_CODE,
+                        format!(
+                            "native lock `{rel}` does not identify `{}`: {reason}",
+                            parsed.name
+                        ),
+                    )
+                    .with_target(self.target.clone())
+                },
+            )?;
             if self.kind == LanguageKind::Node && self.node_manager() == "yarn" {
                 parsed.node_lock_format = Some(if yarn_lock_is_berry(&lock_text) {
                     "berry".to_string()
@@ -1703,25 +1725,10 @@ fn discover_node_members(
     }
     members
 }
-fn find_native_lock(
-    workspace_root: &Path,
-    manifest: &str,
-    candidates: &[&str],
-) -> Option<(String, String)> {
-    let mut paths = Vec::new();
-    for name in candidates {
-        if let Some(sibling) = sibling_rel(manifest, name) {
-            if !paths.contains(&sibling) {
-                paths.push(sibling);
-            }
-        }
-        if !paths.iter().any(|path| path == name) {
-            paths.push((*name).to_string());
-        }
-    }
-    for rel in paths {
-        if let Ok(text) = fs::read_to_string(workspace_root.join(&rel)) {
-            return Some((rel, text));
+fn find_native_lock(workspace_root: &Path, candidates: &[String]) -> Option<(String, String)> {
+    for rel in candidates {
+        if let Ok(text) = fs::read_to_string(workspace_root.join(rel)) {
+            return Some((rel.clone(), text));
         }
     }
     None
@@ -1758,35 +1765,39 @@ fn pnpm_importers(text: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-fn validate_npm_lock(text: &str, parsed: &ParsedManifest) -> Result<(), String> {
-    let value: Value = serde_json::from_str(text)
-        .map_err(|error| format!("package-lock.json is not JSON: {error}"))?;
+fn validate_npm_lock(text: &str, parsed: &ParsedManifest, lock_file: &str) -> Result<(), String> {
+    let value: Value =
+        serde_json::from_str(text).map_err(|error| format!("{lock_file} is not JSON: {error}"))?;
     let obj = value
         .as_object()
-        .ok_or_else(|| "package-lock.json must be a JSON object".to_string())?;
+        .ok_or_else(|| format!("{lock_file} must be a JSON object"))?;
     let version = obj
         .get("lockfileVersion")
         .and_then(Value::as_f64)
-        .ok_or_else(|| "package-lock.json is missing numeric lockfileVersion".to_string())?;
+        .ok_or_else(|| format!("{lock_file} is missing numeric lockfileVersion"))?;
     if version < 1.0 {
-        return Err("package-lock.json lockfileVersion must be >= 1".into());
+        return Err(format!("{lock_file} lockfileVersion must be >= 1"));
     }
     if let Some(packages) = obj.get("packages") {
         let packages = packages
             .as_object()
-            .ok_or_else(|| "package-lock.json packages must be an object".to_string())?;
+            .ok_or_else(|| format!("{lock_file} packages must be an object"))?;
         if !packages.contains_key("") {
-            return Err("package-lock.json packages is missing the root \"\" entry".into());
+            return Err(format!(
+                "{lock_file} packages is missing the root \"\" entry"
+            ));
         }
         for member in &parsed.member_dirs {
             if member != "." && !packages.contains_key(member) {
                 return Err(format!(
-                    "package-lock.json packages is missing workspace member `{member}`"
+                    "{lock_file} packages is missing workspace member `{member}`"
                 ));
             }
         }
     } else if obj.get("dependencies").and_then(Value::as_object).is_none() {
-        return Err("package-lock.json requires a packages or dependencies object".into());
+        return Err(format!(
+            "{lock_file} requires a packages or dependencies object"
+        ));
     }
     Ok(())
 }
@@ -1795,40 +1806,69 @@ fn yarn_lock_is_berry(text: &str) -> bool {
     text.lines().any(|line| line.trim() == "__metadata:")
 }
 
-fn validate_yarn_lock(text: &str) -> Result<(), String> {
+fn yarn_lock_entry_keys(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            if trimmed.is_empty()
+                || trimmed.starts_with('#')
+                || line.trim_start() != line
+                || trimmed == "__metadata:"
+                || !trimmed.ends_with(':')
+            {
+                return None;
+            }
+            Some(
+                trimmed
+                    .trim_end_matches(':')
+                    .trim_matches('"')
+                    .trim_matches('\'')
+                    .trim()
+                    .to_string(),
+            )
+        })
+        .collect()
+}
+
+fn validate_yarn_lock(text: &str, parsed: &ParsedManifest) -> Result<(), String> {
     let lines: Vec<&str> = text.lines().collect();
     let classic = lines.iter().any(|line| line.trim() == "# yarn lockfile v1");
     if classic {
-        let entries = lines
-            .iter()
-            .filter(|line| {
-                let trimmed = line.trim();
-                !trimmed.is_empty() && !trimmed.starts_with('#')
-            })
-            .count();
-        if entries == 0 {
+        let keys = yarn_lock_entry_keys(text);
+        if keys.is_empty() {
             return Err("yarn.lock classic header has no entries".into());
         }
+        validate_yarn_workspace_members(&keys, parsed)?;
         return Ok(());
     }
     if yarn_lock_is_berry(text) {
-        let entries = lines
-            .iter()
-            .filter(|line| {
-                let trimmed = line.trim();
-                !trimmed.is_empty()
-                    && !trimmed.starts_with('#')
-                    && line.trim_start() == **line
-                    && trimmed != "__metadata:"
-                    && trimmed.ends_with(':')
-            })
-            .count();
-        if entries == 0 {
+        let keys = yarn_lock_entry_keys(text);
+        if keys.is_empty() {
             return Err("yarn.lock Berry metadata has no package entries".into());
         }
+        validate_yarn_workspace_members(&keys, parsed)?;
         return Ok(());
     }
     Err("yarn.lock is neither classic v1 nor a Berry lockfile".into())
+}
+
+fn validate_yarn_workspace_members(keys: &[String], parsed: &ParsedManifest) -> Result<(), String> {
+    for member in parsed
+        .members
+        .iter()
+        .filter(|member| **member != parsed.name)
+    {
+        let prefix = format!("{member}@");
+        if !keys
+            .iter()
+            .any(|key| key == member || key.starts_with(&prefix))
+        {
+            return Err(format!(
+                "yarn.lock has no entry for workspace member `{member}`"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn safe_package_stem(name: &str) -> Result<String, AdapterError> {
@@ -1855,6 +1895,7 @@ fn safe_package_stem(name: &str) -> Result<String, AdapterError> {
 fn validate_native_lock(
     kind: LanguageKind,
     package_manager: Option<&str>,
+    lock_file: &str,
     text: &str,
     parsed: &ParsedManifest,
 ) -> Result<(), String> {
@@ -1874,8 +1915,8 @@ fn validate_native_lock(
         LanguageKind::Node => {
             let manager = package_manager.unwrap_or("pnpm");
             match manager {
-                "npm" => validate_npm_lock(text, parsed),
-                "yarn" => validate_yarn_lock(text),
+                "npm" => validate_npm_lock(text, parsed, lock_file),
+                "yarn" => validate_yarn_lock(text, parsed),
                 _ => {
                     if !text.contains("lockfileVersion") {
                         return Err("pnpm-lock.yaml has no lockfileVersion".into());
