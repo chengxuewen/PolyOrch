@@ -986,3 +986,13 @@ same-group SIGINT-ignoring grandchild, pipe-holding descendant tests; Task 4 add
 architecture/CONTRIBUTING/READMEs/DESIGN/ARCHITECTURE stale-surface review and correct
 budget baseline (7992/8000 B, 16369/16384 B); SPDX malformed/legacy cases added;
 sanitizer extends format controls. Implementation remains pending.
+
+Test/acceptance completion addendum (2026-12-23): user required the D80 plan to
+cover complete automated tests and acceptance. The plan now carries an A1-A13 automated
+Test & Acceptance Matrix (unit, PTY, wrapper, static/docs, MSRV/lane gates), deterministic
+PTY/no-flaky rules, debug failpoints for UI panic during active run and worker panic,
+wrapper PTY coverage, failure-target and continuous-output tests, and a required evidence
+document `docs/governance/d80-tui-evidence.md` recording commands/results plus planted-
+mutation negative proofs (dispatch/--plain, alt-screen/termios restore, secret redaction,
+license grammar, instability/MSRV pin, status/AGENTS budget), with an explicit Definition
+of Done and honest known limitations. Implementation remains pending.
