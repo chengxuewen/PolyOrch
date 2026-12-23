@@ -64,9 +64,13 @@ repo-root dogfood polyorch.toml (or an explicit --manifest / positional
 manifest file or directory path). On an interactive
 TTY with execution gates passing it opens the full-screen interactive
 ratatui/crossterm alternate-screen UI:
-- Workspace Outline combines Targets (N) and Tasks (M) with expandable Needs
-  and Used by references; j/k select, Enter jumps/expands, target keys
-  b/t/p/r/c, task r runs, / filters, F5/Ctrl-R refreshes.
+- Workspace Outline combines Targets (N), Tasks (M), Environments (N),
+  Dependencies (N), and Execution (N) with expandable Needs and Used by
+  references; j/k select, Enter jumps/expands, target keys b/t/p/r/c, task r
+  runs, / filters, F5/Ctrl-R refreshes. Config nodes are read-only and details
+  show provider, manifest, lockfile, prefix, active marker, and tool hints.
+- --env <binding-id> selects a declared [env.*] binding for the invocation
+  (execution, doctor, and TUI display); unknown ids exit 2.
 - Mouse: click rows/panes and expander glyphs, wheel hovered panes, scrollbar
   thumb drag, track click. --no-mouse disables capture for keyboard-only use;
   mouse capture intercepts terminal selection, so use --no-mouse or the
@@ -87,6 +91,7 @@ examples:
   ./polyorch.sh tui /abs/path/to/polyorch.toml
   ./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
   ./polyorch.sh tui --plain --manifest examples/tutorial/polyorch.toml
+  ./polyorch.sh tui --env dev
   ./polyorch.sh tui -h
 
 The product binary owns execution gates and terminal restore; Ctrl-C cancels
@@ -149,7 +154,7 @@ case "${1:-}" in
     args=("$@")
     for ((i = 0; i < ${#args[@]}; i++)); do
       case "${args[$i]}" in
-        --manifest|--platform|--source|--jobs|--event-schema-version|--diagnostics-format|--test-report|--from|--to|--mode|--exclude)
+        --manifest|--platform|--env|--source|--jobs|--event-schema-version|--diagnostics-format|--test-report|--from|--to|--mode|--exclude)
           ((i += 1)); continue ;;
         --*) continue ;;
         *)

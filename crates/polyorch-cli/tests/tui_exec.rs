@@ -1440,9 +1440,12 @@ manifest = "{target_id}.toml"
         let ws = temp_ws("fullscreen-missing");
         let mut session = spawn_tui(&ws, &["tui"], &[]);
         let status = session.wait_exit(Duration::from_secs(10));
-        assert_eq!(status.code(), Some(1), "screen:\n{}", session.screen());
+        assert_eq!(status.code(), Some(2), "screen:\n{}", session.screen());
         let raw = session.snapshot();
-        assert!(raw.contains("error list:"), "raw:\n{raw}");
+        assert!(
+            raw.contains("POLYORCH_USAGE_MANIFEST_NOT_FOUND") || raw.contains("not found"),
+            "raw:\n{raw}"
+        );
         assert!(!raw.contains("\x1b[?1049"), "alt screen entered:\n{raw:?}");
         assert!(!raw.contains("\x1b[?25l"), "cursor hidden:\n{raw:?}");
         let _ = fs::remove_dir_all(&ws);
@@ -1472,7 +1475,8 @@ provider = "host"
         .unwrap();
         let mut session = spawn_tui(&ws, &["tui"], &[]);
         session.expect_screen_for("Targets (0)", Duration::from_secs(5));
-        session.expect_screen_for("no targets", Duration::from_secs(5));
+        session.expect_screen_for("Environments (1)", Duration::from_secs(5));
+        session.expect_screen_for("Dependencies (0)", Duration::from_secs(5));
         session.send("jb");
         session.expect_screen_for("no target selected", Duration::from_secs(5));
         session.send("q");
@@ -2145,7 +2149,7 @@ exec_binding = "host"
         session.expect_screen_not_for("Used by", Duration::from_secs(5));
         session.send("j");
         session.expect_screen_for("selector: target:tool", Duration::from_secs(5));
-        session.send("\x1b[F");
+        session.send("jj");
         session.expect_screen_for("selector: task:prep", Duration::from_secs(5));
         session.expect_screen_for("kind: task", Duration::from_secs(5));
         session.expect_screen_for("adapter: -", Duration::from_secs(5));
@@ -2565,6 +2569,63 @@ exec_binding = "host"
     }
 
     #[test]
+    fn tty_fullscreen_environment_nodes_and_active_env() {
+        let ws = temp_ws("fullscreen-env");
+        fs::write(
+            ws.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf alpha > alpha.txt\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            ws.join("polyorch.toml"),
+            r#"[workspace]
+name = "env-nodes"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[env.alt]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.alpha]
+adapter = "process"
+manifest = "alpha.toml"
+"#,
+        )
+        .unwrap();
+        let mut session = spawn_tui(&ws, &["tui", "--env", "alt"], &[]);
+        session.expect_screen_for("Environments (2)", Duration::from_secs(5));
+        session.expect_screen_for("alt [active]", Duration::from_secs(5));
+        session.expect_screen_for("Dependencies (0)", Duration::from_secs(5));
+        session.expect_screen_for("Execution (1)", Duration::from_secs(5));
+        // Move from target alpha to the protected alt env row (alt is active via --env).
+        for _ in 0..3 {
+            session.send("j");
+        }
+        session.expect_screen_for("selector: env:alt", Duration::from_secs(5));
+        session.expect_screen_for("provider: system", Duration::from_secs(5));
+        session.expect_screen_for("active: true [active]", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("read-only config node selected", Duration::from_secs(5));
+        assert!(!ws.join("alpha.txt").exists());
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(!ws.join("polyorch.lock").exists());
+        assert!(!ws.join(".polyorch").exists());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
     fn tty_fullscreen_action_palette_keyboard_and_mouse() {
         let ws = outline_workspace("palette-ui");
         let mut session = spawn_tui(&ws, &["tui"], &[]);
@@ -2653,6 +2714,10 @@ exec_binding = "host"
 
         // Run a task via palette after selecting the task row.
         session.send("\x1b[F");
+        session.expect_screen_for("selector: exec:host", Duration::from_secs(5));
+        for _ in 0..5 {
+            session.send("k");
+        }
         session.expect_screen_for("selector: task:prep", Duration::from_secs(5));
         session.send("\x10");
         session.send("run task");

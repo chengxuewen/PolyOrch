@@ -947,6 +947,9 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                     _ => None,
                 };
                 let mut item = json!({"name": format!("target:{id}"), "status": "ok"});
+                if let Some(tool) = tool {
+                    item["tool"] = json!(tool);
+                }
                 let env_id = match env_select::resolve_target_env(&cfg, t, flags.env.as_deref()) {
                     Ok(env_id) => env_id,
                     Err(error) => {

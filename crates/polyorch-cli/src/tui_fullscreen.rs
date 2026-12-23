@@ -397,6 +397,9 @@ impl SignalGuard {
 enum NodeKind {
     Target,
     Task,
+    Env,
+    Deps,
+    Exec,
 }
 
 impl NodeKind {
@@ -404,6 +407,9 @@ impl NodeKind {
         match self {
             NodeKind::Target => "target",
             NodeKind::Task => "task",
+            NodeKind::Env => "env",
+            NodeKind::Deps => "deps",
+            NodeKind::Exec => "exec",
         }
     }
 
@@ -411,7 +417,14 @@ impl NodeKind {
         match self {
             NodeKind::Target => "Targets",
             NodeKind::Task => "Tasks",
+            NodeKind::Env => "Environments",
+            NodeKind::Deps => "Dependencies",
+            NodeKind::Exec => "Execution",
         }
+    }
+
+    fn is_config(self) -> bool {
+        matches!(self, NodeKind::Env | NodeKind::Deps | NodeKind::Exec)
     }
 }
 
@@ -466,12 +479,25 @@ struct NodeInfo {
 }
 
 #[derive(Clone, Debug, Default)]
+struct TargetMeta {
+    status: Option<String>,
+    hint: Option<String>,
+    tool: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
 struct WorkspaceModel {
     target_ids: Vec<String>,
     task_ids: Vec<String>,
+    env_ids: Vec<String>,
+    deps_ids: Vec<String>,
+    exec_ids: Vec<String>,
     env_count: usize,
     nodes: HashMap<NodeKey, NodeInfo>,
     dependents_direct: HashMap<NodeKey, Vec<DependentRef>>,
+    config_meta: HashMap<NodeKey, Value>,
+    target_meta: HashMap<String, TargetMeta>,
+    active_env_ids: Vec<String>,
 }
 
 fn value_ids(value: Option<&Value>) -> Vec<String> {
@@ -588,25 +614,34 @@ fn graph_edges_reverse(
 }
 
 impl WorkspaceModel {
-    fn build(list: &Value, graph: Result<Value, String>) -> (Self, Option<String>) {
+    fn build_with_doctor(
+        list: &Value,
+        graph: Result<Value, String>,
+        doctor: Result<Value, String>,
+    ) -> (Self, Option<String>) {
         let target_ids = value_ids(list.get("targets"));
         let task_ids = value_ids(list.get("tasks"));
-        let env_count = list
-            .get("envs")
-            .and_then(Value::as_array)
-            .map(Vec::len)
-            .unwrap_or(0);
+        let env_ids = value_ids(list.get("envs"));
+        let deps_ids = value_ids(list.get("deps"));
+        let exec_ids = value_ids(list.get("exec"));
+        let env_count = env_ids.len();
         let mut model = Self {
             target_ids: target_ids.clone(),
             task_ids: task_ids.clone(),
+            env_ids: env_ids.clone(),
+            deps_ids: deps_ids.clone(),
+            exec_ids: exec_ids.clone(),
             env_count,
             nodes: HashMap::new(),
             dependents_direct: HashMap::new(),
+            config_meta: HashMap::new(),
+            target_meta: HashMap::new(),
+            active_env_ids: Vec::new(),
         };
         for id in target_ids {
             let key = NodeKey::new(NodeKind::Target, id);
             model.nodes.insert(
-                key.clone(),
+                key,
                 NodeInfo {
                     needs_raw: Vec::new(),
                 },
@@ -615,12 +650,27 @@ impl WorkspaceModel {
         for id in task_ids {
             let key = NodeKey::new(NodeKind::Task, id);
             model.nodes.insert(
-                key.clone(),
+                key,
                 NodeInfo {
                     needs_raw: Vec::new(),
                 },
             );
         }
+        for (kind, ids) in [
+            (NodeKind::Env, env_ids),
+            (NodeKind::Deps, deps_ids),
+            (NodeKind::Exec, exec_ids),
+        ] {
+            for id in ids {
+                model.nodes.insert(
+                    NodeKey::new(kind, id),
+                    NodeInfo {
+                        needs_raw: Vec::new(),
+                    },
+                );
+            }
+        }
+        let mut error = None;
         match graph {
             Ok(data) => {
                 if let Some(nodes) = data.get("nodes").and_then(Value::as_array) {
@@ -640,17 +690,74 @@ impl WorkspaceModel {
                     }
                 }
                 model.dependents_direct = graph_edges_reverse(&model.nodes, data.get("edges"));
-                (model, None)
             }
-            Err(error) => (model, Some(error)),
+            Err(graph_error) => error = Some(graph_error),
         }
+        match doctor {
+            Ok(data) => {
+                if let Some(checks) = data.get("checks").and_then(Value::as_array) {
+                    for check in checks {
+                        let Some(name) = check.get("name").and_then(Value::as_str) else {
+                            continue;
+                        };
+                        if let Some(id) = name.strip_prefix("env:") {
+                            let key = NodeKey::new(NodeKind::Env, id);
+                            if check.get("active").and_then(Value::as_bool) == Some(true) {
+                                model.active_env_ids.push(id.to_string());
+                            }
+                            model.config_meta.insert(key, check.clone());
+                        } else if let Some(id) = name.strip_prefix("deps:") {
+                            model
+                                .config_meta
+                                .insert(NodeKey::new(NodeKind::Deps, id), check.clone());
+                        } else if let Some(id) = name.strip_prefix("exec:") {
+                            model
+                                .config_meta
+                                .insert(NodeKey::new(NodeKind::Exec, id), check.clone());
+                        } else if let Some(id) = name.strip_prefix("target:") {
+                            let field = |key: &str| {
+                                check.get(key).and_then(Value::as_str).map(str::to_string)
+                            };
+                            model.target_meta.insert(
+                                id.to_string(),
+                                TargetMeta {
+                                    status: field("status"),
+                                    hint: field("hint"),
+                                    tool: field("tool"),
+                                },
+                            );
+                        }
+                    }
+                }
+                model.active_env_ids.sort();
+                model.active_env_ids.dedup();
+            }
+            Err(doctor_error) => {
+                if error.is_none() {
+                    error = Some(doctor_error);
+                }
+            }
+        }
+        (model, error)
     }
 
     fn ids(&self, kind: NodeKind) -> &[String] {
         match kind {
             NodeKind::Target => &self.target_ids,
             NodeKind::Task => &self.task_ids,
+            NodeKind::Env => &self.env_ids,
+            NodeKind::Deps => &self.deps_ids,
+            NodeKind::Exec => &self.exec_ids,
         }
+    }
+
+    fn binding_provider(&self, kind: NodeKind, id: &str) -> String {
+        self.config_meta
+            .get(&NodeKey::new(kind, id))
+            .and_then(|meta| meta.get("provider"))
+            .and_then(Value::as_str)
+            .map(sanitize_or_dash)
+            .unwrap_or_else(|| "-".to_string())
     }
 
     fn needs(&self, key: &NodeKey) -> &[String] {
@@ -677,6 +784,9 @@ struct DescribeInfo {
     needs: Option<Vec<String>>,
     platforms: Vec<String>,
     platform_set: Option<String>,
+    env: Option<String>,
+    exec: Option<String>,
+    deps: Option<String>,
 }
 
 impl DescribeInfo {
@@ -715,6 +825,9 @@ impl DescribeInfo {
                 .get("platformSet")
                 .and_then(Value::as_str)
                 .map(str::to_string),
+            env: data.get("env").and_then(Value::as_str).map(str::to_string),
+            exec: data.get("exec").and_then(Value::as_str).map(str::to_string),
+            deps: data.get("deps").and_then(Value::as_str).map(str::to_string),
         }
     }
 }
@@ -751,11 +864,109 @@ fn dependents_text(model: &WorkspaceModel, key: &NodeKey) -> String {
     }
 }
 
+fn config_detail_lines(key: &NodeKey, model: &WorkspaceModel) -> Vec<String> {
+    let check = model.config_meta.get(key);
+    let field = |name: &str| -> String {
+        check
+            .and_then(|value| value.get(name))
+            .and_then(Value::as_str)
+            .map(sanitize_or_dash)
+            .unwrap_or_else(|| "-".to_string())
+    };
+    let active = check
+        .and_then(|value| value.get("active"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let active_text = if active {
+        "true [active]".to_string()
+    } else {
+        "false".to_string()
+    };
+    match key.kind {
+        NodeKind::Env => vec![
+            format!("selector: {}", sanitize_or_dash(&key.selector())),
+            "kind: env".to_string(),
+            format!("status: {}", field("status")),
+            format!("provider: {}", field("provider")),
+            format!("manifest: {}", field("manifest")),
+            format!("lockfile: {}", field("lockfile")),
+            format!("environment: {}", field("environment")),
+            format!("prefix: {}", field("prefix")),
+            format!("active: {active_text}"),
+            format!("hint: {}", field("hint")),
+        ],
+        NodeKind::Deps => vec![
+            format!("selector: {}", sanitize_or_dash(&key.selector())),
+            "kind: deps".to_string(),
+            format!("status: {}", field("status")),
+            format!("provider: {}", field("provider")),
+            format!("manifest: {}", field("manifest")),
+            format!("lockfile: {}", field("lockfile")),
+            format!("profile: {}", field("profile")),
+            format!("triplet: {}", field("triplet")),
+            format!("active: {active_text}"),
+            format!("hint: {}", field("hint")),
+        ],
+        NodeKind::Exec => vec![
+            format!("selector: {}", sanitize_or_dash(&key.selector())),
+            "kind: exec".to_string(),
+            format!("status: {}", field("status")),
+            format!("provider: {}", field("provider")),
+            format!("active: {active_text}"),
+            format!("hint: {}", field("hint")),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+fn binding_line(model: &WorkspaceModel, kind: NodeKind, id: Option<&str>, label: &str) -> String {
+    let Some(id) = id else {
+        return format!("{label}: -");
+    };
+    let provider = model.binding_provider(kind, id);
+    format!("{label}: {id} ({provider})")
+}
+
+fn tool_detail_lines(key: &NodeKey, model: &WorkspaceModel) -> Vec<String> {
+    if key.kind != NodeKind::Target {
+        return vec!["tool: -".to_string(), "tool hint: -".to_string()];
+    }
+    let Some(meta) = model.target_meta.get(&key.id) else {
+        return vec!["tool: -".to_string(), "tool hint: -".to_string()];
+    };
+    let tool = meta
+        .tool
+        .as_deref()
+        .map(sanitize_or_dash)
+        .unwrap_or_else(|| "-".to_string());
+    let status = meta
+        .status
+        .as_deref()
+        .map(sanitize_or_dash)
+        .unwrap_or_else(|| "-".to_string());
+    let hint = meta
+        .hint
+        .as_deref()
+        .map(sanitize_or_dash)
+        .unwrap_or_else(|| "-".to_string());
+    vec![
+        if tool == "-" {
+            "tool: -".to_string()
+        } else {
+            format!("tool: {tool} {status}")
+        },
+        format!("tool hint: {hint}"),
+    ]
+}
+
 fn detail_lines_for_node(
     key: &NodeKey,
     described: Option<&Result<DescribeInfo, String>>,
     model: &WorkspaceModel,
 ) -> Vec<String> {
+    if key.kind.is_config() {
+        return config_detail_lines(key, model);
+    }
     match described {
         Some(Ok(info)) => {
             let needs = info
@@ -763,7 +974,7 @@ fn detail_lines_for_node(
                 .as_deref()
                 .filter(|items| !items.is_empty())
                 .unwrap_or_else(|| model.needs(key));
-            vec![
+            let mut lines = vec![
                 format!("selector: {}", sanitize_or_dash(&info.selector)),
                 format!("kind: {}", sanitize_or_dash(&info.kind)),
                 format!(
@@ -790,26 +1001,45 @@ fn detail_lines_for_node(
                         .map(sanitize_or_dash)
                         .unwrap_or_else(|| "-".to_string())
                 ),
-            ]
+                binding_line(model, NodeKind::Env, info.env.as_deref(), "env"),
+                binding_line(model, NodeKind::Exec, info.exec.as_deref(), "exec"),
+                binding_line(model, NodeKind::Deps, info.deps.as_deref(), "deps"),
+            ];
+            lines.extend(tool_detail_lines(key, model));
+            lines
         }
-        Some(Err(_)) => vec![
-            format!("selector: {}", sanitize_or_dash(&key.selector())),
-            format!("kind: {}", key.kind.prefix()),
-            "adapter: ?".to_string(),
-            format!("needs: {}", join_ids(model.needs(key))),
-            format!("dependents: {}", dependents_text(model, key)),
-            "platforms: -".to_string(),
-            "platformSet: -".to_string(),
-        ],
-        None => vec![
-            format!("selector: {}", sanitize_or_dash(&key.selector())),
-            format!("kind: {}", key.kind.prefix()),
-            "adapter: -".to_string(),
-            format!("needs: {}", join_ids(model.needs(key))),
-            format!("dependents: {}", dependents_text(model, key)),
-            "platforms: -".to_string(),
-            "platformSet: -".to_string(),
-        ],
+        Some(Err(_)) => {
+            let mut lines = vec![
+                format!("selector: {}", sanitize_or_dash(&key.selector())),
+                format!("kind: {}", key.kind.prefix()),
+                "adapter: ?".to_string(),
+                format!("needs: {}", join_ids(model.needs(key))),
+                format!("dependents: {}", dependents_text(model, key)),
+                "platforms: -".to_string(),
+                "platformSet: -".to_string(),
+                "env: -".to_string(),
+                "exec: -".to_string(),
+                "deps: -".to_string(),
+            ];
+            lines.extend(tool_detail_lines(key, model));
+            lines
+        }
+        None => {
+            let mut lines = vec![
+                format!("selector: {}", sanitize_or_dash(&key.selector())),
+                format!("kind: {}", key.kind.prefix()),
+                "adapter: -".to_string(),
+                format!("needs: {}", join_ids(model.needs(key))),
+                format!("dependents: {}", dependents_text(model, key)),
+                "platforms: -".to_string(),
+                "platformSet: -".to_string(),
+                "env: -".to_string(),
+                "exec: -".to_string(),
+                "deps: -".to_string(),
+            ];
+            lines.extend(tool_detail_lines(key, model));
+            lines
+        }
     }
 }
 
@@ -1920,6 +2150,9 @@ struct App {
     expanded: HashMap<NodeKey, bool>,
     targets_section_expanded: bool,
     tasks_section_expanded: bool,
+    env_section_expanded: bool,
+    deps_section_expanded: bool,
+    exec_section_expanded: bool,
     filter_query: String,
     filter_active: bool,
     outline_scroll: usize,
@@ -1953,8 +2186,18 @@ struct App {
 }
 
 impl App {
+    #[cfg(test)]
     fn from_queries(flags: &Flags, list: &Value, graph: Result<Value, String>) -> Self {
-        let (model, graph_error) = WorkspaceModel::build(list, graph);
+        Self::from_queries_with_doctor(flags, list, graph, Ok(serde_json::json!({"checks": []})))
+    }
+
+    fn from_queries_with_doctor(
+        flags: &Flags,
+        list: &Value,
+        graph: Result<Value, String>,
+        doctor: Result<Value, String>,
+    ) -> Self {
+        let (model, graph_error) = WorkspaceModel::build_with_doctor(list, graph, doctor);
         let selection = if let Some(id) = model.target_ids.first() {
             Selection::Node(NodeKey::new(NodeKind::Target, id.clone()))
         } else if let Some(id) = model.task_ids.first() {
@@ -1972,6 +2215,9 @@ impl App {
             expanded: HashMap::new(),
             targets_section_expanded: true,
             tasks_section_expanded: true,
+            env_section_expanded: true,
+            deps_section_expanded: true,
+            exec_section_expanded: true,
             filter_query: String::new(),
             filter_active: false,
             outline_scroll: 0,
@@ -2136,6 +2382,9 @@ impl App {
                         Selection::Node(key) => match key.kind {
                             NodeKind::Target => Ok(()),
                             NodeKind::Task => Err("task selected (use task.run)"),
+                            NodeKind::Env | NodeKind::Deps | NodeKind::Exec => {
+                                Err("read-only config node selected")
+                            }
                         },
                         Selection::Section(_) => Err("no target selected"),
                         Selection::Reference { .. } => Err("reference/section row selected"),
@@ -2148,6 +2397,9 @@ impl App {
                 } else {
                     match &self.selection {
                         Selection::Node(key) if key.kind == NodeKind::Task => Ok(()),
+                        Selection::Node(key) if key.kind.is_config() => {
+                            Err("read-only config node selected")
+                        }
                         _ => Err("select a task"),
                     }
                 }
@@ -2341,16 +2593,16 @@ impl App {
 
     #[cfg(test)]
     fn section_expanded_set_for_test(&mut self, kind: NodeKind, expanded: bool) {
-        match kind {
-            NodeKind::Target => self.targets_section_expanded = expanded,
-            NodeKind::Task => self.tasks_section_expanded = expanded,
-        }
+        self.set_section_expanded(kind, expanded);
     }
 
     fn section_expanded(&self, kind: NodeKind) -> bool {
         match kind {
             NodeKind::Target => self.targets_section_expanded,
             NodeKind::Task => self.tasks_section_expanded,
+            NodeKind::Env => self.env_section_expanded,
+            NodeKind::Deps => self.deps_section_expanded,
+            NodeKind::Exec => self.exec_section_expanded,
         }
     }
 
@@ -2358,6 +2610,9 @@ impl App {
         match kind {
             NodeKind::Target => self.targets_section_expanded = expanded,
             NodeKind::Task => self.tasks_section_expanded = expanded,
+            NodeKind::Env => self.env_section_expanded = expanded,
+            NodeKind::Deps => self.deps_section_expanded = expanded,
+            NodeKind::Exec => self.exec_section_expanded = expanded,
         }
         self.cancel_drag();
     }
@@ -2378,12 +2633,27 @@ impl App {
         key.id.to_lowercase().contains(&query)
             || key.selector().to_lowercase().contains(&query)
             || key.kind.prefix().contains(&query)
+            || key.kind.title().to_lowercase().contains(&query)
+            || self
+                .model
+                .config_meta
+                .get(key)
+                .and_then(|meta| meta.get("provider"))
+                .and_then(Value::as_str)
+                .map(|provider| provider.to_lowercase().contains(&query))
+                .unwrap_or(false)
     }
 
     fn flatten_rows(&self) -> Vec<Row> {
         let filtered = !self.filter_query.is_empty();
         let mut rows = Vec::new();
-        for kind in [NodeKind::Target, NodeKind::Task] {
+        for kind in [
+            NodeKind::Target,
+            NodeKind::Task,
+            NodeKind::Env,
+            NodeKind::Deps,
+            NodeKind::Exec,
+        ] {
             let ids = self.model.ids(kind);
             let visible: Vec<&String> = ids
                 .iter()
@@ -2403,10 +2673,7 @@ impl App {
                 continue;
             }
             if ids.is_empty() {
-                rows.push(Row::Inert(match kind {
-                    NodeKind::Target => "no targets".to_string(),
-                    NodeKind::Task => "no tasks".to_string(),
-                }));
+                rows.push(Row::Inert("-".to_string()));
                 continue;
             }
             for id in visible {
@@ -2475,7 +2742,7 @@ impl App {
     }
 
     fn ensure_describe(&mut self, key: &NodeKey, flags: &Flags) {
-        if self.details.contains_key(key) {
+        if key.kind.is_config() || self.details.contains_key(key) {
             return;
         }
         let selector = key.selector();
@@ -2830,6 +3097,9 @@ impl App {
                     node: key.clone(),
                 }),
                 NodeKind::Task => Err("task supports run only (r)".to_string()),
+                NodeKind::Env | NodeKind::Deps | NodeKind::Exec => {
+                    Err("read-only config node selected".to_string())
+                }
                 NodeKind::Target => {
                     if !matches!(verb, "build" | "test" | "pack" | "run" | "clean") {
                         verb = "run";
@@ -2937,10 +3207,10 @@ impl App {
         self.set_status_info(message);
     }
 
-    fn apply_refresh(&mut self, list: &Value, graph: Value, flags: &Flags) {
+    fn apply_refresh(&mut self, list: &Value, graph: Value, doctor: Value, flags: &Flags) {
         self.cancel_drag();
         self.palette_confirm = None;
-        let (new_model, _) = WorkspaceModel::build(list, Ok(graph));
+        let (new_model, _) = WorkspaceModel::build_with_doctor(list, Ok(graph), Ok(doctor));
         let old_states = std::mem::take(&mut self.states);
         self.states = old_states
             .into_iter()
@@ -2960,10 +3230,26 @@ impl App {
         self.set_status_success("refreshed");
     }
 
+    #[cfg(test)]
     fn refresh_from_queries(
         &mut self,
         list: Result<Value, String>,
         graph: Result<Value, String>,
+        flags: &Flags,
+    ) {
+        self.refresh_from_queries_with_doctor(
+            list,
+            graph,
+            Ok(serde_json::json!({"checks": []})),
+            flags,
+        );
+    }
+
+    fn refresh_from_queries_with_doctor(
+        &mut self,
+        list: Result<Value, String>,
+        graph: Result<Value, String>,
+        doctor: Result<Value, String>,
         flags: &Flags,
     ) {
         if self.running.is_some() {
@@ -2984,7 +3270,14 @@ impl App {
                 return;
             }
         };
-        self.apply_refresh(&list, graph, flags);
+        let doctor = match doctor {
+            Ok(doctor) => doctor,
+            Err(error) => {
+                self.append_error_line(error);
+                return;
+            }
+        };
+        self.apply_refresh(&list, graph, doctor, flags);
     }
 
     fn refresh(&mut self, flags: &Flags) {
@@ -2994,7 +3287,12 @@ impl App {
         } else {
             Err(String::new())
         };
-        self.refresh_from_queries(list, graph, flags);
+        let doctor = if list.is_ok() && graph.is_ok() {
+            query_data("doctor", None, flags).map_err(|error| render_error("doctor", &error))
+        } else {
+            Err(String::new())
+        };
+        self.refresh_from_queries_with_doctor(list, graph, doctor, flags);
     }
 }
 
@@ -3010,8 +3308,9 @@ fn help_content() -> Vec<&'static str> {
         "Keybindings",
         "Tab/BackTab cycle Targets/Details/Logs focus; Tab switches pane in Single mode",
         "Outline: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand or jump; Left/Right collapse/expand",
-        "Workspace Outline: Targets (N) / Tasks (M); expanded nodes show Needs and Used by direct references",
-        "Target actions: b build, t test, p pack, r run, c clean; task row: r runs task only; reference Enter jumps",
+        "Workspace Outline: Targets (N) / Tasks (M) / Environments (N) / Dependencies (N) / Execution (N); expanded nodes show Needs and Used by direct references",
+        "Target actions: b build, t test, p pack, r run, c clean; task row: r runs task only; config nodes are read-only; reference Enter jumps",
+        "Environment/deps/exec details show provider, manifest, lockfile, prefix, active marker and tool hints (read-only queries)",
         "Mouse: click rows/panes, click expander glyph, wheel hovered pane, scrollbar thumb drag and track click",
         "--no-mouse: keyboard-only fallback with no capture; labels mouse:on, mouse:off (--no-mouse), mouse:unavailable (keys)",
         "Copy/paste: mouse capture intercepts terminal selection; use --no-mouse or terminal bypass modifier such as Shift/Option for copy-paste/clipboard",
@@ -3181,8 +3480,18 @@ fn outline_lines(app: &App) -> Vec<Line<'static>> {
                 };
                 let state = app.states.get(key).copied().unwrap_or(NodeState::Idle);
                 let style = state_style(state, app.color).patch(base);
+                let active_marker = if key.kind == NodeKind::Env
+                    && app.model.active_env_ids.iter().any(|id| id == &key.id)
+                {
+                    " [active]"
+                } else {
+                    ""
+                };
                 lines.push(Line::from(vec![
-                    Span::styled(format!("{}{}", expander, sanitize_or_dash(&key.id)), base),
+                    Span::styled(
+                        format!("{}{}{}", expander, sanitize_or_dash(&key.id), active_marker),
+                        base,
+                    ),
                     Span::styled(state.label(), style),
                 ]));
             }
@@ -4584,6 +4893,9 @@ fn event_loop(
 }
 
 pub(crate) fn run(flags: &Flags) -> i32 {
+    let mut safe_flags = flags.clone();
+    safe_flags.no_subprocess_probes = true;
+    let flags = &safe_flags;
     let list = match query_data("list", None, flags) {
         Ok(data) => data,
         Err(error) => {
@@ -4596,7 +4908,8 @@ pub(crate) fn run(flags: &Flags) -> i32 {
     }
     let mouse_requested = !flags.no_mouse;
     let graph = query_data("graph", None, flags).map_err(|error| render_error("graph", &error));
-    let mut app = App::from_queries(flags, &list, graph);
+    let doctor = query_data("doctor", None, flags).map_err(|error| render_error("doctor", &error));
+    let mut app = App::from_queries_with_doctor(flags, &list, graph, doctor);
     app.ensure_selected_describe(flags);
     install_panic_hook();
     let mut signal_guard = SignalGuard::install();
@@ -5179,7 +5492,9 @@ manifest = "beta.toml"
         assert!(!rows.iter().any(|row| row == &Row::Node(t.clone())));
         app.section_expanded_set_for_test(NodeKind::Target, false);
         let rows = app.flatten_rows();
-        assert!(rows.iter().all(|row| !matches!(row, Row::Node(_))));
+        assert!(rows
+            .iter()
+            .all(|row| !matches!(row, Row::Node(key) if !key.kind.is_config())));
     }
 
     #[test]
@@ -5238,7 +5553,7 @@ manifest = "beta.toml"
             rows.iter()
                 .filter(|row| row == &&Row::Inert("no matches".into()))
                 .count(),
-            2
+            5
         );
     }
 
@@ -5259,6 +5574,9 @@ manifest = "beta.toml"
                 needs: Some(Vec::new()),
                 platforms: Vec::new(),
                 platform_set: None,
+                env: None,
+                exec: None,
+                deps: None,
             }),
         );
         assert!(app.node_matches_filter(&alpha));
@@ -5357,7 +5675,7 @@ manifest = "beta.toml"
         assert_eq!(
             app.flatten_rows()
                 .iter()
-                .filter(|row| matches!(row, Row::Node(_)))
+                .filter(|row| matches!(row, Row::Node(key) if !key.kind.is_config()))
                 .count(),
             2
         );
@@ -5385,9 +5703,15 @@ manifest = "beta.toml"
         let model = WorkspaceModel {
             target_ids: vec!["demo".into()],
             task_ids: Vec::new(),
+            env_ids: Vec::new(),
+            deps_ids: Vec::new(),
+            exec_ids: Vec::new(),
             env_count: 0,
             nodes,
             dependents_direct: HashMap::new(),
+            config_meta: HashMap::new(),
+            target_meta: HashMap::new(),
+            active_env_ids: Vec::new(),
         };
         let details = detail_lines_for_node(&key, Some(&Err(line)), &model);
         assert!(details.contains(&"selector: target:demo".to_string()));
@@ -5419,6 +5743,9 @@ manifest = "beta.toml"
             needs: Some(vec!["task:secret".into(), "target:alpha".into()]),
             platforms: Vec::new(),
             platform_set: None,
+            env: None,
+            exec: None,
+            deps: None,
         };
         let lines = detail_lines_for_node(&key, Some(&Ok(info)), &app.model);
         assert_eq!(
@@ -5430,7 +5757,12 @@ manifest = "beta.toml"
                 "needs: task:secret, target:alpha",
                 "dependents: task:secret",
                 "platforms: -",
-                "platformSet: -"
+                "platformSet: -",
+                "env: -",
+                "exec: -",
+                "deps: -",
+                "tool: -",
+                "tool hint: -"
             ]
         );
         let task_key = NodeKey::new(NodeKind::Task, "secret");
@@ -5442,6 +5774,9 @@ manifest = "beta.toml"
             needs: Some(vec!["target:demo".into()]),
             platforms: Vec::new(),
             platform_set: None,
+            env: None,
+            exec: None,
+            deps: None,
         };
         let task_lines = detail_lines_for_node(&task_key, Some(&Ok(task_info)), &app.model);
         assert_eq!(
@@ -5453,7 +5788,12 @@ manifest = "beta.toml"
                 "needs: target:demo",
                 "dependents: -",
                 "platforms: -",
-                "platformSet: -"
+                "platformSet: -",
+                "env: -",
+                "exec: -",
+                "deps: -",
+                "tool: -",
+                "tool hint: -"
             ]
         );
     }
@@ -5864,7 +6204,9 @@ exec_binding = "host"
         let text = buffer_text(&terminal);
         assert!(text.contains("Targets (0)"), "{text}");
         assert!(text.contains("Tasks (0)"), "{text}");
-        assert!(text.contains("no targets"), "{text}");
+        assert!(text.contains("Environments (1)"), "{text}");
+        assert!(text.contains("Dependencies (0)"), "{text}");
+        assert!(text.contains("Execution (0)"), "{text}");
         assert!(text.contains("no events yet"), "{text}");
         assert!(text.contains("no node selected"), "{text}");
     }
@@ -6263,8 +6605,9 @@ exec_binding = "host"
         for token in [
             "Targets (0)",
             "Tasks (0)",
-            "no targets",
-            "no tasks",
+            "Environments (1)",
+            "Dependencies (0)",
+            "Execution (0)",
             "no events yet - press ? for keys",
             "no node selected",
         ] {
@@ -7681,7 +8024,10 @@ exec_binding = "host"
         assert_eq!(app.palette_action_enabled("view.filter"), Ok(()));
 
         // Empty workspace.
-        let empty = app_for(list_json(&[], &[]), graph_json(&[], &[]));
+        let empty = app_for(
+            serde_json::json!({"targets": [], "tasks": [], "envs": [], "deps": [], "exec": []}),
+            graph_json(&[], &[]),
+        );
         assert_eq!(
             empty.palette_action_enabled("outline.expand_all"),
             Err("no targets or tasks")
@@ -8564,5 +8910,316 @@ exec_binding = "host"
         assert_eq!(service_running(&mut app, 10), Some(0));
         assert!(app.running.is_none());
         assert_eq!(app.states.get(&alpha), Some(&NodeState::Failed));
+    }
+    fn config_app() -> App {
+        let list = serde_json::json!({
+            "targets": ["alpha"],
+            "tasks": ["build"],
+            "envs": ["dev", "alt"],
+            "deps": ["dv"],
+            "exec": ["host"]
+        });
+        let graph = graph_json(&[("target", "alpha", &[]), ("task", "build", &[])], &[]);
+        let doctor = serde_json::json!({"checks": [
+            {"name": "env:dev", "status": "ok", "provider": "pixi", "manifest": "pixi.toml", "lockfile": "pixi.lock", "environment": "default", "prefix": ".pixi/envs/default", "active": true},
+            {"name": "env:alt", "status": "warn", "provider": "system", "active": false, "hint": "host env"},
+            {"name": "deps:dv", "status": "ok", "provider": "vcpkg", "manifest": "vcpkg.json", "profile": "-", "triplet": "-", "active": true},
+            {"name": "exec:host", "status": "ok", "provider": "host", "active": true},
+            {"name": "target:alpha", "status": "ok", "tool": "cmake", "detail": "cmake version 9", "hint": "install missing tool"}
+        ]});
+        App::from_queries_with_doctor(&Flags::default(), &list, Ok(graph), Ok(doctor))
+    }
+
+    #[test]
+    fn workspace_model_includes_env_deps_exec_sections_and_doctor_metadata() {
+        let app = config_app();
+        assert_eq!(
+            app.model.env_ids,
+            vec!["alt".to_string(), "dev".to_string()]
+        );
+        assert_eq!(app.model.deps_ids, vec!["dv".to_string()]);
+        assert_eq!(app.model.exec_ids, vec!["host".to_string()]);
+        assert_eq!(app.model.active_env_ids, vec!["dev".to_string()]);
+        let env = NodeKey::new(NodeKind::Env, "dev");
+        assert_eq!(
+            app.model
+                .config_meta
+                .get(&env)
+                .unwrap()
+                .get("provider")
+                .and_then(Value::as_str),
+            Some("pixi")
+        );
+        let rows = app.flatten_rows();
+        let kinds: Vec<NodeKind> = rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Section { kind, .. } => Some(*kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                NodeKind::Target,
+                NodeKind::Task,
+                NodeKind::Env,
+                NodeKind::Deps,
+                NodeKind::Exec
+            ]
+        );
+        assert!(rows.contains(&Row::Node(env)));
+    }
+
+    #[test]
+    fn outline_shows_config_sections_counts_and_empty_dash_states() {
+        let list =
+            serde_json::json!({"targets": [], "tasks": [], "envs": [], "deps": [], "exec": []});
+        let app = app_for(list, graph_json(&[], &[]));
+        let rows = app.flatten_rows();
+        for kind in [
+            NodeKind::Target,
+            NodeKind::Task,
+            NodeKind::Env,
+            NodeKind::Deps,
+            NodeKind::Exec,
+        ] {
+            assert!(rows.contains(&Row::Section {
+                kind,
+                total: 0,
+                visible: 0,
+                filtered: false
+            }));
+        }
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row == &&Row::Inert("-".into()))
+                .count(),
+            5
+        );
+        let mut app = config_app();
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        for token in [
+            "Environments (2)",
+            "Dependencies (1)",
+            "Execution (1)",
+            "dev [active]",
+            "alt",
+        ] {
+            assert!(text.contains(token), "missing {token:?} in:\n{text}");
+        }
+    }
+
+    #[test]
+    fn config_node_details_show_provider_manifest_lock_active_and_hints() {
+        let app = config_app();
+        let key = NodeKey::new(NodeKind::Env, "dev");
+        let lines = detail_lines_for_node(&key, None, &app.model);
+        assert!(lines.contains(&"provider: pixi".to_string()), "{lines:?}");
+        assert!(
+            lines.contains(&"manifest: pixi.toml".to_string()),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(&"lockfile: pixi.lock".to_string()),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(&"environment: default".to_string()),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(&"prefix: .pixi/envs/default".to_string()),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(&"active: true [active]".to_string()),
+            "{lines:?}"
+        );
+        assert!(lines.contains(&"hint: -".to_string()), "{lines:?}");
+        let alt = detail_lines_for_node(&NodeKey::new(NodeKind::Env, "alt"), None, &app.model);
+        assert!(alt.contains(&"active: false".to_string()), "{alt:?}");
+        assert!(alt.contains(&"hint: host env".to_string()), "{alt:?}");
+        let deps = detail_lines_for_node(&NodeKey::new(NodeKind::Deps, "dv"), None, &app.model);
+        assert!(deps.contains(&"provider: vcpkg".to_string()), "{deps:?}");
+        assert!(
+            deps.contains(&"manifest: vcpkg.json".to_string()),
+            "{deps:?}"
+        );
+        let exec = detail_lines_for_node(&NodeKey::new(NodeKind::Exec, "host"), None, &app.model);
+        assert!(exec.contains(&"provider: host".to_string()), "{exec:?}");
+    }
+
+    #[test]
+    fn config_nodes_filter_by_id_kind_provider_and_preserve_refresh_state() {
+        let mut app = config_app();
+        app.filter_query = "pixi".into();
+        let rows = app.flatten_rows();
+        assert!(rows.contains(&Row::Node(NodeKey::new(NodeKind::Env, "dev"))));
+        assert!(!rows.contains(&Row::Node(NodeKey::new(NodeKind::Env, "alt"))));
+        app.filter_query = "vcpkg".into();
+        let rows = app.flatten_rows();
+        assert!(rows.contains(&Row::Node(NodeKey::new(NodeKind::Deps, "dv"))));
+        app.filter_query.clear();
+        let env_key = NodeKey::new(NodeKind::Env, "dev");
+        app.set_selection(Selection::Node(env_key.clone()), &Flags::default());
+        app.section_expanded_set_for_test(NodeKind::Deps, false);
+        let list = serde_json::json!({
+            "targets": ["alpha"], "tasks": ["build"], "envs": ["dev", "alt"],
+            "deps": ["dv"], "exec": ["host"]
+        });
+        let graph = graph_json(&[("target", "alpha", &[]), ("task", "build", &[])], &[]);
+        let doctor = serde_json::json!({"checks": [
+            {"name": "env:dev", "status": "ok", "provider": "pixi", "active": false},
+            {"name": "env:alt", "status": "ok", "provider": "system", "active": true}
+        ]});
+        app.refresh_from_queries_with_doctor(Ok(list), Ok(graph), Ok(doctor), &Flags::default());
+        assert_eq!(app.selection, Selection::Node(env_key));
+        assert!(app.model.active_env_ids.contains(&"alt".to_string()));
+        assert!(!app.section_expanded(NodeKind::Deps));
+        assert_eq!(app.status, "refreshed");
+    }
+
+    #[test]
+    fn config_nodes_ignore_target_actions_and_palette_marks_disabled() {
+        let mut app = config_app();
+        let env_key = NodeKey::new(NodeKind::Env, "dev");
+        app.set_selection(Selection::Node(env_key.clone()), &Flags::default());
+        for id in [
+            "target.build",
+            "target.test",
+            "target.pack",
+            "target.run",
+            "target.clean",
+        ] {
+            assert_eq!(
+                app.palette_action_enabled(id),
+                Err("read-only config node selected"),
+                "{id}"
+            );
+        }
+        for verb in ["build", "test", "pack", "run", "clean"] {
+            assert_eq!(
+                app.exec_plan_for_selection(verb).unwrap_err(),
+                "read-only config node selected"
+            );
+        }
+        press(&mut app, KeyCode::Char('b'));
+        assert_eq!(app.status, "read-only config node selected");
+    }
+
+    #[test]
+    fn target_details_show_resolved_bindings_and_active_env_marker() {
+        let mut app = config_app();
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        app.details.insert(
+            alpha.clone(),
+            Ok(DescribeInfo {
+                selector: "target:alpha".into(),
+                kind: "target".into(),
+                id: "alpha".into(),
+                adapter: Some("cmake".into()),
+                needs: Some(Vec::new()),
+                platforms: Vec::new(),
+                platform_set: None,
+                env: Some("dev".into()),
+                exec: Some("host".into()),
+                deps: Some("dv".into()),
+            }),
+        );
+        app.set_selection(Selection::Node(alpha.clone()), &Flags::default());
+        let lines = app.detail_lines();
+        assert!(lines.contains(&"env: dev (pixi)".to_string()), "{lines:?}");
+        assert!(
+            lines.contains(&"exec: host (host)".to_string()),
+            "{lines:?}"
+        );
+        assert!(lines.contains(&"deps: dv (vcpkg)".to_string()), "{lines:?}");
+        assert!(lines.contains(&"tool: cmake ok".to_string()), "{lines:?}");
+        assert!(
+            lines.contains(&"tool hint: install missing tool".to_string()),
+            "{lines:?}"
+        );
+        let text = buffer_text(&draw_at(&mut app, 120, 30));
+        assert!(text.contains("dev [active]"), "{text}");
+    }
+
+    #[test]
+    fn mouse_click_wheel_and_scrollbar_work_on_config_sections() {
+        let mut app = config_app();
+        let _ = draw_at(&mut app, 100, 24);
+        let layout = app.last_layout.clone().unwrap();
+        let rows = app.flatten_rows();
+        let alt_index = rows
+            .iter()
+            .position(|row| row == &Row::Node(NodeKey::new(NodeKind::Env, "alt")))
+            .unwrap();
+        let inner = layout.inner[0];
+        let y = inner.y + (alt_index - app.outline_scroll) as u16;
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), inner.x + 3, y),
+            &Flags::default(),
+            0,
+        );
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Env, "alt"))
+        );
+        // Wheel over the outline moves selection across config rows.
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::ScrollDown, inner.x + 3, y),
+            &Flags::default(),
+            0,
+        );
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Env, "dev"))
+        );
+    }
+
+    #[test]
+    fn refresh_atomically_swaps_doctor_and_config_rows_without_state_writes() {
+        let mut app = config_app();
+        let env_key = NodeKey::new(NodeKind::Env, "dev");
+        app.set_selection(Selection::Node(env_key.clone()), &Flags::default());
+        app.filter_query = "dev".into();
+        let list = serde_json::json!({
+            "targets": ["alpha"], "tasks": [], "envs": ["dev"], "deps": [], "exec": []
+        });
+        let graph = graph_json(&[("target", "alpha", &[])], &[]);
+        let doctor = serde_json::json!({"checks": [
+            {"name": "env:dev", "status": "warn", "provider": "pixi", "active": true, "hint": "materialize"}
+        ]});
+        app.refresh_from_queries_with_doctor(
+            Ok(list.clone()),
+            Ok(graph.clone()),
+            Ok(doctor),
+            &Flags::default(),
+        );
+        assert_eq!(app.filter_query, "dev");
+        assert_eq!(app.selection, Selection::Node(env_key.clone()));
+        let lines = app.detail_lines();
+        assert!(
+            lines.contains(&"hint: materialize".to_string()),
+            "{lines:?}"
+        );
+        // Doctor failure keeps old metadata and logs error instead of partial swap.
+        app.refresh_from_queries_with_doctor(
+            Ok(serde_json::json!({"targets": [], "tasks": [], "envs": [], "deps": [], "exec": []})),
+            Ok(graph),
+            Err("error doctor: boom".into()),
+            &Flags::default(),
+        );
+        assert!(app.model.nodes.contains_key(&env_key));
+        assert!(app
+            .logs
+            .entries
+            .back()
+            .unwrap()
+            .text
+            .contains("error doctor: boom"));
     }
 }

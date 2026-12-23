@@ -50,7 +50,7 @@ trap 'rm -rf "$tmp"' EXIT
 "$ENTRY" cli -h >/dev/null 2>&1; chk "cli-help" 0 $?
 tui_help="$("$ENTRY" tui -h 2>&1)"; chk "tui-help" 0 $?
 missing_terms=""
-for term in 'full-screen' '--plain' '--no-mouse' '--no-color' 'NO_COLOR' 'Workspace Outline' 'Targets (' 'Tasks (' 'Needs' 'Used by' 'Action Palette' 'Ctrl-P' 'scrollbar' 'drag' 'mouse:on' 'mouse:off' 'mouse:unavailable' 'copy-paste' 'clipboard'; do
+for term in 'full-screen' '--plain' '--no-mouse' '--no-color' 'NO_COLOR' 'Workspace Outline' 'Targets (' 'Tasks (' 'Environments (' 'Dependencies (' 'Execution (' 'Needs' 'Used by' 'Action Palette' 'Ctrl-P' 'scrollbar' 'drag' 'mouse:on' 'mouse:off' 'mouse:unavailable' 'copy-paste' 'clipboard' '--env' 'provider' 'tool hints'; do
   if ! printf '%s\n' "$tui_help" | grep -qF -- "$term"; then
     missing_terms="$missing_terms $term"
   fi
@@ -83,6 +83,13 @@ POLYORCH_BIN="$fake" "$ENTRY" tui examples/tutorial >/dev/null 2>&1; chk "tui-po
 if [ "$(cat "$args")" = "$(pwd -P)
 tui
 $(pwd -P)/examples/tutorial" ]; then echo "check-entry: ok tui-positional-args"; else echo "check-entry: FAIL tui-positional-args"; rc=1; fi
+mkdir -p "$tmp/dev"
+ENTRY_ABS="$(cd "$(dirname "$ENTRY")" && pwd -P)/$(basename "$ENTRY")"
+if (cd "$tmp" && POLYORCH_BIN="$fake" "$ENTRY_ABS" tui --env dev >/dev/null 2>&1); then :; else rc=1; fi
+if [ "$(cat "$args")" = "$(pwd -P)
+tui
+--env
+dev" ]; then echo "check-entry: ok tui-env-value-not-rewritten"; else echo "check-entry: FAIL tui-env-value-not-rewritten (got: $(cat "$args" | tr '\n' ' '))"; rc=1; fi
 err="$tmp/product.err"
 if POLYORCH_BIN="$tmp/missing" "$ENTRY" cli >/dev/null 2>"$err"; then
   echo "check-entry: FAIL missing-binary unexpectedly succeeded"; rc=1
