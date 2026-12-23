@@ -24,8 +24,9 @@ From the repository root:
 ```
 
 On an interactive TTY with execution gates passing, `./polyorch.sh tui` opens the
-full-screen targets UI (`?` shows `Keybindings`; `--plain` or non-TTY/CI/TERM/dry-run
-keeps the line-oriented snapshot/REPL). `./polyorch.sh cli -h` and
+full-screen Workspace Outline TUI (Targets and Tasks, Needs/Used by references, mouse
+and scrollbar drag, Action Palette; `?` shows `Keybindings`; `--plain` or
+non-TTY/CI/TERM/dry-run keeps the line-oriented snapshot/REPL). `./polyorch.sh cli -h` and
 `./polyorch.sh tui -h` show static wrapper help; released binary users can replace
 `./polyorch.sh cli` with `polyorch` and pass the same `--manifest` arguments.
 

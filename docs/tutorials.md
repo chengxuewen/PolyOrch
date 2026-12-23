@@ -404,15 +404,35 @@ For the public example workspace from an interactive terminal, run
 
 The full-screen UI shows a header with `execution: enabled` (or
 `execution: disabled (<reason>)`) and counts such as `targets: 6  tasks: 0  envs: 1`, a
-`Targets (N)` selection pane, a `Details` pane (`selector`, `adapter`, `needs`,
-`platforms`, `platformSet`), a live `Events (N lines)` pane, and a status/footer. Keys:
-`↑↓`/`j k` select targets (or scroll when Logs is focused), `Tab`/`BackTab` switch focus,
-`PgUp`/`PgDn`/`Home`/`End` scroll logs, `b`/`t`/`p`/`r`/`c` build/test/pack/run/clean the
-selected target, `x`/Ctrl-C cancel a running execution (Ctrl-C idle exits 0), `?` toggles
-the `Keybindings` help overlay, `Esc` closes help/clears status, and `q` quits after
-cancelling/reaping any active child. The first version is targets-only
-(`target:<id>`); task selectors remain available in the CLI and line mode. Resize events
-redraw panes safely down to tiny/zero terminal areas.
+responsive `Workspace Outline` pane (`Targets (N)` and `Tasks (M)` nodes with expandable
+`Needs` and `Used by` references), a `Details` pane (`selector`, `kind`, `adapter`,
+`needs`, direct `dependents`, `platforms`, `platformSet`), a live `Events (N lines)`
+pane (`[follow|paused] [wrap|nowrap]`), and a persistent status/hints footer showing
+the mouse state (`mouse:on`, `mouse:off (--no-mouse)`, `mouse:unavailable (keys)`).
+
+Keys: `↑↓`/`j k` select outline rows or scroll the focused pane, `Tab`/`BackTab` cycle
+Targets/Details/Logs focus, `PgUp`/`PgDn`/`Home`/`End` navigate, `Enter`/`Space`/`Right`
+expand/collapse or jump a reference, target keys `b`/`t`/`p`/`r`/`c`
+build/test/pack/run/clean, task `r` runs the task (`b/t/p/c` on a task are disabled),
+`/` filters id/selector/kind, `F5`/`Ctrl-R` refreshes read-only, `x`/Ctrl-C cancel a
+running execution (idle Ctrl-C exits 0), `Ctrl-Z` suspends when idle, `?` toggles the
+scrollable `Keybindings` help overlay, `Esc` closes modals/clears filter or status, and
+`q` quits after cancelling/reaping any active child. Resize events redraw panes safely
+from wide three-column layouts down to compact, stacked, single-pane, and tiny/zero
+terminal areas.
+
+Mouse: click outline rows/panes and expander glyphs, click references to jump, wheel
+hovered panes, and use visible scrollbar thumb drag/track click on overflowing panes;
+every mouse action has a keyboard equivalent. Mouse capture intercepts terminal
+selection; use `--no-mouse` (keyboard-only, scrollbar indicators remain visible) or the
+terminal bypass modifier such as Shift/Option for copy-paste/clipboard selection.
+`--no-color` or non-empty `NO_COLOR` disables colors while keeping semantic tokens and
+bold error/success styling. The lightweight Action Palette opens with `Ctrl-P` or `:`,
+filters actions by title/id/shortcut, supports Up/Down and Enter/Esc, shows disabled
+reasons, has no quit action, and requires confirmation for `clean`. Full-screen-only
+features (mouse, Workspace Outline expansion/references, task execution via `r`, filter,
+palette, scrollbars, suspend/resume) are absent from line mode; task selectors remain
+available in the CLI and line mode.
 
 Line mode (`--plain` or disabled fallback) prints the dashboard with `execution: enabled`
 (or `execution: disabled (<reason>)`), a `Targets (N)` dependency tree, and counts. In

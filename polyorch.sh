@@ -59,10 +59,24 @@ usage: ./polyorch.sh tui [polyorch args...]
 
 Run the thin `polyorch tui` frontend from the repository root against the
 repo-root dogfood polyorch.toml (or an explicit --manifest). On an interactive
-TTY with execution gates passing it opens the full-screen interactive targets
-UI (panes, keyboard navigation, help overlay, live events, cancel, resize);
-`?` shows Keybindings. Use --plain, or non-TTY/CI/TERM unavailable/dumb/
---dry-run, for the line-oriented snapshot/REPL fallback.
+TTY with execution gates passing it opens the full-screen interactive
+ratatui/crossterm alternate-screen UI:
+- Workspace Outline combines Targets (N) and Tasks (M) with expandable Needs
+  and Used by references; j/k select, Enter jumps/expands, target keys
+  b/t/p/r/c, task r runs, / filters, F5/Ctrl-R refreshes.
+- Mouse: click rows/panes and expander glyphs, wheel hovered panes, scrollbar
+  thumb drag, track click. --no-mouse disables capture for keyboard-only use;
+  mouse capture intercepts terminal selection, so use --no-mouse or the
+  terminal bypass modifier (Shift/Option) for copy-paste/clipboard selection.
+- Action Palette: Ctrl-P or : opens a filterable action list; Enter runs,
+  Esc closes, clean requires confirmation; there is no quit action.
+- Events/details scroll; w toggles log wrap; f toggles log follow; x/Ctrl-C
+  cancels; q quits after reaping; Ctrl-Z suspends when idle; ? shows
+  Keybindings help.
+- --no-color or non-empty NO_COLOR disables colors; --plain, non-TTY/CI/TERM
+  unavailable/dumb/--dry-run keep the line-oriented snapshot/REPL fallback.
+- Footer mouse labels: mouse:on, mouse:off (--no-mouse),
+  mouse:unavailable (keys).
 
 examples:
   ./polyorch.sh tui
@@ -72,7 +86,8 @@ examples:
 
 The product binary owns execution gates and terminal restore; Ctrl-C cancels
 an active run (idle Ctrl-C exits 0), q quits after reaping, and external
-signals/panics restore the terminal. --plain is never forwarded to children.
+signals/panics restore the terminal. --plain, --no-mouse and --no-color are
+never forwarded to children.
 Binary lookup: POLYORCH_BIN, target/debug/polyorch, target/release/polyorch.
 TUI_EOF
 }

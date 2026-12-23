@@ -56,7 +56,7 @@ flowchart TB
   subgraph Clients["Thin clients"]
     CLI["v1: polyorch CLI<br/>single-JSON queries / NDJSON execution events"]
     MCP["Phase 2a-2: MCP server (before clients)"]
-    TUI["Phase 2b: TUI thin frontend (full-screen; --plain fallback)"]
+    TUI["Phase 2b: TUI thin frontend (full-screen Workspace Outline; --plain fallback)"]
     IDE["Phase 2c: IDE thin CLI/JSON adapter"]
   end
 
@@ -429,10 +429,13 @@ resolved declared platform slices stored from day one; unsupported valid slice S
   (0700 logs 0600) retention documented; leaf fs shares lock.
 - **Clients (D62/S3, D64 #13):** v1 CLI/JSON/events only; MCP server adapter first in
   Phase 2a-2 after contract stability; TUI thin frontend in Phase 2b (D78 executable
-  line/streaming mode; D80 full-screen interactive targets UI over `ratatui 0.29`/
+  line/streaming mode; D80 full-screen interactive UI over `ratatui 0.29`/
   `crossterm 0.28.1` with alternate screen/raw mode, panes/navigation/help/resize,
   single signal owner, terminal restore, bounded event channel/logs, and
-  `--plain`/disabled line fallback; no duplicate engine/credentials); IDE thin CLI/JSON
+  `--plain`/disabled line fallback; D81 adds mouse/SGR capture with keyboard fallback,
+  responsive layout thresholds, scrollbar drag/track click, unified Workspace Outline
+  Targets+Tasks with Needs/Used by references, log wrap/follow cache, details scroll,
+  controlled SIGSTOP suspend, and Action Palette; no duplicate engine/credentials); IDE thin CLI/JSON
   adapter in Phase 2c (after MCP and TUI); Web deferred (loopback read-only + token for
   writes); clients never own subprocesses/credentials; no DAP/LSP/debugger/full Docker UI.
 
@@ -505,7 +508,8 @@ resolved declared platform slices stored from day one; unsupported valid slice S
 - **Phase 2b:** adapters by real fixture order Python -> Node -> dotnet -> Gradle ->
   Flutter -> SwiftPM -> Colcon (LuaRocks real rockspec; Xrepo only on recorded real
   demand, single ownership in 2b); TUI thin frontend after MCP/contract stability (D78
-  line/streaming; D80 full-screen targets UI with `--plain` fallback).
+  line/streaming; D80 full-screen UI; D81 Workspace Outline/mouse/Action Palette with
+  `--plain` fallback).
 - **Phase 2c:** platforms Linux arm64 -> macOS -> Windows with named CI runner ownership +
   structured prerequisite probe/ELF validation; IDE thin CLI/JSON adapter after
   TUI/MCP; Web deferred.
@@ -537,7 +541,8 @@ resolved declared platform slices stored from day one; unsupported valid slice S
   external Python/Node/Lua orchestration runtimes are not core; Starlark backlog-only.
 - **Caching/Bundle/clients:** task cache, CAS, Bundle export/import, CacheBackend/
   BundleStore and Web are not v1 scope (D62/S2/S3, D64 #13); the TUI is a Phase 2 thin
-  frontend (D78 line/streaming, D80 full-screen targets UI with `--plain` fallback) and
+  frontend (D78 line/streaming, D80 full-screen UI, D81 Workspace Outline/mouse/palette
+  with `--plain` fallback) and
   the IDE thin adapter is Phase 2c local scope; follow measured boundaries in
   [PLAN.md](./plans/next-gen-orchestrator/PLAN.md).
 

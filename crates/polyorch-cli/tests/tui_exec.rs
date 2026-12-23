@@ -826,6 +826,16 @@ mod pty {
             positions.windows(2).all(|pair| pair[0] < pair[1]),
             "{label}: restore order wrong {positions:?} raw:\n{raw:?}"
         );
+        let first_disable = raw
+            .find("\x1b[?1006l")
+            .unwrap_or_else(|| panic!("{label}: missing mouse disable before restore"));
+        let first_leave = raw
+            .find("\x1b[?1049l")
+            .unwrap_or_else(|| panic!("{label}: missing alt leave"));
+        assert!(
+            first_disable < first_leave,
+            "{label}: mouse disable emitted after first alt leave"
+        );
     }
 
     fn pty_workspace(tag: &str) -> PathBuf {

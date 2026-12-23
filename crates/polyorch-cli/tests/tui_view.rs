@@ -95,6 +95,23 @@ fn tui_contract_docs_match_implemented_markers() {
         "alternate screen",
         "Keybindings",
         "./polyorch.sh tui",
+        "--no-mouse",
+        "--no-color",
+        "NO_COLOR",
+        "Workspace Outline",
+        "Targets (",
+        "Tasks (",
+        "Needs",
+        "Used by",
+        "Action Palette",
+        "Ctrl-P",
+        "scrollbar",
+        "drag",
+        "mouse:on",
+        "mouse:off",
+        "mouse:unavailable",
+        "clipboard",
+        "copy-paste",
     ] {
         assert!(cli.contains(marker), "cli.md missing marker {marker:?}");
     }
@@ -113,10 +130,72 @@ fn tui_contract_docs_match_implemented_markers() {
         "ratatui",
         "alternate screen",
         "Keybindings",
+        "--no-mouse",
+        "--no-color",
+        "NO_COLOR",
+        "Workspace Outline",
+        "Targets (",
+        "Tasks (",
+        "Needs",
+        "Used by",
+        "Action Palette",
+        "Ctrl-P",
+        "scrollbar",
+        "drag",
+        "mouse:on",
+        "mouse:off",
+        "mouse:unavailable",
+        "clipboard",
+        "copy-paste",
     ] {
         assert!(
             tutorials.contains(marker),
             "tutorials.md missing marker {marker:?}"
         );
     }
+}
+
+#[test]
+fn docs_no_stale_targets_only_tui_wording() {
+    let files = [
+        "docs/derived/cli.md",
+        "docs/tutorials.md",
+        "docs/derived/outline.md",
+        "docs/architecture.md",
+        "docs/modules/05-surface-inventory.md",
+        "docs/README.md",
+        "docs/plans/next-gen-orchestrator/PLAN.md",
+        "docs/plans/next-gen-orchestrator/DESIGN.md",
+        "docs/plans/next-gen-orchestrator/ARCHITECTURE.md",
+        "README.md",
+        "README_zh.md",
+        "CONTRIBUTING.md",
+        "examples/README.md",
+        "examples/tutorial/README.md",
+    ];
+    let forbidden = [
+        "targets-only",
+        "targets only",
+        "tui thin client",
+        "line-oriented tui",
+        "line-oriented target view",
+        "full-screen interactive cmake-style tui is deferred",
+        "tui thin prototype",
+    ];
+    let mut findings = Vec::new();
+    for rel in files {
+        let text = fs::read_to_string(repo().join(rel))
+            .unwrap_or_else(|error| panic!("cannot read {rel}: {error}"))
+            .to_lowercase();
+        for phrase in forbidden {
+            if text.contains(phrase) {
+                findings.push(format!("{rel}: stale phrase {phrase:?}"));
+            }
+        }
+    }
+    assert!(
+        findings.is_empty(),
+        "stale TUI wording:\n{}",
+        findings.join("\n")
+    );
 }

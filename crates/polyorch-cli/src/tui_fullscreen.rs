@@ -6291,6 +6291,7 @@ exec_binding = "host"
 
     #[test]
     fn force_deadline_renders_notice_before_exit() {
+        let _serial = crate::tui_exec::test_serial_lock();
         let (tx, rx) = mpsc::sync_channel::<UiEvent>(4);
         let _ = tx;
         let mut app = sample_app();
@@ -6372,8 +6373,8 @@ exec_binding = "host"
         assert_eq!(wrap_line_display("", 4, true), vec![""]);
         assert_eq!(wrap_line_display("abcdef", 4, true), vec!["abcd", "ef"]);
         assert_eq!(wrap_line_display("abcdef", 4, false), vec!["abcdef"]);
-        let cjk = wrap_line_display("你好世界", 4, true);
-        assert_eq!(cjk, vec!["你好", "世界"]);
+        let cjk = wrap_line_display("\u{4f60}\u{597d}\u{4e16}\u{754c}", 4, true);
+        assert_eq!(cjk, vec!["\u{4f60}\u{597d}", "\u{4e16}\u{754c}"]);
         assert!(cjk.iter().all(|row| display_width(row) <= 4));
         let emoji = wrap_line_display("a😀b", 3, true);
         assert_eq!(emoji, vec!["a😀", "b"]);
@@ -6381,11 +6382,14 @@ exec_binding = "host"
         assert_eq!(wrap_line_display("e\u{0301}x", 2, true), vec!["e\u{0301}x"]);
         let leading = wrap_line_display("\u{200b}ab", 1, true);
         assert_eq!(leading, vec!["\u{200b}a", "b"]);
-        assert_eq!(wrap_line_display("a你", 2, true), vec!["a", "你"]);
-        assert_eq!(wrap_line_display("你", 1, true), vec!["你"]);
+        assert_eq!(
+            wrap_line_display("a\u{4f60}", 2, true),
+            vec!["a", "\u{4f60}"]
+        );
+        assert_eq!(wrap_line_display("\u{4f60}", 1, true), vec!["\u{4f60}"]);
         assert_eq!(wrap_line_display("a\tb", 2, true), vec!["a ", "b"]);
         assert_eq!(wrap_line_display("a\tb", 4, false), vec!["a b"]);
-        for row in wrap_line_display("a你b😀c", 2, true) {
+        for row in wrap_line_display("a\u{4f60}b😀c", 2, true) {
             assert!(
                 display_width(&row) <= 2 || row.chars().count() == 1,
                 "{row:?}"
@@ -6394,11 +6398,13 @@ exec_binding = "host"
         let backend = ratatui::backend::TestBackend::new(4, 1);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
-            .draw(|frame| frame.render_widget(Paragraph::new("你好"), Rect::new(0, 0, 4, 1)))
+            .draw(|frame| {
+                frame.render_widget(Paragraph::new("\u{4f60}\u{597d}"), Rect::new(0, 0, 4, 1))
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
-        assert_eq!(buffer.cell((0, 0)).unwrap().symbol(), "你");
-        assert_eq!(buffer.cell((2, 0)).unwrap().symbol(), "好");
+        assert_eq!(buffer.cell((0, 0)).unwrap().symbol(), "\u{4f60}");
+        assert_eq!(buffer.cell((2, 0)).unwrap().symbol(), "\u{597d}");
     }
 
     #[test]
@@ -8343,7 +8349,11 @@ exec_binding = "host"
         let _ = draw_at(&mut app, 100, 30);
         handle_mouse(
             &mut app,
-            mouse_event(MouseEventKind::Down(MouseButton::Left), 1, 1),
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                outline_inner.x + 5,
+                outline_inner.y + 2,
+            ),
             &flags,
         );
         assert!(!app.help_open);
@@ -8390,8 +8400,8 @@ exec_binding = "host"
             &mut app,
             mouse_event(
                 MouseEventKind::Down(MouseButton::Left),
-                outline_inner.x + 4,
-                outline_inner.y + 1,
+                outline_inner.x + 5,
+                outline_inner.y + 2,
             ),
             &flags,
         );
@@ -8531,6 +8541,7 @@ exec_binding = "host"
 
     #[test]
     fn service_running_exits_on_pending_quit_after_done() {
+        let _serial = crate::tui_exec::test_serial_lock();
         let (tx, rx) = mpsc::sync_channel::<UiEvent>(8);
         let mut app = sample_app();
         let alpha = NodeKey::new(NodeKind::Target, "alpha");

@@ -1,9 +1,10 @@
 # D81 TUI Usability, Mouse, and Unified Workspace Outline Plan
 
-> **Status: adjudicated; revised after round-1, round-2, and round-3 fresh-context
-> panel reviews; pending implementation approval.** Scope was chosen by the user on
-> 2026-12-23: implement P0 + P1, then adjudicate the four P2 candidates one by one; all
-> four were ruled into the initial implementation (see Adjudication Summary).
+> **Status: completed (20/20 steps); adjudicated and revised after three fresh-context
+> panel review rounds.** Evidence: [`../../governance/d81-tui-evidence.md`](../../governance/d81-tui-evidence.md).
+> Scope was chosen by the user on 2026-12-23: implement P0 + P1, then adjudicate the four
+> P2 candidates one by one; all four were ruled into the initial implementation (see
+> Adjudication Summary).
 >
 > **For agentic workers:** REQUIRED SUB-SKILL: use `executing-plans` (inline) or
 > `parallel-subagent-delivery` task by task; each task starts with failing tests and
@@ -1035,22 +1036,22 @@ expand/collapse/help.
 `.agents/memorys/status.md`, `.agents/memorys/decisions.md` D81 landed addendum,
 `.agents/memorys/decisions/INDEX.md`, `AGENTS.md`, `docs/governance/CONTEXT-BUDGET.md`.
 
-- [ ] **Step 1:** Add failing doc/help contract assertions in `tui_view.rs` and
+- [x] **Step 1:** Add failing doc/help contract assertions in `tui_view.rs` and
   `scripts/check-entry.sh` (markers/flags/tradeoff/ordering), update wrapper `tui_usage`
   and docs; verify `tui_view`/`t2c_ide`/`check-entry` red-before/green-after where
   applicable; remove stale targets-only full-screen wording in outline/architecture/
   modules/README/tutorials/next-gen PLAN/DESIGN as listed.
-- [ ] **Step 2:** Update decisions/status/budgets, compress existing hand-maintained
+- [x] **Step 2:** Update decisions/status/budgets, compress existing hand-maintained
   prose before adding D81 lines per §8 targets (`status.md <=7900 B`, `AGENTS.md
   <=16350 B`, never edit generated regions), run `decisions_archive.py --write-index`,
   `context-budget-check.py --write`, `agents-cli.py sync` + checks; caps remain
   status <8000 B and AGENTS <=16384 B.
-- [ ] **Step 3:** Run all commands from the verification list; record results/counts in
+- [x] **Step 3:** Run all commands from the verification list; record results/counts in
   `docs/governance/d81-tui-evidence.md`.
-- [ ] **Step 4:** Run all 55 planted-mutation negative proofs (one defect + one named
+- [x] **Step 4:** Run all 55 planted-mutation negative proofs (one defect + one named
   red check each; doc/help/ordering/status/AGENTS proofs separate); observe each red,
   revert, confirm green, record outputs in evidence.
-- [ ] **Step 5:** Stage only D81 changed paths and commit
+- [x] **Step 5:** Stage only D81 changed paths and commit
   `docs(tui): document mouse, workspace outline and action palette` (DCO/C9).
 
 ## Verification Commands (final gate)

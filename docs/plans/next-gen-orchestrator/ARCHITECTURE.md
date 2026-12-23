@@ -474,7 +474,7 @@ selectors/commands/flags (incl. `init`, `doctor`, `dependents`, `clean`, `env in
 leaf `fs`, `--verbose`), query single JSON even on failure, execution NDJSON always ending
 `runFinished`, diagnostics object/registry with `help`, and 0-3 exit/status matrix
 (DESIGN §7). DAP/LSP/BSP/BEP/MCP inform patterns only; MCP adapter comes after Phase 2a-2
-contract stability (MCP 2a-2, TUI 2b, IDE 2c; D80 landed the full-screen targets TUI thin frontend with `--plain` fallback), Web deferred.
+contract stability (MCP 2a-2, TUI 2b, IDE 2c; D80 landed the full-screen TUI thin frontend and D81 adds the unified Workspace Outline, mouse/scrollbars, and Action Palette with `--plain` fallback), Web deferred.
 
 ## 7. Security and Trust Boundaries (D64)
 

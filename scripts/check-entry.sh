@@ -19,8 +19,21 @@ if [ "${1:-}" = "--self-test" ]; then
     echo "check-entry self-test FAIL: broken no-args contract was not caught"
     rm -rf "$tmp"; gate_fail "entry self-test failed"
   fi
+  cat > "$tmp/wrapper.sh" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = tui ] && { [ "\$2" = -h ] || [ "\$2" = --help ]; }; then
+  printf 'full-screen --plain\n'
+  exit 0
+fi
+exec "$PWD/polyorch.sh" "\$@"
+EOF
+  chmod +x "$tmp/wrapper.sh"
+  if POLYORCH_ENTRY="$tmp/wrapper.sh" bash "$0" >/dev/null 2>&1; then
+    echo "check-entry self-test FAIL: missing required tui help wording was not caught"
+    rm -rf "$tmp"; gate_fail "entry self-test failed"
+  fi
   rm -rf "$tmp"
-  echo "check-entry self-test ok: planted contract violation red"
+  echo "check-entry self-test ok: planted contract violation red (missing help term)"
   gate_ok "entry self-test"
   exit 0
 fi
@@ -36,10 +49,16 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/polyorch-entry.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 "$ENTRY" cli -h >/dev/null 2>&1; chk "cli-help" 0 $?
 tui_help="$("$ENTRY" tui -h 2>&1)"; chk "tui-help" 0 $?
-if printf '%s\n' "$tui_help" | grep -q 'full-screen' && printf '%s\n' "$tui_help" | grep -q -- '--plain'; then
+missing_terms=""
+for term in 'full-screen' '--plain' '--no-mouse' '--no-color' 'NO_COLOR' 'Workspace Outline' 'Targets (' 'Tasks (' 'Needs' 'Used by' 'Action Palette' 'Ctrl-P' 'scrollbar' 'drag' 'mouse:on' 'mouse:off' 'mouse:unavailable' 'copy-paste' 'clipboard'; do
+  if ! printf '%s\n' "$tui_help" | grep -qF -- "$term"; then
+    missing_terms="$missing_terms $term"
+  fi
+done
+if [ -z "$missing_terms" ]; then
   echo "check-entry: ok tui-help-content"
 else
-  echo "check-entry: FAIL tui-help-content (must mention full-screen and --plain)"; rc=1
+  echo "check-entry: FAIL tui-help-content (missing:$missing_terms)"; rc=1
 fi
 POLYORCH_BIN="$tmp/missing" "$ENTRY" cli -h >/dev/null 2>&1; chk "cli-help-no-binary" 0 $?
 POLYORCH_BIN="$tmp/missing" "$ENTRY" tui --help >/dev/null 2>&1; chk "tui-help-no-binary" 0 $?

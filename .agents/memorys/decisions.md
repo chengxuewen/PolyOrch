@@ -1048,3 +1048,15 @@ unit/PTY/negative-proof evidence. Plan:
 `docs/plans/d81-tui-usability/PLAN.md`; evidence to be recorded in
 `docs/governance/d81-tui-evidence.md` after implementation. Implementation is pending
 explicit start approval; no source code changed during adjudication.
+
+D81 landed addendum (2026-12-23): user authorized start of the D81 TUI plan after
+three review rounds. Landed Tasks 1-5 in commits `cb2cd90` (flags/color/TerminalSession
+mouse lifecycle, fallback, panic cleanup, SIGSTOP suspend), `ed948ac` (unified workspace
+model, graph reverse edges, lazy describe, tasks/filter/refresh), `6098a8e` (responsive
+layout/focus/styles/no-color/status-hints/help/dirty loop), `f4e76b0` (display-width log
+wrap/cache/follow anchor, details scroll, integer scrollbars, mouse/wheel/click hit
+tests), and `5e0273b` (InputMode precedence, filter/help integration, Action Palette with
+clean confirm/no quit/mouse). Final Task 6 updates docs/wrapper/budgets/evidence and
+records B1-B9 plus 55 single-defect negative proofs in
+`docs/governance/d81-tui-evidence.md`; `direct unicode-width 0.2` added for display-width
+wrapping. All changes are local on `next`; no push/public release/remote CI claim.

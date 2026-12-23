@@ -31,6 +31,16 @@ const CHANNEL_BOUND: usize = 256;
 const TRUNCATED_MARKER: &str = "<truncated>";
 
 static STREAM_RUN_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
+pub(crate) static TEST_RUN_SERIAL: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
+pub(crate) fn test_serial_lock() -> std::sync::MutexGuard<'static, ()> {
+    TEST_RUN_SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 static CHILD_PGID: AtomicI32 = AtomicI32::new(0);
 static PARENT_SIGNAL: AtomicI32 = AtomicI32::new(0);
 
@@ -952,12 +962,8 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-    static TEST_RUN_SERIAL: Mutex<()> = Mutex::new(());
-
     fn serial() -> std::sync::MutexGuard<'static, ()> {
-        TEST_RUN_SERIAL
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        test_serial_lock()
     }
 
     fn request(verb: &'static str, selector: &str) -> TuiExecRequest {

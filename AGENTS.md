@@ -17,9 +17,10 @@ diagnostics, plugin protocol/pinning, and phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2
 first-class.
 
 Next-generation implementation **lives on `next`** as a direct replacement with no
-compatibility layer (D61/R1, LR1); phases 0a-2b passed locally and D78/D79/D80 landed
-examples/self-host and the full-screen TUI frontend. The old CMake tree lives only on the
-old line (maintenance-only until v0.1.0 cutover plus the ruled 90-day window, LR2);
+compatibility layer (D61/R1, LR1); phases 0a-2b passed locally, D78/D79/D80 landed
+examples/self-host and full-screen TUI, and D81 added Workspace Outline/mouse/palette.
+The old CMake tree lives only on the old line (maintenance-only until v0.1.0 cutover
+plus the ruled 90-day window, LR2);
 Xmake is reference corpus + package source only.
 
 ## STRUCTURE
@@ -74,7 +75,7 @@ PolyOrch/
 | Target architecture + diagrams | `docs/architecture.md` | D56-D65 baseline; detailed contracts under `docs/plans/next-gen-orchestrator/` |
 | Detailed contracts | `docs/plans/next-gen-orchestrator/DESIGN.md` | schemas, traits, protocol, CLI, tests, release, C2 evidence notes |
 | Implementation plan/phases | `docs/plans/next-gen-orchestrator/PLAN.md` | Phase 0-3, acceptance, risks, open items |
-| Decision rationale / adjudications | `docs/plans/next-gen-orchestrator/WHITEPAPER.md`, `.agents/memorys/decisions.md` | D56-D65 latest; frozen v1.0 record is `docs/whitepaper.md` |
+| Decision rationale / adjudications | `docs/plans/next-gen-orchestrator/WHITEPAPER.md`, `.agents/memorys/decisions.md` | D56-D81 latest; frozen v1.0 record is `docs/whitepaper.md` |
 | Target module reference | `docs/modules/00-overview.md` | contracts, workflow, error model, tests, planned surface inventory, third-party face |
 | Current project state | `.agents/memorys/status.md` | current tree status vs target; verification records |
 | Binding rules + runnable checks | `.agents/memorys/conventions.md` | C0-C10 executable checks |

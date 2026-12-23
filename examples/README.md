@@ -27,8 +27,9 @@ From the repository root after `./bootstrap.sh`:
 ```
 
 On an interactive TTY with execution gates passing, `./polyorch.sh tui` opens the
-full-screen targets UI (use `?` for `Keybindings`; `--plain` keeps the line-oriented
-snapshot/REPL). With a released/standalone binary, use
+full-screen Workspace Outline TUI (Targets and Tasks, Needs/Used by references, mouse
+and scrollbar drag, Action Palette; use `?` for `Keybindings`; `--plain` keeps the
+line-oriented snapshot/REPL). With a released/standalone binary, use
 `polyorch --manifest examples/tutorial/polyorch.toml ...` directly;
 `./polyorch.sh cli -h` and `./polyorch.sh tui -h` show the static wrapper help.
 

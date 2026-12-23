@@ -35,8 +35,9 @@ separate action). `why` is not a v1 command (removed, no alias; unknown command 
 Workspace discovery searches upward for `polyorch.toml` unless `--manifest <path>` (the
 path to `polyorch.toml`) is given. Flags: `--json`, `--locked`, `--frozen` (mutually
 exclusive; frozen implies locked), `--platform <canonical-id>` (single slice; default
-host), `--dry-run`, `--plain` (TUI line-mode fallback), `--no-color`, `--verbose` (log level/path
-documented), dev override `--source <path>` / `POLYORCH_DEV_SOURCE`. Phase 2a-2 parallel
+host), `--dry-run`, `--plain` (TUI line-mode fallback), `--no-mouse` (TUI-only: disable mouse capture; no-op for CLI/line output), `--no-color` (TUI-only no-op for CLI/line output; also disabled by non-empty `NO_COLOR`), `--verbose` (log level/path
+documented), dev override `--source <path>` / `POLYORCH_DEV_SOURCE`. `--no-mouse` and
+`--no-color` are never forwarded to child processes. Phase 2a-2 parallel
 scheduler flags:
 `--jobs N` (default 1, bounded 1..=256) enables up to N concurrent conflict-free tasks
 with deterministic per-task event blocks; `--keep-going` continues independent tasks
@@ -90,38 +91,62 @@ rejects batches/malformed requests with standard JSON-RPC errors, and never spaw
 subprocesses or reads credentials. It is not a duplicate execution engine and does not
 expose build/test execution in this phase.
 
-Phase 2b adds the TUI `polyorch tui` (D78, extended by D80 to a full-screen interactive
-thin frontend over the existing query and CLI execution engine). On an interactive TTY
-when execution gates pass, `polyorch tui` (and `./polyorch.sh tui`, whose static `-h` help
-remains side-effect-free) starts a full-screen `ratatui 0.29`/`crossterm 0.28.1`
-alternate-screen UI: header counts (`targets: N  tasks: M  envs: K`) and
-`execution: enabled`, a `Targets (N)` selection pane, `Details` panes
-(`selector`, `adapter`, `needs`, `platforms`, `platformSet`; absent optional fields `-`),
-a live `Events (N lines)` pane (bounded 5000 lines/8 MiB), and a status/footer key
-hint. Keybindings: `↑↓`/`k j` select targets (or scroll logs when Logs is focused),
-`Tab`/`BackTab` toggle focus, `PgUp`/`PgDn`/`Home`/`End` scroll logs, `b`/`t`/`p`/`r`/`c`
-build/test/pack/run/clean the selected target, `x` or raw Ctrl-C cancels a running
-execution (idle Ctrl-C exits 0), `?` toggles the `Keybindings` help overlay, `Esc` closes
-help/clears status, `q` quits (cancelling and reaping an active child). The first version
-is targets-only (`target:<id>`); task selectors stay in the CLI/line mode. The UI is thin:
-it renders cached `query_data` results, spawns the current `polyorch` executable through
-the existing engine/scheduler with `--json` and forwarded mode flags (never `--plain` or
-`--dry-run`), reads no credentials, and never duplicates scheduler/redaction logic.
-Execution runs in a background worker over a bounded 256-item channel; `EventWriter`
-flushes lines before `Done`, logs are capped, and cancellation uses a pending latch
-(`0s SIGINT -> 1s SIGTERM -> 2s SIGKILL -> 5s force restore+exit 1`) with a post-exit
-group sweep so same-group SIGINT-ignoring children cannot orphan. Full-screen owns
-SIGINT/SIGTERM/SIGHUP as the single handler and forwards to the active child group via the
-async-signal-safe `StreamSignalMode::External` seam; external idle signals restore and
-exit 1, active signals cancel/reap/restore and exit 1. Terminal raw/alternate/cursor
-state is an explicit RAII `TerminalSession` with partial-init rollback, thread-aware panic
-hook restore, and cleanup on draw errors/every exit; the child resets default signal
-handling and sets Linux parent-death cleanup, and readers use bounded `poll`/stop-flag
-drain (with a documented `shortcut:` for setsid-escaped descendants). Secret redaction
-remains owned by the child CLI engine; the TUI displays the redacted event stream.
+Phase 2b adds the TUI `polyorch tui` (D78, extended by D80 and D81 to a full-screen
+interactive thin frontend over the existing query and CLI execution engine). On an
+interactive TTY when execution gates pass, `polyorch tui` (and `./polyorch.sh tui`, whose
+static `-h` help remains side-effect-free) starts a full-screen `ratatui 0.29`/
+`crossterm 0.28.1` alternate-screen UI: header counts (`targets: N  tasks: M  envs: K`)
+and `execution: enabled`, a responsive Workspace Outline, `Details`, and `Events (N
+lines)` panes with focus cycling (`Tab`/`BackTab`), status/hints footer, and a right-aligned
+mouse state label (`mouse:on`, `mouse:off (--no-mouse)`, `mouse:unavailable (keys)`).
+Workspace Outline unifies `Targets (N)` and `Tasks (M)` nodes; expanded nodes show
+`Needs` and direct `Used by` references (direct graph edges, not the CLI transitive
+`dependents` query). Keys: `j/k`/arrows select, `PgUp`/`PgDn`/`Home`/`End` navigate,
+`Enter`/`Space`/`Right`/`Left` expand/collapse or jump references, target keys
+`b`/`t`/`p`/`r`/`c` build/test/pack/run/clean and task `r` runs the task (`b/t/p/c` on a
+task are disabled), `/` filters id/selector/kind, `F5`/`Ctrl-R` atomically refresh via
+read-only queries, `x`/Ctrl-C/`q` cancel/reap, `Ctrl-Z` suspends an idle UI, `?` toggles
+the scrollable `Keybindings` help overlay, and `Esc` clears filter/status/modals.
+Details show `selector`, `kind`, `adapter`, `needs`, direct `dependents`, `platforms`,
+`platformSet` (absent optional fields `-`) with display-width wrapping and scrolling.
+
+Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
+click rows/panes/expander glyphs, reference jump, wheel hovered panes, and scrollbar
+thumb drag/track click on overflowing panes. `--no-mouse` disables capture for
+keyboard-only use and terminal copy-paste/clipboard selection (mouse capture intercepts
+terminal selection; use `--no-mouse` or the terminal bypass modifier such as Shift/Option
+for copy-paste); scrollbar position indicators remain visible. `--no-color` or a
+non-empty `NO_COLOR` disables colors while keeping semantic text tokens and bold
+error/success styling. The lightweight Action Palette opens with `Ctrl-P` or `:`,
+filters title/id/shortcut, selects with Up/Down (including disabled rows with reasons),
+runs with Enter, closes with Esc/`Ctrl-P`, has no quit action, and requires a two-step
+confirmation for destructive clean; it never accepts arbitrary shell or parameters.
+Usage and help are documented in the UI footer, Help overlay, and `./polyorch.sh tui -h`.
+
+The UI is thin: it renders `query_data` results, lazily describes selected nodes, spawns
+the current `polyorch` executable through the existing engine/scheduler with `--json`
+and forwarded mode flags (never `--plain`/`--no-mouse`/`--no-color` or `--dry-run`),
+reads no credentials, and never duplicates scheduler/redaction logic. Execution runs in
+a background worker over a bounded 256-item channel; `EventWriter` flushes lines before
+`Done`, logs are capped (5000 lines/8 MiB) with display-width wrapping/follow cache,
+and cancellation uses a pending latch (`0s SIGINT -> 1s SIGTERM -> 2s SIGKILL -> 5s
+force restore+exit 1`) with a post-exit group sweep so same-group SIGINT-ignoring children
+cannot orphan. Full-screen owns SIGINT/SIGTERM/SIGHUP/SIGTSTP as the single handler and
+forwards to the active child group via the async-signal-safe `StreamSignalMode::External`
+seam; external idle signals restore and exit 1, active signals cancel/reap/restore and
+exit 1. Terminal raw/alternate/cursor/mouse state is an explicit RAII `TerminalSession`
+with partial-init rollback, mouse-capture failure fallback to keyboard-only, ordered
+restore (`?1006l`/`?1015l`/`?1002l`/`?1000l` then cursor/alt), thread-aware panic hook
+restore, and cleanup on draw errors/every exit; controlled suspend uses `SIGSTOP` and
+refuses while an execution is running. The child resets default signal handling and sets
+Linux parent-death cleanup, and readers use bounded `poll`/stop-flag drain (with a
+documented `shortcut:` for setsid-escaped descendants). Secret redaction remains owned
+by the child CLI engine; the TUI displays the redacted event stream.
 
 Without a TTY, or when execution is disabled, or with `--plain`, `polyorch tui` keeps the
-line-oriented snapshot/REPL: it renders `schema`, target/task/env counts, a `Targets (N)`
+line-oriented snapshot/REPL (full-screen-only features such as mouse, outline expansion,
+references, task execution via `r`, filter, palette, scrollbars, and suspend/resume stay
+absent from line mode): it renders `schema`, target/task/env counts, a `Targets (N)`
 dependency tree (roots are targets without resolvable target `needs`; dependents nest
 with `├─`/`└─`/`│  ` prefixes and unresolved/non-target needs stay visible as
 `needs=...`), and `targets (N): ...`/`tasks (M): ...`/`envs (K): ...` list lines; absent
