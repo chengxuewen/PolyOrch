@@ -957,3 +957,16 @@ interactive TUI; discussion-stage adjudication:
   or IDE/LSP surface.
 - Plan tracked at `docs/plans/d80-fullscreen-tui/PLAN.md`; implementation is pending and
   not yet claimed.
+
+Panel hardening addendum (2026-12-23): four-role expert panel review findings were
+adjudicated and incorporated into `docs/plans/d80-fullscreen-tui/PLAN.md` before any
+implementation: single full-screen signal ownership via `tui_exec` external-signal mode +
+async-signal-safe `signal_active_child`; RAII `TerminalSession` with partial-init cleanup
+and thread-aware panic hook + debug restore failpoint; pending-cancel latch plus bounded
+SIGINT -> SIGTERM -> SIGKILL escalation; byte+line-bounded logs, per-tick drain cap,
+writer flush-before-Done and group-kill on write failure; SPDX `WITH`-aware license
+allowlist with positive/negative tests; pin `instability 0.3.10` for MSRV 1.85; PTY
+`setsid`/`TIOCSCTTY`/screen parser/termios baseline; full-screen secret/malformed/
+crash/signal/panic/resize/orphan tests; targets-only first-version scope; stale wrapper
+help/README/README_zh/outline/modules/docs/PLAN updates and status/AGENTS budget trimming.
+Implementation remains pending.

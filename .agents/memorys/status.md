@@ -44,7 +44,7 @@ Python uv, JS/TS pnpm), tutorial/docs, and `polyorch tui` target count/tree/desc
 views plus gated streaming execution (`tui_exec.rs`) with sanitization, signal
 reaping, secret-redaction and PTY tests; `./polyorch.sh cli|tui` front door with
 static `-h` help and fail-fast binary lookup added (D79); D80 ruled full-screen
-TUI; plan `docs/plans/d80-fullscreen-tui/PLAN.md` pending; further examples deferred.
+TUI; panel-hardened plan `docs/plans/d80-fullscreen-tui/PLAN.md` pending; further examples deferred.
 
 ## Modules (Target vs Current)
 
