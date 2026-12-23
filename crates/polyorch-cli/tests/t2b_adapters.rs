@@ -216,6 +216,7 @@ provider = "host"
     .unwrap();
     let fakebin = ws.join("fakebin");
     let trace = ws.join("tools.trace");
+    let prefix_bin = ws.join(".pixi/envs/default/bin");
     for (kind, program) in [
         ("python", "uv"),
         ("node", "pnpm"),
@@ -225,7 +226,9 @@ provider = "host"
         ("swiftpm", "swift"),
         ("colcon", "colcon"),
     ] {
-        write_executable(&fakebin.join(program), &fake_tool(kind, &trace));
+        let script = fake_tool(kind, &trace);
+        write_executable(&fakebin.join(program), &script);
+        write_executable(&prefix_bin.join(program), &script);
     }
     write_executable(
         &fakebin.join("pixi"),

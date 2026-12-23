@@ -5,7 +5,24 @@
     "checks": [
       {
         "name": "pixi",
-        "status": "ok"
+        "status": "ok",
+        "detail": "bundled 0.87.0"
+      },
+      {
+        "name": "env:dev",
+        "status": "ok",
+        "provider": "pixi",
+        "manifest": "pixi.toml",
+        "lockfile": "pixi.lock",
+        "environment": "default",
+        "prefix": ".pixi/envs/default",
+        "active": true
+      },
+      {
+        "name": "target:bad",
+        "status": "error",
+        "hint": "missing manifest",
+        "detail": "missing.toml"
       }
     ]
   },

@@ -8,6 +8,11 @@
     ],
     "tasks": [
       "gen_bindings"
+    ],
+    "deps": [],
+    "exec": [],
+    "envs": [
+      "dev"
     ]
   },
   "diagnostics": []

@@ -123,7 +123,9 @@
               "additionalProperties": false,
               "required": [
                 "targets",
-                "tasks"
+                "tasks",
+                "deps",
+                "exec"
               ],
               "properties": {
                 "targets": {
@@ -139,6 +141,18 @@
                   }
                 },
                 "envs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "deps": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "exec": {
                   "type": "array",
                   "items": {
                     "type": "string"
@@ -215,6 +229,15 @@
                   }
                 },
                 "platformSet": {
+                  "type": "string"
+                },
+                "env": {
+                  "type": "string"
+                },
+                "exec": {
+                  "type": "string"
+                },
+                "deps": {
                   "type": "string"
                 }
               }
@@ -414,11 +437,39 @@
                           "ok",
                           "warn",
                           "fail",
+                          "error",
                           "skip"
                         ]
                       },
                       "hint": {
                         "type": "string"
+                      },
+                      "detail": {
+                        "type": "string"
+                      },
+                      "provider": {
+                        "type": "string"
+                      },
+                      "manifest": {
+                        "type": "string"
+                      },
+                      "lockfile": {
+                        "type": "string"
+                      },
+                      "environment": {
+                        "type": "string"
+                      },
+                      "prefix": {
+                        "type": "string"
+                      },
+                      "profile": {
+                        "type": "string"
+                      },
+                      "triplet": {
+                        "type": "string"
+                      },
+                      "active": {
+                        "type": "boolean"
                       }
                     }
                   }

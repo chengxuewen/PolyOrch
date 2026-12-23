@@ -5,7 +5,10 @@
     "selector": "target:host",
     "kind": "target",
     "id": "host",
-    "adapter": "cargo"
+    "adapter": "cargo",
+    "env": "dev",
+    "exec": "host",
+    "deps": "dv"
   },
   "diagnostics": []
 }

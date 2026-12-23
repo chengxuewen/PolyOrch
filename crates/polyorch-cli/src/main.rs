@@ -27,6 +27,7 @@ use polyorch_core::graph;
 use polyorch_core::scheduler::{validate_jobs, WorkspaceLock};
 use polyorch_lock::Mode as LockMode;
 use serde_json::{json, Map, Value};
+use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::io::{self, Write};
@@ -427,7 +428,9 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
             Ok(json!({
                 "targets": cfg.targets.keys().cloned().collect::<Vec<_>>(),
                 "tasks": cfg.tasks.keys().cloned().collect::<Vec<_>>(),
-                "envs": cfg.env.keys().cloned().collect::<Vec<_>>()
+                "envs": cfg.env.keys().cloned().collect::<Vec<_>>(),
+                "deps": cfg.deps.keys().cloned().collect::<Vec<_>>(),
+                "exec": cfg.exec.keys().cloned().collect::<Vec<_>>()
             }))
         }
         "graph" => {
@@ -462,12 +465,20 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
             match sel.kind {
                 SelectorKind::Target => {
                     let t = cfg.targets.get(&sel.id).unwrap();
+                    let (_env, exec_id, deps_id) =
+                        cfg.resolve_target_bindings(t).map_err(config_err)?;
+                    let env_id = env_select::resolve_target_env(&cfg, t, flags.env.as_deref())?;
                     let mut obj = Map::new();
                     obj.insert("selector".into(), json!(selector));
                     obj.insert("kind".into(), json!("target"));
                     obj.insert("id".into(), json!(sel.id));
                     obj.insert("adapter".into(), json!(t.adapter));
                     obj.insert("needs".into(), json!(t.needs));
+                    obj.insert("env".into(), json!(env_id));
+                    obj.insert("exec".into(), json!(exec_id));
+                    if let Some(deps_id) = deps_id {
+                        obj.insert("deps".into(), json!(deps_id));
+                    }
                     if !t.platforms.is_empty() {
                         obj.insert("platforms".into(), json!(t.platforms));
                     }
@@ -478,11 +489,19 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                 }
                 SelectorKind::Task => {
                     let t = cfg.tasks.get(&sel.id).unwrap();
+                    let (_env, exec_id, deps_id) =
+                        cfg.resolve_task_bindings(t).map_err(config_err)?;
+                    let env_id = env_select::resolve_task_env(&cfg, t, flags.env.as_deref())?;
                     let mut obj = Map::new();
                     obj.insert("selector".into(), json!(selector));
                     obj.insert("kind".into(), json!("task"));
                     obj.insert("id".into(), json!(sel.id));
                     obj.insert("needs".into(), json!(t.needs));
+                    obj.insert("env".into(), json!(env_id));
+                    obj.insert("exec".into(), json!(exec_id));
+                    if let Some(deps_id) = deps_id {
+                        obj.insert("deps".into(), json!(deps_id));
+                    }
                     Ok(Value::Object(obj))
                 }
                 SelectorKind::Artifact => {
@@ -555,6 +574,11 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
         }
         "doctor" => {
             let (root, _m, cfg) = load_config(flags)?;
+            let (referenced_envs, referenced_deps, referenced_execs) = referenced_bindings(&cfg);
+            let active_envs: BTreeSet<String> = match flags.env.as_deref() {
+                Some(override_id) => BTreeSet::from([override_id.to_string()]),
+                None => referenced_envs,
+            };
             let mut checks = Vec::new();
             checks.push(json!({"name": "config", "status": "ok"}));
             checks.push(json!({
@@ -609,6 +633,27 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                         .unwrap_or_else(|| "unknown".into()),
                 )
             }));
+            let pixi_check = if sibling_bundled_pixi().is_some() {
+                json!({
+                    "name": "pixi",
+                    "status": "ok",
+                    "detail": format!("bundled {}", bundled_pixi_version())
+                })
+            } else if let Some(host_pixi) = find_on_path("pixi") {
+                json!({
+                    "name": "pixi",
+                    "status": "warn",
+                    "detail": format!("host {}", host_pixi.display()),
+                    "hint": "host pixi found on PATH; release archives bundle pixi beside polyorch"
+                })
+            } else {
+                json!({
+                    "name": "pixi",
+                    "status": "error",
+                    "hint": "pixi is not bundled beside polyorch and was not found on PATH; install pixi or use a release archive"
+                })
+            };
+            checks.push(pixi_check);
             for (id, target) in &cfg.targets {
                 if let Some(required_host) = &target.requires_host {
                     if required_host != &host_platform {
@@ -637,6 +682,7 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                 let mut hints: Vec<String> = Vec::new();
                 let mut detail: Option<String> = None;
                 let mut missing_manifest = false;
+                let bundled_pixi = sibling_bundled_pixi();
                 let status = match e.provider.as_str() {
                     "system" => "ok",
                     "conda" => {
@@ -691,11 +737,13 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                                 ));
                             }
                         }
-                        if find_on_path("pixi").is_none() {
+                        if bundled_pixi.is_none() && find_on_path("pixi").is_none() {
                             hints.push(
                                 "install pixi from https://pixi.sh and ensure an executable `pixi` is on PATH"
                                     .into(),
                             );
+                        } else if bundled_pixi.is_some() {
+                            detail = Some(format!("bundled {}", bundled_pixi_version()));
                         } else if let Some(v) = (!flags.no_subprocess_probes)
                             .then(|| tool_version("pixi"))
                             .flatten()
@@ -718,6 +766,29 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                     }
                 };
                 let mut item = json!({"name": format!("env:{id}"), "status": status});
+                item["provider"] = json!(e.provider);
+                if let Some(manifest) = &e.manifest {
+                    item["manifest"] = json!(manifest);
+                }
+                if let Some(lockfile) = &e.lockfile {
+                    item["lockfile"] = json!(lockfile);
+                }
+                if let Some(environment) = &e.environment {
+                    item["environment"] = json!(environment);
+                }
+                if e.provider == "pixi" || e.provider == "conda" {
+                    let env_name = e
+                        .environment
+                        .clone()
+                        .unwrap_or_else(|| "default".to_string());
+                    let prefix = if e.provider == "pixi" {
+                        format!(".pixi/envs/{env_name}")
+                    } else {
+                        format!(".polyorch/envs/conda/{env_name}")
+                    };
+                    item["prefix"] = json!(prefix);
+                }
+                item["active"] = json!(active_envs.contains(id));
                 if let Some(d) = detail {
                     item["detail"] = json!(d);
                 }
@@ -791,6 +862,20 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                     "warn"
                 };
                 let mut item = json!({"name": format!("deps:{id}"), "status": status});
+                item["provider"] = json!(d.provider);
+                if let Some(manifest) = &d.manifest {
+                    item["manifest"] = json!(manifest);
+                }
+                if let Some(lockfile) = &d.lockfile {
+                    item["lockfile"] = json!(lockfile);
+                }
+                if let Some(profile) = &d.profile {
+                    item["profile"] = json!(profile);
+                }
+                if let Some(triplet) = &d.triplet {
+                    item["triplet"] = json!(triplet);
+                }
+                item["active"] = json!(referenced_deps.contains(id));
                 if let Some(d) = detail {
                     item["detail"] = json!(d);
                 }
@@ -833,6 +918,8 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                     }
                 };
                 let mut item = json!({"name": format!("exec:{id}"), "status": status});
+                item["provider"] = json!(e.provider);
+                item["active"] = json!(referenced_execs.contains(id));
                 if let Some(hint) = hints.first() {
                     item["hint"] = json!(hint);
                 }
@@ -860,18 +947,60 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                     _ => None,
                 };
                 let mut item = json!({"name": format!("target:{id}"), "status": "ok"});
+                let env_id = match env_select::resolve_target_env(&cfg, t, flags.env.as_deref()) {
+                    Ok(env_id) => env_id,
+                    Err(error) => {
+                        item["status"] = json!("error");
+                        item["hint"] = json!(error.diagnostic.message);
+                        checks.push(item);
+                        continue;
+                    }
+                };
+                let Some(search) = env_tool_search(&root, &cfg, &env_id) else {
+                    item["status"] = json!("warn");
+                    item["hint"] = json!(format!(
+                        "env `{env_id}` provider cannot be searched for target `{id}` tools"
+                    ));
+                    checks.push(item);
+                    continue;
+                };
+                if let Some(hint) = &search.prefix_missing {
+                    item["status"] = json!("warn");
+                    item["hint"] = json!(hint);
+                    checks.push(item);
+                    continue;
+                }
+                let mut found_tool: Option<PathBuf> = None;
                 if let Some(tool) = tool {
-                    if find_on_path(tool).is_none() {
+                    match find_tool_in_dirs(tool, &search.dirs) {
+                        Some(path) => found_tool = Some(path),
+                        None => {
+                            item["status"] = json!("warn");
+                            item["hint"] = json!(format!(
+                                "missing `{tool}` in env `{env_id}` (add it to the environment manifest and materialize the env)"
+                            ));
+                        }
+                    }
+                }
+                if t.adapter == "cmake" && item["status"] == "ok" {
+                    if find_compiler_in_dirs(false, &search.dirs).is_none() {
                         item["status"] = json!("warn");
                         item["hint"] = json!(format!(
-                            "install `{tool}` on PATH (needed by adapter `{}` for target `{id}`)",
-                            t.adapter
+                            "missing C compiler in env `{env_id}` (need cc, gcc, clang, or *-cc|*-gcc|*-clang)"
                         ));
-                    } else if let Some(v) = (!flags.no_subprocess_probes)
-                        .then(|| tool_version(tool))
-                        .flatten()
-                    {
-                        item["detail"] = json!(v);
+                    } else if find_compiler_in_dirs(true, &search.dirs).is_none() {
+                        item["status"] = json!("warn");
+                        item["hint"] = json!(format!(
+                            "missing C++ compiler in env `{env_id}` (need c++, g++, clang++, or *-c++|*-g++|*-clang++)"
+                        ));
+                    }
+                }
+                if item["status"] == "ok" && !flags.no_subprocess_probes {
+                    if let (Some(tool), Some(path)) = (tool, found_tool.as_deref()) {
+                        let _ = tool;
+                        if let Some(detail) = version_probe_in_env(path, &search.path_value) {
+                            item["detail"] = json!(detail);
+                        }
                     }
                 }
                 checks.push(item);
@@ -1145,6 +1274,195 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
         }
         _ => Err(usage_err(format!("unknown command {cmd}"))),
     }
+}
+
+fn referenced_bindings(cfg: &Config) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
+    let mut envs = BTreeSet::new();
+    let mut deps = BTreeSet::new();
+    let mut execs = BTreeSet::new();
+    for target in cfg.targets.values() {
+        if let Ok((env, exec, deps_id)) = cfg.resolve_target_bindings(target) {
+            envs.insert(env);
+            execs.insert(exec);
+            if let Some(id) = deps_id {
+                deps.insert(id);
+            }
+        }
+    }
+    for task in cfg.tasks.values() {
+        if let Ok((env, exec, deps_id)) = cfg.resolve_task_bindings(task) {
+            envs.insert(env);
+            execs.insert(exec);
+            if let Some(id) = deps_id {
+                deps.insert(id);
+            }
+        }
+    }
+    if let Some(id) = &cfg.defaults.env {
+        envs.insert(id.clone());
+    }
+    if let Some(id) = &cfg.defaults.deps {
+        deps.insert(id.clone());
+    }
+    if let Some(id) = &cfg.defaults.exec {
+        execs.insert(id.clone());
+    }
+    (envs, deps, execs)
+}
+
+struct EnvToolSearch {
+    dirs: Vec<PathBuf>,
+    path_value: String,
+    prefix_missing: Option<String>,
+}
+
+fn env_tool_search(root: &Path, cfg: &Config, env_id: &str) -> Option<EnvToolSearch> {
+    let binding = cfg.env.get(env_id)?;
+    match binding.provider.as_str() {
+        "system" => {
+            let path_value = env::var("PATH").unwrap_or_default();
+            let dirs = path_value
+                .split(':')
+                .filter(|dir| !dir.is_empty())
+                .map(PathBuf::from)
+                .collect();
+            Some(EnvToolSearch {
+                dirs,
+                path_value,
+                prefix_missing: None,
+            })
+        }
+        "pixi" => {
+            let env_name = binding
+                .environment
+                .clone()
+                .unwrap_or_else(|| "default".to_string());
+            let prefix_rel = format!(".pixi/envs/{env_name}");
+            let prefix_dir = root.join(&prefix_rel);
+            let dir = prefix_dir.join("bin");
+            let prefix_missing = if prefix_dir.is_dir() {
+                None
+            } else {
+                Some(format!(
+                    "materialize env `{env_id}`: prefix `{prefix_rel}` is missing (run `polyorch env install --env {env_id}`)"
+                ))
+            };
+            let path_value = dir.to_string_lossy().into_owned();
+            Some(EnvToolSearch {
+                dirs: vec![dir],
+                path_value,
+                prefix_missing,
+            })
+        }
+        "conda" => {
+            let env_name = binding
+                .environment
+                .clone()
+                .unwrap_or_else(|| "default".to_string());
+            let prefix_rel = format!(".polyorch/envs/conda/{env_name}");
+            let prefix_dir = root.join(&prefix_rel);
+            let dir = prefix_dir.join("bin");
+            let prefix_missing = if prefix_dir.is_dir() {
+                None
+            } else {
+                Some(format!(
+                    "materialize env `{env_id}`: conda prefix `{prefix_rel}` is missing (run `polyorch env install --env {env_id}`)"
+                ))
+            };
+            let path_value = dir.to_string_lossy().into_owned();
+            Some(EnvToolSearch {
+                dirs: vec![dir],
+                path_value,
+                prefix_missing,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn find_tool_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    for dir in dirs {
+        let candidate = dir.join(name);
+        if is_executable_file(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn find_compiler_in_dirs(cxx: bool, dirs: &[PathBuf]) -> Option<PathBuf> {
+    let mut matches: Vec<(u8, PathBuf)> = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !is_executable_file(&path) {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let score = if cxx {
+                if matches!(name.as_str(), "c++" | "g++" | "clang++") {
+                    Some(0)
+                } else if name.ends_with("-c++")
+                    || name.ends_with("-g++")
+                    || name.ends_with("-clang++")
+                {
+                    Some(1)
+                } else {
+                    None
+                }
+            } else if matches!(name.as_str(), "cc" | "gcc" | "clang") {
+                Some(0)
+            } else if name.ends_with("-cc") || name.ends_with("-gcc") || name.ends_with("-clang") {
+                Some(1)
+            } else {
+                None
+            };
+            if let Some(score) = score {
+                matches.push((score, path));
+            }
+        }
+    }
+    matches.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+    matches.into_iter().next().map(|(_, path)| path)
+}
+
+fn version_probe_in_env(program: &Path, path_value: &str) -> Option<String> {
+    let output = std::process::Command::new(program)
+        .arg("--version")
+        .env("PATH", path_value)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = if !output.stdout.is_empty() {
+        String::from_utf8_lossy(&output.stdout)
+    } else {
+        String::from_utf8_lossy(&output.stderr)
+    };
+    let line = text.lines().find(|line| !line.trim().is_empty())?.trim();
+    Some(line.chars().take(160).collect())
+}
+
+fn sibling_bundled_pixi() -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    let sibling = exe.parent()?.join("pixi");
+    if is_executable_file(&sibling) {
+        Some(sibling)
+    } else {
+        None
+    }
+}
+
+fn bundled_pixi_version() -> String {
+    tool::builtin_catalog()
+        .into_iter()
+        .find(|entry| entry.name == "pixi")
+        .map(|entry| entry.version)
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 fn cmd_query(flags: &Flags) -> i32 {

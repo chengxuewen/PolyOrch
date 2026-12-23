@@ -317,14 +317,20 @@ pub(crate) fn render_query(cmd: &str, data: &Value) -> String {
             let targets = collect_ids(data.get("targets"));
             let tasks = collect_ids(data.get("tasks"));
             let envs = collect_ids(data.get("envs"));
+            let deps = collect_ids(data.get("deps"));
+            let exec = collect_ids(data.get("exec"));
             format!(
-                "targets ({}): {}\ntasks ({}): {}\nenvs ({}): {}",
+                "targets ({}): {}\ntasks ({}): {}\nenvs ({}): {}\ndeps ({}): {}\nexec ({}): {}",
                 targets.len(),
                 join_or_dash(&targets),
                 tasks.len(),
                 join_or_dash(&tasks),
                 envs.len(),
-                join_or_dash(&envs)
+                join_or_dash(&envs),
+                deps.len(),
+                join_or_dash(&deps),
+                exec.len(),
+                join_or_dash(&exec)
             )
         }
         "graph" => {
@@ -347,7 +353,7 @@ pub(crate) fn render_query(cmd: &str, data: &Value) -> String {
             join_strings(data, "/steps")
         ),
         "describe" => format!(
-            "describe selector={} kind={} id={} adapter={} needs={} platforms={} platformSet={}",
+            "describe selector={} kind={} id={} adapter={} needs={} platforms={} platformSet={} env={} exec={} deps={}",
             clean(data["selector"].as_str().unwrap_or("?")),
             clean(data["kind"].as_str().unwrap_or("?")),
             clean(data["id"].as_str().unwrap_or("?")),
@@ -355,6 +361,21 @@ pub(crate) fn render_query(cmd: &str, data: &Value) -> String {
             render_array_or_dash(data, "needs"),
             render_array_or_dash(data, "platforms"),
             data.get("platformSet")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .map(clean)
+                .unwrap_or_else(|| "-".to_string()),
+            data.get("env")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .map(clean)
+                .unwrap_or_else(|| "-".to_string()),
+            data.get("exec")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .map(clean)
+                .unwrap_or_else(|| "-".to_string()),
+            data.get("deps")
                 .and_then(Value::as_str)
                 .filter(|value| !value.is_empty())
                 .map(clean)
@@ -559,15 +580,17 @@ mod tests {
 
     #[test]
     fn renders_stable_contract_fields_without_duplicate_engine() {
-        let list = json!({"targets": ["a"], "tasks": ["t"], "envs": ["dev"]});
+        let list = json!({
+            "targets": ["a"], "tasks": ["t"], "envs": ["dev"], "deps": ["dv"], "exec": ["host"]
+        });
         assert_eq!(
             render_query("list", &list),
-            "targets (1): a\ntasks (1): t\nenvs (1): dev"
+            "targets (1): a\ntasks (1): t\nenvs (1): dev\ndeps (1): dv\nexec (1): host"
         );
-        let empty = json!({"targets": [], "tasks": [], "envs": []});
+        let empty = json!({"targets": [], "tasks": [], "envs": [], "deps": [], "exec": []});
         assert_eq!(
             render_query("list", &empty),
-            "targets (0): -\ntasks (0): -\nenvs (0): -"
+            "targets (0): -\ntasks (0): -\nenvs (0): -\ndeps (0): -\nexec (0): -"
         );
         let plan = json!({"selector": "target:a", "steps": ["target:a#build"]});
         assert!(render_query("plan", &plan).contains("target:a#build"));
