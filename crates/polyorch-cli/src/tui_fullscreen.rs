@@ -7,8 +7,10 @@ use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::sync::{Once, OnceLock};
-use std::time::Duration;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use polyorch_core::diag::PolyError;
 use ratatui::backend::CrosstermBackend;
@@ -21,6 +23,10 @@ use ratatui::{Frame, Terminal};
 use serde_json::Value;
 
 use crate::tui::{render_error, sanitize_terminal_text};
+use crate::tui_exec::{
+    abort_active_child, cancel_running_child, run_with_mode, signal_active_child, StreamSignalMode,
+    TuiExecRequest,
+};
 use crate::{query_data, Flags};
 
 static TERMINATE_REQUESTED: AtomicI32 = AtomicI32::new(0);
@@ -299,6 +305,14 @@ impl SignalGuard {
     fn restore(&mut self) {}
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TargetState {
+    Idle,
+    Running,
+    Ok,
+    Failed,
+}
+
 #[derive(Clone, Debug)]
 struct TargetInfo {
     id: String,
@@ -307,6 +321,7 @@ struct TargetInfo {
     needs: Vec<String>,
     platforms: Vec<String>,
     platform_set: Option<String>,
+    state: TargetState,
 }
 
 fn sanitize_or_dash(value: &str) -> String {
@@ -389,6 +404,7 @@ fn target_from_describe(
                     .get("platformSet")
                     .and_then(Value::as_str)
                     .map(str::to_string),
+                state: TargetState::Idle,
             };
             (info, None)
         }
@@ -403,6 +419,7 @@ fn target_from_describe(
                 needs: Vec::new(),
                 platforms: Vec::new(),
                 platform_set: None,
+                state: TargetState::Idle,
             },
             Some(render_error("describe", &error)),
         ),
@@ -456,6 +473,154 @@ impl LogBuffer {
     }
 }
 
+const UI_CHANNEL_BOUND: usize = 256;
+const MAX_DRAIN_PER_TICK: usize = 256;
+
+enum UiEvent {
+    Line(String),
+    Done {
+        verb: &'static str,
+        selector: String,
+        code: i32,
+    },
+}
+
+struct EventWriter {
+    tx: SyncSender<UiEvent>,
+    buf: Vec<u8>,
+}
+
+impl EventWriter {
+    fn new(tx: SyncSender<UiEvent>) -> Self {
+        Self {
+            tx,
+            buf: Vec::new(),
+        }
+    }
+
+    fn send_line(&mut self, line: String) -> io::Result<()> {
+        self.tx
+            .send(UiEvent::Line(line))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "UI receiver closed"))
+    }
+}
+
+impl Write for EventWriter {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.buf.extend_from_slice(data);
+        while let Some(position) = self.buf.iter().position(|byte| *byte == b'\n') {
+            let mut line: Vec<u8> = self.buf.drain(..=position).collect();
+            line.pop();
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            let line = String::from_utf8_lossy(&line).into_owned();
+            self.send_line(line)?;
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Drop for EventWriter {
+    fn drop(&mut self) {
+        if !self.buf.is_empty() {
+            let line = String::from_utf8_lossy(&self.buf).into_owned();
+            let _ = self.tx.send(UiEvent::Line(line));
+            self.buf.clear();
+        }
+    }
+}
+
+#[cfg(unix)]
+const SIG_INT: i32 = libc::SIGINT;
+#[cfg(unix)]
+const SIG_TERM: i32 = libc::SIGTERM;
+#[cfg(unix)]
+const SIG_KILL: i32 = libc::SIGKILL;
+#[cfg(not(unix))]
+const SIG_INT: i32 = 2;
+#[cfg(not(unix))]
+const SIG_TERM: i32 = 15;
+#[cfg(not(unix))]
+const SIG_KILL: i32 = 9;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CancelAction {
+    None,
+    Signal(i32),
+    Force,
+}
+
+#[derive(Debug, Default)]
+struct CancelState {
+    pending: bool,
+    quit_after_done: bool,
+    start_ms: Option<u64>,
+    stage: u8,
+}
+
+impl CancelState {
+    fn request(&mut self, now_ms: u64, quit_after_done: bool) {
+        if !self.pending {
+            self.start_ms = Some(now_ms);
+            self.stage = 0;
+        }
+        self.pending = true;
+        self.quit_after_done |= quit_after_done;
+    }
+
+    fn poll(&mut self, now_ms: u64) -> CancelAction {
+        if !self.pending {
+            return CancelAction::None;
+        }
+        let started = self.start_ms.unwrap_or(now_ms);
+        let elapsed = now_ms.saturating_sub(started);
+        if elapsed >= 5000 {
+            return CancelAction::Force;
+        }
+        if elapsed >= 2000 {
+            if self.stage < 2 {
+                self.stage = 2;
+                return CancelAction::Signal(SIG_KILL);
+            }
+            return CancelAction::None;
+        }
+        if elapsed >= 1000 {
+            if self.stage < 1 {
+                self.stage = 1;
+                return CancelAction::Signal(SIG_TERM);
+            }
+            return CancelAction::None;
+        }
+        if self.stage == 0 {
+            return CancelAction::Signal(SIG_INT);
+        }
+        CancelAction::None
+    }
+
+    fn pending(&self) -> bool {
+        self.pending
+    }
+
+    fn wants_quit(&self) -> bool {
+        self.quit_after_done
+    }
+}
+
+struct RunningJob {
+    verb: &'static str,
+    selector: String,
+    target_index: Option<usize>,
+    rx: Receiver<UiEvent>,
+    cancel: CancelState,
+    retry_signal: Option<i32>,
+    handle: Option<JoinHandle<()>>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Focus {
     Targets,
@@ -474,6 +639,8 @@ struct App {
     log_scroll: usize,
     help_open: bool,
     status: String,
+    running: Option<RunningJob>,
+    external_exit: bool,
 }
 
 impl App {
@@ -522,6 +689,8 @@ impl App {
             log_scroll: 0,
             help_open: false,
             status: String::new(),
+            running: None,
+            external_exit: false,
         }
     }
 
@@ -552,6 +721,81 @@ impl App {
         }
         self.selected = self.selected.saturating_sub(1);
         self.log_scroll = 0;
+    }
+
+    fn target_state_label(state: TargetState) -> &'static str {
+        match state {
+            TargetState::Idle => "",
+            TargetState::Running => " [running]",
+            TargetState::Ok => " [ok]",
+            TargetState::Failed => " [failed]",
+        }
+    }
+
+    fn start_execution(&mut self, verb: &'static str, flags: &Flags) {
+        if self.running.is_some() {
+            self.status = "execution already running".to_string();
+            return;
+        }
+        let Some(index) = self.targets.get(self.selected).map(|_| self.selected) else {
+            self.status = "no target selected".to_string();
+            return;
+        };
+        let target_id = self.targets[index].id.clone();
+        let selector = format!("target:{target_id}");
+        let flags_clone = flags.clone();
+        let worker_selector = selector.clone();
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(UI_CHANNEL_BOUND);
+        let handle = std::thread::spawn(move || {
+            let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+                let request = TuiExecRequest {
+                    verb,
+                    selector: worker_selector.clone(),
+                };
+                let mut writer = EventWriter::new(tx.clone());
+                let code = run_with_mode(
+                    &flags_clone,
+                    &request,
+                    &mut writer,
+                    StreamSignalMode::External,
+                );
+                drop(writer);
+                code
+            }));
+            let code = match outcome {
+                Ok(code) => code,
+                Err(_) => {
+                    let line = format!(
+                        "error {}: worker panic; child group aborted",
+                        sanitize_terminal_text(verb)
+                    );
+                    let _ = tx.send(UiEvent::Line(line));
+                    1
+                }
+            };
+            let _ = tx.send(UiEvent::Done {
+                verb,
+                selector: worker_selector,
+                code,
+            });
+        });
+        self.targets[index].state = TargetState::Running;
+        self.status = format!("running {verb} {selector}");
+        self.running = Some(RunningJob {
+            verb,
+            selector,
+            target_index: Some(index),
+            rx,
+            cancel: CancelState::default(),
+            retry_signal: None,
+            handle: Some(handle),
+        });
+    }
+
+    fn request_cancel(&mut self, now_ms: u64, quit_after_done: bool) {
+        if let Some(job) = self.running.as_mut() {
+            job.cancel.request(now_ms, quit_after_done);
+        }
     }
 }
 
@@ -602,9 +846,9 @@ fn draw_layout(area: Rect) -> Option<(Rect, Rect, Rect, [Rect; 3])> {
     let body = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
-            Constraint::Percentage(30),
-            Constraint::Percentage(36),
+            Constraint::Percentage(22),
             Constraint::Percentage(34),
+            Constraint::Percentage(44),
         ])
         .split(chunks[1]);
     if body.len() < 3 {
@@ -630,14 +874,15 @@ fn draw(frame: &mut Frame, app: &App) {
 
     let mut target_lines: Vec<Line> = Vec::new();
     if app.targets.is_empty() {
-        target_lines.push(Line::from("no targets in workspace"));
+        target_lines.push(Line::from("no targets"));
     } else {
         for (index, target) in app.targets.iter().enumerate() {
             let marker = if index == app.selected { "▸ " } else { "  " };
             target_lines.push(Line::from(format!(
-                "{}{}",
+                "{}{}{}",
                 marker,
-                sanitize_or_dash(&target.id)
+                sanitize_or_dash(&target.id),
+                App::target_state_label(target.state)
             )));
         }
     }
@@ -690,12 +935,20 @@ fn draw(frame: &mut Frame, app: &App) {
     }
 }
 
-fn handle_key(app: &mut App, key: KeyEvent) -> bool {
+fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> bool {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
+        if app.running.is_some() {
+            app.request_cancel(now_ms, false);
+            return false;
+        }
         return true;
     }
     if key.code == KeyCode::Char('q') {
+        if app.running.is_some() {
+            app.request_cancel(now_ms, true);
+            return false;
+        }
         return true;
     }
     if key.code == KeyCode::Char('?') {
@@ -740,21 +993,147 @@ fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         }
         KeyCode::Home => app.log_scroll = app.logs.len(),
         KeyCode::End => app.log_scroll = 0,
-        KeyCode::Char('b') if app.current_target().is_some() => {
-            app.status = "execution wiring pending".to_string();
+        KeyCode::Char('x') => {
+            if app.running.is_some() {
+                app.request_cancel(now_ms, false);
+            } else {
+                app.status = "no running execution".to_string();
+            }
         }
-        KeyCode::Char('t') | KeyCode::Char('p') | KeyCode::Char('r') | KeyCode::Char('c')
-            if app.current_target().is_some() => {}
-        KeyCode::Char('b')
-        | KeyCode::Char('t')
-        | KeyCode::Char('p')
-        | KeyCode::Char('r')
-        | KeyCode::Char('c') => {
-            app.status = "no target selected".to_string();
+        KeyCode::Char('b') => {
+            if app.current_target().is_some() {
+                app.start_execution("build", flags);
+            } else {
+                app.status = "no target selected".to_string();
+            }
+        }
+        KeyCode::Char('t') => {
+            if app.current_target().is_some() {
+                app.start_execution("test", flags);
+            } else {
+                app.status = "no target selected".to_string();
+            }
+        }
+        KeyCode::Char('p') => {
+            if app.current_target().is_some() {
+                app.start_execution("pack", flags);
+            } else {
+                app.status = "no target selected".to_string();
+            }
+        }
+        KeyCode::Char('r') => {
+            if app.current_target().is_some() {
+                app.start_execution("run", flags);
+            } else {
+                app.status = "no target selected".to_string();
+            }
+        }
+        KeyCode::Char('c') => {
+            if app.current_target().is_some() {
+                app.start_execution("clean", flags);
+            } else {
+                app.status = "no target selected".to_string();
+            }
         }
         _ => {}
     }
     false
+}
+
+fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
+    let mut job = app.running.take()?;
+    let mut done: Option<(&'static str, String, i32)> = None;
+    for _ in 0..MAX_DRAIN_PER_TICK {
+        match job.rx.try_recv() {
+            Ok(UiEvent::Line(line)) => {
+                let panic_line = line.starts_with("task ") && line.contains(" start ");
+                app.logs.push(line);
+                if cfg!(debug_assertions)
+                    && panic_line
+                    && std::env::var("POLYORCH_TUI_TEST_PANIC").ok().as_deref()
+                        == Some("after-child-start")
+                {
+                    std::thread::sleep(Duration::from_millis(300));
+                    panic!("POLYORCH_TUI_TEST_PANIC after-child-start");
+                }
+            }
+            Ok(UiEvent::Done {
+                verb,
+                selector,
+                code,
+            }) => {
+                done = Some((verb, selector, code));
+                break;
+            }
+            Err(TryRecvError::Empty) => break,
+            Err(TryRecvError::Disconnected) => {
+                app.logs.push(format!(
+                    "error {}: execution channel disconnected",
+                    job.verb
+                ));
+                done = Some((job.verb, job.selector.clone(), 1));
+                break;
+            }
+        }
+    }
+    match job.cancel.poll(now_ms) {
+        CancelAction::Signal(signal) => {
+            let delivered = if signal == SIG_INT {
+                cancel_running_child()
+            } else {
+                signal_active_child(signal)
+            };
+            job.retry_signal = if delivered { None } else { Some(signal) };
+        }
+        CancelAction::Force => {
+            let _ = abort_active_child();
+            if let Some(handle) = job.handle.take() {
+                let _ = handle.join();
+            }
+            app.status = format!("{} {} aborted after force deadline", job.verb, job.selector);
+            return Some(1);
+        }
+        CancelAction::None => {}
+    }
+    if let Some(signal) = job.retry_signal {
+        let delivered = if signal == SIG_INT {
+            cancel_running_child()
+        } else {
+            signal_active_child(signal)
+        };
+        if delivered {
+            job.retry_signal = None;
+        }
+    }
+    if let Some((verb, selector, code)) = done {
+        if let Some(handle) = job.handle.take() {
+            let _ = handle.join();
+        }
+        if let Some(index) = job.target_index {
+            if let Some(target) = app.targets.get_mut(index) {
+                target.state = if code == 0 {
+                    TargetState::Ok
+                } else {
+                    TargetState::Failed
+                };
+            }
+        }
+        let status = format!("{verb} {selector} exited {code}");
+        app.logs.push(status.clone());
+        app.status = status;
+        if job.cancel.pending() && job.cancel.wants_quit() {
+            return Some(if app.external_exit { 1 } else { 0 });
+        }
+        if job.cancel.pending() {
+            app.status = format!("{verb} {selector} cancelled");
+        }
+        if app.external_exit {
+            return Some(1);
+        }
+        return None;
+    }
+    app.running = Some(job);
+    None
 }
 
 fn poll_event(timeout: Duration) -> io::Result<Option<Event>> {
@@ -775,18 +1154,32 @@ fn poll_event(timeout: Duration) -> io::Result<Option<Event>> {
 fn event_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
+    flags: &Flags,
 ) -> io::Result<i32> {
+    let clock_start = Instant::now();
     let mut first_draw = true;
     loop {
-        if TERMINATE_REQUESTED.load(Ordering::SeqCst) != 0 {
-            return Ok(1);
+        let now_ms = clock_start.elapsed().as_millis() as u64;
+        let external = TERMINATE_REQUESTED.swap(0, Ordering::SeqCst);
+        if external != 0 {
+            if app.running.is_some() {
+                app.external_exit = true;
+                app.request_cancel(now_ms, true);
+            } else {
+                return Ok(1);
+            }
         }
-        if let Some(ev) = poll_event(Duration::from_millis(50))? {
+        let timeout = if app.running.is_some() {
+            Duration::from_millis(20)
+        } else {
+            Duration::from_millis(50)
+        };
+        if let Some(ev) = poll_event(timeout)? {
             match ev {
                 Event::Key(key)
                     if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
                 {
-                    if handle_key(app, key) {
+                    if handle_key(app, key, flags, now_ms) {
                         return Ok(0);
                     }
                 }
@@ -794,13 +1187,23 @@ fn event_loop(
                 _ => {}
             }
         }
+        if let Some(code) = service_running(app, now_ms) {
+            return Ok(code);
+        }
         terminal.draw(|frame| draw(frame, app))?;
         if first_draw {
             first_draw = false;
-            if cfg!(debug_assertions)
-                && std::env::var("POLYORCH_TUI_TEST_PANIC").ok().as_deref() == Some("1")
-            {
-                panic!("POLYORCH_TUI_TEST_PANIC");
+            if cfg!(debug_assertions) {
+                if let Some("1") = std::env::var("POLYORCH_TUI_TEST_PANIC").ok().as_deref() {
+                    panic!("POLYORCH_TUI_TEST_PANIC");
+                }
+                if std::env::var("POLYORCH_TUI_TEST_DRAW_ERROR")
+                    .ok()
+                    .as_deref()
+                    == Some("1")
+                {
+                    return Err(io::Error::other("POLYORCH_TUI_TEST_DRAW_ERROR"));
+                }
             }
         }
     }
@@ -839,7 +1242,9 @@ pub(crate) fn run(flags: &Flags) -> i32 {
         }
     };
     IS_UI_THREAD.with(|flag| flag.set(true));
-    let outcome = panic::catch_unwind(AssertUnwindSafe(|| event_loop(&mut terminal, &mut app)));
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+        event_loop(&mut terminal, &mut app, flags)
+    }));
     IS_UI_THREAD.with(|flag| flag.set(false));
     drop(terminal);
     session.restore();
@@ -851,7 +1256,7 @@ pub(crate) fn run(flags: &Flags) -> i32 {
             1
         }
         Err(_) => {
-            let _ = crate::tui_exec::abort_active_child();
+            let _ = abort_active_child();
             1
         }
     }
@@ -994,6 +1399,7 @@ mod tests {
             needs: vec!["task:secret".into(), "target:alpha".into()],
             platforms: Vec::new(),
             platform_set: None,
+            state: TargetState::Idle,
         };
         let lines = detail_lines(&target);
         assert_eq!(lines[0], "selector: target:demo");
@@ -1020,6 +1426,8 @@ mod tests {
             log_scroll: 0,
             help_open: false,
             status: String::new(),
+            running: None,
+            external_exit: false,
         }
     }
 
@@ -1033,6 +1441,7 @@ mod tests {
                     needs: Vec::new(),
                     platforms: Vec::new(),
                     platform_set: None,
+                    state: TargetState::Idle,
                 },
                 TargetInfo {
                     id: "beta".into(),
@@ -1041,6 +1450,7 @@ mod tests {
                     needs: vec!["target:alpha".into()],
                     platforms: vec!["linux-x64".into()],
                     platform_set: Some("linux".into()),
+                    state: TargetState::Idle,
                 },
             ],
             &[],
@@ -1049,6 +1459,10 @@ mod tests {
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn press(app: &mut App, code: KeyCode) -> bool {
+        handle_key(app, key(code), &Flags::default(), 0)
     }
 
     fn buffer_text(terminal: &Terminal<ratatui::backend::TestBackend>) -> String {
@@ -1123,44 +1537,44 @@ mod tests {
     fn navigation_focus_scroll_and_help_transitions() {
         let mut app = app_with_targets();
         assert_eq!(app.selected, 0);
-        handle_key(&mut app, key(KeyCode::Char('j')));
+        press(&mut app, KeyCode::Char('j'));
         assert_eq!(app.selected, 1);
-        handle_key(&mut app, key(KeyCode::Down));
+        press(&mut app, KeyCode::Down);
         assert_eq!(app.selected, 1);
-        handle_key(&mut app, key(KeyCode::Char('k')));
+        press(&mut app, KeyCode::Char('k'));
         assert_eq!(app.selected, 0);
-        handle_key(&mut app, key(KeyCode::Up));
+        press(&mut app, KeyCode::Up);
         assert_eq!(app.selected, 0);
         assert_eq!(app.focus, Focus::Targets);
-        handle_key(&mut app, key(KeyCode::Tab));
+        press(&mut app, KeyCode::Tab);
         assert_eq!(app.focus, Focus::Logs);
-        handle_key(&mut app, key(KeyCode::BackTab));
+        press(&mut app, KeyCode::BackTab);
         assert_eq!(app.focus, Focus::Targets);
         app.log_scroll = 100;
-        handle_key(&mut app, key(KeyCode::End));
+        press(&mut app, KeyCode::End);
         assert_eq!(app.log_scroll, 0);
-        handle_key(&mut app, key(KeyCode::Home));
+        press(&mut app, KeyCode::Home);
         assert_eq!(app.log_scroll, app.logs.len());
-        handle_key(&mut app, key(KeyCode::PageDown));
+        press(&mut app, KeyCode::PageDown);
         assert_eq!(app.log_scroll, 0);
-        handle_key(&mut app, key(KeyCode::Char('?')));
+        press(&mut app, KeyCode::Char('?'));
         assert!(app.help_open);
-        handle_key(&mut app, key(KeyCode::Char('?')));
+        press(&mut app, KeyCode::Char('?'));
         assert!(!app.help_open);
-        handle_key(&mut app, key(KeyCode::Char('?')));
-        handle_key(&mut app, key(KeyCode::Esc));
+        press(&mut app, KeyCode::Char('?'));
+        press(&mut app, KeyCode::Esc);
         assert!(!app.help_open);
         app.status = "x".into();
-        handle_key(&mut app, key(KeyCode::Esc));
+        press(&mut app, KeyCode::Esc);
         assert!(app.status.is_empty());
     }
 
     #[test]
     fn empty_targets_navigation_and_execute_keys_are_safe() {
         let mut app = test_app(Vec::new(), &[]);
-        handle_key(&mut app, key(KeyCode::Char('j')));
-        handle_key(&mut app, key(KeyCode::Char('k')));
-        handle_key(&mut app, key(KeyCode::Char('b')));
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Char('k'));
+        press(&mut app, KeyCode::Char('b'));
         assert_eq!(app.selected, 0);
         assert!(app.current_target().is_none());
     }
@@ -1197,5 +1611,157 @@ mod tests {
         assert!(text.contains("Targets (0)"), "{text}");
         assert!(text.contains("no events yet"), "{text}");
         assert!(text.contains("no target selected"), "{text}");
+    }
+
+    #[test]
+    fn event_writer_splits_lines_and_flushes_partial_on_drop() {
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(8);
+        {
+            let mut writer = EventWriter::new(tx.clone());
+            writer.write_all(b"one\ntwo\npart").unwrap();
+            writer.flush().unwrap();
+            match rx.try_recv().unwrap() {
+                UiEvent::Line(line) => assert_eq!(line, "one"),
+                UiEvent::Done { .. } => panic!("unexpected done"),
+            }
+            match rx.try_recv().unwrap() {
+                UiEvent::Line(line) => assert_eq!(line, "two"),
+                UiEvent::Done { .. } => panic!("unexpected done"),
+            }
+            assert!(rx.try_recv().is_err(), "partial line sent before drop");
+        }
+        match rx.try_recv().unwrap() {
+            UiEvent::Line(line) => assert_eq!(line, "part"),
+            UiEvent::Done { .. } => panic!("unexpected done"),
+        }
+        tx.send(UiEvent::Done {
+            verb: "build",
+            selector: "target:alpha".into(),
+            code: 0,
+        })
+        .unwrap();
+        match rx.try_recv().unwrap() {
+            UiEvent::Done { verb, code, .. } => {
+                assert_eq!(verb, "build");
+                assert_eq!(code, 0);
+            }
+            UiEvent::Line(_) => panic!("expected done"),
+        }
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn event_writer_applies_bounded_channel_backpressure() {
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(4);
+        let finished = std::sync::Arc::new(AtomicBool::new(false));
+        let thread_finished = std::sync::Arc::clone(&finished);
+        let handle = std::thread::spawn(move || {
+            let mut writer = EventWriter::new(tx);
+            for i in 0..10 {
+                writer.write_all(format!("line-{i}\n").as_bytes()).unwrap();
+            }
+            drop(writer);
+            thread_finished.store(true, Ordering::SeqCst);
+        });
+        match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
+            UiEvent::Line(line) => assert_eq!(line, "line-0"),
+            UiEvent::Done { .. } => panic!("unexpected done"),
+        }
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(
+            !finished.load(Ordering::SeqCst),
+            "writer bypassed bounded channel backpressure"
+        );
+        for expected in 1..10 {
+            match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
+                UiEvent::Line(line) => assert_eq!(line, format!("line-{expected}")),
+                UiEvent::Done { .. } => panic!("unexpected done"),
+            }
+        }
+        handle.join().unwrap();
+        assert!(finished.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn cancel_state_retries_and_escalates_on_synthetic_clock() {
+        let mut state = CancelState::default();
+        assert_eq!(state.poll(0), CancelAction::None);
+        assert!(!state.pending());
+        state.request(100, false);
+        assert!(state.pending());
+        assert!(!state.wants_quit());
+        assert_eq!(state.poll(100), CancelAction::Signal(SIG_INT));
+        assert_eq!(state.poll(600), CancelAction::Signal(SIG_INT));
+        assert_eq!(state.poll(1100), CancelAction::Signal(SIG_TERM));
+        assert_eq!(state.poll(1500), CancelAction::None);
+        assert_eq!(state.poll(2100), CancelAction::Signal(SIG_KILL));
+        assert_eq!(state.poll(4999), CancelAction::None);
+        assert_eq!(state.poll(5100), CancelAction::Force);
+        assert_eq!(state.poll(6000), CancelAction::Force);
+
+        let mut quit = CancelState::default();
+        quit.request(0, true);
+        assert!(quit.wants_quit());
+        assert_eq!(quit.poll(0), CancelAction::Signal(SIG_INT));
+    }
+
+    #[test]
+    fn drain_caps_per_tick_and_flushes_lines_before_done() {
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(512);
+        for i in 0..300 {
+            tx.send(UiEvent::Line(format!("line-{i}"))).unwrap();
+        }
+        tx.send(UiEvent::Done {
+            verb: "build",
+            selector: "target:alpha".into(),
+            code: 0,
+        })
+        .unwrap();
+        let mut app = app_with_targets();
+        app.targets[0].state = TargetState::Running;
+        app.running = Some(RunningJob {
+            verb: "build",
+            selector: "target:alpha".into(),
+            target_index: Some(0),
+            rx,
+            cancel: CancelState::default(),
+            retry_signal: None,
+            handle: None,
+        });
+        assert_eq!(service_running(&mut app, 0), None);
+        assert_eq!(app.logs.len(), MAX_DRAIN_PER_TICK);
+        assert!(app.running.is_some());
+        assert_eq!(app.targets[0].state, TargetState::Running);
+        assert_eq!(service_running(&mut app, 0), None);
+        assert!(app.running.is_none());
+        assert_eq!(app.logs.len(), 301);
+        assert_eq!(app.targets[0].state, TargetState::Ok);
+        assert_eq!(app.status, "build target:alpha exited 0");
+        assert_eq!(app.logs.lines.back().unwrap(), &app.status);
+    }
+
+    #[test]
+    fn service_running_exits_on_pending_quit_after_done() {
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(8);
+        let mut app = app_with_targets();
+        app.running = Some(RunningJob {
+            verb: "build",
+            selector: "target:alpha".into(),
+            target_index: Some(0),
+            rx,
+            cancel: CancelState::default(),
+            retry_signal: None,
+            handle: None,
+        });
+        app.request_cancel(0, true);
+        tx.send(UiEvent::Done {
+            verb: "build",
+            selector: "target:alpha".into(),
+            code: 1,
+        })
+        .unwrap();
+        assert_eq!(service_running(&mut app, 10), Some(0));
+        assert!(app.running.is_none());
+        assert_eq!(app.targets[0].state, TargetState::Failed);
     }
 }

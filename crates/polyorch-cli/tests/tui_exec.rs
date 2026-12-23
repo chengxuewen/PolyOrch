@@ -20,6 +20,20 @@ fn temp_ws(tag: &str) -> PathBuf {
     dir
 }
 
+fn copy_dir(src: &Path, dst: &Path) {
+    fs::create_dir_all(dst).unwrap();
+    for entry in fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            copy_dir(&from, &to);
+        } else {
+            fs::copy(&from, &to).unwrap();
+        }
+    }
+}
+
 fn write_workspace(ws: &Path) {
     fs::write(
         ws.join("polyorch.toml"),
@@ -130,6 +144,7 @@ mod pty {
     use std::fs::File;
     use std::io::Read;
     use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Condvar, Mutex};
@@ -788,6 +803,104 @@ needs = ["target:alpha"]
         ws
     }
 
+    fn write_executable(path: &Path, content: &str) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, content).unwrap();
+        let mut perms = fs::metadata(path).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(path, perms).unwrap();
+    }
+
+    fn shell_quote(path: &Path) -> String {
+        format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
+    }
+
+    fn repo_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap()
+    }
+
+    fn python_workspace(tag: &str, uv_body: &str) -> (PathBuf, String) {
+        let ws = temp_ws(tag);
+        copy_dir(
+            &repo_root().join("tests/fixtures/languages/python"),
+            &ws.join("python"),
+        );
+        let fakebin = ws.join("fakebin");
+        write_executable(&fakebin.join("uv"), uv_body);
+        fs::write(
+            ws.join("polyorch.toml"),
+            r#"[workspace]
+name = "fullscreen-python"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.python]
+adapter = "python"
+manifest = "python/pyproject.toml"
+"#,
+        )
+        .unwrap();
+        let path = format!(
+            "{}:{}",
+            fakebin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        (ws, path)
+    }
+
+    fn process_workspace(
+        tag: &str,
+        target_id: &str,
+        process_body: &str,
+        extra_config: &str,
+        target_extra: &str,
+    ) -> PathBuf {
+        let ws = temp_ws(tag);
+        fs::write(ws.join(format!("{target_id}.toml")), process_body).unwrap();
+        fs::write(
+            ws.join("polyorch.toml"),
+            format!(
+                r#"[workspace]
+name = "fullscreen-process"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+{extra_config}
+[targets.{target_id}]
+adapter = "process"
+manifest = "{target_id}.toml"
+{target_extra}
+"#
+            ),
+        )
+        .unwrap();
+        ws
+    }
+
     #[test]
     fn tty_success_executes_and_streams_contract_events() {
         let ws = pty_workspace("success");
@@ -1116,7 +1229,7 @@ provider = "host"
         .unwrap();
         let mut session = spawn_tui(&ws, &["tui"], &[]);
         session.expect_screen_for("Targets (0)", Duration::from_secs(5));
-        session.expect_screen_for("no targets in workspace", Duration::from_secs(5));
+        session.expect_screen_for("no targets", Duration::from_secs(5));
         session.send("jb");
         session.expect_screen_for("no target selected", Duration::from_secs(5));
         session.send("q");
@@ -1205,6 +1318,553 @@ provider = "host"
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
         let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_executes_targets_and_updates_state() {
+        let ws = fs_workspace("fullscreen-exec");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+        session.send("j");
+        session.expect_screen_for("selector: target:beta", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("build target:beta exited 0", Duration::from_secs(15));
+        session.expect_screen_for("beta [ok]", Duration::from_secs(5));
+        assert!(wait_for_file(&ws.join("alpha.txt"), Duration::from_secs(5)));
+        assert!(wait_for_file(&ws.join("beta.txt"), Duration::from_secs(5)));
+        assert_eq!(fs::read_to_string(ws.join("alpha.txt")).unwrap(), "alpha");
+        assert_eq!(fs::read_to_string(ws.join("beta.txt")).unwrap(), "beta");
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_failure_target_stays_usable() {
+        let ws = process_workspace(
+            "fullscreen-fail",
+            "bad",
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"exit 7\"]\n",
+            "",
+            "",
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("build target:bad exited 1", Duration::from_secs(15));
+        session.expect_screen_for("bad [failed]", Duration::from_secs(5));
+        let screen = session.screen();
+        assert!(
+            screen.contains("failed") || screen.contains("diagnostic"),
+            "missing failure evidence:\n{screen}"
+        );
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    fn uv_pid_script(ws: &Path, body: &str) -> String {
+        body.replace("__PID__", &shell_quote(&ws.join("uv.pid")))
+            .replace("__GRAND__", &shell_quote(&ws.join("grand.pid")))
+    }
+
+    fn wait_pid_file(path: &Path, timeout: Duration) -> i32 {
+        assert!(
+            wait_for_file(path, timeout),
+            "pid file {} missing",
+            path.display()
+        );
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Ok(text) = fs::read_to_string(path) {
+                if let Ok(pid) = text.trim().parse::<i32>() {
+                    return pid;
+                }
+            }
+            if Instant::now() >= deadline {
+                panic!("pid file {} did not contain a pid", path.display());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn basic_uv_script(ws: &Path) -> String {
+        uv_pid_script(
+            ws,
+            "#!/bin/sh\nprintf '%s' \"$$\" > __PID__\necho \"fake uv started\" >&2\nexec sleep 30\n",
+        )
+    }
+
+    #[test]
+    fn tty_fullscreen_cancel_x_stays_usable() {
+        let (ws, _) = python_workspace("cancel-x", "");
+        let body = basic_uv_script(&ws);
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(10));
+        session.send("x");
+        session.expect_screen_for("cancelled", Duration::from_secs(10));
+        assert!(
+            wait_pid_gone(pid, Duration::from_secs(5)),
+            "uv pid {pid} alive"
+        );
+        session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        session.send("?");
+        session.expect_screen_for("Keybindings", Duration::from_secs(5));
+        session.send("?");
+        session.expect_screen_not_for("Keybindings", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_cancel_ctrl_c_stays_usable() {
+        let (ws, _) = python_workspace("cancel-ctrlc", "");
+        let body = basic_uv_script(&ws);
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(10));
+        session.send("\x03");
+        session.expect_screen_for("cancelled", Duration::from_secs(10));
+        assert!(
+            wait_pid_gone(pid, Duration::from_secs(5)),
+            "uv pid {pid} alive"
+        );
+        session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_q_during_run_cancels_and_reaps_exits_zero() {
+        let (ws, _) = python_workspace("cancel-q", "");
+        let body = basic_uv_script(&ws);
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(10));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(
+            wait_pid_gone(pid, Duration::from_secs(5)),
+            "uv pid {pid} alive"
+        );
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_early_cancel_after_b_still_cancels() {
+        let (ws, _) = python_workspace("cancel-early", "");
+        let body = basic_uv_script(&ws);
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("bx");
+        session.expect_screen_for("cancelled", Duration::from_secs(10));
+        if let Ok(text) = fs::read_to_string(ws.join("uv.pid")) {
+            if let Ok(pid) = text.trim().parse::<i32>() {
+                assert!(
+                    wait_pid_gone(pid, Duration::from_secs(5)),
+                    "uv pid {pid} alive"
+                );
+            }
+        }
+        session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_cancel_ignores_sigint_and_escalates_or_sweeps_group() {
+        let (ws, _) = python_workspace("cancel-ignore", "");
+        let body = uv_pid_script(
+            &ws,
+            "#!/bin/sh\ntrap '' INT TERM\nprintf '%s' \"$$\" > __PID__\n( trap '' INT TERM; printf '%s' \"$$\" > __GRAND__; exec sleep 30 ) &\nwait\n",
+        );
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        let uv_pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(10));
+        let grand_pid = wait_pid_file(&ws.join("grand.pid"), Duration::from_secs(10));
+        session.send("x");
+        session.expect_screen_for("cancelled", Duration::from_secs(12));
+        assert!(
+            wait_pid_gone(uv_pid, Duration::from_secs(5)),
+            "uv pid {uv_pid} alive"
+        );
+        assert!(
+            wait_pid_gone(grand_pid, Duration::from_secs(5)),
+            "grandchild pid {grand_pid} alive"
+        );
+        session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_pipe_holding_descendant_bounded_done() {
+        let (ws, _) = python_workspace("cancel-pipe", "");
+        let body = uv_pid_script(
+            &ws,
+            "#!/bin/sh\ntrap '' INT TERM\n( trap '' HUP INT TERM; printf '%s' \"$$\" > __GRAND__; exec sleep 30 ) &\nprintf '%s' \"$$\" > __PID__\nexit 0\n",
+        );
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        let grand_pid = wait_pid_file(&ws.join("grand.pid"), Duration::from_secs(10));
+        let started = Instant::now();
+        session.send("x");
+        session.expect_screen_for("exited", Duration::from_secs(10));
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "pipe-holding descendant delayed Done: {:?}",
+            started.elapsed()
+        );
+        assert!(
+            wait_pid_gone(grand_pid, Duration::from_secs(5)),
+            "grandchild pid {grand_pid} alive"
+        );
+        session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_secret_canary_stays_redacted() {
+        let ws = process_workspace(
+            "fullscreen-secret",
+            "secret",
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf built > secret-target.txt\"]\n",
+            r#"
+[tasks.secret]
+kind = "exec"
+command = ["/bin/sh", "-c", "echo $SECRET_VAL; printf secret > secret.txt"]
+secrets = ["SECRET_VAL"]
+outputs = ["secret.txt"]
+env_binding = "dev"
+exec_binding = "host"
+"#,
+            "needs = [\"task:secret\"]\n",
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("SECRET_VAL", "topsecret123")]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("build target:secret exited 0", Duration::from_secs(15));
+        session.expect_screen_for("<redacted:SECRET_VAL>", Duration::from_secs(5));
+        let screen = session.screen();
+        assert!(!screen.contains("topsecret123"), "secret leaked:\n{screen}");
+        assert!(
+            !session.snapshot().contains("topsecret123"),
+            "secret leaked in raw stream"
+        );
+        assert_eq!(
+            fs::read_to_string(ws.join("secret-target.txt")).unwrap(),
+            "built"
+        );
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_safety_sanitizes_control_and_non_utf8_output() {
+        let body = "[build]\ncommand = [\"/bin/sh\", \"-c\", 'printf \"ansi \\033[31m\\nosc \\033]0;x\\007\\nc1 \\302\\233\\ncr\\rX\\nbidi \\342\\200\\256\\nnonutf \\377\\n\"; printf done > noise.txt']\n";
+        let ws = process_workspace("fullscreen-safety", "bytes", body, "", "");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("build target:bytes exited 0", Duration::from_secs(15));
+        let screen = session.screen();
+        for expected in [
+            "ansi",
+            "\\x1b[31m",
+            "\\u{009B}",
+            "\\rX",
+            "\\u{202E}",
+            "nonutf \u{FFFD}",
+        ] {
+            assert!(
+                screen.contains(expected),
+                "missing {expected:?} in:\n{screen}"
+            );
+        }
+        assert!(!screen.contains('\x1b'), "raw ESC in screen:\n{screen}");
+        assert!(!screen.contains('\u{009b}'), "raw C1 in screen:\n{screen}");
+        assert!(
+            !screen.contains('\u{202e}'),
+            "raw bidi in screen:\n{screen}"
+        );
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_child_crash_fallback_remains_usable() {
+        let ws = process_workspace(
+            "fullscreen-crash",
+            "crash",
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"kill -9 $PPID; sleep 30\"]\n",
+            "",
+            "",
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for(
+            "error build: child exited with signal 9",
+            Duration::from_secs(15),
+        );
+        session.expect_screen_for("crash [failed]", Duration::from_secs(5));
+        session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_external_signals_idle_exit_one_and_restore() {
+        for (tag, signal) in [
+            ("sigint", libc::SIGINT),
+            ("sigterm", libc::SIGTERM),
+            ("sighup", libc::SIGHUP),
+        ] {
+            let ws = fs_workspace(&format!("fullscreen-signal-idle-{tag}"));
+            let mut session = spawn_tui(&ws, &["tui"], &[]);
+            session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+            let rc = unsafe { libc::kill(session.pid as i32, signal) };
+            assert_eq!(rc, 0, "kill {signal} failed");
+            let status = session.wait_exit(Duration::from_secs(10));
+            assert_eq!(
+                status.code(),
+                Some(1),
+                "signal {signal} screen:\n{}",
+                session.screen()
+            );
+            let raw = session.snapshot();
+            assert!(
+                raw.contains("\x1b[?1049l"),
+                "missing alt leave for {signal}"
+            );
+            assert!(
+                session.termios_restored(),
+                "termios not restored for {signal}"
+            );
+            let _ = fs::remove_dir_all(&ws);
+        }
+    }
+
+    #[test]
+    fn tty_fullscreen_external_sigterm_active_reaps_group() {
+        let (ws, _) = python_workspace("external-active", "");
+        let body = basic_uv_script(&ws);
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        let uv_pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(10));
+        let rc = unsafe { libc::kill(session.pid as i32, libc::SIGTERM) };
+        assert_eq!(rc, 0, "kill SIGTERM failed");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(1), "screen:\n{}", session.screen());
+        assert!(
+            wait_pid_gone(uv_pid, Duration::from_secs(5)),
+            "uv pid {uv_pid} alive"
+        );
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_worker_panic_cleans_group_and_stays_usable() {
+        let (ws, _) = python_workspace("worker-panic", "");
+        let body = basic_uv_script(&ws);
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(
+            &ws,
+            &["tui"],
+            &[
+                ("PATH", path_env.as_str()),
+                ("POLYORCH_TUI_TEST_WORKER_PANIC", "1"),
+            ],
+        );
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("worker panic", Duration::from_secs(10));
+        session.expect_screen_for("build target:python exited 1", Duration::from_secs(10));
+        session.expect_screen_for("python [failed]", Duration::from_secs(5));
+        if let Ok(text) = fs::read_to_string(ws.join("uv.pid")) {
+            if let Ok(pid) = text.trim().parse::<i32>() {
+                assert!(
+                    wait_pid_gone(pid, Duration::from_secs(5)),
+                    "uv pid {pid} alive after worker panic"
+                );
+            }
+        }
+        session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_ui_panic_after_child_start_restores_and_kills_group() {
+        let (ws, _) = python_workspace("ui-panic", "");
+        let body = basic_uv_script(&ws);
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(
+            &ws,
+            &["tui"],
+            &[
+                ("PATH", path_env.as_str()),
+                ("POLYORCH_TUI_TEST_PANIC", "after-child-start"),
+            ],
+        );
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_ne!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(2));
+        assert!(
+            wait_pid_gone(pid, Duration::from_secs(5)),
+            "uv pid {pid} alive after UI panic"
+        );
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_continuous_output_stays_responsive() {
+        let ws = process_workspace(
+            "fullscreen-noisy",
+            "noisy",
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"i=0; while [ $i -lt 20000 ]; do echo noisy-line-$i; i=$((i+1)); done; printf done > noisy.txt\"]\n",
+            "",
+            "",
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("noisy-line-", Duration::from_secs(10));
+        let started = Instant::now();
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "continuous output blocked quit: {:?}",
+            started.elapsed()
+        );
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_draw_error_restores_terminal() {
+        let ws = fs_workspace("fullscreen-draw-error");
+        let mut session = spawn_tui(&ws, &["tui"], &[("POLYORCH_TUI_TEST_DRAW_ERROR", "1")]);
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(1), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049h"), "missing alt enter");
         assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
         assert!(session.termios_restored(), "termios not restored");
         let _ = fs::remove_dir_all(&ws);

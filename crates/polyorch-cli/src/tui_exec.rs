@@ -4,9 +4,10 @@
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -49,11 +50,32 @@ pub(crate) fn abort_active_child() -> bool {
     #[cfg(unix)]
     {
         let pgid = CHILD_PGID.load(Ordering::SeqCst);
-        if pgid > 0 && unsafe { libc::kill(-pgid, libc::SIGKILL) } == 0 {
-            return true;
+        if pgid > 0 {
+            let sent = unsafe { libc::kill(-pgid, libc::SIGKILL) == 0 };
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+            while std::time::Instant::now() < deadline {
+                let mut status = 0;
+                let rc = unsafe { libc::waitpid(pgid, &mut status, libc::WNOHANG) };
+                if rc == pgid || rc < 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            return sent;
         }
     }
     false
+}
+
+pub(crate) fn cancel_running_child() -> bool {
+    #[cfg(unix)]
+    {
+        signal_active_child(libc::SIGINT)
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -393,11 +415,57 @@ fn event_type_is(line: &str, expected: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn read_bounded_lines<R: Read>(mut reader: R, stream: StreamKind, tx: SyncSender<StreamLine>) {
+fn read_bounded_lines<R: Read + std::os::fd::AsRawFd>(
+    mut reader: R,
+    stream: StreamKind,
+    tx: SyncSender<StreamLine>,
+    stop: std::sync::Arc<AtomicBool>,
+) {
+    let fd = reader.as_raw_fd();
     let mut buf: Vec<u8> = Vec::with_capacity(8192);
     let mut chunk = [0u8; 8192];
     let mut truncated = false;
+
+    let send_line = |text: String| -> bool {
+        let mut line = StreamLine { stream, text };
+        loop {
+            if stop.load(Ordering::SeqCst) {
+                return false;
+            }
+            match tx.try_send(line) {
+                Ok(()) => return true,
+                Err(mpsc::TrySendError::Full(returned)) => {
+                    line = returned;
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(mpsc::TrySendError::Disconnected(_)) => return false,
+            }
+        }
+    };
+
     loop {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let rc = unsafe { libc::poll(&mut pfd, 1, 50) };
+        if rc < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            break;
+        }
+        if rc == 0 {
+            continue;
+        }
+        if pfd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) == 0 {
+            continue;
+        }
         let n = match reader.read(&mut chunk) {
             Ok(0) => {
                 if !buf.is_empty() || truncated {
@@ -405,7 +473,7 @@ fn read_bounded_lines<R: Read>(mut reader: R, stream: StreamKind, tx: SyncSender
                     if truncated {
                         text.push_str(TRUNCATED_MARKER);
                     }
-                    let _ = tx.send(StreamLine { stream, text });
+                    let _ = send_line(text);
                 }
                 break;
             }
@@ -419,7 +487,7 @@ fn read_bounded_lines<R: Read>(mut reader: R, stream: StreamKind, tx: SyncSender
                 if truncated {
                     text.push_str(TRUNCATED_MARKER);
                 }
-                if tx.send(StreamLine { stream, text }).is_err() {
+                if !send_line(text) {
                     return;
                 }
                 buf.clear();
@@ -430,6 +498,13 @@ fn read_bounded_lines<R: Read>(mut reader: R, stream: StreamKind, tx: SyncSender
                 truncated = true;
             }
         }
+    }
+    if !buf.is_empty() || truncated {
+        let mut text = String::from_utf8_lossy(&buf).into_owned();
+        if truncated {
+            text.push_str(TRUNCATED_MARKER);
+        }
+        let _ = send_line(text);
     }
 }
 
@@ -506,6 +581,46 @@ impl Drop for SignalGuard {
     }
 }
 
+#[cfg(unix)]
+struct ChildPidGuard {
+    pgid: i32,
+    armed: bool,
+}
+
+#[cfg(unix)]
+impl ChildPidGuard {
+    fn arm(pgid: i32) -> Self {
+        CHILD_PGID.store(pgid, Ordering::SeqCst);
+        Self { pgid, armed: true }
+    }
+
+    fn disarm(mut self) {
+        self.armed = false;
+        let _ = CHILD_PGID.compare_exchange(self.pgid, 0, Ordering::SeqCst, Ordering::SeqCst);
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ChildPidGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            unsafe {
+                libc::kill(-self.pgid, libc::SIGKILL);
+            }
+            let deadline = Instant::now() + Duration::from_millis(500);
+            while Instant::now() < deadline {
+                let mut status = 0;
+                let rc = unsafe { libc::waitpid(self.pgid, &mut status, libc::WNOHANG) };
+                if rc == self.pgid || rc < 0 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let _ = CHILD_PGID.compare_exchange(self.pgid, 0, Ordering::SeqCst, Ordering::SeqCst);
+        }
+    }
+}
+
 fn spawn_stream_child(program: &Path, args: &[String]) -> io::Result<std::process::Child> {
     let mut command = Command::new(program);
     command
@@ -532,18 +647,59 @@ fn spawn_stream_child(program: &Path, args: &[String]) -> io::Result<std::proces
     command.spawn()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StreamSignalMode {
+    Managed,
+    External,
+}
+
+fn emit_stream_item(item: StreamLine, output: &mut dyn Write, saw_run_finished: &mut bool) -> bool {
+    let lines = match item.stream {
+        StreamKind::Stdout => {
+            if event_type_is(&item.text, "runFinished") {
+                *saw_run_finished = true;
+            }
+            render_event_line(&item.text)
+        }
+        StreamKind::Stderr => {
+            vec![format!("stderr: {}", sanitize_terminal_text(&item.text))]
+        }
+    };
+    for line in lines {
+        if !write_stream_line(output, &line) {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
 pub(crate) fn run_stream(
     program: &Path,
     args: &[String],
     verb: &str,
     output: &mut dyn Write,
 ) -> i32 {
+    run_stream_with_mode(program, args, verb, output, StreamSignalMode::Managed)
+}
+
+pub(crate) fn run_stream_with_mode(
+    program: &Path,
+    args: &[String],
+    verb: &str,
+    output: &mut dyn Write,
+    mode: StreamSignalMode,
+) -> i32 {
     let _lock = match STREAM_RUN_LOCK.lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
     };
     #[cfg(unix)]
-    let signal_guard = SignalGuard::install();
+    let signal_guard = if mode == StreamSignalMode::Managed {
+        Some(SignalGuard::install())
+    } else {
+        None
+    };
     let mut child = match spawn_stream_child(program, args) {
         Ok(child) => child,
         Err(_) => {
@@ -557,9 +713,11 @@ pub(crate) fn run_stream(
         }
     };
     #[cfg(unix)]
-    {
-        let pgid = child.id() as i32;
-        CHILD_PGID.store(pgid, Ordering::SeqCst);
+    let pgid = child.id() as i32;
+    #[cfg(unix)]
+    let pid_guard = ChildPidGuard::arm(pgid);
+    #[cfg(unix)]
+    if mode == StreamSignalMode::Managed {
         let pending = PARENT_SIGNAL.swap(0, Ordering::SeqCst);
         if pending != 0 {
             unsafe {
@@ -567,49 +725,149 @@ pub(crate) fn run_stream(
             }
         }
     }
+    if cfg!(debug_assertions)
+        && mode == StreamSignalMode::External
+        && std::env::var("POLYORCH_TUI_TEST_WORKER_PANIC")
+            .ok()
+            .as_deref()
+            == Some("1")
+    {
+        panic!("POLYORCH_TUI_TEST_WORKER_PANIC");
+    }
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let (tx, rx) = mpsc::sync_channel::<StreamLine>(CHANNEL_BOUND);
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
     let mut write_failed = false;
     let mut saw_run_finished = false;
+    let mut exit_status = None;
+    let mut child_finished = false;
+    let mut grace_deadline: Option<Instant> = None;
     let tx_err = tx.clone();
     let tx_out = tx;
     std::thread::scope(|scope| {
+        let mut handles = Vec::new();
         if let Some(stdout) = stdout {
-            scope.spawn(move || read_bounded_lines(stdout, StreamKind::Stdout, tx_out));
+            let reader_stop = std::sync::Arc::clone(&stop);
+            handles.push(scope.spawn(move || {
+                read_bounded_lines(stdout, StreamKind::Stdout, tx_out, reader_stop)
+            }));
         } else {
             drop(tx_out);
         }
         if let Some(stderr) = stderr {
-            scope.spawn(move || read_bounded_lines(stderr, StreamKind::Stderr, tx_err));
+            let reader_stop = std::sync::Arc::clone(&stop);
+            handles.push(scope.spawn(move || {
+                read_bounded_lines(stderr, StreamKind::Stderr, tx_err, reader_stop)
+            }));
         } else {
             drop(tx_err);
         }
-        for item in rx {
+        let mut rx_closed = false;
+        loop {
+            let mut drained = 0usize;
+            while drained < 1024 {
+                match rx.try_recv() {
+                    Ok(item) => {
+                        drained += 1;
+                        if !write_failed && !emit_stream_item(item, output, &mut saw_run_finished) {
+                            write_failed = true;
+                            break;
+                        }
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        rx_closed = true;
+                        break;
+                    }
+                }
+            }
             if write_failed {
+                #[cfg(unix)]
+                unsafe {
+                    libc::kill(-pgid, libc::SIGTERM);
+                }
+                let term_deadline = Instant::now() + Duration::from_secs(1);
+                while Instant::now() < term_deadline {
+                    match child.try_wait() {
+                        Ok(Some(status)) => {
+                            exit_status = Some(status);
+                            child_finished = true;
+                            break;
+                        }
+                        Ok(None) => {}
+                        Err(_) => break,
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                if exit_status.is_none() {
+                    #[cfg(unix)]
+                    unsafe {
+                        libc::kill(-pgid, libc::SIGKILL);
+                    }
+                    if let Ok(status) = child.wait() {
+                        exit_status = Some(status);
+                        child_finished = true;
+                    }
+                }
+                break;
+            }
+            if !child_finished && exit_status.is_none() {
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        exit_status = Some(status);
+                        child_finished = true;
+                        grace_deadline = Some(Instant::now() + Duration::from_millis(250));
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
+                        child_finished = true;
+                        break;
+                    }
+                }
+            }
+            if child_finished && rx_closed {
+                break;
+            }
+            if child_finished {
+                if let Some(deadline) = grace_deadline {
+                    if Instant::now() >= deadline {
+                        break;
+                    }
+                }
+            }
+            if drained > 0 {
                 continue;
             }
-            let lines = match item.stream {
-                StreamKind::Stdout => {
-                    if event_type_is(&item.text, "runFinished") {
-                        saw_run_finished = true;
+            match rx.recv_timeout(Duration::from_millis(20)) {
+                Ok(item) => {
+                    if !emit_stream_item(item, output, &mut saw_run_finished) {
+                        write_failed = true;
                     }
-                    render_event_line(&item.text)
                 }
-                StreamKind::Stderr => {
-                    vec![format!("stderr: {}", sanitize_terminal_text(&item.text))]
-                }
-            };
-            for line in lines {
-                if !write_stream_line(output, &line) {
-                    write_failed = true;
-                    let _ = child.kill();
-                    break;
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    rx_closed = true;
                 }
             }
         }
+        stop.store(true, Ordering::SeqCst);
+        drop(rx);
+        for handle in handles {
+            let _ = handle.join();
+        }
     });
-    let exit = child.wait();
+    let exit = match exit_status {
+        Some(status) => Ok(status),
+        None => child.wait(),
+    };
+    #[cfg(unix)]
+    {
+        unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
+        }
+        pid_guard.disarm();
+    }
     #[cfg(unix)]
     drop(signal_guard);
     if write_failed {
@@ -649,6 +907,15 @@ pub(crate) fn run_stream(
 }
 
 pub(crate) fn run(flags: &Flags, request: &TuiExecRequest, output: &mut dyn Write) -> i32 {
+    run_with_mode(flags, request, output, StreamSignalMode::Managed)
+}
+
+pub(crate) fn run_with_mode(
+    flags: &Flags,
+    request: &TuiExecRequest,
+    output: &mut dyn Write,
+    mode: StreamSignalMode,
+) -> i32 {
     if flags.dry_run {
         let _ = write_stream_line(output, &disabled_error(request.verb, "dry-run"));
         return 1;
@@ -673,7 +940,7 @@ pub(crate) fn run(flags: &Flags, request: &TuiExecRequest, output: &mut dyn Writ
             return 1;
         }
     };
-    run_stream(&program, &args, request.verb, output)
+    run_stream_with_mode(&program, &args, request.verb, output, mode)
 }
 
 #[cfg(test)]
@@ -1178,6 +1445,47 @@ mod tests {
             started.elapsed() < Duration::from_secs(10),
             "broken pipe path hung"
         );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn run_stream_write_failure_kills_group_within_bounds() {
+        let path = temp_script(
+            "write-fail-external",
+            "i=0; while [ $i -lt 2000 ]; do echo line-$i; i=$((i+1)); done; sleep 30",
+        );
+        let mut writer = FailingWriter { remaining: 0 };
+        let started = Instant::now();
+        let code = run_stream_with_mode(&path, &[], "run", &mut writer, StreamSignalMode::External);
+        assert_eq!(code, 1);
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "write failure path took {:?}",
+            started.elapsed()
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn run_stream_external_mode_does_not_install_signal_handlers() {
+        let path = temp_script(
+            "external-ok",
+            r#"printf '{"type":"runFinished","status":"success","exitCode":0,"counts":{"tasks":1},"runDir":"r","provenancePath":"p","diagnostics":[]}
+'"#,
+        );
+        let mut before: libc::sigaction = unsafe { std::mem::zeroed() };
+        let mut after: libc::sigaction = unsafe { std::mem::zeroed() };
+        unsafe {
+            libc::sigaction(libc::SIGINT, std::ptr::null(), &mut before);
+        }
+        let mut out = Vec::new();
+        let code = run_stream_with_mode(&path, &[], "run", &mut out, StreamSignalMode::External);
+        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&out));
+        assert!(String::from_utf8_lossy(&out).contains("run success exitCode=0"));
+        unsafe {
+            libc::sigaction(libc::SIGINT, std::ptr::null(), &mut after);
+        }
+        assert_eq!(before.sa_sigaction, after.sa_sigaction);
         let _ = fs::remove_file(&path);
     }
 
