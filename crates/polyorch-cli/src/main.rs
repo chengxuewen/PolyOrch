@@ -11,8 +11,15 @@ mod migrate;
 mod run;
 mod tool;
 mod tui;
+// Wired into the full-screen TUI in the Task 4-5 integration slice.
+#[allow(dead_code)]
+mod tui_edit;
 mod tui_exec;
+#[allow(dead_code)]
+mod tui_files;
 mod tui_fullscreen;
+#[allow(dead_code)]
+mod tui_layout;
 mod util;
 
 use lockfile::{
