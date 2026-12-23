@@ -218,7 +218,13 @@ fn list_and_describe_include_resolved_bindings_and_override() {
 fn doctor_reports_env_provider_metadata_and_active_marker() {
     let ws = tmp("metadata");
     write_pixi_files(&ws);
-    write_base_config(&ws, "");
+    write_base_config(
+        &ws,
+        "\n[deps.conanx]\nprovider = \"conan\"\nmanifest = \"conanfile.py\"\nlockfile = \"conan.lock\"\nprofile = \"linux\"\ntriplet = \"x86_64\"\n",
+    );
+    fs::write(ws.join("conanfile.py"), "from conan import ConanFile\n").unwrap();
+    fs::write(ws.join("conan.lock"), "version: 1\n").unwrap();
+    fs::write(ws.join("linux"), "profile\n").unwrap();
     let bin = ws.join("bin");
     fake_tool(&bin.join("pixi"), "pixi");
     let path = bin.to_string_lossy().into_owned();
@@ -249,6 +255,13 @@ fn doctor_reports_env_provider_metadata_and_active_marker() {
     assert_eq!(deps["provider"], "vcpkg");
     assert_eq!(deps["manifest"], "vcpkg.json");
     assert_eq!(deps["active"], true);
+    let conanx = find_check(&doc, "deps:conanx");
+    assert_eq!(conanx["provider"], "conan");
+    assert_eq!(conanx["manifest"], "conanfile.py");
+    assert_eq!(conanx["lockfile"], "conan.lock");
+    assert_eq!(conanx["profile"], "linux");
+    assert_eq!(conanx["triplet"], "x86_64");
+    assert_eq!(conanx["active"], false);
     let exec_host = find_check(&doc, "exec:host");
     assert_eq!(exec_host["provider"], "host");
     assert_eq!(exec_host["active"], true);
@@ -287,23 +300,38 @@ fn doctor_checks_tools_inside_bound_pixi_prefix_not_host_path() {
     write_pixi_files(&ws);
     write_base_config(&ws, "");
     let prefix_bin = ws.join(".pixi/envs/default/bin");
-    fake_tool(&prefix_bin.join("cmake"), "cmake");
-    fake_tool(&prefix_bin.join("cc"), "cc");
-    fake_tool(&prefix_bin.join("c++"), "c++");
+    write_executable(
+        &prefix_bin.join("cmake-helper"),
+        "#!/bin/sh\necho 'cmake version 9.9.9'\n",
+    );
+    write_executable(
+        &prefix_bin.join("cmake"),
+        "#!/bin/sh\ncmake-helper \"$@\"\n",
+    );
+    fake_tool(&prefix_bin.join("x86_64-conda-linux-gnu-cc"), "cc");
+    fake_tool(&prefix_bin.join("x86_64-conda-linux-gnu-c++"), "c++");
     let bin = ws.join("bin");
     fake_tool(&bin.join("pixi"), "pixi");
     let path = bin.to_string_lossy().into_owned();
+    let hostbin = ws.join("hostbin");
+    fake_tool(&hostbin.join("pixi"), "pixi");
+    fake_tool(&hostbin.join("cmake"), "cmake");
+    fake_tool(&hostbin.join("cc"), "cc");
+    fake_tool(&hostbin.join("c++"), "c++");
 
     let (code, doc, _) = run_json(&ws, &["doctor", "--json"], &path);
     assert_eq!(code, 0, "{doc}");
     let c = find_check(&doc, "target:c");
     assert_eq!(c["status"], "ok", "{c}");
-    assert!(c["detail"].as_str().unwrap_or("").contains("cmake"), "{c}");
+    assert!(
+        c["detail"].as_str().unwrap_or("").contains("9.9.9"),
+        "version probe must use bound env PATH: {c}"
+    );
     // Host PATH must not be used even for a process with no required tool.
     assert_eq!(find_check(&doc, "target:t")["status"], "ok");
 
-    // Missing C++ compiler in the bound prefix warns and names the env.
-    fs::remove_file(prefix_bin.join("c++")).unwrap();
+    // Missing wildcard C++ compiler in the bound prefix warns and names the env.
+    fs::remove_file(prefix_bin.join("x86_64-conda-linux-gnu-c++")).unwrap();
     let (code, doc, _) = run_json(&ws, &["doctor", "--json"], &path);
     assert_eq!(code, 0, "{doc}");
     let c = find_check(&doc, "target:c");
@@ -314,9 +342,27 @@ fn doctor_checks_tools_inside_bound_pixi_prefix_not_host_path() {
         "hint={hint}"
     );
 
+    // Host PATH tools never substitute while the bound prefix exists.
+    let (code, doc, _) = run_json(&ws, &["doctor", "--json"], &hostbin.to_string_lossy());
+    assert_eq!(code, 0, "{doc}");
+    assert_eq!(find_check(&doc, "target:c")["status"], "warn");
+
+    // Missing wildcard C compiler warns with the env id and C wording.
+    fake_tool(&prefix_bin.join("x86_64-conda-linux-gnu-c++"), "c++");
+    fs::remove_file(prefix_bin.join("x86_64-conda-linux-gnu-cc")).unwrap();
+    let (code, doc, _) = run_json(&ws, &["doctor", "--json"], &path);
+    assert_eq!(code, 0, "{doc}");
+    let c = find_check(&doc, "target:c");
+    assert_eq!(c["status"], "warn", "{c}");
+    let hint = c["hint"].as_str().unwrap_or("");
+    assert!(
+        hint.contains("pixi") && hint.contains("C compiler"),
+        "hint={hint}"
+    );
+
     // Missing prefix hints to materialize the selected env.
     fs::remove_dir_all(ws.join(".pixi")).unwrap();
-    let (code, doc, _) = run_json(&ws, &["doctor", "--json"], &path);
+    let (code, doc, _) = run_json(&ws, &["doctor", "--json"], &hostbin.to_string_lossy());
     assert_eq!(code, 0, "{doc}");
     let c = find_check(&doc, "target:c");
     assert_eq!(c["status"], "warn", "{c}");
@@ -325,16 +371,71 @@ fn doctor_checks_tools_inside_bound_pixi_prefix_not_host_path() {
         hint.contains("pixi") && (hint.contains("materializ") || hint.contains("prefix")),
         "hint={hint}"
     );
+}
 
-    // Host PATH tools never substitute for the bound pixi prefix.
-    let hostbin = ws.join("hostbin");
-    fake_tool(&hostbin.join("pixi"), "pixi");
-    fake_tool(&hostbin.join("cmake"), "cmake");
-    fake_tool(&hostbin.join("cc"), "cc");
-    fake_tool(&hostbin.join("c++"), "c++");
-    let (code, doc, _) = run_json(&ws, &["doctor", "--json"], &hostbin.to_string_lossy());
+#[test]
+fn doctor_reports_conda_metadata_and_bound_prefix_tools() {
+    let ws = tmp("conda-tools");
+    write_pixi_files(&ws);
+    write_base_config(
+        &ws,
+        "\n[env.conda]\nprovider = \"conda\"\nmanifest = \"environment.yml\"\nlockfile = \"conda.lock\"\nenvironment = \"default\"\n\n[targets.cc]\nadapter = \"cmake\"\nmanifest = \"CMakePresets.json\"\npreset = \"release\"\nenv = \"conda\"\n",
+    );
+    fs::write(
+        ws.join("environment.yml"),
+        "name: doc\ndependencies:\n  - cmake\n",
+    )
+    .unwrap();
+    fs::write(ws.join("conda.lock"), "version: 1\nmetadata: {}\n").unwrap();
+    let conda_bin = ws.join(".polyorch/envs/conda/default/bin");
+    fake_tool(&conda_bin.join("cmake"), "cmake");
+    fake_tool(&conda_bin.join("cc"), "cc");
+    fake_tool(&conda_bin.join("c++"), "c++");
+    let bin = ws.join("bin");
+    fake_tool(&bin.join("pixi"), "pixi");
+    fake_tool(&bin.join("conda"), "conda");
+    let (code, doc, _) = run_json(&ws, &["doctor", "--json"], &bin.to_string_lossy());
     assert_eq!(code, 0, "{doc}");
-    assert_eq!(find_check(&doc, "target:c")["status"], "warn");
+    let conda = find_check(&doc, "env:conda");
+    assert_eq!(conda["provider"], "conda");
+    assert_eq!(conda["manifest"], "environment.yml");
+    assert_eq!(conda["lockfile"], "conda.lock");
+    assert_eq!(conda["environment"], "default");
+    assert_eq!(conda["prefix"], ".polyorch/envs/conda/default");
+    assert_eq!(conda["active"], true);
+    let cc = find_check(&doc, "target:cc");
+    assert_eq!(cc["status"], "ok", "{cc}");
+}
+
+#[test]
+fn doctor_reports_bundled_pixi_sibling_executable() {
+    let ws = tmp("bundled-pixi");
+    write_pixi_files(&ws);
+    write_base_config(&ws, "");
+    let exe_dir = tmp("bundled-bin");
+    let copied = exe_dir.join("polyorch");
+    fs::copy(binary(), &copied).unwrap();
+    let mut perms = fs::metadata(&copied).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&copied, perms).unwrap();
+    fake_tool(&exe_dir.join("pixi"), "pixi");
+    let empty = ws.join("empty");
+    fs::create_dir_all(&empty).unwrap();
+    let out = Command::new(&copied)
+        .current_dir(&ws)
+        .env("PATH", &empty)
+        .args(["doctor", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let pixi = find_check(&doc, "pixi");
+    assert_eq!(pixi["status"], "ok", "{pixi}");
+    assert_eq!(
+        pixi["detail"],
+        serde_json::json!(format!("bundled {}", "0.87.0"))
+    );
+    assert_eq!(find_check(&doc, "env:pixi")["status"], "ok");
 }
 
 #[test]
@@ -400,6 +501,13 @@ fn doctor_no_subprocess_probes_in_tui_mode() {
     for name in ["pixi", "conda"] {
         write_executable(
             &bin.join(name),
+            &format!("#!/bin/sh\ntouch '{}'\nexit 0\n", marker.display()),
+        );
+    }
+    let prefix_bin = ws.join(".pixi/envs/default/bin");
+    for name in ["cmake", "cc", "c++"] {
+        write_executable(
+            &prefix_bin.join(name),
             &format!("#!/bin/sh\ntouch '{}'\nexit 0\n", marker.display()),
         );
     }
