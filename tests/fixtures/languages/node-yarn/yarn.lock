@@ -1,0 +1,5 @@
+# yarn lockfile v1
+
+"@fixture/core@^0.1.0":
+  version "0.1.0"
+  resolved "https://registry.yarnpkg.com/@fixture/core/-/core-0.1.0.tgz#abcdef"

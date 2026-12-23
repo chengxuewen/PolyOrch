@@ -38,7 +38,7 @@
     "diagnostics.schema.json": "0a531e37ad8be1c1b954984b701077a5c7be8c1ca9ef6300319b00e50ec54ab4",
     "events.schema.json": "924ec27b6f019a0d875a6b190e9ae766950f51b707de15da17b260b8d14d2373",
     "polyorch-lock.schema.json": "7d08f6482502492c0ee4404b599f595b4213b8562fe2330ec2eabd47cadfbccd",
-    "polyorch.schema.json": "741628996e16d9ef8a1d2517ab23e4cd0695bbbe330e4ff751114c9b22c2a34d",
+    "polyorch.schema.json": "14618d90d56e5808c39f44ad485f3a2270822d75e011adbaa70b91c35635ed62",
     "provenance.schema.json": "82569091474f050098c29c2f964fb850e3639a3d33d84a5f089a23e473330390",
     "query.schema.json": "049d571cd0ca7e95172c2d854a69a8c4721137da41d437abadb51b5a2f751872"
   },

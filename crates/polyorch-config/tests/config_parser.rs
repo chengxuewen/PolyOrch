@@ -814,3 +814,41 @@ fn version_requirement_evaluation() {
     assert!(!version_satisfies("0.1.0", ">0.1,<0.2"));
     assert!(!version_satisfies("bogus", ">=0.1,<0.2"));
 }
+
+#[test]
+fn node_package_manager_validation() {
+    for manager in ["pnpm", "npm", "yarn"] {
+        let good = with_extra(&format!(
+            "[targets.node]\nadapter = \"node\"\nmanifest = \"node/package.json\"\npackage_manager = \"{manager}\"\n"
+        ));
+        let cfg = Config::parse(&good).unwrap();
+        assert_eq!(
+            cfg.targets["node"].package_manager.as_deref(),
+            Some(manager)
+        );
+    }
+    let omitted =
+        with_extra("[targets.node]\nadapter = \"node\"\nmanifest = \"node/package.json\"\n");
+    assert!(Config::parse(&omitted).unwrap().targets["node"]
+        .package_manager
+        .is_none());
+    let bad_value = with_extra(
+        "[targets.node]\nadapter = \"node\"\nmanifest = \"node/package.json\"\npackage_manager = \"bun\"\n",
+    );
+    assert_eq!(err_code(&bad_value), "POLYORCH_CONFIG_INVALID_VALUE");
+    for adapter in ["cargo", "process", "python"] {
+        let manifest = match adapter {
+            "python" => "python/pyproject.toml",
+            "process" => "process.toml",
+            _ => "Cargo.toml",
+        };
+        let wrong_adapter = with_extra(&format!(
+            "[targets.bad]\nadapter = \"{adapter}\"\nmanifest = \"{manifest}\"\npackage_manager = \"npm\"\n"
+        ));
+        assert_eq!(
+            err_code(&wrong_adapter),
+            "POLYORCH_CONFIG_INVALID_VALUE",
+            "{adapter}"
+        );
+    }
+}

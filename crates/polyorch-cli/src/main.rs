@@ -938,7 +938,7 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                     "cmake" => Some("cmake"),
                     "cargo" => Some("cargo"),
                     "python" => Some("uv"),
-                    "node" => Some("pnpm"),
+                    "node" => Some(t.package_manager.as_deref().unwrap_or("pnpm")),
                     "dotnet" => Some("dotnet"),
                     "gradle" => Some("gradle"),
                     "flutter" => Some("flutter"),

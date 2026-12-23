@@ -175,6 +175,8 @@ pub struct Target {
     #[serde(default)]
     pub deps: Option<String>,
     #[serde(default)]
+    pub package_manager: Option<String>,
+    #[serde(default)]
     pub needs: Vec<String>,
     #[serde(default)]
     pub platforms: Vec<String>,
@@ -1603,6 +1605,18 @@ fn validate_target(
         || !target.features.is_empty()
         || target.all_features.is_some()
         || target.no_default_features.is_some();
+    if let Some(manager) = &target.package_manager {
+        if target.adapter != "node" {
+            return Err(invalid_value(format!(
+                "target `{node}` package_manager is only valid for the node adapter"
+            )));
+        }
+        if !matches!(manager.as_str(), "pnpm" | "npm" | "yarn") {
+            return Err(invalid_value(format!(
+                "target `{node}` package_manager must be pnpm|npm|yarn: `{manager}`"
+            )));
+        }
+    }
     let reject_selector = |message: String| {
         Err(ConfigError::new(
             "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",

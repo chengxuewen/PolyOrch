@@ -63,11 +63,13 @@ fn selector_for(kind: LanguageKind) -> LanguageSelector {
             package: Some("polyorch_flutter_fixture".into()),
             profile: Some("release".into()),
             native_target: Some("web".into()),
+            ..LanguageSelector::default()
         },
         LanguageKind::Swiftpm => LanguageSelector {
             package: Some("PolyOrchSwiftFixture".into()),
             profile: Some("release".into()),
             native_target: Some("fixture".into()),
+            ..LanguageSelector::default()
         },
         LanguageKind::Colcon => LanguageSelector {
             package: Some("polyorch_colcon_fixture".into()),
@@ -629,4 +631,235 @@ fn probe_configure_is_readonly_alias_for_language_adapters() {
     let configured = adapter.probe_configure(&ctx).expect("probe configure");
     assert!(!configured.requires_configure);
     assert!(!workspace.path.join(".polyorch").exists());
+}
+
+fn node_fixture_dir(name: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/languages")
+        .join(name)
+}
+
+fn node_manager_workspace(fixture: &str) -> TempDir {
+    let workspace = TempDir::new(&format!("node-mgr-{fixture}"));
+    copy_dir(&node_fixture_dir(fixture), &workspace.path.join("node"));
+    workspace
+}
+
+fn node_adapter(manager: Option<&str>) -> LanguageAdapter {
+    LanguageAdapter::node(
+        "node",
+        "node/package.json",
+        LanguageSelector {
+            package: Some("@fixture/core".into()),
+            package_manager: manager.map(str::to_string),
+            ..LanguageSelector::default()
+        },
+    )
+    .expect("node adapter")
+}
+
+#[test]
+fn node_package_manager_selector_locks_and_commands() {
+    let cases = [
+        (
+            "node",
+            None,
+            "pnpm",
+            "node/pnpm-lock.yaml",
+            vec!["--filter", "@fixture/core", "run", "build"],
+            vec!["--filter", "@fixture/core", "test"],
+        ),
+        (
+            "node-npm",
+            Some("npm"),
+            "npm",
+            "node/package-lock.json",
+            vec!["--workspace", "@fixture/core", "run", "build"],
+            vec!["--workspace", "@fixture/core", "run", "test"],
+        ),
+        (
+            "node-yarn",
+            Some("yarn"),
+            "yarn",
+            "node/yarn.lock",
+            vec!["workspace", "@fixture/core", "run", "build"],
+            vec!["workspace", "@fixture/core", "run", "test"],
+        ),
+    ];
+    for (fixture, manager, program, lock_rel, build_args, test_args) in cases {
+        let workspace = node_manager_workspace(fixture);
+        let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+        let adapter = node_adapter(manager);
+        let probe = adapter.probe_readonly(&ctx).expect("probe");
+        assert_eq!(
+            probe.native_identity.as_ref().unwrap()["selector"]["package_manager"],
+            serde_json::json!(manager)
+        );
+        assert_eq!(
+            probe.native_identity.as_ref().unwrap()["native_lock"],
+            serde_json::json!(lock_rel)
+        );
+        assert!(probe.native_identity.as_ref().unwrap()["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m == "@fixture/core"));
+
+        let build = adapter.plan(&ctx, Verb::Build).expect("build plan");
+        assert_eq!(build.commands[0].program, program);
+        assert_eq!(build.commands[0].args, build_args, "{fixture} build");
+        let test = adapter.plan(&ctx, Verb::Test).expect("test plan");
+        assert_eq!(test.commands[0].args, test_args, "{fixture} test");
+        let pack = adapter.plan(&ctx, Verb::Pack).expect("pack plan");
+        let args = &pack.commands[0].args;
+        if program == "pnpm" {
+            assert_eq!(&args[0..3], &["--filter", "@fixture/core", "pack"]);
+            assert_eq!(args[3], "--pack-destination");
+        } else if program == "npm" {
+            assert_eq!(&args[0..3], &["--workspace", "@fixture/core", "pack"]);
+            assert_eq!(args[3], "--pack-destination");
+        } else {
+            assert_eq!(&args[0..3], &["workspace", "@fixture/core", "pack"]);
+            assert_eq!(args[3], "--filename", "{args:?}");
+            let out = args.last().unwrap();
+            assert!(out.ends_with("/fixture-core.tgz"), "{out}");
+        }
+        let clean = adapter.plan(&ctx, Verb::Clean).expect("clean plan");
+        assert!(clean.commands.is_empty());
+    }
+}
+
+#[test]
+fn node_yarn_berry_pack_uses_out_and_lock_format_is_per_content() {
+    let workspace = node_manager_workspace("node-yarn");
+    fs::write(
+        workspace.path.join("node/yarn.lock"),
+        "__metadata:\n  version: 8\n  cacheKey: 10c0\n\n\"@fixture/core@workspace:packages/*\":\n  version: 0.1.0\n  resolution: \"@fixture/core@workspace:packages/*\"\n",
+    )
+    .unwrap();
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let adapter = node_adapter(Some("yarn"));
+    let probe = adapter.probe_readonly(&ctx).expect("berry probe");
+    assert_eq!(
+        probe.native_identity.as_ref().unwrap()["native_lock"],
+        "node/yarn.lock"
+    );
+    let pack = adapter.plan(&ctx, Verb::Pack).expect("berry pack");
+    let args = &pack.commands[0].args;
+    assert_eq!(&args[0..3], &["workspace", "@fixture/core", "pack"]);
+    assert_eq!(args[3], "--out", "{args:?}");
+    assert!(args[4].ends_with("/fixture-core.tgz"), "{:?}", args[4]);
+}
+
+#[test]
+fn node_package_manager_rejects_bad_and_mismatched_locks_without_autodetect() {
+    // Foreign pnpm workspace/lock files are ignored by npm and pnpm workspace parsing.
+    let workspace = node_manager_workspace("node-npm");
+    fs::write(
+        workspace.path.join("node/pnpm-workspace.yaml"),
+        "packages:\n  - 'ignored-pkg'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(workspace.path.join("node/ignored-pkg")).unwrap();
+    fs::write(
+        workspace.path.join("node/ignored-pkg/package.json"),
+        "{\"name\":\"ignored\",\"version\":\"0.1.0\"}\n",
+    )
+    .unwrap();
+    fs::write(
+        workspace.path.join("node/pnpm-lock.yaml"),
+        "lockfileVersion: '9.0'\nimporters:\n  .: {}\n",
+    )
+    .unwrap();
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let adapter = node_adapter(Some("npm"));
+    let probe = adapter.probe_readonly(&ctx).expect("npm probe");
+    let identity = probe.native_identity.unwrap();
+    assert_eq!(identity["native_lock"], "node/package-lock.json");
+    assert!(!identity["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m == "ignored"));
+
+    // Removing the selected lock while a foreign lock remains is not auto-detected.
+    fs::remove_file(workspace.path.join("node/package-lock.json")).unwrap();
+    let probe = adapter.probe_readonly(&ctx).expect("npm without lock");
+    assert!(probe.native_identity.unwrap()["native_lock"].is_null());
+    let frozen_ctx = host_env_context(&workspace.path, "linux-x64", Mode::Frozen);
+    assert_eq!(
+        adapter
+            .probe_readonly(&frozen_ctx)
+            .expect_err("npm missing lock under frozen")
+            .code(),
+        "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID"
+    );
+
+    // Malformed/mismatched npm lock formats.
+    let workspace = node_manager_workspace("node-npm");
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    for bad in [
+        "{}",
+        "{\"lockfileVersion\":0,\"packages\":{\"\":{}}}",
+        "{\"lockfileVersion\":3,\"packages\":{\"node_modules/x\":{}}}",
+        "{\"lockfileVersion\":3,\"packages\":{\"\":{}}}",
+    ] {
+        fs::write(workspace.path.join("node/package-lock.json"), bad).unwrap();
+        assert_eq!(
+            adapter
+                .probe_readonly(&ctx)
+                .expect_err("bad npm lock")
+                .code(),
+            "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
+            "{bad}"
+        );
+    }
+
+    // Malformed/mismatched yarn locks.
+    let workspace = node_manager_workspace("node-yarn");
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let yarn_adapter = node_adapter(Some("yarn"));
+    for bad in [
+        "# yarn lockfile v1\n",
+        "__metadata:\n  version: 8\n",
+        "not a lockfile\n",
+    ] {
+        fs::write(workspace.path.join("node/yarn.lock"), bad).unwrap();
+        assert_eq!(
+            yarn_adapter
+                .probe_readonly(&ctx)
+                .expect_err("bad yarn lock")
+                .code(),
+            "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
+            "{bad}"
+        );
+    }
+
+    // Invalid selector values are rejected explicitly.
+    assert_eq!(
+        LanguageAdapter::node(
+            "node",
+            "node/package.json",
+            LanguageSelector {
+                package_manager: Some("bun".into()),
+                ..LanguageSelector::default()
+            }
+        )
+        .expect_err("bad manager")
+        .code(),
+        "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID"
+    );
+    assert_eq!(
+        LanguageAdapter::python(
+            "py",
+            "python/pyproject.toml",
+            LanguageSelector {
+                package_manager: Some("npm".into()),
+                ..LanguageSelector::default()
+            }
+        )
+        .expect_err("non-node package_manager")
+        .code(),
+        "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID"
+    );
 }

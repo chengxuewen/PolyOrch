@@ -104,6 +104,8 @@ pub struct LanguageSelector {
     pub profile: Option<String>,
     #[serde(default)]
     pub native_target: Option<String>,
+    #[serde(default)]
+    pub package_manager: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -204,9 +206,28 @@ impl LanguageAdapter {
         self
     }
 
+    fn node_manager(&self) -> &str {
+        self.selector.package_manager.as_deref().unwrap_or("pnpm")
+    }
+
+    fn lock_names(&self) -> &'static [&'static str] {
+        if self.kind == LanguageKind::Node {
+            match self.node_manager() {
+                "npm" => &["package-lock.json", "npm-shrinkwrap.json"],
+                "yarn" => &["yarn.lock"],
+                _ => &["pnpm-lock.yaml"],
+            }
+        } else {
+            self.kind.lock_names()
+        }
+    }
+
     fn program(&self, ctx: &RunContext, cwd_rel: &str) -> String {
         if let Some(program) = &self.program_override {
             return program.clone();
+        }
+        if self.kind == LanguageKind::Node {
+            return self.node_manager().to_string();
         }
         if self.kind == LanguageKind::Gradle {
             let root = absolute_workspace_root(&ctx.workspace_root);
@@ -291,9 +312,15 @@ impl LanguageAdapter {
             &text,
             &self.selector,
         )?;
-        let lock = find_native_lock(&workspace_root, &self.manifest, self.kind.lock_names());
+        let lock_names = self.lock_names();
+        let lock = find_native_lock(&workspace_root, &self.manifest, lock_names);
         if let Some((rel, lock_text)) = lock {
-            validate_native_lock(self.kind, &lock_text, &parsed).map_err(|reason| {
+            let manager = if self.kind == LanguageKind::Node {
+                Some(self.node_manager())
+            } else {
+                None
+            };
+            validate_native_lock(self.kind, manager, &lock_text, &parsed).map_err(|reason| {
                 AdapterError::new(
                     LOCK_CODE,
                     format!(
@@ -303,15 +330,22 @@ impl LanguageAdapter {
                 )
                 .with_target(self.target.clone())
             })?;
+            if self.kind == LanguageKind::Node && self.node_manager() == "yarn" {
+                parsed.node_lock_format = Some(if yarn_lock_is_berry(&lock_text) {
+                    "berry".to_string()
+                } else {
+                    "classic".to_string()
+                });
+            }
             let digest = digest_bytes(lock_text.as_bytes());
             parsed.lock_rel = Some(rel);
             parsed.lock_digest = Some(digest);
-        } else if check_lock && ctx.mode.is_locked() && !self.kind.lock_names().is_empty() {
+        } else if check_lock && ctx.mode.is_locked() && !lock_names.is_empty() {
             return Err(AdapterError::new(
                 LOCK_CODE,
                 format!(
                     "native lockfile ({}) is missing for `{}`",
-                    self.kind.lock_names().join("/"),
+                    lock_names.join("/"),
                     self.manifest
                 ),
             )
@@ -422,27 +456,85 @@ impl LanguageAdapter {
                         "clean removes the adapter-owned Node build directory",
                     ));
                 }
+                let manager = self.node_manager();
                 let mut args = Vec::new();
-                if let Some(package) = &self.selector.package {
-                    if package != &parsed.name {
-                        args.push("--filter".into());
-                        args.push(package.clone());
+                let selected_package = self
+                    .selector
+                    .package
+                    .as_deref()
+                    .filter(|package| *package != parsed.name.as_str());
+                match manager {
+                    "pnpm" => {
+                        if let Some(package) = selected_package {
+                            args.push("--filter".into());
+                            args.push(package.to_string());
+                        }
+                        match verb {
+                            Verb::Build => {
+                                args.push("run".into());
+                                args.push("build".into());
+                            }
+                            Verb::Test => {
+                                args.push("test".into());
+                            }
+                            Verb::Pack => {
+                                args.push("pack".into());
+                                args.push("--pack-destination".into());
+                                args.push(relative_between(&cwd_rel, &build_root));
+                            }
+                            Verb::Clean | Verb::Run => unreachable!(),
+                        }
                     }
-                }
-                match verb {
-                    Verb::Build => {
-                        args.push("run".into());
-                        args.push("build".into());
+                    "npm" => {
+                        if let Some(package) = selected_package {
+                            args.push("--workspace".into());
+                            args.push(package.to_string());
+                        }
+                        match verb {
+                            Verb::Build => args.extend(["run".into(), "build".into()]),
+                            Verb::Test => args.extend(["run".into(), "test".into()]),
+                            Verb::Pack => {
+                                args.push("pack".into());
+                                args.push("--pack-destination".into());
+                                args.push(relative_between(&cwd_rel, &build_root));
+                            }
+                            Verb::Clean | Verb::Run => unreachable!(),
+                        }
                     }
-                    Verb::Test => {
-                        args.push("test".into());
+                    "yarn" => {
+                        if let Some(package) = selected_package {
+                            args.push("workspace".into());
+                            args.push(package.to_string());
+                        }
+                        match verb {
+                            Verb::Build => args.extend(["run".into(), "build".into()]),
+                            Verb::Test => args.extend(["run".into(), "test".into()]),
+                            Verb::Pack => {
+                                args.push("pack".into());
+                                let stem = safe_package_stem(
+                                    self.selector
+                                        .package
+                                        .as_deref()
+                                        .unwrap_or(parsed.name.as_str()),
+                                )?;
+                                let archive = format!("{build_root}/{stem}.tgz");
+                                let out = relative_between(&cwd_rel, &archive);
+                                if parsed.node_lock_format.as_deref() == Some("berry") {
+                                    args.push("--out".into());
+                                } else {
+                                    args.push("--filename".into());
+                                }
+                                args.push(out);
+                            }
+                            Verb::Clean | Verb::Run => unreachable!(),
+                        }
                     }
-                    Verb::Pack => {
-                        args.push("pack".into());
-                        args.push("--pack-destination".into());
-                        args.push(relative_between(&cwd_rel, &build_root));
+                    other => {
+                        return Err(AdapterError::new(
+                            SELECTOR_CODE,
+                            format!("unsupported node package_manager `{other}`"),
+                        ));
                     }
-                    Verb::Clean | Verb::Run => unreachable!(),
                 }
                 CommandSpec {
                     program,
@@ -852,6 +944,7 @@ struct ParsedManifest {
     scripts: Vec<String>,
     lock_rel: Option<String>,
     lock_digest: Option<String>,
+    node_lock_format: Option<String>,
 }
 
 struct NativeOutcome {
@@ -1035,6 +1128,25 @@ impl BuildAdapter for LanguageAdapter {
 }
 
 fn validate_selectors(kind: LanguageKind, selector: &LanguageSelector) -> Result<(), AdapterError> {
+    if let Some(manager) = &selector.package_manager {
+        if kind != LanguageKind::Node {
+            return Err(AdapterError::new(
+                SELECTOR_CODE,
+                format!(
+                    "adapter `{}` does not support selector `package_manager`",
+                    kind.id()
+                ),
+            ));
+        }
+        if !matches!(manager.as_str(), "pnpm" | "npm" | "yarn") {
+            return Err(AdapterError::new(
+                SELECTOR_CODE,
+                format!(
+                    "node package_manager `{manager}` is unsupported; expected pnpm, npm, or yarn"
+                ),
+            ));
+        }
+    }
     for (field, value) in [
         ("package", selector.package.as_deref()),
         ("profile", selector.profile.as_deref()),
@@ -1136,6 +1248,7 @@ fn selector_json(selector: &LanguageSelector) -> Value {
         "package": selector.package,
         "profile": selector.profile,
         "native_target": selector.native_target,
+        "package_manager": selector.package_manager,
     })
 }
 
@@ -1191,6 +1304,7 @@ fn parse_manifest(
                 scripts,
                 lock_rel: None,
                 lock_digest: None,
+                node_lock_format: None,
             })
         }
         LanguageKind::Node => {
@@ -1212,9 +1326,12 @@ fn parse_manifest(
                 .map(|map| map.keys().cloned().collect())
                 .unwrap_or_default();
             let mut workspace_patterns = node_workspace_patterns(&value);
-            if let Some(sibling) = sibling_rel(manifest, "pnpm-workspace.yaml") {
-                if let Ok(yaml) = fs::read_to_string(workspace_root.join(&sibling)) {
-                    workspace_patterns.extend(pnpm_workspace_patterns(&yaml));
+            let manager = selector.package_manager.as_deref().unwrap_or("pnpm");
+            if manager == "pnpm" {
+                if let Some(sibling) = sibling_rel(manifest, "pnpm-workspace.yaml") {
+                    if let Ok(yaml) = fs::read_to_string(workspace_root.join(&sibling)) {
+                        workspace_patterns.extend(pnpm_workspace_patterns(&yaml));
+                    }
                 }
             }
             let workspace_members =
@@ -1246,6 +1363,7 @@ fn parse_manifest(
                 scripts,
                 lock_rel: None,
                 lock_digest: None,
+                node_lock_format: None,
             })
         }
         LanguageKind::Dotnet => {
@@ -1294,6 +1412,7 @@ fn parse_manifest(
                 scripts: Vec::new(),
                 lock_rel: None,
                 lock_digest: None,
+                node_lock_format: None,
             })
         }
         LanguageKind::Gradle => {
@@ -1362,6 +1481,7 @@ fn parse_manifest(
                 scripts: Vec::new(),
                 lock_rel: None,
                 lock_digest: None,
+                node_lock_format: None,
             })
         }
         LanguageKind::Flutter => {
@@ -1394,6 +1514,7 @@ fn parse_manifest(
                 scripts: Vec::new(),
                 lock_rel: None,
                 lock_digest: None,
+                node_lock_format: None,
             })
         }
         LanguageKind::Swiftpm => {
@@ -1449,6 +1570,7 @@ fn parse_manifest(
                 scripts: Vec::new(),
                 lock_rel: None,
                 lock_digest: None,
+                node_lock_format: None,
             })
         }
         LanguageKind::Colcon => {
@@ -1484,6 +1606,7 @@ fn parse_manifest(
                 scripts: Vec::new(),
                 lock_rel: None,
                 lock_digest: None,
+                node_lock_format: None,
             })
         }
     }
@@ -1635,8 +1758,103 @@ fn pnpm_importers(text: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+fn validate_npm_lock(text: &str, parsed: &ParsedManifest) -> Result<(), String> {
+    let value: Value = serde_json::from_str(text)
+        .map_err(|error| format!("package-lock.json is not JSON: {error}"))?;
+    let obj = value
+        .as_object()
+        .ok_or_else(|| "package-lock.json must be a JSON object".to_string())?;
+    let version = obj
+        .get("lockfileVersion")
+        .and_then(Value::as_f64)
+        .ok_or_else(|| "package-lock.json is missing numeric lockfileVersion".to_string())?;
+    if version < 1.0 {
+        return Err("package-lock.json lockfileVersion must be >= 1".into());
+    }
+    if let Some(packages) = obj.get("packages") {
+        let packages = packages
+            .as_object()
+            .ok_or_else(|| "package-lock.json packages must be an object".to_string())?;
+        if !packages.contains_key("") {
+            return Err("package-lock.json packages is missing the root \"\" entry".into());
+        }
+        for member in &parsed.member_dirs {
+            if member != "." && !packages.contains_key(member) {
+                return Err(format!(
+                    "package-lock.json packages is missing workspace member `{member}`"
+                ));
+            }
+        }
+    } else if obj.get("dependencies").and_then(Value::as_object).is_none() {
+        return Err("package-lock.json requires a packages or dependencies object".into());
+    }
+    Ok(())
+}
+
+fn yarn_lock_is_berry(text: &str) -> bool {
+    text.lines().any(|line| line.trim() == "__metadata:")
+}
+
+fn validate_yarn_lock(text: &str) -> Result<(), String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let classic = lines.iter().any(|line| line.trim() == "# yarn lockfile v1");
+    if classic {
+        let entries = lines
+            .iter()
+            .filter(|line| {
+                let trimmed = line.trim();
+                !trimmed.is_empty() && !trimmed.starts_with('#')
+            })
+            .count();
+        if entries == 0 {
+            return Err("yarn.lock classic header has no entries".into());
+        }
+        return Ok(());
+    }
+    if yarn_lock_is_berry(text) {
+        let entries = lines
+            .iter()
+            .filter(|line| {
+                let trimmed = line.trim();
+                !trimmed.is_empty()
+                    && !trimmed.starts_with('#')
+                    && line.trim_start() == **line
+                    && trimmed != "__metadata:"
+                    && trimmed.ends_with(':')
+            })
+            .count();
+        if entries == 0 {
+            return Err("yarn.lock Berry metadata has no package entries".into());
+        }
+        return Ok(());
+    }
+    Err("yarn.lock is neither classic v1 nor a Berry lockfile".into())
+}
+
+fn safe_package_stem(name: &str) -> Result<String, AdapterError> {
+    let mut sanitized = String::new();
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_') {
+            sanitized.push(ch);
+        } else {
+            sanitized.push('-');
+        }
+    }
+    let stem = sanitized
+        .trim_matches(|ch| ch == '-' || ch == '.')
+        .to_string();
+    if stem.is_empty() || stem == "." || stem == ".." || stem.contains('/') || stem.contains('\\') {
+        return Err(AdapterError::new(
+            SELECTOR_CODE,
+            format!("cannot derive safe yarn pack filename from `{name}`"),
+        ));
+    }
+    Ok(stem)
+}
+
 fn validate_native_lock(
     kind: LanguageKind,
+    package_manager: Option<&str>,
     text: &str,
     parsed: &ParsedManifest,
 ) -> Result<(), String> {
@@ -1654,24 +1872,31 @@ fn validate_native_lock(
             }
         }
         LanguageKind::Node => {
-            if !text.contains("lockfileVersion") {
-                return Err("pnpm-lock.yaml has no lockfileVersion".into());
-            }
-            let importers = pnpm_importers(text)?;
-            if importers.is_empty() {
-                return Err("pnpm-lock.yaml has no importers".into());
-            }
-            for expected in &parsed.member_dirs {
-                if !importers.iter().any(|item| item == expected) {
-                    return Err(format!("missing workspace importer `{expected}`"));
+            let manager = package_manager.unwrap_or("pnpm");
+            match manager {
+                "npm" => validate_npm_lock(text, parsed),
+                "yarn" => validate_yarn_lock(text),
+                _ => {
+                    if !text.contains("lockfileVersion") {
+                        return Err("pnpm-lock.yaml has no lockfileVersion".into());
+                    }
+                    let importers = pnpm_importers(text)?;
+                    if importers.is_empty() {
+                        return Err("pnpm-lock.yaml has no importers".into());
+                    }
+                    for expected in &parsed.member_dirs {
+                        if !importers.iter().any(|item| item == expected) {
+                            return Err(format!("missing workspace importer `{expected}`"));
+                        }
+                    }
+                    for importer in &importers {
+                        if !parsed.member_dirs.iter().any(|item| item == importer) {
+                            return Err(format!("unknown workspace importer `{importer}`"));
+                        }
+                    }
+                    Ok(())
                 }
             }
-            for importer in &importers {
-                if !parsed.member_dirs.iter().any(|item| item == importer) {
-                    return Err(format!("unknown workspace importer `{importer}`"));
-                }
-            }
-            Ok(())
         }
         LanguageKind::Dotnet => {
             let value: Value = serde_json::from_str(text)

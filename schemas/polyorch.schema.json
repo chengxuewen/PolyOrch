@@ -109,6 +109,14 @@
           "package": {
             "type": "string"
           },
+          "package_manager": {
+            "type": "string",
+            "enum": [
+              "pnpm",
+              "npm",
+              "yarn"
+            ]
+          },
           "profile": {
             "type": "string"
           },
