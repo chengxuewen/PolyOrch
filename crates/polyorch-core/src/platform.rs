@@ -168,9 +168,9 @@ impl PlatformPrereqs {
             }
         }
         if let Some(glibc) = &self.glibc_min {
-            if !is_major_minor(glibc) {
+            if !is_short_version(glibc) {
                 return Err(invalid_value(format!(
-                    "glibc_min must be <major>.<minor> (got {glibc:?})"
+                    "glibc_min must be <major>.<minor>[.<patch>] (got {glibc:?})"
                 )));
             }
         }
@@ -607,14 +607,6 @@ fn unsatisfied(message: String, prereqs: &PlatformPrereqs) -> PolyError {
     )
 }
 
-fn is_major_minor(value: &str) -> bool {
-    let mut parts = value.split('.');
-    matches!(
-        (parts.next(), parts.next(), parts.next()),
-        (Some(a), Some(b), None) if is_u64(a) && is_u64(b)
-    )
-}
-
 fn is_short_version(value: &str) -> bool {
     let parts: Vec<&str> = value.split('.').collect();
     (parts.len() == 2 || parts.len() == 3) && parts.iter().all(|p| is_u64(p))
@@ -710,6 +702,13 @@ mod tests {
         assert!(PlatformPrereqs::parse_str(r#"{"libc":"uclibc"}"#).is_err());
         assert!(PlatformPrereqs::parse_str(r#"{"libc":"glibc","extra":1}"#).is_err());
         assert!(PlatformPrereqs::parse_str(r#"{"glibc_min":"2"}"#).is_err());
+        assert_eq!(
+            PlatformPrereqs::parse_str(r#"{"libc":"glibc","glibc_min":"2.2.5"}"#)
+                .unwrap()
+                .glibc_min
+                .as_deref(),
+            Some("2.2.5")
+        );
         assert!(PlatformPrereqs::parse_str(r#"{"libstdcxx_min":"GLIBC_2.34"}"#).is_err());
     }
 

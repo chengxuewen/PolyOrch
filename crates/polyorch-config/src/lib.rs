@@ -100,9 +100,9 @@ impl PlatformPrerequisites {
             }
         }
         if let Some(glibc) = &self.glibc_min {
-            if !is_major_minor(glibc) {
+            if !is_short_version(glibc) {
                 return Err(invalid_value(format!(
-                    "prerequisite glibc_min must be <major>.<minor> (got {glibc:?})"
+                    "prerequisite glibc_min must be <major>.<minor>[.<patch>] (got {glibc:?})"
                 )));
             }
         }
@@ -703,16 +703,6 @@ fn glob_escape(message: impl Into<String>) -> ConfigError {
 
 fn glob_invalid(message: impl Into<String>) -> ConfigError {
     ConfigError::new("POLYORCH_TASK_GLOB_INVALID", message)
-}
-
-fn is_major_minor(value: &str) -> bool {
-    let mut parts = value.split('.');
-    matches!(
-        (parts.next(), parts.next(), parts.next()),
-        (Some(a), Some(b), None) if !a.is_empty() && !b.is_empty()
-            && a.bytes().all(|c| c.is_ascii_digit())
-            && b.bytes().all(|c| c.is_ascii_digit())
-    )
 }
 
 fn is_short_version(value: &str) -> bool {

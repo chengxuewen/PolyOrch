@@ -38,9 +38,9 @@
     "diagnostics.schema.json": "0a531e37ad8be1c1b954984b701077a5c7be8c1ca9ef6300319b00e50ec54ab4",
     "events.schema.json": "924ec27b6f019a0d875a6b190e9ae766950f51b707de15da17b260b8d14d2373",
     "polyorch-lock.schema.json": "7d08f6482502492c0ee4404b599f595b4213b8562fe2330ec2eabd47cadfbccd",
-    "polyorch.schema.json": "14618d90d56e5808c39f44ad485f3a2270822d75e011adbaa70b91c35635ed62",
+    "polyorch.schema.json": "d91c1021a31185d2cd47e816d0aaf825a27b18a47c6d97a78ccc786d646f926d",
     "provenance.schema.json": "82569091474f050098c29c2f964fb850e3639a3d33d84a5f089a23e473330390",
-    "query.schema.json": "049d571cd0ca7e95172c2d854a69a8c4721137da41d437abadb51b5a2f751872"
+    "query.schema.json": "d2cd387a73afadb5eed01e26245493d5a56dc77d73c0175c8ecc690c22d6b715"
   },
   "totalFixtures": 85
 }

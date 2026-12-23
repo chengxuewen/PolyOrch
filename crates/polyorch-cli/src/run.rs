@@ -274,6 +274,46 @@ impl ArtifactInfo {
 
 /// Derive ELF platform prerequisites for a produced artifact and validate they
 /// are satisfied by the current host before recording/importing the artifact.
+fn effective_artifact_host(
+    root: &Path,
+    config: &Config,
+    env_id: Option<&str>,
+    host: &HostPlatform,
+) -> HostPlatform {
+    let Some(env_id) = env_id else {
+        return host.clone();
+    };
+    let Some(binding) = config.env.get(env_id) else {
+        return host.clone();
+    };
+    let env_name = binding
+        .environment
+        .clone()
+        .unwrap_or_else(|| "default".to_string());
+    let lib_rel = match binding.provider.as_str() {
+        "pixi" => format!(".pixi/envs/{env_name}/lib/libstdc++.so.6"),
+        "conda" => format!(".polyorch/envs/conda/{env_name}/lib/libstdc++.so.6"),
+        _ => return host.clone(),
+    };
+    let path = root.join(lib_rel);
+    if !path.is_file() {
+        return host.clone();
+    }
+    match polyorch_core::elf::host_libstdcxx_versions(&path) {
+        Ok((glibcxx, cxxabi)) => {
+            let mut effective = host.clone();
+            if glibcxx.is_some() {
+                effective.glibcxx = glibcxx;
+            }
+            if cxxabi.is_some() {
+                effective.cxxabi = cxxabi;
+            }
+            effective
+        }
+        Err(_) => host.clone(),
+    }
+}
+
 fn inspect_artifact_prerequisites(
     root: &Path,
     locator: &str,
@@ -2457,14 +2497,30 @@ pub(crate) fn execute(
             }
             declared_outputs.extend(result.meta.outputs.iter().cloned());
         }
-        // Validate produced ELF artifacts against the host before importing them.
+        // Validate produced ELF artifacts against the host (or the selected
+        // provider environment's libstdc++ when the env supplies the runtime).
+        let artifact_host = {
+            let env_id = if let Some(target_id) = &node.target {
+                config.targets.get(target_id).and_then(|target| {
+                    crate::env_select::resolve_target_env(&config, target, flags.env.as_deref())
+                        .ok()
+                })
+            } else if let Some(task_id) = &node.task {
+                config.tasks.get(task_id).and_then(|task| {
+                    crate::env_select::resolve_task_env(&config, task, flags.env.as_deref()).ok()
+                })
+            } else {
+                None
+            };
+            effective_artifact_host(&root, &config, env_id.as_deref(), &host)
+        };
         let mut artifact_error: Option<PolyError> = None;
         if result.status == TaskStatus::Success {
             for artifact in &mut artifacts {
                 let Some(locator) = artifact.locator.clone() else {
                     continue;
                 };
-                match inspect_artifact_prerequisites(&root, &locator, &host) {
+                match inspect_artifact_prerequisites(&root, &locator, &artifact_host) {
                     Ok(prerequisites) => artifact.prerequisites = prerequisites,
                     Err(mut error) => {
                         error.diagnostic.message =
