@@ -50,9 +50,9 @@ Dependencies/Execution outline nodes with resolved binding/tool details; evidenc
 
 | Check | Command | Result |
 |---|---|---|
-| Workspace tests | `cargo test --workspace --locked` | rc=0; 50 result groups ok, 435 passed, 0 failed/ignored (2026-12-23; D82 review fixes) |
+| Workspace tests | `cargo test --workspace --locked` | rc=0; 50 result groups ok, 439 passed, 0 failed/ignored (2026-12-23; TUI action affordances) |
 | Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 optional_skip=0 fail=0 (2026-12-23; D82) |
-| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-23 (D82) |
+| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-23 (TUI affordances) |
 | Schema/diagnostics/docs | `validate-schemas.py`; `check-schema-golden.py`; `check-diagnostics.py`; `check-doc-examples.py`; `check-conventions.py` | 6 schemas/85 fixtures/7 JSON; 122 codes; doc examples/conventions PASS |
 | QuickJS security | `bash scripts/ci/run-lane.sh security` | PASS (QuickJS/protocol/attestation checks; pinned clean-container system lane PASS) |
 | Old-line baseline | `bash tests/run.sh` (old line only) | pass=84 fail=15 skip=50 (2026-12-18 host baseline; not `next` evidence) |

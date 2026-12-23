@@ -429,9 +429,13 @@ resolved `env`/`exec`/`deps` with inherited values marked `(default)`, and docto
 `provider`, `manifest`, `lockfile`, `environment`, `prefix`, `active`, `hint`), a live
 `Events (N lines)` pane (`[follow|paused] [wrap|nowrap]`), and a persistent status/hints
 footer showing the mouse state (`mouse:on`, `mouse:off (--no-mouse)`,
-`mouse:unavailable (keys)`). Config nodes are read-only: target actions and palette
-entries are disabled with `read-only config node selected`; `--env <binding-id>` selects
-the active binding shown by the TUI.
+`mouse:unavailable (keys)`). The footer shows 3-5 contextual action hints per focus
+(action name then key, e.g. `Build b`, `Test t`, `Actions Ctrl-P`); full key lists stay in
+`?` and Action Palette, and compact widths trim lower-priority hints. Underlined footer
+action hints are clickable, and clicking `Actions`/`Ctrl-P` opens the context-aware
+Action Palette with current-selection actions first. Config nodes are read-only: target
+actions and palette entries are disabled with `read-only config node selected`; `--env
+<binding-id>` selects the active binding shown by the TUI.
 
 Keys: `↑↓`/`j k` select outline rows or scroll the focused pane, `Tab`/`BackTab` cycle
 Targets/Details/Logs focus, `PgUp`/`PgDn`/`Home`/`End` navigate, `Enter`/`Space`/`Right`
@@ -446,14 +450,17 @@ from wide three-column layouts down to compact, stacked, single-pane, and tiny/z
 terminal areas.
 
 Mouse: click outline rows/panes and expander glyphs, click references to jump, wheel
-hovered panes, and use visible scrollbar thumb drag/track click on overflowing panes;
-every mouse action has a keyboard equivalent. Mouse capture intercepts terminal
+hovered panes, use visible scrollbar thumb drag/track click on overflowing panes, and
+click underlined footer action hints or the `Actions` entry (left-click on outline rows
+still selects/expands/jumps; no double-click/right-click execution); every mouse action
+has a keyboard equivalent. Mouse capture intercepts terminal
 selection; use `--no-mouse` (keyboard-only, scrollbar indicators remain visible) or the
 terminal bypass modifier such as Shift/Option for copy-paste/clipboard selection.
 `--no-color` or non-empty `NO_COLOR` disables colors while keeping semantic tokens and
 bold error/success styling. The lightweight Action Palette opens with `Ctrl-P` or `:`,
-filters actions by title/id/shortcut, supports Up/Down and Enter/Esc, shows disabled
-reasons, has no quit action, and requires confirmation for `clean`. Full-screen-only
+orders current-selection actions first, filters actions by title/id/shortcut, supports
+Up/Down and Enter/Esc, shows disabled reasons, has no quit action, and requires
+confirmation for `clean`. Full-screen-only
 features (mouse, Workspace Outline expansion/references, task execution via `r`, filter,
 palette, scrollbars, suspend/resume) are absent from line mode; task selectors remain
 available in the CLI and line mode.

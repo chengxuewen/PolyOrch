@@ -2358,15 +2358,23 @@ exec_binding = "host"
         let ws = fs_workspace("focus-footer");
         let mut session = spawn_tui(&ws, &["tui"], &[]);
         session.expect_screen_for("Targets (2)", Duration::from_secs(5));
-        for token in ["Tab focus", "? help", "q quit", "mouse:on"] {
+        for token in [
+            "Tab focus",
+            "Actions Ctrl-P",
+            "? help",
+            "q quit",
+            "Build b",
+            "mouse:on",
+        ] {
             session.expect_screen_for(token, Duration::from_secs(5));
         }
         session.send("\t");
         session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.expect_screen_for("Refresh F5", Duration::from_secs(5));
         session.expect_screen_for("mouse:on", Duration::from_secs(5));
         session.send("\t");
         session.expect_screen_for("▸ Events (0 lines)", Duration::from_secs(5));
-        session.expect_screen_for("f follow", Duration::from_secs(5));
+        session.expect_screen_for("Follow f", Duration::from_secs(5));
         session.send("\t");
         session.expect_screen_for("▸ Workspace Outline", Duration::from_secs(5));
         session.resize(60, 18);
@@ -2380,6 +2388,29 @@ exec_binding = "host"
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
         assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_footer_mouse_click_actions_and_filter() {
+        let ws = fs_workspace("footer-mouse");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.expect_screen_for("Actions Ctrl-P", Duration::from_secs(5));
+        // 100x30 footer hints row y=29; Actions Ctrl-P starts x=11, Filter / x=67.
+        session.send(&mouse_down(12, 29));
+        session.send(&mouse_up(12, 29));
+        session.expect_screen_for("Actions (", Duration::from_secs(5));
+        session.send("\x1b");
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send(&mouse_down(70, 29));
+        session.send(&mouse_up(70, 29));
+        session.expect_screen_for("filter: _", Duration::from_secs(5));
+        session.send("\x1b");
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
         let _ = fs::remove_dir_all(&ws);
     }
 

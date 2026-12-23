@@ -1,9 +1,8 @@
 # TUI Action Affordances and Footer Redesign Plan
 
-> **Status: adjudication closed 2026-12-23 (user-adjudicated one by one, 3/3);
-> implementation pending explicit user approval.** No source code changed during
-> adjudication. Scope is the full-screen TUI presentation/interaction layer only: no
-> execution-engine, query-contract, action-set, or line-mode behavior change.
+> **Status: implemented locally 2026-12-23 (adjudication closed 3/3 by user one by one;
+> implementation approved and landed).** No execution-engine, query-contract,
+> action-set, or line-mode behavior change. No push/public release/remote CI claim.
 
 ## Goal
 
@@ -54,6 +53,47 @@ path through the existing action registry and Action Palette.
   existing palette row clicks remain supported.
 - Left click on outline rows keeps selection/expand/jump behavior; no direct execution on
   left click or double-click.
+
+## Implementation (2026-12-23)
+
+- `ActionDef` carries `footer_label`; footer hints, palette shortcuts, and help use the
+  same `ACTIONS` registry.
+- Footer renders 3-5 contextual hints per focus with action name first (for example
+  `Build b`, `Test t`, `Run r`, `Filter /`, `Actions Ctrl-P`, `Follow f`, `Wrap w`,
+  `Cancel x`); `?`/Action Palette retain the full list; compact widths trim lower-priority
+  optional hints while keeping `Tab`, `Actions`, `? help`, `q quit`.
+- Footer renders hit regions (`FooterHit`); underlined clickable action hints and the
+  `Actions` entry dispatch through existing enable/dispatch rules. Left-click outline
+  semantics, disabled action reasons, clean confirmation, `--no-mouse`, line mode, and
+  scrollbar behavior are unchanged.
+- Action Palette orders context actions first: target actions already first for targets,
+  `Run task` first for tasks, read-only actions (`Refresh`/`Filter`/`Help`) first for
+  config/section/reference selections, and `Cancel execution` first while a job runs;
+  query filtering and click-row selection are unchanged.
+- Tests: `footer_shows_action_names_and_clickable_hits`,
+  `footer_click_dispatches_actions_and_opens_palette`,
+  `palette_orders_context_actions_first`, updated
+  `tty_fullscreen_focus_cycle_and_footer_hints`,
+  `tty_fullscreen_footer_mouse_click_actions_and_filter`, docs marker assertions in
+  `tui_view`.
+
+## Verification
+
+- `cargo test --workspace --locked` -> rc=0; 50 result groups, 439 passed, 0 failed,
+  0 ignored.
+- `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets --locked -- -D
+  warnings` -> PASS.
+- `bash scripts/check.sh --strict` -> ok=38 skip=0 optional_skip=0 fail=0; docs
+  links/doc examples/schema/golden/diagnostics/context budget PASS.
+- Six lanes (`bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}`)
+  -> PASS locally.
+- Planted single-defect negative proofs observed red then reverted green:
+  - disable footer click dispatch -> `footer_click_dispatches_actions_and_opens_palette`
+    red (101 -> 0);
+  - neutralize palette context priority -> `palette_orders_context_actions_first` red
+    (101 -> 0);
+  - remove `Actions Ctrl-P` docs marker -> `tui_view
+    tui_contract_docs_match_implemented_markers` red (101 -> 0).
 
 ## Deferred / Open Items
 

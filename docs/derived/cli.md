@@ -109,7 +109,14 @@ an inert `-` row). Keys: `j/k`/arrows select, `PgUp`/`PgDn`/`Home`/`End` navigat
 task are disabled; config nodes are read-only), `/` filters id/selector/kind/provider,
 `F5`/`Ctrl-R` atomically refresh via read-only list/graph/doctor queries, `x`/Ctrl-C/`q`
 cancel/reap, `Ctrl-Z` suspends an idle UI, `?` toggles the scrollable `Keybindings` help
-overlay, and `Esc` clears filter/status/modals.
+overlay, and `Esc` clears filter/status/modals. The footer shows 3-5 contextual action
+hints per focus (action name then key, e.g. `Build b`, `Test t`, `Actions Ctrl-P`); full
+keyboards stay in `?` and the Action Palette, and compact widths trim lower-priority
+hints. Underlined footer action hints are clickable when mouse is active: clicking runs
+that action (disabled config/selection rules report the same reason), and clicking
+`Actions`/`Ctrl-P` opens the context-aware Action Palette with current-selection actions
+ordered first. Left-click on outline rows stays select/expand/jump; there is no direct
+left-click execution, right-click menu, or double-click execution.
 Target/task Details show `selector`, `kind`, `adapter`, `needs`, direct `dependents`,
 effective `platforms`/`platformSet` and resolved `env`/`exec`/`deps` (values inherited
 from `[defaults]`, including platforms resolved from `defaults.platform_set`, carry a
@@ -123,16 +130,19 @@ version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`,
 `defaulted` field-name list so inherited values can be marked `(default)`.
 
 Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
-click rows/panes/expander glyphs, reference jump, wheel hovered panes, and scrollbar
-thumb drag/track click on overflowing panes. `--no-mouse` disables capture for
+click rows/panes/expander glyphs, reference jump, wheel hovered panes, scrollbar thumb
+drag/track click on overflowing panes, and clickable underlined footer action hints plus
+the `Actions` entry. `--no-mouse` disables capture for
 keyboard-only use and terminal copy-paste/clipboard selection (mouse capture intercepts
 terminal selection; use `--no-mouse` or the terminal bypass modifier such as Shift/Option
 for copy-paste); scrollbar position indicators remain visible. `--no-color` or a
 non-empty `NO_COLOR` disables colors while keeping semantic text tokens and bold
 error/success styling. The lightweight Action Palette opens with `Ctrl-P` or `:`,
-filters title/id/shortcut, selects with Up/Down (including disabled rows with reasons),
-runs with Enter, closes with Esc/`Ctrl-P`, has no quit action, and requires a two-step
-confirmation for destructive clean; it never accepts arbitrary shell or parameters.
+orders current-selection actions first (target actions, task Run, read-only config
+actions like refresh/filter/help, or Cancel while running), filters title/id/shortcut,
+selects with Up/Down (including disabled rows with reasons), runs with Enter, closes with
+Esc/`Ctrl-P`, has no quit action, and requires a two-step confirmation for destructive
+clean; it never accepts arbitrary shell or parameters.
 `polyorch tui` also accepts an optional positional manifest path as shorthand for
 `--manifest`: a `polyorch.toml` file or a workspace directory containing it, relative to
 the invocation working directory or absolute (`./polyorch.sh tui examples/tutorial`).

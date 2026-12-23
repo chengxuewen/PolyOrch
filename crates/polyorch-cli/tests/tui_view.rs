@@ -184,6 +184,10 @@ fn tui_contract_docs_match_implemented_markers() {
         "provider",
         "tool hint",
         "(default)",
+        "Build b",
+        "Actions Ctrl-P",
+        "clickable",
+        "context-aware Action Palette",
     ] {
         assert!(cli.contains(marker), "cli.md missing marker {marker:?}");
     }
@@ -226,6 +230,10 @@ fn tui_contract_docs_match_implemented_markers() {
         "provider",
         "tool hint",
         "(default)",
+        "Build b",
+        "Actions Ctrl-P",
+        "clickable",
+        "context-aware",
     ] {
         assert!(
             tutorials.contains(marker),

@@ -1818,6 +1818,67 @@ fn scrollbar_offset_from_top(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FooterAction {
+    Palette,
+    Action(&'static str),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FooterHint {
+    text: String,
+    action: Option<FooterAction>,
+}
+
+impl FooterHint {
+    fn plain(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            action: None,
+        }
+    }
+}
+
+fn footer_action_hint(id: &'static str) -> FooterHint {
+    let action = ACTIONS
+        .iter()
+        .find(|action| action.id == id)
+        .expect("footer action must exist in ACTIONS");
+    let shortcut = action.shortcut.unwrap_or("");
+    FooterHint {
+        text: if shortcut.is_empty() {
+            action.footer_label.to_string()
+        } else {
+            format!("{} {}", action.footer_label, shortcut)
+        },
+        action: Some(FooterAction::Action(id)),
+    }
+}
+
+fn footer_palette_hint(compact: bool) -> FooterHint {
+    FooterHint {
+        text: if compact {
+            "Actions ^P".to_string()
+        } else {
+            "Actions Ctrl-P".to_string()
+        },
+        action: Some(FooterAction::Palette),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FooterHit {
+    rect: Rect,
+    action: FooterAction,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct FooterRender {
+    text: String,
+    spans: Vec<(String, Option<FooterAction>)>,
+    hits: Vec<FooterHit>,
+}
+
 fn footer_mouse_label(width: u16, requested: bool, failed: bool) -> Option<&'static str> {
     if width < 16 {
         return None;
@@ -1840,32 +1901,50 @@ fn footer_mouse_label(width: u16, requested: bool, failed: bool) -> Option<&'sta
     }
 }
 
-fn footer_hints(
-    width: u16,
-    required: &[String],
-    optional: &[String],
+fn footer_render(
+    area: Rect,
+    required: &[FooterHint],
+    optional: &[FooterHint],
     leading: Option<&str>,
     mouse_label: Option<&str>,
-) -> String {
-    let width = width as usize;
+) -> FooterRender {
+    let width = area.width as usize;
+    let mut render = FooterRender {
+        text: String::new(),
+        spans: Vec::new(),
+        hits: Vec::new(),
+    };
     if width == 0 {
-        return String::new();
+        return render;
     }
     let label = mouse_label.filter(|label| label.len() <= width);
     let label_width = label.map(str::len).unwrap_or(0);
     let gap = if label.is_some() { 2 } else { 0 };
     let content_width = width.saturating_sub(label_width + gap);
+    let mut append_span = |text: &str, action: Option<FooterAction>| {
+        if text.is_empty() {
+            return;
+        }
+        if let Some(last) = render.spans.last_mut() {
+            if last.1 == action {
+                last.0.push_str(text);
+                return;
+            }
+        }
+        render.spans.push((text.to_string(), action));
+    };
     let mut left = String::new();
     if let Some(text) = leading {
         let clipped: String = text.chars().take(content_width).collect();
-        left.push_str(&text_strip_control(&clipped));
+        let safe = text_strip_control(&clipped);
+        left.push_str(&safe);
+        append_span(&safe, None);
     }
-    let mut tokens: Vec<&str> = Vec::new();
+    let mut tokens_seen = 0usize;
     let mut used = display_width(&left);
     for token in required.iter().chain(optional.iter()) {
-        let token = token.as_str();
-        let token_width = display_width(token);
-        let separator = if tokens.is_empty() && left.is_empty() {
+        let token_width = display_width(&token.text);
+        let separator = if tokens_seen == 0 && left.is_empty() {
             0
         } else {
             2
@@ -1873,19 +1952,51 @@ fn footer_hints(
         if used + separator + token_width <= content_width {
             if separator > 0 {
                 left.push_str("  ");
+                append_span("  ", None);
                 used += separator;
             }
-            left.push_str(token);
+            let start_col = used;
+            left.push_str(&token.text);
+            append_span(&token.text, token.action);
             used += token_width;
-            tokens.push(token);
+            tokens_seen += 1;
+            if let Some(action) = token.action {
+                render.hits.push(FooterHit {
+                    rect: Rect::new(area.x + start_col as u16, area.y, token_width as u16, 1),
+                    action,
+                });
+            }
         }
     }
-    let Some(label) = label else {
-        return left;
-    };
-    let left_width = display_width(&left);
-    let spaces = width.saturating_sub(left_width + label_width).max(2);
-    format!("{left}{}{label}", " ".repeat(spaces))
+    if let Some(label) = label {
+        let left_width = display_width(&left);
+        let spaces = width.saturating_sub(left_width + label_width).max(2);
+        let tail = format!("{}{label}", " ".repeat(spaces));
+        left.push_str(&tail);
+        append_span(&tail, None);
+    }
+    render.text = left;
+    render
+}
+
+#[cfg(test)]
+fn footer_hints(
+    width: u16,
+    required: &[String],
+    optional: &[String],
+    leading: Option<&str>,
+    mouse_label: Option<&str>,
+) -> String {
+    let required: Vec<FooterHint> = required.iter().cloned().map(FooterHint::plain).collect();
+    let optional: Vec<FooterHint> = optional.iter().cloned().map(FooterHint::plain).collect();
+    footer_render(
+        Rect::new(0, 0, width, 1),
+        &required,
+        &optional,
+        leading,
+        mouse_label,
+    )
+    .text
 }
 
 fn text_strip_control(text: &str) -> String {
@@ -2063,87 +2174,104 @@ struct ActionDef {
     id: &'static str,
     title: &'static str,
     shortcut: Option<&'static str>,
+    footer_label: &'static str,
 }
 
 static ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: "target.build",
         title: "Build target",
+        footer_label: "Build",
         shortcut: Some("b"),
     },
     ActionDef {
         id: "target.test",
         title: "Test target",
+        footer_label: "Test",
         shortcut: Some("t"),
     },
     ActionDef {
         id: "target.pack",
         title: "Pack target",
+        footer_label: "Pack",
         shortcut: Some("p"),
     },
     ActionDef {
         id: "target.run",
         title: "Run target",
+        footer_label: "Run",
         shortcut: Some("r"),
     },
     ActionDef {
         id: "target.clean",
         title: "Clean target",
+        footer_label: "Clean",
         shortcut: Some("c"),
     },
     ActionDef {
         id: "task.run",
         title: "Run task",
+        footer_label: "Run",
         shortcut: Some("r"),
     },
     ActionDef {
         id: "execution.cancel",
         title: "Cancel execution",
+        footer_label: "Cancel",
         shortcut: Some("x"),
     },
     ActionDef {
         id: "view.refresh",
         title: "Refresh workspace",
+        footer_label: "Refresh",
         shortcut: Some("F5"),
     },
     ActionDef {
         id: "view.filter",
         title: "Filter workspace outline",
+        footer_label: "Filter",
         shortcut: Some("/"),
     },
     ActionDef {
         id: "logs.toggle_follow",
         title: "Toggle log follow",
+        footer_label: "Follow",
         shortcut: Some("f"),
     },
     ActionDef {
         id: "logs.toggle_wrap",
         title: "Toggle log wrap",
+        footer_label: "Wrap",
         shortcut: Some("w"),
     },
     ActionDef {
         id: "outline.expand_selected",
         title: "Expand selected",
+        footer_label: "Expand",
         shortcut: Some("Right"),
     },
     ActionDef {
         id: "outline.collapse_selected",
         title: "Collapse selected",
+        footer_label: "Collapse",
         shortcut: Some("Left"),
     },
     ActionDef {
         id: "outline.expand_all",
         title: "Expand all outline",
+        footer_label: "Expand all",
         shortcut: None,
     },
     ActionDef {
         id: "outline.collapse_all",
         title: "Collapse all outline",
+        footer_label: "Collapse all",
         shortcut: None,
     },
     ActionDef {
         id: "help.show",
         title: "Show help",
+        footer_label: "Help",
         shortcut: Some("?"),
     },
 ];
@@ -2166,6 +2294,43 @@ fn palette_filtered_indices(query: &str) -> Vec<usize> {
         })
         .map(|(index, _)| index)
         .collect()
+}
+
+fn palette_context_priority(app: &App, action_id: &str) -> u8 {
+    if app.running.is_some() {
+        return if action_id == "execution.cancel" {
+            0
+        } else {
+            1
+        };
+    }
+    match &app.selection {
+        Selection::Node(key) if key.kind == NodeKind::Task => {
+            if action_id == "task.run" {
+                0
+            } else if action_id.starts_with("target.") {
+                2
+            } else {
+                1
+            }
+        }
+        Selection::Node(key) if key.kind == NodeKind::Target => 0,
+        _ => {
+            if matches!(action_id, "view.refresh" | "view.filter" | "help.show") {
+                0
+            } else if action_id.starts_with("target.") || action_id == "task.run" {
+                2
+            } else {
+                1
+            }
+        }
+    }
+}
+
+fn palette_visible_indices(app: &App, query: &str) -> Vec<usize> {
+    let mut indices = palette_filtered_indices(query);
+    indices.sort_by_key(|index| (palette_context_priority(app, ACTIONS[*index].id), *index));
+    indices
 }
 
 fn palette_prompt(app: &App) -> String {
@@ -2225,6 +2390,7 @@ struct App {
     palette_scroll: usize,
     palette_confirm: Option<PaletteConfirm>,
     palette_popup: Option<PopupGeom>,
+    footer_hits: Vec<FooterHit>,
     last_layout: Option<LayoutAreas>,
     last_area: Rect,
     status: String,
@@ -2290,6 +2456,7 @@ impl App {
             palette_scroll: 0,
             palette_confirm: None,
             palette_popup: None,
+            footer_hits: Vec::new(),
             last_layout: None,
             last_area: Rect::ZERO,
             status: String::new(),
@@ -2396,6 +2563,24 @@ impl App {
         self.cancel_drag();
     }
 
+    fn activate_footer_action(&mut self, action: FooterAction, flags: &Flags, now_ms: u64) {
+        match action {
+            FooterAction::Palette => self.open_palette(),
+            FooterAction::Action(action_id) => match self.palette_action_enabled(action_id) {
+                Err(reason) => self.set_status_error(format!("action disabled: {reason}")),
+                Ok(()) => {
+                    if action_id == "target.clean" {
+                        self.open_palette();
+                        self.palette_query_changed("clean".to_string());
+                        self.palette_activate(flags, now_ms);
+                    } else {
+                        self.dispatch_palette_action(action_id, flags, now_ms);
+                    }
+                }
+            },
+        }
+    }
+
     fn palette_viewport_rows(&self) -> usize {
         self.palette_popup
             .map(|geom| (geom.inner.height as usize).saturating_sub(1))
@@ -2403,7 +2588,7 @@ impl App {
     }
 
     fn ensure_palette_selected_visible(&mut self) {
-        let filtered = palette_filtered_indices(&self.palette_query);
+        let filtered = palette_visible_indices(self, &self.palette_query);
         if filtered.is_empty() {
             self.palette_selected = 0;
             self.palette_scroll = 0;
@@ -2490,7 +2675,7 @@ impl App {
         if self.palette_confirm.is_some() {
             self.palette_confirm = None;
         }
-        let filtered = palette_filtered_indices(&self.palette_query);
+        let filtered = palette_visible_indices(self, &self.palette_query);
         if filtered.is_empty() {
             return;
         }
@@ -2574,7 +2759,7 @@ impl App {
             self.set_status_error("terminal too small for action palette");
             return;
         }
-        let filtered = palette_filtered_indices(&self.palette_query);
+        let filtered = palette_visible_indices(self, &self.palette_query);
         if filtered.is_empty() {
             return;
         }
@@ -3360,13 +3545,14 @@ fn help_content() -> Vec<&'static str> {
         "Tab/BackTab cycle Targets/Details/Logs focus; Tab switches pane in Single mode",
         "Outline: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand or jump; Left/Right collapse/expand",
         "Workspace Outline: Targets (N) / Tasks (M) / Environments (N) / Dependencies (N) / Execution (N); expanded nodes show Needs and Used by direct references",
-        "Target actions: b build, t test, p pack, r run, c clean; task row: r runs task only; config nodes are read-only; reference Enter jumps",
+        "Target actions: Build b, Test t, Pack p, Run r, Clean c; task row Run r; config nodes are read-only; reference Enter jumps",
+        "Footer: 3-5 contextual action hints per focus; underlined action hints are clickable; Actions Ctrl-P opens Action Palette",
         "Environment/deps/exec details show provider, manifest, lockfile, prefix, active marker and tool hints (read-only queries)",
-        "Mouse: click rows/panes, click expander glyph, wheel hovered pane, scrollbar thumb drag and track click",
+        "Mouse: click rows/panes, click expander glyph, wheel hovered pane, scrollbar thumb drag/track click, clickable footer action/Actions hints",
         "--no-mouse: keyboard-only fallback with no capture; labels mouse:on, mouse:off (--no-mouse), mouse:unavailable (keys)",
         "Copy/paste: mouse capture intercepts terminal selection; use --no-mouse or terminal bypass modifier such as Shift/Option for copy-paste/clipboard",
         "Filter: / type to filter id/selector/kind; Enter apply; Esc clear; Up/Down select",
-        "Action Palette: Ctrl-P or : opens; type to filter; Up/Down select; Enter run; Esc close; clean requires confirmation",
+        "Action Palette: Ctrl-P or : opens; current-selection actions first; type to filter; Up/Down select; Enter run; Esc close; clean requires confirmation",
         "Refresh: F5 or Ctrl-R read-only query preserves selection/expansion/filter/logs",
         "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; x cancel",
         "Execution: b/t/p/r/c; x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z controlled suspend",
@@ -3403,7 +3589,7 @@ fn modal_prompt(app: &App) -> Option<String> {
 fn footer_token_plan(
     app: &App,
     layout: &LayoutAreas,
-) -> (Vec<String>, Vec<String>, Option<String>) {
+) -> (Vec<FooterHint>, Vec<FooterHint>, Option<String>) {
     let width = layout.footer_hints.map(|area| area.width).unwrap_or(0);
     let compact = width < 48;
     if app.palette_open {
@@ -3414,10 +3600,10 @@ fn footer_token_plan(
         };
         return (
             vec![
-                "type filter".to_string(),
-                "Up/Down select".to_string(),
-                "Enter run".to_string(),
-                "Esc close".to_string(),
+                FooterHint::plain("type filter"),
+                FooterHint::plain("Up/Down select"),
+                FooterHint::plain("Enter run"),
+                FooterHint::plain("Esc close"),
             ],
             Vec::new(),
             leading,
@@ -3425,7 +3611,10 @@ fn footer_token_plan(
     }
     if app.help_open {
         return (
-            vec!["j/k scroll help".to_string(), "?/Esc close".to_string()],
+            vec![
+                FooterHint::plain("j/k scroll help"),
+                FooterHint::plain("?/Esc close"),
+            ],
             Vec::new(),
             None,
         );
@@ -3441,9 +3630,9 @@ fn footer_token_plan(
         };
         return (
             vec![
-                "Enter apply".to_string(),
-                "Esc clear".to_string(),
-                "Tab ignored".to_string(),
+                FooterHint::plain("Enter apply"),
+                FooterHint::plain("Esc clear"),
+                FooterHint::plain("Tab ignored"),
             ],
             Vec::new(),
             leading,
@@ -3451,42 +3640,57 @@ fn footer_token_plan(
     }
     if layout.mode == LayoutMode::Single {
         let required = if compact {
-            vec!["Tab".into(), "? help".into(), "q quit".into()]
+            vec![
+                FooterHint::plain("Tab"),
+                footer_palette_hint(true),
+                FooterHint::plain("? help"),
+                FooterHint::plain("q quit"),
+            ]
         } else {
             vec![
-                format!(
+                FooterHint::plain(format!(
                     "{} [{}/3]",
                     focus_name(app.focus),
                     focus_index(app.focus) + 1
-                ),
-                "Tab next pane".into(),
-                "? help".into(),
-                "q quit".into(),
+                )),
+                FooterHint::plain("Tab next pane"),
+                footer_palette_hint(false),
+                FooterHint::plain("? help"),
+                FooterHint::plain("q quit"),
             ]
         };
         return (required, Vec::new(), None);
     }
     let tab_token = if compact { "Tab" } else { "Tab focus" };
     let required = vec![
-        tab_token.to_string(),
-        "? help".to_string(),
-        "q quit".to_string(),
+        FooterHint::plain(tab_token),
+        footer_palette_hint(compact),
+        FooterHint::plain("? help"),
+        FooterHint::plain("q quit"),
     ];
-    let optional: Vec<String> = match app.focus {
+    let run_action = match &app.selection {
+        Selection::Node(key) if key.kind == NodeKind::Task => "task.run",
+        _ => "target.run",
+    };
+    let optional: Vec<FooterHint> = match app.focus {
         Focus::Targets => vec![
-            "j/k select",
-            "b/t/p/r/c run",
-            "r task",
-            "/ filter",
-            "F5 refresh",
-            "x cancel",
+            footer_action_hint("target.build"),
+            footer_action_hint("target.test"),
+            footer_action_hint(run_action),
+            footer_action_hint("view.filter"),
         ],
-        Focus::Details => vec!["j/k/PgUp/PgDn scroll", "/ filter", "F5 refresh"],
-        Focus::Logs => vec!["j/k scroll", "f follow", "w wrap", "End follow", "x cancel"],
-    }
-    .into_iter()
-    .map(str::to_string)
-    .collect();
+        Focus::Details => vec![
+            FooterHint::plain("Scroll j/k"),
+            footer_action_hint("view.filter"),
+            footer_action_hint("view.refresh"),
+        ],
+        Focus::Logs => vec![
+            FooterHint::plain("Scroll j/k"),
+            footer_action_hint("logs.toggle_follow"),
+            footer_action_hint("logs.toggle_wrap"),
+            footer_action_hint("execution.cancel"),
+        ],
+    };
     (required, optional, None)
 }
 
@@ -3938,7 +4142,7 @@ fn handle_palette_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, now_ms
             else {
                 return;
             };
-            let filtered = palette_filtered_indices(&app.palette_query);
+            let filtered = palette_visible_indices(app, &app.palette_query);
             let Some(registry_index) = filtered.get(action_index).copied() else {
                 return;
             };
@@ -4067,6 +4271,18 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
     }
     if matches!(mouse.kind, MouseEventKind::Up(_)) {
         return;
+    }
+    if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+        if let Some(hit) = app
+            .footer_hits
+            .iter()
+            .find(|hit| point_in(hit.rect, column, row))
+            .copied()
+        {
+            app.cancel_drag();
+            app.activate_footer_action(hit.action, flags, now_ms);
+            return;
+        }
     }
     let Some(layout) = app.last_layout.clone() else {
         return;
@@ -4235,17 +4451,26 @@ fn draw(frame: &mut Frame, app: &mut App) {
         let paragraph = Paragraph::new(Line::styled(text, style));
         frame.render_widget(paragraph, status_area);
     }
+    app.footer_hits.clear();
     if let Some(hints_area) = layout.footer_hints {
         let (required, optional, leading) = footer_token_plan(app, &layout);
         let label = footer_mouse_label(hints_area.width, app.mouse_requested, app.mouse_failed);
-        let text = footer_hints(
-            hints_area.width,
-            &required,
-            &optional,
-            leading.as_deref(),
-            label,
-        );
-        frame.render_widget(Paragraph::new(Line::from(text)), hints_area);
+        let render = footer_render(hints_area, &required, &optional, leading.as_deref(), label);
+        app.footer_hits = render.hits;
+        let clickable = app.mouse_requested && !app.mouse_failed;
+        let spans: Vec<Span<'static>> = render
+            .spans
+            .into_iter()
+            .map(|(text, action)| {
+                let style = if clickable && action.is_some() {
+                    Style::default().add_modifier(Modifier::UNDERLINED)
+                } else {
+                    Style::default()
+                };
+                Span::styled(text, style)
+            })
+            .collect();
+        frame.render_widget(Paragraph::new(Line::from(spans)), hints_area);
     }
 
     app.help_popup = None;
@@ -4288,7 +4513,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
     if app.palette_open {
         if let Some(geom) = popup_geometry(area) {
             app.palette_popup = Some(geom);
-            let filtered = palette_filtered_indices(&app.palette_query);
+            let filtered = palette_visible_indices(app, &app.palette_query);
             if filtered.is_empty() {
                 app.palette_selected = 0;
                 app.palette_scroll = 0;
@@ -6628,6 +6853,213 @@ exec_binding = "host"
     }
 
     #[test]
+    fn footer_shows_action_names_and_clickable_hits() {
+        let mut app = sample_app();
+        app.color = false;
+        let terminal = draw_at(&mut app, 100, 30);
+        let hints = row_text(&terminal, 29);
+        for token in [
+            "Tab focus",
+            "Actions Ctrl-P",
+            "? help",
+            "q quit",
+            "Build b",
+            "Test t",
+            "Run r",
+            "Filter /",
+            "mouse:on",
+        ] {
+            assert!(hints.contains(token), "missing {token:?} in {hints:?}");
+        }
+        assert!(!hints.contains("b/t/p/r/c"), "{hints:?}");
+        let actions: Vec<FooterAction> = app.footer_hits.iter().map(|hit| hit.action).collect();
+        assert!(actions.contains(&FooterAction::Palette));
+        assert!(actions.contains(&FooterAction::Action("target.build")));
+        assert!(actions.contains(&FooterAction::Action("view.filter")));
+        let styles = row_styles(&terminal, "Build b");
+        let start = hints.find("Build b").unwrap();
+        assert!(
+            styles[start..start + "Build b".len()]
+                .iter()
+                .any(|(_, modifier)| modifier.contains(Modifier::UNDERLINED)),
+            "clickable footer action not underlined"
+        );
+        let mut compact = sample_app();
+        let terminal = draw_at(&mut compact, 40, 12);
+        let compact_hints = row_text(&terminal, 11);
+        assert!(
+            compact_hints.contains("Actions ^P"),
+            "compact footer missing Actions: {compact_hints:?}"
+        );
+        assert!(compact
+            .footer_hits
+            .iter()
+            .any(|hit| hit.action == FooterAction::Palette));
+    }
+
+    #[test]
+    fn footer_click_dispatches_actions_and_opens_palette() {
+        let mut flags = workspace_flags("footer-click", "");
+        flags.dry_run = true;
+        let mut app = sample_app();
+        let _ = draw_at(&mut app, 100, 30);
+        let palette_hit = app
+            .footer_hits
+            .iter()
+            .find(|hit| hit.action == FooterAction::Palette)
+            .copied()
+            .expect("palette hit");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                palette_hit.rect.x,
+                palette_hit.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert!(app.palette_open);
+
+        app.close_palette();
+        let _ = draw_at(&mut app, 100, 30);
+        let build_hit = app
+            .footer_hits
+            .iter()
+            .find(|hit| hit.action == FooterAction::Action("target.build"))
+            .copied()
+            .expect("build hit");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                build_hit.rect.x + 1,
+                build_hit.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        let job = app.running.as_ref().expect("build dispatched");
+        assert_eq!(job.verb, "build");
+        assert_eq!(job.selector, "target:alpha");
+        drain_running(&mut app);
+
+        let _ = draw_at(&mut app, 100, 30);
+        let filter_hit = app
+            .footer_hits
+            .iter()
+            .find(|hit| hit.action == FooterAction::Action("view.filter"))
+            .copied()
+            .expect("filter hit");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                filter_hit.rect.x,
+                filter_hit.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert!(app.filter_active);
+
+        let mut config = config_app();
+        config.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Env, "dev")),
+            &Flags::default(),
+        );
+        let _ = draw_at(&mut config, 100, 30);
+        let build_hit = config
+            .footer_hits
+            .iter()
+            .find(|hit| hit.action == FooterAction::Action("target.build"))
+            .copied()
+            .expect("config build hit");
+        handle_mouse_at(
+            &mut config,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                build_hit.rect.x,
+                build_hit.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert!(
+            config.status.contains("read-only config node selected"),
+            "{}",
+            config.status
+        );
+        assert!(config.running.is_none());
+
+        let mut no_mouse = sample_app();
+        no_mouse.mouse_requested = false;
+        let _ = draw_at(&mut no_mouse, 100, 30);
+        let build_hit = no_mouse
+            .footer_hits
+            .iter()
+            .find(|hit| hit.action == FooterAction::Action("target.build"))
+            .copied()
+            .expect("no-mouse build hit");
+        handle_mouse_at(
+            &mut no_mouse,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                build_hit.rect.x,
+                build_hit.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert!(no_mouse.running.is_none());
+        assert!(!no_mouse.palette_open);
+    }
+
+    #[test]
+    fn palette_orders_context_actions_first() {
+        let mut app = app_for(
+            list_json(&["alpha"], &["build"]),
+            graph_json(&[("target", "alpha", &[]), ("task", "build", &[])], &[]),
+        );
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Task, "build")),
+            &Flags::default(),
+        );
+        app.open_palette();
+        let ids: Vec<&str> = palette_visible_indices(&app, "")
+            .into_iter()
+            .map(|index| ACTIONS[index].id)
+            .collect();
+        assert_eq!(ids.first(), Some(&"task.run"));
+        assert!(
+            ids.iter().position(|id| *id == "target.build").unwrap()
+                > ids.iter().position(|id| *id == "view.filter").unwrap()
+        );
+
+        let mut config = config_app();
+        config.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Env, "dev")),
+            &Flags::default(),
+        );
+        config.open_palette();
+        let ids: Vec<&str> = palette_visible_indices(&config, "")
+            .into_iter()
+            .map(|index| ACTIONS[index].id)
+            .collect();
+        assert_eq!(ids.first(), Some(&"view.refresh"));
+        assert!(
+            ids.iter().position(|id| *id == "target.build").unwrap()
+                > ids.iter().position(|id| *id == "help.show").unwrap()
+        );
+
+        let target_app = sample_app();
+        assert_eq!(
+            palette_visible_indices(&target_app, ""),
+            palette_filtered_indices("")
+        );
+    }
+
+    #[test]
     fn help_scrolls_resets_clamps_on_resize() {
         let mut app = sample_app();
         press(&mut app, KeyCode::Char('?'));
@@ -8543,7 +8975,7 @@ exec_binding = "host"
         assert!(scroll > 0, "fixture should scroll");
         let _ = draw_at(&mut app, 100, 12);
         assert_eq!(app.palette_scroll, scroll);
-        let filtered = palette_filtered_indices(&app.palette_query);
+        let filtered = palette_visible_indices(&app, &app.palette_query);
         let geom = app.palette_popup.unwrap();
         let index = palette_row_index(
             &geom,
@@ -8592,7 +9024,7 @@ exec_binding = "host"
         let scroll = app.palette_scroll;
         let _ = draw_at(&mut app, 100, 12);
         let geom = app.palette_popup.unwrap();
-        let filtered = palette_filtered_indices(&app.palette_query);
+        let filtered = palette_visible_indices(&app, &app.palette_query);
         let filter_index = filtered
             .iter()
             .position(|index| ACTIONS[*index].id == "view.filter")
@@ -8616,7 +9048,7 @@ exec_binding = "host"
         app.open_palette();
         let _ = draw_at(&mut app, 100, 30);
         let geom = app.palette_popup.unwrap();
-        let filtered = palette_filtered_indices(&app.palette_query);
+        let filtered = palette_visible_indices(&app, &app.palette_query);
         let task_index = filtered
             .iter()
             .position(|index| ACTIONS[*index].id == "task.run")
