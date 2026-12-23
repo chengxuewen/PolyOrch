@@ -17,10 +17,15 @@ workspace is not a locked/frozen or hermetic build claim.
 From the repository root:
 
 ```bash
-polyorch --manifest examples/tutorial/polyorch.toml list --json
-polyorch --manifest examples/tutorial/polyorch.toml describe target:cpp --json
-polyorch --manifest examples/tutorial/polyorch.toml plan target:rust --json
+./polyorch.sh cli --manifest examples/tutorial/polyorch.toml list --json
+./polyorch.sh cli --manifest examples/tutorial/polyorch.toml describe target:cpp --json
+./polyorch.sh cli --manifest examples/tutorial/polyorch.toml plan target:rust --json
+./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
 ```
+
+`./polyorch.sh cli -h` and `./polyorch.sh tui -h` show static wrapper help; released
+binary users can replace `./polyorch.sh cli` with `polyorch` and pass the same
+`--manifest` arguments.
 
 ## Build and Test
 

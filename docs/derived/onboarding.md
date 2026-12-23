@@ -6,10 +6,13 @@ commands are owned by [`./cli.md`](./cli.md); the contributor bootstrap is
 
 ## Fresh CI prerequisites
 
+After building the product binary, the repository front door provides short self-host
+entry points (`./polyorch.sh cli -h` and `./polyorch.sh tui -h` show static wrapper help).
 To try the public five-stack tutorial workspace from a fresh checkout, run the read-only
-query `polyorch --manifest examples/tutorial/polyorch.toml plan target:rust --json` and
-follow [`../tutorials.md`](../tutorials.md); the repository-root dogfood manifest can be
-inspected with `polyorch --manifest polyorch.toml plan target:self --json`.
+query `./polyorch.sh cli --manifest examples/tutorial/polyorch.toml plan target:rust --json`
+and follow [`../tutorials.md`](../tutorials.md); the repository-root dogfood manifest can
+be inspected with `./polyorch.sh cli plan target:self --json` (or
+`polyorch --manifest polyorch.toml plan target:self --json` with a released binary).
 
 PolyOrch v1 does not download project toolchains. A fresh CI job must provide:
 

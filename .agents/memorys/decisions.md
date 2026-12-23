@@ -912,3 +912,23 @@ review fixes (dry-run gate, concurrent stderr drain, streaming/sanitization, sta
 fallback/signals, test/doc hardening) were adopted into
 `docs/plans/d78-executable-tui/PLAN.md`. G2c/G3 remain pending; public v0.1.0 release and
 remote CI are not claimed.
+
+
+## D79: Self-host CLI/TUI front door in polyorch.sh (2026-12-23)
+
+User adopted extending the repository `polyorch.sh` front door with thin self-host
+commands while preserving its static-first help and exit-code contract:
+- top-level `cli [args...]` and `tui [args...]` run from the repository root against the
+  repo-root dogfood `polyorch.toml` (or pass `--manifest <path>` for the tutorial/other
+  workspaces); `tui` prepends its product subcommand and both `exec` the binary with
+  inherited TTY/signals/exit status;
+- `./polyorch.sh cli -h`/`--help` and `./polyorch.sh tui -h`/`--help` print static
+  wrapper help with exit 0 without binary lookup; global `-h` stays side-effect-free and
+  no-args/unknown commands still exit 2;
+- binary lookup is `POLYORCH_BIN`, then `target/debug/polyorch`, then
+  `target/release/polyorch`; missing binaries fail fast with a `./bootstrap.sh` hint (no
+  implicit build/network); `$HOME/.cargo/bin` is added to PATH only for cli/tui so Cargo
+  targets resolve in non-login contributor shells;
+- repo-root dogfood/tutorial runtime artifacts (`/polyorch.lock`, `/.polyorch/`,
+  `/examples/tutorial/polyorch.lock`, `/examples/tutorial/.polyorch/`) are git-ignored.
+No product engine, config schema, execution gating, or release wrapper surface changes.

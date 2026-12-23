@@ -32,6 +32,38 @@ fi
 "$ENTRY" check --list >/dev/null 2>&1; chk "check-list" 0 $?
 "$ENTRY" __unknown_command__ >/dev/null 2>&1; chk "unknown-command" 2 $?
 
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/polyorch-entry.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+"$ENTRY" cli -h >/dev/null 2>&1; chk "cli-help" 0 $?
+"$ENTRY" tui -h >/dev/null 2>&1; chk "tui-help" 0 $?
+POLYORCH_BIN="$tmp/missing" "$ENTRY" cli -h >/dev/null 2>&1; chk "cli-help-no-binary" 0 $?
+POLYORCH_BIN="$tmp/missing" "$ENTRY" tui --help >/dev/null 2>&1; chk "tui-help-no-binary" 0 $?
+args="$tmp/product.args"
+fake="$tmp/fake-polyorch"
+cat > "$fake" <<FAKE_EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$PWD" "\$@" > "$args"
+exit 0
+FAKE_EOF
+chmod +x "$fake"
+POLYORCH_BIN="$fake" "$ENTRY" cli list --json >/dev/null 2>&1; chk "cli-passthrough" 0 $?
+if [ "$(cat "$args")" = "$(pwd -P)
+list
+--json" ]; then echo "check-entry: ok cli-args"; else echo "check-entry: FAIL cli-args"; rc=1; fi
+POLYORCH_BIN="$fake" "$ENTRY" tui --manifest examples/tutorial/polyorch.toml >/dev/null 2>&1; chk "tui-passthrough" 0 $?
+if [ "$(cat "$args")" = "$(pwd -P)
+tui
+--manifest
+examples/tutorial/polyorch.toml" ]; then echo "check-entry: ok tui-args"; else echo "check-entry: FAIL tui-args"; rc=1; fi
+err="$tmp/product.err"
+if POLYORCH_BIN="$tmp/missing" "$ENTRY" cli >/dev/null 2>"$err"; then
+  echo "check-entry: FAIL missing-binary unexpectedly succeeded"; rc=1
+elif grep -q "bootstrap.sh" "$err"; then
+  echo "check-entry: ok missing-binary"
+else
+  echo "check-entry: FAIL missing-binary hint missing"; rc=1
+fi
+
 if [ "$rc" -eq 0 ]; then
   gate_ok "entry contract"
 else

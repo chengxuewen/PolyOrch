@@ -115,6 +115,11 @@ data/
 
 # example run artifacts (the demo manifests are mechanism, their locks are not committed)
 examples/*/pixi.lock
+# repo-root dogfood and tutorial local run artifacts (polyorch.sh cli/tui)
+/polyorch.lock
+/.polyorch/
+/examples/tutorial/polyorch.lock
+/examples/tutorial/.polyorch/
 tests/.scratch
 
 # activation scripts installed by examples into workspaces (managed copies)

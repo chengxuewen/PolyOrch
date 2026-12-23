@@ -18,10 +18,16 @@ contract tests that avoid requiring every native toolchain on the host.
 The workspace manifest is `examples/tutorial/polyorch.toml`. Start with read-only
 queries:
 
+From the repository root after `./bootstrap.sh`:
+
 ```bash
-polyorch --manifest examples/tutorial/polyorch.toml list --json
-polyorch --manifest examples/tutorial/polyorch.toml plan target:rust --json
+./polyorch.sh cli --manifest examples/tutorial/polyorch.toml list --json
+./polyorch.sh cli --manifest examples/tutorial/polyorch.toml plan target:rust --json
+./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
 ```
+
+With a released/standalone binary, use `polyorch --manifest examples/tutorial/polyorch.toml ...`
+directly; `./polyorch.sh cli -h` and `./polyorch.sh tui -h` show the wrapper help.
 
 Per-stack build/test commands and prerequisites are documented in
 [the tutorial](../docs/tutorials.md) and `examples/tutorial/README.md`.

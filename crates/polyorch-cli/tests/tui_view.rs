@@ -100,6 +100,10 @@ fn tui_contract_docs_match_implemented_markers() {
         "stderr:",
         "examples/tutorial/polyorch.toml",
         "polyorch --manifest polyorch.toml plan target:self --json",
+        "./polyorch.sh cli -h",
+        "./polyorch.sh tui -h",
+        "./polyorch.sh cli plan target:self --json",
+        "./polyorch.sh tui",
     ] {
         assert!(
             tutorials.contains(marker),

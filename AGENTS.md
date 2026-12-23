@@ -31,22 +31,22 @@ PolyOrch/
 ├── SKILL.md       # generated skills registry
 ├── CONSTRAINTS.md # generated constraints hub (from check.sh --list)
 ├── Cargo.toml / Cargo.lock / polyorch.toml / .polyorch-version / rust-toolchain.toml / rustfmt.toml / clippy.toml
-├── bootstrap.sh / polyorch.sh   # contributor bootstrap + governance front door
+├── bootstrap.sh / polyorch.sh   # bootstrap + repo front door (governance, cli/tui)
 ├── CONTRIBUTING.md, SECURITY.md # DCO
 ├── benchmarks/ # baseline
 ├── package.json / package-lock.json
-├── .github/       # CI workflows
+├── .github/       # CI
 ├── .opencode/     # opencode config + generated agents
-├── .omo/          # omo config; plans/session state git-excluded
+├── .omo/          # omo config; plans git-excluded
 ├── crates/        # Rust workspace crates (config/core/lock/script/adapters/providers/cli)
-├── schemas/       # versioned machine-contract schemas + diagnostic registry
-├── vendor/        # vendored pinned third-party sources (quickjs/)
+├── schemas/       # versioned schemas + diagnostics registry
+├── vendor/        # vendored QuickJS (pinned)
 ├── docs/          # hub, whitepaper, architecture, tutorials
-│   ├── derived/   # working product surface (adapters/cli/environment/outline/etc.)
-│   ├── modules/   # target internals reference (contract/workflow/errors/tests/surfaces)
+│   ├── derived/   # product surface (adapters/cli/environment/outline)
+│   ├── modules/   # internals (contract/workflow/errors/tests/surfaces)
 │   ├── reference/ # externally sourced profiles + xmake-skills/ vendored corpus
 │   ├── governance/# generated CONTEXT-BUDGET + reuse-first projection
-│   └── plans/     # governance plan + next-gen-orchestrator (WHITEPAPER/ARCHITECTURE/DESIGN/PLAN)
+│   └── plans/     # governance + next-gen-orchestrator docs
 ├── examples/      # public example workspaces
 ├── scripts/       # gate/CI + scripts/agents governance + lib/ + hooks/
 ├── tools/         # tool submodules
@@ -54,7 +54,7 @@ PolyOrch/
 ├── tests/         # fixtures/negative/golden + quarantine.toml
 └── .agents/
     ├── AGENTS.md  # governance subtree hub
-    ├── memorys/   # status / conventions / decisions (+chunks) / pitfalls / backlog / history-archive
+    ├── memorys/   # status/conventions/decisions/pitfalls/backlog/history-archive
     ├── rules/     # common + on-demand + 13 language/domain packs (see rules/README.md)
     ├── skills/    # 38 skills + TRIGGERS.md
     ├── targets.json # host targets (schema 3)
@@ -131,7 +131,9 @@ Runnable checks live in `.agents/memorys/conventions.md`.
 ## COMMANDS
 
 ```bash
-./polyorch.sh -h                 # governance front door: agents/mcp/check/ci
+./polyorch.sh -h                 # repo front door: cli/tui/agents/mcp/check/ci
+./polyorch.sh cli list --json    # self-host dogfood CLI (root polyorch.toml)
+./polyorch.sh tui                # self-host executable TUI (interactive TTY)
 bash scripts/check.sh --strict   # governance gates (single census: bash scripts/check.sh --list)
 ./bootstrap.sh                   # contributor bootstrap (new line, D65)
 cargo test --workspace --locked  # Rust workspace tests
@@ -219,7 +221,7 @@ Rust workspace commands (cargo fmt/clippy/test, schema/diagnostic gates) arrive 
 <!-- BEGIN:agents-memory -->
 ## MEMORY DIGEST (generated summary; full text on demand)
 
-- D78: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
-- Corpus: 82 D entries (D1-D78); 1 verbatim chunks (D1-D51) + active tail D52-D78; full history via `.agents/memorys/decisions/INDEX.md`.
+- D79: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 83 D entries (D1-D79); 1 verbatim chunks (D1-D51) + active tail D52-D79; full history via `.agents/memorys/decisions/INDEX.md`.
 - Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
 <!-- END:agents-memory -->

@@ -311,10 +311,14 @@ generator/Ninja and a C/C++ compiler, Cargo/Rust, the .NET 8 SDK, uv, and Node.j
 pnpm. Read-only queries work without executing native tools:
 
 ```bash
-polyorch --manifest examples/tutorial/polyorch.toml list --json
-polyorch --manifest examples/tutorial/polyorch.toml describe target:cpp --json
-polyorch --manifest examples/tutorial/polyorch.toml plan target:rust --json
+./polyorch.sh cli --manifest examples/tutorial/polyorch.toml list --json
+./polyorch.sh cli --manifest examples/tutorial/polyorch.toml describe target:cpp --json
+./polyorch.sh cli --manifest examples/tutorial/polyorch.toml plan target:rust --json
 ```
+
+The same product commands work with a released/standalone binary, for example
+`polyorch --manifest examples/tutorial/polyorch.toml list --json`; the repository front
+door only resolves the local binary and forwards arguments.
 
 Normal-mode build/test examples per stack (run from the repository root):
 
@@ -348,13 +352,26 @@ manifest `Cargo.toml`, and profile `dev`. It deliberately binds `[env.host]` wit
 `provider = "system"` and `[exec.host]` with `provider = "host"`: this is explicit
 non-hermetic host execution, not a locked/frozen or hermetic build claim.
 
+After `./bootstrap.sh`, the repository front door is the shortest path:
+
+```bash
+./polyorch.sh cli -h
+./polyorch.sh cli list --json
+./polyorch.sh cli plan target:self --json
+./polyorch.sh cli build target:self
+```
+
+Underlying product form (also works from a released binary):
+
 ```bash
 polyorch --manifest polyorch.toml list --json
 polyorch --manifest polyorch.toml plan target:self --json
 polyorch --manifest polyorch.toml build target:self
 ```
 
-The read-only query and plan paths resolve `target:self#build` through the existing Cargo
+`./polyorch.sh cli` runs from the repository root and looks up `POLYORCH_BIN`, then
+`target/debug/polyorch`, then `target/release/polyorch`; a missing binary fails fast with a
+`./bootstrap.sh` hint. The read-only query and plan paths resolve `target:self#build` through the existing Cargo
 adapter without executing a build; normal-mode `build target:self` runs Cargo using the
 host toolchain. `scripts/ci/validate-workspace-fixtures.py` validates the root config and
 planted mutations in its self-test.
@@ -362,11 +379,22 @@ planted mutations in its self-test.
 ## 11. TUI Target View and Execution
 
 `polyorch tui` is a thin line-oriented frontend over the existing query and CLI execution
-engine. Run it against the public example workspace from an interactive terminal:
+engine. The repository front door provides `./polyorch.sh tui` (and static `-h` help):
+
+```bash
+./polyorch.sh tui -h
+./polyorch.sh tui
+./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
+```
+
+The underlying product form works with a released/standalone binary too:
 
 ```bash
 polyorch --manifest examples/tutorial/polyorch.toml tui
 ```
+
+For the public example workspace from an interactive terminal, run
+`./polyorch.sh tui --manifest examples/tutorial/polyorch.toml`.
 
 The dashboard prints `execution: enabled` (or `execution: disabled (<reason>)`) and a
 `Targets (N)` dependency tree plus counts such as `targets: 6  tasks: 0  envs: 1`.

@@ -42,8 +42,9 @@ no silent telemetry; T3-1..9 pending measured trigger + ruling
 `examples/tutorial/` five-stack workspace (C/C++ CMake, Rust Cargo, C# dotnet,
 Python uv, JS/TS pnpm), tutorial/docs, and `polyorch tui` target count/tree/describe
 views plus gated streaming execution (`tui_exec.rs`) with sanitization, signal
-reaping, secret-redaction and PTY tests; further public examples/full-screen TUI
-deferred.
+reaping, secret-redaction and PTY tests; `./polyorch.sh cli|tui` front door with
+static `-h` help and fail-fast binary lookup added (D79); further public
+examples/full-screen TUI deferred.
 
 ## Modules (Target vs Current)
 

@@ -1,33 +1,127 @@
 #!/usr/bin/env bash
-# polyorch.sh -- governance front door (development tooling only).
-# The product CLI is the Rust `polyorch` binary built from the workspace.
+# polyorch.sh -- repository front door (development tooling only).
+# Product CLI is the Rust `polyorch` binary built from the workspace.
 #
+#   ./polyorch.sh cli [args...]  self-host/example product CLI from repo root
+#   ./polyorch.sh tui [args...]  self-host/example executable TUI from repo root
 #   ./polyorch.sh agents <sub>   agent layer generator: sync | check | status
 #   ./polyorch.sh mcp <sub>      MCP registry: status | pins | setup | sync | index
 #   ./polyorch.sh check [legs]   local gate (single census: scripts/check.sh)
 #   ./polyorch.sh ci [legs]      alias of check
 #
-# Exit codes: -h/--help -> 0, no args/unknown -> 2.
+# Exit codes: -h/--help -> 0, no args/unknown -> 2. cli/tui propagate product
+# exit codes; missing product binary -> 1.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$ROOT"
 
 usage() {
-  cat <<'EOF'
+  cat <<'USAGE_EOF'
 usage: ./polyorch.sh <command> [args...]
 
 commands:
   -h, --help          this help
+  cli [args...]       run product CLI against repo-root dogfood config
+  tui [args...]       run executable TUI against repo-root dogfood config
   agents <sub>        agent layer generator: sync | check [--staged] | status
   mcp <sub>           MCP registry: status | pins | setup [--force] | sync | index
   check [legs...]     local governance/CI gate (single census: scripts/check.sh)
   ci [legs...]        alias of check
-EOF
+
+cli/tui run from the repository root, discover polyorch.toml or accept
+--manifest <path>, and pass all arguments to the product binary. Binary lookup:
+POLYORCH_BIN, then target/debug/polyorch, then target/release/polyorch.
+USAGE_EOF
+}
+
+cli_usage() {
+  cat <<'CLI_EOF'
+usage: ./polyorch.sh cli [polyorch args...]
+
+Run the product `polyorch` CLI from the repository root. With no --manifest,
+workspace discovery uses the repo-root dogfood polyorch.toml; pass
+--manifest examples/tutorial/polyorch.toml for the tutorial workspace.
+
+examples:
+  ./polyorch.sh cli list --json
+  ./polyorch.sh cli plan target:self --json
+  ./polyorch.sh cli build target:self
+  ./polyorch.sh cli --manifest examples/tutorial/polyorch.toml list --json
+  ./polyorch.sh cli -h
+
+Binary lookup: POLYORCH_BIN, target/debug/polyorch, target/release/polyorch.
+CLI_EOF
+}
+
+tui_usage() {
+  cat <<'TUI_EOF'
+usage: ./polyorch.sh tui [polyorch args...]
+
+Run the executable line-oriented `polyorch tui` from the repository root
+against the repo-root dogfood polyorch.toml (or an explicit --manifest).
+
+examples:
+  ./polyorch.sh tui
+  ./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
+  ./polyorch.sh tui -h
+
+Requires an interactive terminal for execution; dry-run, CI, TERM, and
+non-TTY execution gates still apply in the product binary.
+Binary lookup: POLYORCH_BIN, target/debug/polyorch, target/release/polyorch.
+TUI_EOF
+}
+
+prepare_product_path() {
+  if [ -d "$HOME/.cargo/bin" ]; then
+    PATH="$HOME/.cargo/bin:$PATH"
+    export PATH
+  fi
+}
+
+resolve_product_bin() {
+  if [ -n "${POLYORCH_BIN:-}" ]; then
+    if [ ! -x "$POLYORCH_BIN" ]; then
+      echo "polyorch.sh: POLYORCH_BIN is not executable: $POLYORCH_BIN" >&2
+      echo "polyorch.sh: run ./bootstrap.sh or set POLYORCH_BIN to a built polyorch binary" >&2
+      return 1
+    fi
+    printf '%s\n' "$POLYORCH_BIN"
+    return 0
+  fi
+  if [ -x "$ROOT/target/debug/polyorch" ]; then
+    printf '%s\n' "$ROOT/target/debug/polyorch"
+    return 0
+  fi
+  if [ -x "$ROOT/target/release/polyorch" ]; then
+    printf '%s\n' "$ROOT/target/release/polyorch"
+    return 0
+  fi
+  echo "polyorch.sh: polyorch binary not found" >&2
+  echo "polyorch.sh: run ./bootstrap.sh (or set POLYORCH_BIN=/path/to/polyorch)" >&2
+  return 1
 }
 
 case "${1:-}" in
   '') usage >&2; exit 2 ;;
   -h|--help) usage; exit 0 ;;
+  cli)
+    shift
+    case "${1:-}" in
+      -h|--help) cli_usage; exit 0 ;;
+    esac
+    bin="$(resolve_product_bin)" || exit 1
+    prepare_product_path
+    exec "$bin" "$@"
+    ;;
+  tui)
+    shift
+    case "${1:-}" in
+      -h|--help) tui_usage; exit 0 ;;
+    esac
+    bin="$(resolve_product_bin)" || exit 1
+    prepare_product_path
+    exec "$bin" tui "$@"
+    ;;
   agents)
     shift
     exec python3 scripts/agents/agents-cli.py "${@:-status}"

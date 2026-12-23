@@ -27,9 +27,9 @@ ruled 90-day post-v0.1.0 window (LR2); old-line details remain in git history.
 | | |
 |---|---|
 | Target stack (v0.1.0) | Rust CLI + closed static TOML schema; Linux x64 + Pixi; built-in CMake/Cargo/process adapters with capability cards; embedded official Bellard QuickJS `2026-06-04` with minimal JS host API; portable per-platform lock + local-state/provenance; fd-relative fs safety; four orthogonal extension faces + Phase 2a-1 four-face plugin protocol; core-computed provenance/artifacts/diagnostics; phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
-| Decisions | D56-D78 in `.agents/memorys/decisions.md`; architecture baseline in `docs/architecture.md`; detailed contracts in `docs/plans/next-gen-orchestrator/DESIGN.md` |
+| Decisions | D56-D79 in `.agents/memorys/decisions.md`; architecture baseline in `docs/architecture.md`; detailed contracts in `docs/plans/next-gen-orchestrator/DESIGN.md` |
 | Documentation | Start at [`docs/README.md`](./docs/README.md) |
-| Governance entry | `./polyorch.sh` (`agents sync|check|status`, `mcp status|pins|setup|sync|index`, `check [--strict]`, `ci`) |
+| Repository entry | `./polyorch.sh` (self-host `cli`/`tui`; governance `agents sync|check|status`, `mcp status|pins|setup|sync|index`, `check [--strict]`, `ci`) |
 | Gates | `bash scripts/check.sh --strict` (single leg census: `bash scripts/check.sh --list`); CI lanes `scripts/ci/run-lane.sh <lane>` in `.agents/memorys/status.md` |
 
 Key target decisions:
@@ -113,7 +113,7 @@ AGENTS.md / SKILL.md / CONSTRAINTS.md generated/agent knowledge hubs
 | New to the project | [`docs/README.md`](./docs/README.md) — documentation hub |
 | Evaluating the design | [`docs/architecture.md`](./docs/architecture.md), then [`docs/plans/next-gen-orchestrator/DESIGN.md`](./docs/plans/next-gen-orchestrator/DESIGN.md) |
 | Implementing Phase 0/1 | [`docs/plans/next-gen-orchestrator/PLAN.md`](./docs/plans/next-gen-orchestrator/PLAN.md), [`docs/tutorials.md`](./docs/tutorials.md) |
-| Running the examples | [`examples/README.md`](./examples/README.md), [`docs/tutorials.md`](./docs/tutorials.md) |
+| Running the examples | [`examples/README.md`](./examples/README.md), [`docs/tutorials.md`](./docs/tutorials.md); `./polyorch.sh cli --manifest examples/tutorial/polyorch.toml list --json` or `./polyorch.sh tui --manifest examples/tutorial/polyorch.toml` |
 | An agent working here | [`AGENTS.md`](./AGENTS.md) — knowledge base and binding rules |
 | Looking for a skill | [`SKILL.md`](./SKILL.md) — skills registry |
 
