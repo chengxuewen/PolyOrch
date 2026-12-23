@@ -99,3 +99,4 @@
 | D79 | Self-host CLI/TUI front door in polyorch.sh (2026-12-23) | [active](../decisions.md) |
 | D80 | Full-screen interactive TUI ruling and plan (2026-12-23) | [active](../decisions.md) |
 | D81 | TUI usability, mouse, Workspace Outline, and Action Palette (2026-12-23) | [active](../decisions.md) |
+| D82 | toolchain, environment, and package-manager integration adjudications (2026-12-23, user-adjudicated one by one) | [active](../decisions.md) |

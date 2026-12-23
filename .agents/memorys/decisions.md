@@ -1060,3 +1060,54 @@ clean confirm/no quit/mouse). Final Task 6 updates docs/wrapper/budgets/evidence
 records B1-B9 plus 55 single-defect negative proofs in
 `docs/governance/d81-tui-evidence.md`; `direct unicode-width 0.2` added for display-width
 wrapping. All changes are local on `next`; no push/public release/remote CI claim.
+
+
+## D82: toolchain, environment, and package-manager integration adjudications (2026-12-23, user-adjudicated one by one)
+
+Ten points were walked one by one and ruled (order 1-10); plan and open risks live in
+`docs/plans/d82-toolchain-management/PLAN.md`. No implementation has started.
+
+1. **TUI environment/tool visibility (B):** Workspace Outline adds selectable/filterable
+   `Environments`, `Dependencies`, and `Execution` nodes (zero-count hidden or `-`);
+   target/task Details also show resolved `env`/`exec`/`deps` and read-only doctor tool
+   hints; no new tab or TUI mutation. Rejected details-only and dedicated-tab options.
+2. **Clean env for native targets (A):** target adapters use the selected env provider's
+   clean environment delta like tasks (PATH includes provider environment only); missing
+   tools fail rather than silently falling back to host tools; `system` remains the
+   explicit host fallback. Rejected prepending host PATH or splitting task/target rules.
+3. **Tutorial default environment (A):** `examples/tutorial` defaults to `pixi` with
+   committed `pixi.toml` + `pixi.lock`; all six targets share the self-contained env.
+4. **Root self-host default environment (A):** root `polyorch.toml` defaults to a pixi
+   environment for `target:self`; `bootstrap.sh` remains the D65 contributor entry point
+   and contributors are not forced to adopt pixi.
+5. **Release distribution (A):** official releases include a pinned `pixi` executable by
+   default; no `pixi-unpack` or pre-packed environments by default; fully offline prepared
+   environments remain deferred (overrides the prior "never bundled" statement for pixi
+   only).
+6. **Python/pip boundary (A):** Python adapter stays on `uv` + `uv.lock`; PyPI/pip-style
+   packages use pixi `pypi-dependencies`; no `provider = "pip"` and no plain
+   `requirements.txt` adapter mode (explicit exec task or migration required).
+7. **Tool provisioning/download timing (A):** bundled pixi provisions project tools on
+   demand from committed `pixi.toml`/`pixi.lock` into pixi's shared cache and project env;
+   do not bundle all tools and do not extend PolyOrch's managed catalog beyond pixi/uv;
+   `plan`/`--dry-run`/`--frozen` remain read-only/no-download.
+8. **Compiler/toolchain configuration and switching (B):** static `[env.*]` bindings
+   select environments; add global `--env <binding-id>` run override
+   (build/test/pack/run/clean/TUI/doctor); selected binding drives lock/frozen/provenance
+   and TUI display; no per-target compiler/raw-flag fields; pixi/conda activation
+   variables (`CC`/`CXX`/`CMAKE_ARGS`/flags) must propagate into the clean target env.
+9. **Package-manager selection per ecosystem (B):** keep adapter defaults; add explicit
+   typed `package_manager` selection to the Node adapter (`pnpm` default, `npm`, `yarn`)
+   with per-manager lock validation/commands/fixtures; Python stays `uv`, Rust `cargo`,
+   C# `dotnet/NuGet`, other adapters unchanged; no lockfile auto-detection and no broader
+   ecosystem selector now.
+10. **Cache/offline/switching semantics (A):** keep existing default/`--locked`/`--frozen`
+    tiers: default/`--locked` may materialize/download missing pixi packages on real
+    execution, `plan`/`--dry-run` stay read-only, `--frozen` only verifies/uses an already
+    prepared environment with no network/install/writes; `polyorch env install` prewarms;
+    use pixi's standard shared cache and `.pixi/envs`; no new `--offline` flag and no
+    pre-packed environment bundles now; `--env` selects the active binding and TUI/docs
+    show it read-only.
+
+No adjudication was skipped. Implementation is pending explicit user approval; no source
+code changed during adjudication.
