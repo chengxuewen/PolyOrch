@@ -12,7 +12,10 @@ platform_set = "linux"
 platforms = ["linux-x64"]
 
 [env.dev]
-provider = "system"
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
 
 [exec.host]
 provider = "host"

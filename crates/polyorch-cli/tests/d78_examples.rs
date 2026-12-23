@@ -65,6 +65,16 @@ fn fixture() -> PathBuf {
     ws
 }
 
+fn fake_pixi_env(ws: &Path, fakebin: &Path) -> PathBuf {
+    let prefix_bin = ws.join(".pixi/envs/default/bin");
+    fs::create_dir_all(&prefix_bin).unwrap();
+    write_executable(
+        &fakebin.join("pixi"),
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
+    );
+    prefix_bin
+}
+
 fn run_json(ws: &Path, args: &[&str]) -> (i32, Value) {
     let out = Command::new(binary())
         .current_dir(ws)
@@ -128,11 +138,11 @@ while [ $# -gt 0 ]; do
   case "$1" in --out-dir) shift; out="$1";; esac
   shift
 done
-if [ -n "$out" ]; then mkdir -p "$out"; : > "$out/polyglot_python_example-0.1.0-py3-none-any.whl"; fi
+if [ -n "$out" ]; then /bin/mkdir -p "$out"; : > "$out/polyglot_python_example-0.1.0-py3-none-any.whl"; fi
 "#
         }
         "node" => {
-            r#"mkdir -p ../.polyorch/build/node_js/linux-x64/node ../.polyorch/build/node_ts/linux-x64/node
+            r#"/bin/mkdir -p ../.polyorch/build/node_js/linux-x64/node ../.polyorch/build/node_ts/linux-x64/node
 "#
         }
         "dotnet" => {
@@ -141,7 +151,7 @@ while [ $# -gt 0 ]; do
   case "$1" in --output) shift; out="$1";; esac
   shift
 done
-if [ -n "$out" ]; then mkdir -p "$out"; : > "$out/TutorialApp.dll"; fi
+if [ -n "$out" ]; then /bin/mkdir -p "$out"; : > "$out/TutorialApp.dll"; fi
 "#
         }
         _ => "",
@@ -154,6 +164,7 @@ if [ -n "$out" ]; then mkdir -p "$out"; : > "$out/TutorialApp.dll"; fi
 #[test]
 fn tutorial_workspace_queries_and_fake_tool_commands() {
     let ws = fixture();
+    let pixi_lock_before = fs::read(ws.join("pixi.lock")).unwrap();
     let (code, list) = run_json(&ws, &["list", "--json"]);
     assert_eq!(code, 0, "{list}");
     assert_eq!(list["command"], "list");
@@ -187,13 +198,16 @@ fn tutorial_workspace_queries_and_fake_tool_commands() {
             "missing step {expected_step}: {plan}"
         );
     }
+    assert_eq!(fs::read(ws.join("pixi.lock")).unwrap(), pixi_lock_before);
     assert!(!ws.join("polyorch.lock").exists());
     assert!(!ws.join(".polyorch").exists());
+    assert!(!ws.join(".pixi").exists());
 
     let fakebin = ws.join("fakebin");
+    let prefix_bin = fake_pixi_env(&ws, &fakebin);
     let trace = ws.join("tools.trace");
     for (kind, program) in [("python", "uv"), ("node", "pnpm"), ("dotnet", "dotnet")] {
-        write_executable(&fakebin.join(program), &fake_tool(kind, &trace));
+        write_executable(&prefix_bin.join(program), &fake_tool(kind, &trace));
     }
 
     for (target, verb) in [

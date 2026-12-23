@@ -2,7 +2,8 @@
 //! target:self through the existing Cargo adapter without executing builds.
 
 use serde_json::Value;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn repo() -> PathBuf {
@@ -10,6 +11,19 @@ fn repo() -> PathBuf {
         .join("../..")
         .canonicalize()
         .unwrap()
+}
+
+fn snapshot_dir(path: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(path)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
 }
 
 fn run_json(args: &[&str]) -> (i32, Value) {
@@ -33,6 +47,11 @@ fn run_json(args: &[&str]) -> (i32, Value) {
 fn root_dogfood_lists_and_plans_self_target() {
     let manifest = repo().join("polyorch.toml");
     let manifest = manifest.to_string_lossy().into_owned();
+    let root = repo();
+    let pixi_lock_before = fs::read(root.join("pixi.lock")).unwrap();
+    let lock_file = root.join("polyorch.lock");
+    let lock_before = fs::read(&lock_file).ok();
+    let state_before = snapshot_dir(&root.join(".polyorch"));
 
     let (code, list) = run_json(&["--manifest", &manifest, "list", "--json"]);
     assert_eq!(code, 0, "{list}");
@@ -51,7 +70,14 @@ fn root_dogfood_lists_and_plans_self_target() {
         "missing build step: {plan}"
     );
 
+    let (code, doctor) = run_json(&["--manifest", &manifest, "doctor", "--json"]);
+    assert_eq!(code, 0, "{doctor}");
+    assert_eq!(doctor["command"], "doctor");
+
     let (code, list_again) = run_json(&["--manifest", &manifest, "list", "--json"]);
     assert_eq!(code, 0, "{list_again}");
     assert_eq!(list_again["data"]["targets"], list["data"]["targets"]);
+    assert_eq!(fs::read(root.join("pixi.lock")).unwrap(), pixi_lock_before);
+    assert_eq!(fs::read(&lock_file).ok(), lock_before);
+    assert_eq!(snapshot_dir(&root.join(".polyorch")), state_before);
 }

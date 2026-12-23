@@ -54,8 +54,13 @@ def scan(root):
                 bad.append("root polyorch.toml self adapter must be cargo")
             if self_cfg.get("manifest") != "Cargo.toml":
                 bad.append("root polyorch.toml self manifest must be Cargo.toml")
-            if root_cfg.get("env", {}).get("host", {}).get("provider") != "system":
-                bad.append("root polyorch.toml env.host must use system provider")
+            root_env = root_cfg.get("env", {}).get("dev", {})
+            if root_env.get("provider") != "pixi":
+                bad.append("root polyorch.toml env.dev must use pixi provider")
+            for key in ("manifest", "lockfile"):
+                rel = root_env.get(key)
+                if not isinstance(rel, str) or not rel or not (root / rel).is_file():
+                    bad.append("root polyorch.toml env.dev.%s missing" % key)
             manifest_rel = self_cfg.get("manifest")
             if isinstance(manifest_rel, str) and not (root / manifest_rel).is_file():
                 bad.append("root polyorch.toml manifest missing: %s" % manifest_rel)
@@ -173,6 +178,13 @@ def scan(root):
             ):
                 if not (tutorial / rel).is_file():
                     bad.append("examples/tutorial missing %s" % rel)
+            tut_env = tut_cfg.get("env", {}).get("dev", {})
+            if tut_env.get("provider") != "pixi":
+                bad.append("examples/tutorial polyorch.toml env.dev must use pixi provider")
+            for key in ("manifest", "lockfile"):
+                rel = tut_env.get(key)
+                if not isinstance(rel, str) or not rel or not (tutorial / rel).is_file():
+                    bad.append("examples/tutorial polyorch.toml env.dev.%s missing" % key)
             targets = tut_cfg.get("targets", {})
             if targets.get("rust", {}).get("package") != "polyglot_rust":
                 bad.append("examples/tutorial rust target package mismatch")
@@ -371,8 +383,8 @@ def self_test():
         for rel in ("schemas", "tests/fixtures/workspace-min", "tests/negative/config",
                     "tests/fixtures/bench", "tools/bench", "tests/fixtures/metrics",
                     "tools/metrics", "scripts/ci/validate-schemas.py",
-                    "scripts/ci/check-doc-examples.py", "polyorch.toml", "Cargo.toml",
-                    "examples/tutorial"):
+                    "scripts/ci/check-doc-examples.py", "polyorch.toml", "pixi.toml",
+                    "pixi.lock", "Cargo.toml", "examples/tutorial"):
             src = ROOT / rel
             dst = t / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -483,12 +495,24 @@ def self_test():
             p.write_text(orig.replace('manifest = "Cargo.toml"', 'manifest = "missing.toml"', 1))
             return lambda: p.write_text(orig)
         mutations.append(("root dogfood manifest missing", mut_root_manifest))
+        def mut_root_env():
+            p = t / "polyorch.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('provider = "pixi"', 'provider = "system"', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("root pixi provider missing", mut_root_env))
         def mut_tutorial_manifest():
             p = t / "examples/tutorial/polyorch.toml"
             orig = p.read_text()
             p.write_text(orig.replace('manifest = "dotnet/TutorialApp.csproj"', 'manifest = "dotnet/Missing.csproj"', 1))
             return lambda: p.write_text(orig)
         mutations.append(("tutorial target manifest mismatch", mut_tutorial_manifest))
+        def mut_tutorial_env():
+            p = t / "examples/tutorial/polyorch.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('provider = "pixi"', 'provider = "system"', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("tutorial pixi provider missing", mut_tutorial_env))
         def mut_tutorial_python_lock():
             p = t / "examples/tutorial/python/uv.lock"
             orig = p.read_text()
