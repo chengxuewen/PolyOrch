@@ -1,6 +1,6 @@
 {
   "context": {
-    "commit": "06ad83c",
+    "commit": "0a1a257",
     "hardware": {
       "cpuModel": "12th Gen Intel(R) Core(TM) i9-12950HX",
       "logicalCpus": 12,
@@ -25,29 +25,29 @@
   },
   "measurements": [
     {
-      "graphMs": 24.416,
-      "peakMemoryBytes": 9826304,
-      "planMs": 34.774
+      "graphMs": 26.912,
+      "peakMemoryBytes": 9908224,
+      "planMs": 63.842
     },
     {
-      "graphMs": 15.694,
-      "peakMemoryBytes": 11366400,
-      "planMs": 30.302
+      "graphMs": 32.078,
+      "peakMemoryBytes": 11452416,
+      "planMs": 68.618
     },
     {
-      "graphMs": 17.742,
-      "peakMemoryBytes": 11251712,
-      "planMs": 35.155
+      "graphMs": 30.222,
+      "peakMemoryBytes": 11337728,
+      "planMs": 52.94
     },
     {
-      "graphMs": 15.928,
-      "peakMemoryBytes": 11423744,
-      "planMs": 30.561
+      "graphMs": 25.389,
+      "peakMemoryBytes": 11505664,
+      "planMs": 44.902
     },
     {
-      "graphMs": 15.818,
-      "peakMemoryBytes": 11800576,
-      "planMs": 47.753
+      "graphMs": 36.313,
+      "peakMemoryBytes": 11882496,
+      "planMs": 67.975
     }
   ],
   "mode": "cold",
@@ -56,9 +56,9 @@
   "scenario": "targets-1000",
   "schemaVersion": 1,
   "statistics": {
-    "maxMs": 63.571,
-    "medianMs": 52.897,
-    "medianPeakMemoryBytes": 11366400,
-    "minMs": 45.996
+    "maxMs": 104.288,
+    "medianMs": 90.754,
+    "medianPeakMemoryBytes": 11452416,
+    "minMs": 70.291
   }
 }
