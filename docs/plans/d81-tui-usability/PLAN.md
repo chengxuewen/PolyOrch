@@ -937,7 +937,7 @@ outside-click consumed; color/no-color styles (`color_enabled` from Task 1); dir
 redraw loop; empty hints; preserve docs markers `Targets (`, `Events (N lines)`,
 `Keybindings`.
 
-- [ ] **Step 1:** Add failing unit tests `layout_responsive_boundaries`,
+- [x] **Step 1:** Add failing unit tests `layout_responsive_boundaries`,
   `focus_order_and_visible_fallback_all_modes`, `focus_title_prefix_and_style_cells`,
   `draw_color_and_no_color_cells_and_tokens`,
   `footer_status_and_hints_persist_together`,
@@ -949,10 +949,10 @@ redraw loop; empty hints; preserve docs markers `Targets (`, `Events (N lines)`,
   `tty_fullscreen_focus_cycle_and_footer_hints`, and add PTY
   `tty_fullscreen_help_scroll_and_key_precedence` for Help scroll/reset/close/click-
   outside (Task 5 extends it with modal key precedence asserts).
-- [ ] **Step 2:** Implement layout/focus/render/styles/status/hints/help/dirty loop and
+- [x] **Step 2:** Implement layout/focus/render/styles/status/hints/help/dirty loop and
   feedback drawing before exits; update existing fullscreen PTY token expectations as
   listed in the existing-test section.
-- [ ] **Step 3:** Run targeted tests + fmt/clippy; commit
+- [x] **Step 3:** Run targeted tests + fmt/clippy; commit
   `feat(tui): add responsive layout, focus, styles and status hints`.
 
 ### Task 4: Logs wrap/follow/cache, details scroll, scrollbars, mouse/wheel/click hit tests

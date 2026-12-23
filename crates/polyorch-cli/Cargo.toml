@@ -21,6 +21,7 @@ polyorch-adapters = { path = "../polyorch-adapters" }
 polyorch-providers = { path = "../polyorch-providers" }
 libc = { workspace = true }
 ratatui = { workspace = true }
+unicode-width = { workspace = true }
 
 [dev-dependencies]
 flate2 = { workspace = true }

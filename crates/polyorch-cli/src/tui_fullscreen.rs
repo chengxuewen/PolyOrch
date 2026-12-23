@@ -17,10 +17,12 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::text::Line;
-use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Paragraph};
 use ratatui::{Frame, Terminal};
 use serde_json::Value;
+use unicode_width::UnicodeWidthChar;
 
 use crate::tui::{render_error, sanitize_terminal_text};
 use crate::tui_exec::{
@@ -993,6 +995,388 @@ impl CancelState {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LayoutMode {
+    Wide,
+    Compact,
+    Stacked,
+    Single,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LayoutAreas {
+    header: Rect,
+    body: Rect,
+    footer_status: Option<Rect>,
+    footer_hints: Option<Rect>,
+    panes: [Rect; 3],
+    inner: [Rect; 3],
+    mode: LayoutMode,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PopupGeom {
+    outer: Rect,
+    inner: Rect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StatusKind {
+    Info,
+    Success,
+    Error,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LogKind {
+    Error,
+    Stderr,
+    Success,
+    Log,
+    Default,
+}
+
+fn classify_log_kind(text: &str) -> LogKind {
+    if text.starts_with("error ")
+        || text.starts_with("diagnostic ")
+        || text.contains(" failed ")
+        || text.contains("failed exit=")
+    {
+        LogKind::Error
+    } else if text.starts_with("stderr:") {
+        LogKind::Stderr
+    } else if text.contains("run success")
+        || text.contains(" success ")
+        || text.contains(" exited 0")
+    {
+        LogKind::Success
+    } else if text.starts_with("log ") {
+        LogKind::Log
+    } else {
+        LogKind::Default
+    }
+}
+
+fn char_display_width(ch: char) -> usize {
+    if ch == '\t' {
+        1
+    } else {
+        UnicodeWidthChar::width(ch).unwrap_or(0)
+    }
+}
+
+fn display_width(text: &str) -> usize {
+    text.chars().map(char_display_width).sum()
+}
+
+fn wrap_line_display(text: &str, width: usize, wrap: bool) -> Vec<String> {
+    let width = width.max(1);
+    let rendered = |ch: char| if ch == '\t' { ' ' } else { ch };
+    if !wrap {
+        return vec![text.chars().map(rendered).collect()];
+    }
+    if text.is_empty() {
+        return vec![String::new()];
+    }
+    let mut rows = Vec::new();
+    let mut current = String::new();
+    let mut current_width = 0usize;
+    for ch in text.chars() {
+        let glyph = rendered(ch);
+        let glyph_width = char_display_width(ch);
+        if glyph_width == 0 {
+            current.push(glyph);
+            continue;
+        }
+        if glyph_width > width {
+            if !current.is_empty() {
+                rows.push(std::mem::take(&mut current));
+                current_width = 0;
+            }
+            rows.push(glyph.to_string());
+            continue;
+        }
+        if current_width > 0 && current_width + glyph_width > width {
+            rows.push(std::mem::take(&mut current));
+            current_width = 0;
+        }
+        current.push(glyph);
+        current_width += glyph_width;
+    }
+    if !current.is_empty() || rows.is_empty() {
+        rows.push(current);
+    }
+    rows
+}
+
+fn pane_inner(outer: Rect) -> Rect {
+    if outer.width < 2 || outer.height < 2 {
+        Rect::ZERO
+    } else {
+        Rect::new(outer.x + 1, outer.y + 1, outer.width - 2, outer.height - 2)
+    }
+}
+
+fn layout_areas(area: Rect, focus: Focus) -> Option<LayoutAreas> {
+    if area.width == 0 || area.height == 0 {
+        return None;
+    }
+    let header_rows = if area.height >= 12 {
+        3
+    } else if area.height >= 8 {
+        2
+    } else {
+        1
+    }
+    .min(area.height);
+    let remaining = area.height - header_rows;
+    let footer_rows = if remaining >= 4 {
+        2
+    } else if remaining >= 1 {
+        1
+    } else {
+        0
+    };
+    let body_h = remaining - footer_rows;
+    let header = Rect::new(area.x, area.y, area.width, header_rows);
+    let body = Rect::new(area.x, area.y + header_rows, area.width, body_h);
+    let footer_y = area.y + header_rows + body_h;
+    let (footer_status, footer_hints) = match footer_rows {
+        2 => (
+            Some(Rect::new(area.x, footer_y, area.width, 1)),
+            Some(Rect::new(area.x, footer_y + 1, area.width, 1)),
+        ),
+        1 => (None, Some(Rect::new(area.x, footer_y, area.width, 1))),
+        _ => (None, None),
+    };
+    let mut panes = [Rect::ZERO; 3];
+    let mode = if area.width >= 96 && body_h >= 6 {
+        let chunks = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Percentage(24),
+                Constraint::Percentage(33),
+                Constraint::Percentage(43),
+            ])
+            .split(body);
+        if chunks.len() == 3 {
+            panes = [chunks[0], chunks[1], chunks[2]];
+        }
+        LayoutMode::Wide
+    } else if area.width >= 64 && body_h >= 5 {
+        let chunks = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Percentage(28),
+                Constraint::Percentage(30),
+                Constraint::Percentage(42),
+            ])
+            .split(body);
+        if chunks.len() == 3 {
+            panes = [chunks[0], chunks[1], chunks[2]];
+        }
+        LayoutMode::Compact
+    } else if area.width < 64 && body_h >= 9 {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Percentage(30),
+                Constraint::Percentage(30),
+                Constraint::Percentage(40),
+            ])
+            .split(body);
+        if chunks.len() == 3 {
+            panes = [chunks[0], chunks[1], chunks[2]];
+        }
+        LayoutMode::Stacked
+    } else {
+        let index = focus_index(focus);
+        panes[index] = body;
+        LayoutMode::Single
+    };
+    let inner = panes.map(pane_inner);
+    Some(LayoutAreas {
+        header,
+        body,
+        footer_status,
+        footer_hints,
+        panes,
+        inner,
+        mode,
+    })
+}
+
+fn focus_index(focus: Focus) -> usize {
+    match focus {
+        Focus::Targets => 0,
+        Focus::Details => 1,
+        Focus::Logs => 2,
+    }
+}
+
+fn focus_from_index(index: usize) -> Focus {
+    match index % 3 {
+        0 => Focus::Targets,
+        1 => Focus::Details,
+        _ => Focus::Logs,
+    }
+}
+
+fn focus_name(focus: Focus) -> &'static str {
+    match focus {
+        Focus::Targets => "Targets",
+        Focus::Details => "Details",
+        Focus::Logs => "Logs",
+    }
+}
+
+fn popup_geometry(area: Rect) -> Option<PopupGeom> {
+    let outer_w = area.width.saturating_sub(4).clamp(1, 78).min(area.width);
+    let outer_h = area.height.saturating_sub(2).clamp(1, 20).min(area.height);
+    if outer_w < 3 || outer_h < 3 {
+        return None;
+    }
+    let x = area.x + (area.width - outer_w) / 2;
+    let y = area.y + (area.height - outer_h) / 2;
+    let outer = Rect::new(x, y, outer_w, outer_h);
+    let inner = Rect::new(
+        outer.x + 1,
+        outer.y + 1,
+        outer_w.saturating_sub(2),
+        outer_h.saturating_sub(2),
+    );
+    Some(PopupGeom { outer, inner })
+}
+
+fn footer_mouse_label(width: u16, requested: bool, failed: bool) -> Option<&'static str> {
+    if width < 16 {
+        return None;
+    }
+    let compact = width < 64;
+    if !requested {
+        Some(if compact {
+            "m:off"
+        } else {
+            "mouse:off (--no-mouse)"
+        })
+    } else if failed {
+        Some(if compact {
+            "m:unavail"
+        } else {
+            "mouse:unavailable (keys)"
+        })
+    } else {
+        Some(if compact { "m:on" } else { "mouse:on" })
+    }
+}
+
+fn footer_hints(
+    width: u16,
+    required: &[String],
+    optional: &[String],
+    leading: Option<&str>,
+    mouse_label: Option<&str>,
+) -> String {
+    let width = width as usize;
+    if width == 0 {
+        return String::new();
+    }
+    let label = mouse_label.filter(|label| label.len() <= width);
+    let label_width = label.map(str::len).unwrap_or(0);
+    let gap = if label.is_some() { 2 } else { 0 };
+    let content_width = width.saturating_sub(label_width + gap);
+    let mut left = String::new();
+    if let Some(text) = leading {
+        let clipped: String = text.chars().take(content_width).collect();
+        left.push_str(&text_strip_control(&clipped));
+    }
+    let mut tokens: Vec<&str> = Vec::new();
+    let mut used = display_width(&left);
+    for token in required.iter().chain(optional.iter()) {
+        let token = token.as_str();
+        let token_width = display_width(token);
+        let separator = if tokens.is_empty() && left.is_empty() {
+            0
+        } else {
+            2
+        };
+        if used + separator + token_width <= content_width {
+            if separator > 0 {
+                left.push_str("  ");
+                used += separator;
+            }
+            left.push_str(token);
+            used += token_width;
+            tokens.push(token);
+        }
+    }
+    let Some(label) = label else {
+        return left;
+    };
+    let left_width = display_width(&left);
+    let spaces = width.saturating_sub(left_width + label_width).max(2);
+    format!("{left}{}{label}", " ".repeat(spaces))
+}
+
+fn text_strip_control(text: &str) -> String {
+    sanitize_terminal_text(text)
+}
+
+fn set_fg(style: Style, color: bool, value: Color) -> Style {
+    if color {
+        style.fg(value)
+    } else {
+        style
+    }
+}
+
+fn status_style(kind: StatusKind, color: bool) -> Style {
+    match kind {
+        StatusKind::Success => {
+            let style = set_fg(Style::default(), color, Color::Green);
+            if color {
+                style
+            } else {
+                style.add_modifier(Modifier::BOLD)
+            }
+        }
+        StatusKind::Error => {
+            let style = set_fg(Style::default(), color, Color::Red);
+            if color {
+                style
+            } else {
+                style.add_modifier(Modifier::BOLD)
+            }
+        }
+        StatusKind::Info => Style::default(),
+    }
+}
+
+fn log_style(kind: LogKind, color: bool) -> Style {
+    match kind {
+        LogKind::Error => set_fg(Style::default(), color, Color::Red),
+        LogKind::Stderr => set_fg(Style::default(), color, Color::Yellow),
+        LogKind::Success => {
+            let style = set_fg(Style::default(), color, Color::Green);
+            if color {
+                style
+            } else {
+                style.add_modifier(Modifier::BOLD)
+            }
+        }
+        LogKind::Log | LogKind::Default => Style::default(),
+    }
+}
+
+fn state_style(state: NodeState, color: bool) -> Style {
+    match state {
+        NodeState::Running => set_fg(Style::default(), color, Color::Yellow),
+        NodeState::Ok => set_fg(Style::default(), color, Color::Green),
+        NodeState::Failed => set_fg(Style::default(), color, Color::Red),
+        NodeState::Idle => Style::default(),
+    }
+}
+
 struct RunningJob {
     verb: &'static str,
     selector: String,
@@ -1006,6 +1390,7 @@ struct RunningJob {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Focus {
     Targets,
+    Details,
     Logs,
 }
 
@@ -1106,7 +1491,12 @@ struct App {
     logs: LogBuffer,
     log_scroll: usize,
     help_open: bool,
+    help_scroll: usize,
+    help_popup: Option<PopupGeom>,
+    last_layout: Option<LayoutAreas>,
+    last_area: Rect,
     status: String,
+    status_kind: StatusKind,
     running: Option<RunningJob>,
     external_exit: bool,
     mouse_requested: bool,
@@ -1141,7 +1531,12 @@ impl App {
             logs: LogBuffer::default(),
             log_scroll: 0,
             help_open: false,
+            help_scroll: 0,
+            help_popup: None,
+            last_layout: None,
+            last_area: Rect::ZERO,
             status: String::new(),
+            status_kind: StatusKind::Info,
             running: None,
             external_exit: false,
             mouse_requested: !flags.no_mouse,
@@ -1160,10 +1555,36 @@ impl App {
         }
     }
 
+    fn clamp_help_scroll(&mut self) {
+        let Some(geom) = popup_geometry(self.last_area).or(self.help_popup) else {
+            return;
+        };
+        let rows = help_wrapped_rows(geom.inner.width);
+        let max_top = rows.len().saturating_sub(geom.inner.height as usize);
+        self.help_scroll = self.help_scroll.min(max_top);
+    }
+
+    fn set_status(&mut self, text: impl Into<String>, kind: StatusKind) {
+        self.status = text.into();
+        self.status_kind = kind;
+    }
+
+    fn set_status_info(&mut self, text: impl Into<String>) {
+        self.set_status(text, StatusKind::Info);
+    }
+
+    fn set_status_error(&mut self, text: impl Into<String>) {
+        self.set_status(text, StatusKind::Error);
+    }
+
+    fn set_status_success(&mut self, text: impl Into<String>) {
+        self.set_status(text, StatusKind::Success);
+    }
+
     fn append_error_line(&mut self, line: String) {
         let line = sanitize_terminal_text(&line);
         self.logs.push(line.clone());
-        self.status = line;
+        self.set_status_error(line);
     }
 
     fn target_count(&self) -> usize {
@@ -1176,16 +1597,6 @@ impl App {
 
     fn env_count(&self) -> usize {
         self.model.env_count
-    }
-
-    fn mouse_label(&self) -> &'static str {
-        if !self.mouse_requested {
-            "mouse:off (--no-mouse)"
-        } else if self.mouse_failed {
-            "mouse:unavailable (keys)"
-        } else {
-            "mouse:on"
-        }
     }
 
     fn execution_status(&self) -> String {
@@ -1475,10 +1886,10 @@ impl App {
                 self.cancel_drag();
             }
             None => {
-                self.status = format!(
+                self.set_status_error(format!(
                     "reference {} is not a workspace node",
                     sanitize_terminal_text(raw)
-                );
+                ));
             }
         }
     }
@@ -1554,12 +1965,12 @@ impl App {
 
     fn start_execution(&mut self, verb: &'static str, flags: &Flags) {
         if self.running.is_some() {
-            self.status = "execution already running".to_string();
+            self.set_status_error("execution already running");
             return;
         }
         match self.exec_plan_for_selection(verb) {
             Ok(plan) => self.spawn_execution(plan, flags),
-            Err(status) => self.status = status,
+            Err(status) => self.set_status_error(status),
         }
     }
 
@@ -1606,7 +2017,7 @@ impl App {
             });
         });
         self.states.insert(node.clone(), NodeState::Running);
-        self.status = format!("running {verb} {selector}");
+        self.set_status_info(format!("running {verb} {selector}"));
         self.running = Some(RunningJob {
             verb,
             selector,
@@ -1619,9 +2030,20 @@ impl App {
     }
 
     fn request_cancel(&mut self, now_ms: u64, quit_after_done: bool) {
-        if let Some(job) = self.running.as_mut() {
+        let message = if let Some(job) = self.running.as_mut() {
             job.cancel.request(now_ms, quit_after_done);
-        }
+            if quit_after_done {
+                format!(
+                    "cancelling {} {} (will quit after cleanup)",
+                    job.verb, job.selector
+                )
+            } else {
+                format!("cancelling {} {}", job.verb, job.selector)
+            }
+        } else {
+            return;
+        };
+        self.set_status_info(message);
     }
 
     fn apply_refresh(&mut self, list: &Value, graph: Value, flags: &Flags) {
@@ -1642,7 +2064,7 @@ impl App {
             self.ensure_describe(&key, flags);
         }
         self.outline_scroll = self.outline_scroll.min(rows.len().saturating_sub(1));
-        self.status = "refreshed".to_string();
+        self.set_status_success("refreshed");
     }
 
     fn refresh_from_queries(
@@ -1652,7 +2074,7 @@ impl App {
         flags: &Flags,
     ) {
         if self.running.is_some() {
-            self.status = "execution already running".to_string();
+            self.set_status_error("execution already running");
             return;
         }
         let list = match list {
@@ -1690,69 +2112,136 @@ struct ExecPlan {
     node: NodeKey,
 }
 
-fn draw_help(frame: &mut Frame, area: Rect) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let width = area.width.saturating_sub(4).clamp(1, 78).min(area.width);
-    let height = area.height.saturating_sub(2).clamp(1, 20).min(area.height);
-    let x = area.x + (area.width - width) / 2;
-    let y = area.y + (area.height - height) / 2;
-    let popup = Rect::new(x, y, width, height);
-    let lines = vec![
-        Line::from("Keybindings"),
-        Line::from("↑↓/j k     select target / scroll logs"),
-        Line::from("Tab        toggle Targets/Logs focus"),
-        Line::from("PgUp/PgDn  Home/End scroll logs"),
-        Line::from("b/t/p/r/c  build/test/pack/run/clean selected target"),
-        Line::from("x/Ctrl-C   cancel running execution"),
-        Line::from("?/Esc      toggle/close help or clear status"),
-        Line::from("q          quit (cancels and reaps a running child)"),
-        Line::from(""),
-        Line::from("Thin frontend: existing engine/NDJSON, child redaction/cleanup."),
-        Line::from("Line mode: --plain or non-TTY/CI/TERM/dry-run."),
-    ];
-    let help = Paragraph::new(lines)
-        .wrap(Wrap { trim: true })
-        .block(Block::default().borders(Borders::ALL).title("Help"));
-    frame.render_widget(ratatui::widgets::Clear, popup);
-    frame.render_widget(help, popup);
+fn help_content() -> Vec<&'static str> {
+    vec![
+        "Keybindings",
+        "Tab/BackTab cycle Targets/Details/Logs focus; Tab switches pane in Single mode",
+        "Outline: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand or jump; Left/Right collapse/expand",
+        "Workspace Outline: Targets (N) / Tasks (M); expanded nodes show Needs and Used by direct references",
+        "Target actions: b build, t test, p pack, r run, c clean; task row: r runs task only; reference Enter jumps",
+        "Mouse: click rows/panes, click expander glyph, wheel hovered pane, scrollbar thumb drag and track click",
+        "--no-mouse: keyboard-only fallback with no capture; labels mouse:on, mouse:off (--no-mouse), mouse:unavailable (keys)",
+        "Copy/paste: mouse capture intercepts terminal selection; use --no-mouse or terminal bypass modifier such as Shift/Option for copy-paste/clipboard",
+        "Filter: / type to filter id/selector/kind; Enter apply; Esc clear; Up/Down select",
+        "Action Palette: Ctrl-P or : opens; type to filter; Up/Down select; Enter run; Esc close; clean requires confirmation",
+        "Refresh: F5 or Ctrl-R read-only query preserves selection/expansion/filter/logs",
+        "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; x cancel",
+        "Execution: b/t/p/r/c; x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z controlled suspend",
+        "--no-color / NO_COLOR disable colors; success/error tokens stay bold",
+        "Full-screen interactive mode; line mode: --plain or non-TTY/CI/TERM unavailable/dumb/dry-run",
+        "Thin frontend: existing query/NDJSON engine; child redaction and cleanup",
+    ]
 }
 
-fn draw_layout(area: Rect) -> Option<(Rect, Rect, Rect, [Rect; 3])> {
-    if area.width == 0 || area.height == 0 {
-        return None;
+fn help_wrapped_rows(width: u16) -> Vec<String> {
+    let width = width.max(1) as usize;
+    let mut rows = Vec::new();
+    for line in help_content() {
+        rows.extend(wrap_line_display(line, width, true));
     }
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3),
-            Constraint::Min(0),
-            Constraint::Length(1),
-        ])
-        .split(area);
-    if chunks.len() < 3 {
-        return None;
+    rows
+}
+
+fn modal_prompt(app: &App) -> Option<String> {
+    if app.help_open {
+        Some("help: j/k scroll  ?/Esc close".to_string())
+    } else if app.filter_active {
+        Some(format!(
+            "filter: {}_ (Enter apply, Esc clear)",
+            sanitize_terminal_text(&app.filter_query)
+        ))
+    } else {
+        None
     }
-    let body = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(22),
-            Constraint::Percentage(34),
-            Constraint::Percentage(44),
-        ])
-        .split(chunks[1]);
-    if body.len() < 3 {
-        return None;
+}
+
+fn footer_token_plan(
+    app: &App,
+    layout: &LayoutAreas,
+) -> (Vec<String>, Vec<String>, Option<String>) {
+    let width = layout.footer_hints.map(|area| area.width).unwrap_or(0);
+    let compact = width < 48;
+    if app.help_open {
+        return (
+            vec!["j/k scroll help".to_string(), "?/Esc close".to_string()],
+            Vec::new(),
+            None,
+        );
     }
-    Some((chunks[0], chunks[1], chunks[2], [body[0], body[1], body[2]]))
+    if app.filter_active {
+        let leading = if layout.footer_status.is_none() {
+            Some(format!(
+                "filter: {}_",
+                sanitize_terminal_text(&app.filter_query)
+            ))
+        } else {
+            None
+        };
+        return (
+            vec![
+                "Enter apply".to_string(),
+                "Esc clear".to_string(),
+                "Tab ignored".to_string(),
+            ],
+            Vec::new(),
+            leading,
+        );
+    }
+    if layout.mode == LayoutMode::Single {
+        let required = if compact {
+            vec!["Tab".into(), "? help".into(), "q quit".into()]
+        } else {
+            vec![
+                format!(
+                    "{} [{}/3]",
+                    focus_name(app.focus),
+                    focus_index(app.focus) + 1
+                ),
+                "Tab next pane".into(),
+                "? help".into(),
+                "q quit".into(),
+            ]
+        };
+        return (required, Vec::new(), None);
+    }
+    let tab_token = if compact { "Tab" } else { "Tab focus" };
+    let required = vec![
+        tab_token.to_string(),
+        "? help".to_string(),
+        "q quit".to_string(),
+    ];
+    let optional: Vec<String> = match app.focus {
+        Focus::Targets => vec![
+            "j/k select",
+            "b/t/p/r/c run",
+            "r task",
+            "/ filter",
+            "F5 refresh",
+            "x cancel",
+        ],
+        Focus::Details => vec!["j/k/PgUp/PgDn scroll", "/ filter", "F5 refresh"],
+        Focus::Logs => vec!["j/k scroll", "f follow", "w wrap", "End follow", "x cancel"],
+    }
+    .into_iter()
+    .map(str::to_string)
+    .collect();
+    (required, optional, None)
 }
 
 fn outline_lines(app: &App) -> Vec<Line<'static>> {
     let rows = app.flatten_rows();
+    let selected_style = Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD);
     let mut lines = Vec::new();
     for row in rows.iter().skip(app.outline_scroll) {
-        let text = match row {
+        let selected = selection_for_row(row)
+            .map(|selection| selection == app.selection)
+            .unwrap_or(false);
+        let base = if selected {
+            selected_style
+        } else {
+            Style::default()
+        };
+        match row {
             Row::Section {
                 kind,
                 total,
@@ -1761,11 +2250,12 @@ fn outline_lines(app: &App) -> Vec<Line<'static>> {
             } => {
                 let expanded = app.section_expanded(*kind);
                 let glyph = if expanded { "▾" } else { "▸" };
-                format!(
+                let text = format!(
                     "{} {}",
                     glyph,
                     section_heading(*kind, *total, *visible, *filtered)
-                )
+                );
+                lines.push(Line::styled(text, base));
             }
             Row::Node(key) => {
                 let expander = if app.has_children(key) {
@@ -1778,89 +2268,261 @@ fn outline_lines(app: &App) -> Vec<Line<'static>> {
                     "  "
                 };
                 let state = app.states.get(key).copied().unwrap_or(NodeState::Idle);
-                format!("{}{}{}", expander, sanitize_or_dash(&key.id), state.label())
+                let style = state_style(state, app.color).patch(base);
+                lines.push(Line::from(vec![
+                    Span::styled(format!("{}{}", expander, sanitize_or_dash(&key.id)), base),
+                    Span::styled(state.label(), style),
+                ]));
             }
             Row::ReferenceGroup { group, .. } => {
-                format!("    {}", group.title())
+                lines.push(Line::styled(format!("    {}", group.title()), base));
             }
             Row::Reference { raw, .. } => {
-                format!("      {}", sanitize_or_dash(raw))
+                lines.push(Line::styled(
+                    format!("      {}", sanitize_or_dash(raw)),
+                    base,
+                ));
             }
-            Row::Inert(text) => format!("    {}", sanitize_or_dash(text)),
-        };
-        lines.push(Line::from(text));
+            Row::Inert(text) => {
+                lines.push(Line::styled(
+                    format!("    {}", sanitize_or_dash(text)),
+                    base,
+                ));
+            }
+        }
     }
     lines
 }
 
-fn draw(frame: &mut Frame, app: &App) {
-    let _color_enabled = app.color;
+fn details_wrapped_lines(app: &App, width: u16) -> Vec<String> {
+    let width = width.max(1) as usize;
+    let mut rows = Vec::new();
+    for line in app.detail_lines() {
+        rows.extend(wrap_line_display(&line, width, true));
+    }
+    rows
+}
+
+fn event_lines(app: &App, inner_h: usize) -> Vec<Line<'static>> {
+    if app.logs.is_empty() {
+        if inner_h == 0 {
+            return Vec::new();
+        }
+        let mut lines = vec![Line::from("no events yet - press ? for keys")];
+        if inner_h > 1 {
+            lines.push(Line::from("b builds target; r runs selected target/task"));
+        }
+        return lines;
+    }
+    app.logs
+        .visible(app.log_scroll, inner_h)
+        .into_iter()
+        .map(|text| {
+            let kind = classify_log_kind(&text);
+            Line::styled(text, log_style(kind, app.color))
+        })
+        .collect()
+}
+
+fn clamp_outline_scroll(app: &mut App, rows: &[Row], inner_h: usize) {
+    if inner_h == 0 {
+        app.outline_scroll = 0;
+        return;
+    }
+    let max_scroll = rows.len().saturating_sub(inner_h);
+    app.outline_scroll = app.outline_scroll.min(max_scroll);
+    if let Some(index) = app.selected_row_index(rows) {
+        if index < app.outline_scroll {
+            app.outline_scroll = index;
+        } else if index >= app.outline_scroll + inner_h {
+            app.outline_scroll = index + 1 - inner_h;
+        }
+    }
+}
+
+fn pane_title(app: &App, layout: &LayoutAreas, index: usize) -> (String, Style) {
+    let focus = focus_from_index(index) == app.focus;
+    let prefix = if focus { "▸ " } else { "" };
+    let single = if layout.mode == LayoutMode::Single {
+        format!(" [{}/3]", index + 1)
+    } else {
+        String::new()
+    };
+    let title = match index {
+        0 => format!("{prefix}Workspace Outline{single}"),
+        1 => format!("{prefix}Details{single}"),
+        _ => format!("{prefix}Events ({} lines){single}", app.logs.len()),
+    };
+    let style = if focus {
+        if app.color {
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().add_modifier(Modifier::BOLD)
+        }
+    } else {
+        Style::default()
+    };
+    (title, style)
+}
+
+fn frame_pane(
+    frame: &mut Frame,
+    app: &App,
+    layout: &LayoutAreas,
+    index: usize,
+    lines: Vec<Line<'static>>,
+) {
+    let rect = layout.panes[index];
+    if rect.width == 0 || rect.height == 0 {
+        return;
+    }
+    let (title, border_style) = pane_title(app, layout, index);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(border_style)
+        .title(Line::styled(title, border_style));
+    let paragraph = Paragraph::new(lines).block(block);
+    frame.render_widget(paragraph, rect);
+}
+
+fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
-    let Some((header_area, _body_area, footer_area, body)) = draw_layout(area) else {
+    app.last_area = area;
+    let Some(layout) = layout_areas(area, app.focus) else {
         return;
     };
-    let header = Paragraph::new(vec![
-        Line::from("PolyOrch TUI"),
-        Line::from(format!(
-            "targets: {}  tasks: {}  envs: {}",
-            app.target_count(),
-            app.task_count(),
-            app.env_count()
-        )),
-        Line::from(app.execution_status()),
-    ]);
-    frame.render_widget(header, header_area);
+    app.last_layout = Some(layout.clone());
 
-    let outline_pane = Paragraph::new(outline_lines(app)).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title(format!("Workspace Outline ({})", app.model.nodes.len())),
-    );
-    frame.render_widget(outline_pane, body[0]);
-
-    let detail = app
-        .detail_lines()
-        .into_iter()
-        .map(Line::from)
-        .collect::<Vec<_>>();
-    let details_pane = Paragraph::new(detail)
-        .wrap(Wrap { trim: true })
-        .block(Block::default().borders(Borders::ALL).title("Details"));
-    frame.render_widget(details_pane, body[1]);
-
-    let events_height = body[2].height.saturating_sub(2) as usize;
-    let event_lines: Vec<Line> = if app.logs.is_empty() {
-        vec![Line::from("no events yet - press ? for keys")]
-    } else {
-        app.logs
-            .visible(app.log_scroll, events_height.max(1))
-            .into_iter()
-            .map(Line::from)
-            .collect()
+    let header_lines: Vec<Line> = match layout.header.height {
+        0 => Vec::new(),
+        1 => vec![Line::from("PolyOrch TUI")],
+        2 => vec![
+            Line::from("PolyOrch TUI"),
+            Line::from(format!(
+                "targets: {}  tasks: {}  envs: {}",
+                app.target_count(),
+                app.task_count(),
+                app.env_count()
+            )),
+        ],
+        _ => vec![
+            Line::from("PolyOrch TUI"),
+            Line::from(format!(
+                "targets: {}  tasks: {}  envs: {}",
+                app.target_count(),
+                app.task_count(),
+                app.env_count()
+            )),
+            Line::from(app.execution_status()),
+        ],
     };
-    let events_pane = Paragraph::new(event_lines).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title(format!("Events ({} lines)", app.logs.len())),
-    );
-    frame.render_widget(events_pane, body[2]);
+    frame.render_widget(Paragraph::new(header_lines), layout.header);
 
-    let footer_base = if app.filter_active {
-        format!(
-            "filter: {}_ (Enter apply, Esc clear)",
-            sanitize_terminal_text(&app.filter_query)
-        )
-    } else if app.status.is_empty() {
-        "q quit  ? help  Tab focus  b/t/p/r/c execute  x cancel".to_string()
-    } else {
-        sanitize_terminal_text(&app.status)
-    };
-    let footer_text = format!("{footer_base}  {}", app.mouse_label());
-    let footer = Paragraph::new(Line::from(footer_text));
-    frame.render_widget(footer, footer_area);
+    for index in 0..3 {
+        let rect = layout.panes[index];
+        if rect.width == 0 || rect.height == 0 {
+            continue;
+        }
+        match index {
+            0 => {
+                let rows = app.flatten_rows();
+                let inner_h = layout.inner[0].height as usize;
+                clamp_outline_scroll(app, &rows, inner_h);
+                let lines = outline_lines(app);
+                frame_pane(frame, app, &layout, 0, lines);
+            }
+            1 => {
+                let inner_w = layout.inner[1].width;
+                let inner_h = layout.inner[1].height as usize;
+                let rows = details_wrapped_lines(app, inner_w);
+                let max_top = rows.len().saturating_sub(inner_h);
+                app.detail_scroll = app.detail_scroll.min(max_top);
+                let lines: Vec<Line> = rows
+                    .into_iter()
+                    .skip(app.detail_scroll)
+                    .take(inner_h)
+                    .map(Line::from)
+                    .collect();
+                frame_pane(frame, app, &layout, 1, lines);
+            }
+            _ => {
+                let inner_h = layout.inner[2].height as usize;
+                if inner_h > 0 {
+                    let max_scroll = app.logs.len().saturating_sub(inner_h);
+                    app.log_scroll = app.log_scroll.min(max_scroll);
+                }
+                let lines = event_lines(app, inner_h);
+                frame_pane(frame, app, &layout, 2, lines);
+            }
+        }
+    }
 
+    if let Some(status_area) = layout.footer_status {
+        let prompt = modal_prompt(app);
+        let (text, kind) = if let Some(prompt) = prompt {
+            (prompt, StatusKind::Info)
+        } else if !app.status.is_empty() {
+            (sanitize_terminal_text(&app.status), app.status_kind)
+        } else {
+            (
+                format!("ready focus: {}", focus_name(app.focus)),
+                StatusKind::Info,
+            )
+        };
+        let style = status_style(kind, app.color);
+        let paragraph = Paragraph::new(Line::styled(text, style));
+        frame.render_widget(paragraph, status_area);
+    }
+    if let Some(hints_area) = layout.footer_hints {
+        let (required, optional, leading) = footer_token_plan(app, &layout);
+        let label = footer_mouse_label(hints_area.width, app.mouse_requested, app.mouse_failed);
+        let text = footer_hints(
+            hints_area.width,
+            &required,
+            &optional,
+            leading.as_deref(),
+            label,
+        );
+        frame.render_widget(Paragraph::new(Line::from(text)), hints_area);
+    }
+
+    app.help_popup = None;
     if app.help_open {
-        draw_help(frame, area);
+        if let Some(geom) = popup_geometry(area) {
+            app.help_popup = Some(geom);
+            let rows = help_wrapped_rows(geom.inner.width);
+            let inner_h = geom.inner.height as usize;
+            let max_top = rows.len().saturating_sub(inner_h);
+            app.help_scroll = app.help_scroll.min(max_top);
+            let title = if rows.len() > inner_h {
+                format!("Help  {}/{}", app.help_scroll + 1, rows.len())
+            } else {
+                "Help".to_string()
+            };
+            let border_style = if app.color {
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().add_modifier(Modifier::BOLD)
+            };
+            let visible: Vec<Line> = rows
+                .into_iter()
+                .skip(app.help_scroll)
+                .take(inner_h)
+                .map(Line::from)
+                .collect();
+            let paragraph = Paragraph::new(visible).block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(border_style)
+                    .title(Line::styled(title, border_style)),
+            );
+            frame.render_widget(ratatui::widgets::Clear, geom.outer);
+            frame.render_widget(paragraph, geom.outer);
+        }
     }
 }
 
@@ -1876,17 +2538,54 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
     if ctrl && matches!(key.code, KeyCode::Char('z') | KeyCode::Char('Z')) {
         return KeyOutcome::Suspend;
     }
-    if app.filter_active {
-        if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
-            if app.running.is_some() {
-                app.request_cancel(now_ms, false);
-            } else {
-                app.filter_query.clear();
-                app.filter_active = false;
-                app.select_first_visible(flags);
-            }
+    if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
+        if app.running.is_some() {
+            app.request_cancel(now_ms, false);
             return KeyOutcome::Continue;
         }
+        if app.help_open {
+            app.help_open = false;
+            app.help_scroll = 0;
+            return KeyOutcome::Continue;
+        }
+        if app.filter_active {
+            app.filter_active = false;
+            app.filter_query.clear();
+            app.select_first_visible(flags);
+            return KeyOutcome::Continue;
+        }
+        return KeyOutcome::Quit;
+    }
+    if app.help_open {
+        match key.code {
+            KeyCode::Char('?') | KeyCode::Esc => {
+                app.help_open = false;
+                app.help_scroll = 0;
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                app.help_scroll = app.help_scroll.saturating_add(1);
+                app.clamp_help_scroll();
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                app.help_scroll = app.help_scroll.saturating_sub(1);
+            }
+            KeyCode::PageDown => {
+                app.help_scroll = app.help_scroll.saturating_add(10);
+                app.clamp_help_scroll();
+            }
+            KeyCode::PageUp => {
+                app.help_scroll = app.help_scroll.saturating_sub(10);
+            }
+            KeyCode::Home => app.help_scroll = 0,
+            KeyCode::End => {
+                app.help_scroll = usize::MAX;
+                app.clamp_help_scroll();
+            }
+            _ => {}
+        }
+        return KeyOutcome::Continue;
+    }
+    if app.filter_active {
         if ctrl && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
             app.filter_query.clear();
             app.select_first_visible(flags);
@@ -1915,13 +2614,6 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         }
         return KeyOutcome::Continue;
     }
-    if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
-        if app.running.is_some() {
-            app.request_cancel(now_ms, false);
-            return KeyOutcome::Continue;
-        }
-        return KeyOutcome::Quit;
-    }
     if key.code == KeyCode::Char('q') {
         if app.running.is_some() {
             app.request_cancel(now_ms, true);
@@ -1930,21 +2622,18 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         return KeyOutcome::Quit;
     }
     if key.code == KeyCode::Char('?') {
-        app.help_open = !app.help_open;
+        app.help_open = true;
+        app.help_scroll = 0;
         return KeyOutcome::Continue;
     }
     if key.code == KeyCode::Esc {
-        if app.help_open {
-            app.help_open = false;
-        } else if !app.filter_query.is_empty() {
+        if !app.filter_query.is_empty() {
             app.filter_query.clear();
             app.select_first_visible(flags);
         } else {
             app.status.clear();
+            app.status_kind = StatusKind::Info;
         }
-        return KeyOutcome::Continue;
-    }
-    if app.help_open {
         return KeyOutcome::Continue;
     }
     if ctrl && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R')) {
@@ -1953,51 +2642,65 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
     }
     match key.code {
         KeyCode::F(5) => app.refresh(flags),
-        KeyCode::Tab | KeyCode::BackTab => {
-            app.focus = match app.focus {
-                Focus::Targets => Focus::Logs,
-                Focus::Logs => Focus::Targets,
-            };
+        KeyCode::Tab => {
+            app.focus = focus_from_index(focus_index(app.focus) + 1);
+        }
+        KeyCode::BackTab => {
+            app.focus = focus_from_index(focus_index(app.focus) + 2);
         }
         KeyCode::Up | KeyCode::Char('k') => match app.focus {
             Focus::Targets => app.move_selection(-1, flags),
+            Focus::Details => {
+                app.detail_scroll = app.detail_scroll.saturating_sub(1);
+            }
             Focus::Logs => {
                 app.log_scroll = (app.log_scroll + 1).min(app.logs.len());
             }
         },
         KeyCode::Down | KeyCode::Char('j') => match app.focus {
             Focus::Targets => app.move_selection(1, flags),
+            Focus::Details => {
+                app.detail_scroll = app.detail_scroll.saturating_add(1);
+            }
             Focus::Logs => {
                 app.log_scroll = app.log_scroll.saturating_sub(1);
             }
         },
         KeyCode::PageUp => match app.focus {
             Focus::Targets => app.page_selection(-1, flags),
+            Focus::Details => {
+                app.detail_scroll = app.detail_scroll.saturating_sub(10);
+            }
             Focus::Logs => app.log_scroll = (app.log_scroll + 10).min(app.logs.len()),
         },
         KeyCode::PageDown => match app.focus {
             Focus::Targets => app.page_selection(1, flags),
+            Focus::Details => {
+                app.detail_scroll = app.detail_scroll.saturating_add(10);
+            }
             Focus::Logs => app.log_scroll = app.log_scroll.saturating_sub(10),
         },
         KeyCode::Home => match app.focus {
             Focus::Targets => app.select_edge(false, flags),
+            Focus::Details => app.detail_scroll = 0,
             Focus::Logs => app.log_scroll = app.logs.len(),
         },
         KeyCode::End => match app.focus {
             Focus::Targets => app.select_edge(true, flags),
+            Focus::Details => app.detail_scroll = usize::MAX / 2,
             Focus::Logs => app.log_scroll = 0,
         },
         KeyCode::Enter | KeyCode::Char(' ') => match app.focus {
             Focus::Targets => app.toggle_expand_selected(flags),
-            Focus::Logs => {}
+            Focus::Details | Focus::Logs => {}
         },
         KeyCode::Right => match app.focus {
             Focus::Targets => app.set_selected_expansion(true),
-            Focus::Logs => {}
+            Focus::Details | Focus::Logs => {}
         },
         KeyCode::Left => match app.focus {
             Focus::Targets => app.set_selected_expansion(false),
-            Focus::Logs => {}
+            Focus::Details | Focus::Logs => {}
         },
         KeyCode::Char('/') => {
             app.filter_active = true;
@@ -2006,7 +2709,7 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             if app.running.is_some() {
                 app.request_cancel(now_ms, false);
             } else {
-                app.status = "no running execution".to_string();
+                app.set_status_info("no running execution");
             }
         }
         KeyCode::Char('b') => app.start_execution("build", flags),
@@ -2069,7 +2772,7 @@ fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
             if let Some(handle) = job.handle.take() {
                 let _ = handle.join();
             }
-            app.status = format!("force killing {} {}", job.verb, job.selector);
+            app.set_status_error(format!("force killing {} {}", job.verb, job.selector));
             return Some(1);
         }
         CancelAction::None => {}
@@ -2100,12 +2803,19 @@ fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
         }
         let status = format!("{verb} {selector} exited {code}");
         app.logs.push(status.clone());
-        app.status = status;
+        app.set_status(
+            status,
+            if code == 0 {
+                StatusKind::Success
+            } else {
+                StatusKind::Error
+            },
+        );
         if job.cancel.pending() && job.cancel.wants_quit() {
             return Some(if app.external_exit { 1 } else { 0 });
         }
         if job.cancel.pending() {
-            app.status = format!("{verb} {selector} cancelled");
+            app.set_status_error(format!("{verb} {selector} cancelled"));
         }
         if app.external_exit {
             return Some(1);
@@ -2161,6 +2871,15 @@ fn report_suspend_error(error: &str) -> i32 {
     1
 }
 
+fn should_redraw(
+    first_draw: bool,
+    event_seen: bool,
+    service_changed: bool,
+    timer_due: bool,
+) -> bool {
+    first_draw || event_seen || service_changed || timer_due
+}
+
 fn event_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
@@ -2170,13 +2889,18 @@ fn event_loop(
 ) -> io::Result<i32> {
     let clock_start = Instant::now();
     let mut first_draw = true;
+    let mut dirty = true;
+    let mut run_started_ms: Option<u64> = None;
+    let mut last_running_tick = 0u64;
     loop {
         let now_ms = clock_start.elapsed().as_millis() as u64;
+        let mut event_seen = false;
         let external = TERMINATE_REQUESTED.swap(0, Ordering::SeqCst);
         if external != 0 {
             if app.running.is_some() {
                 app.external_exit = true;
                 app.request_cancel(now_ms, true);
+                event_seen = true;
             } else {
                 return Ok(1);
             }
@@ -2188,6 +2912,7 @@ fn event_loop(
             Duration::from_millis(50)
         };
         if let Some(ev) = poll_event(timeout)? {
+            event_seen = true;
             match ev {
                 Event::Key(key)
                     if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
@@ -2202,9 +2927,15 @@ fn event_loop(
                 _ => {}
             }
         }
+        if app.running.is_some() && run_started_ms.is_none() {
+            run_started_ms = Some(now_ms);
+            last_running_tick = now_ms;
+        } else if app.running.is_none() {
+            run_started_ms = None;
+        }
         if suspend {
             if app.running.is_some() {
-                app.status = "cannot suspend while execution is running; cancel first".to_string();
+                app.set_status_error("cannot suspend while execution is running; cancel first");
             } else {
                 let outcome = perform_suspend(
                     session,
@@ -2223,30 +2954,57 @@ fn event_loop(
                         app.mouse_failed =
                             session.mouse_failed() || (mouse_requested && !session.mouse_enabled());
                         if app.mouse_failed {
-                            app.status = "mouse unavailable; keyboard only".to_string();
+                            app.set_status_error("mouse unavailable; keyboard only");
                         }
                         let _ = terminal.clear();
                     }
                     Err(error) => return Ok(report_suspend_error(&error)),
                 }
             }
+            dirty = true;
         }
+        let before_logs = app.logs.len();
+        let before_status = app.status.clone();
+        let before_running = app.running.is_some();
         if let Some(code) = service_running(app, now_ms) {
+            if app.status.starts_with("force killing") {
+                terminal.draw(|frame| draw(frame, app))?;
+            }
             return Ok(code);
         }
-        terminal.draw(|frame| draw(frame, app))?;
-        if first_draw {
-            first_draw = false;
-            if cfg!(debug_assertions) {
-                if let Some("1") = std::env::var("POLYORCH_TUI_TEST_PANIC").ok().as_deref() {
-                    panic!("POLYORCH_TUI_TEST_PANIC");
-                }
-                if std::env::var("POLYORCH_TUI_TEST_DRAW_ERROR")
-                    .ok()
-                    .as_deref()
-                    == Some("1")
-                {
-                    return Err(io::Error::other("POLYORCH_TUI_TEST_DRAW_ERROR"));
+        let service_changed = before_logs != app.logs.len()
+            || before_status != app.status
+            || before_running != app.running.is_some();
+        let mut timer_due = false;
+        if let Some(job) = app.running.as_ref() {
+            if !job.cancel.pending() && now_ms.saturating_sub(last_running_tick) >= 250 {
+                last_running_tick = now_ms;
+                let elapsed_s = run_started_ms
+                    .map(|started| now_ms.saturating_sub(started) / 1000)
+                    .unwrap_or(0);
+                let verb = job.verb;
+                let selector = job.selector.clone();
+                app.set_status_info(format!("running {verb} {selector} ({elapsed_s}s)"));
+                timer_due = true;
+            }
+        }
+        dirty = dirty || should_redraw(first_draw, event_seen, service_changed, timer_due);
+        if first_draw || dirty {
+            terminal.draw(|frame| draw(frame, app))?;
+            dirty = false;
+            if first_draw {
+                first_draw = false;
+                if cfg!(debug_assertions) {
+                    if let Some("1") = std::env::var("POLYORCH_TUI_TEST_PANIC").ok().as_deref() {
+                        panic!("POLYORCH_TUI_TEST_PANIC");
+                    }
+                    if std::env::var("POLYORCH_TUI_TEST_DRAW_ERROR")
+                        .ok()
+                        .as_deref()
+                        == Some("1")
+                    {
+                        return Err(io::Error::other("POLYORCH_TUI_TEST_DRAW_ERROR"));
+                    }
                 }
             }
         }
@@ -2280,7 +3038,7 @@ pub(crate) fn run(flags: &Flags) -> i32 {
     };
     app.mouse_failed = session.mouse_failed() || (mouse_requested && !session.mouse_enabled());
     if app.mouse_failed {
-        app.status = "mouse unavailable; keyboard only".to_string();
+        app.set_status_error("mouse unavailable; keyboard only");
     }
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = match Terminal::new(backend) {
@@ -3005,7 +3763,7 @@ manifest = "beta.toml"
     #[test]
     fn graph_load_failure_keeps_tui_usable_and_logs_error() {
         let list = list_json(&["alpha"], &["build"]);
-        let app = App::from_queries(
+        let mut app = App::from_queries(
             &Flags::default(),
             &list,
             Err("error graph: POLYCH_TEST: bad \x1b[31m".to_string()),
@@ -3029,7 +3787,7 @@ manifest = "beta.toml"
         );
         let backend = ratatui::backend::TestBackend::new(80, 20);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
     }
 
     #[test]
@@ -3390,13 +4148,17 @@ exec_binding = "host"
 
     #[test]
     fn layout_helpers_are_safe_for_tiny_and_zero_areas() {
-        assert!(draw_layout(Rect::new(0, 0, 0, 0)).is_none());
-        assert!(draw_layout(Rect::new(0, 0, 1, 1)).is_some());
-        let (header, body, footer, panes) = draw_layout(Rect::new(0, 0, 40, 10)).unwrap();
-        assert_eq!(header.height, 3);
-        assert_eq!(footer.height, 1);
-        assert_eq!(body.height, 6);
-        assert!(panes.iter().all(|pane| pane.height == 6));
+        assert!(layout_areas(Rect::new(0, 0, 0, 0), Focus::Targets).is_none());
+        assert!(layout_areas(Rect::new(0, 0, 1, 1), Focus::Targets).is_some());
+        let layout = layout_areas(Rect::new(0, 0, 40, 10), Focus::Targets).unwrap();
+        assert_eq!(layout.header.height, 2);
+        assert_eq!(layout.body.height, 6);
+        assert_eq!(layout.footer_status.unwrap().height, 1);
+        assert_eq!(layout.footer_hints.unwrap().height, 1);
+        assert_eq!(layout.mode, LayoutMode::Single);
+        assert_eq!(layout.panes[0], Rect::new(0, 2, 40, 6));
+        assert_eq!(layout.panes[1], Rect::ZERO);
+        assert_eq!(layout.panes[2], Rect::ZERO);
     }
 
     #[test]
@@ -3426,9 +4188,11 @@ exec_binding = "host"
         );
         assert_eq!(app.focus, Focus::Targets);
         press(&mut app, KeyCode::Tab);
+        assert_eq!(app.focus, Focus::Details);
+        press(&mut app, KeyCode::Tab);
         assert_eq!(app.focus, Focus::Logs);
         press(&mut app, KeyCode::BackTab);
-        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(app.focus, Focus::Details);
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.focus, Focus::Logs);
         app.log_scroll = 100;
@@ -3465,10 +4229,10 @@ exec_binding = "host"
     #[test]
     fn draw_renders_shell_and_help_without_panicking_at_small_sizes() {
         for (width, height) in [(40, 10), (1, 1)] {
-            let app = sample_app();
+            let mut app = sample_app();
             let backend = ratatui::backend::TestBackend::new(width, height);
             let mut terminal = Terminal::new(backend).unwrap();
-            terminal.draw(|frame| draw(frame, &app)).unwrap();
+            terminal.draw(|frame| draw(frame, &mut app)).unwrap();
             if width >= 40 {
                 let text = buffer_text(&terminal);
                 assert!(text.contains("PolyOrch TUI"), "{text}");
@@ -3479,23 +4243,465 @@ exec_binding = "host"
         app.help_open = true;
         let backend = ratatui::backend::TestBackend::new(40, 10);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
         let text = buffer_text(&terminal);
         assert!(text.contains("Keybindings"), "{text}");
     }
 
     #[test]
     fn draw_renders_empty_targets_and_events_state() {
-        let app = app_for(list_json(&[], &[]), graph_json(&[], &[]));
+        let mut app = app_for(list_json(&[], &[]), graph_json(&[], &[]));
         let backend = ratatui::backend::TestBackend::new(80, 20);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
         let text = buffer_text(&terminal);
         assert!(text.contains("Targets (0)"), "{text}");
         assert!(text.contains("Tasks (0)"), "{text}");
         assert!(text.contains("no targets"), "{text}");
         assert!(text.contains("no events yet"), "{text}");
         assert!(text.contains("no node selected"), "{text}");
+    }
+
+    fn row_text(terminal: &Terminal<ratatui::backend::TestBackend>, row: u16) -> String {
+        let buffer = terminal.backend().buffer();
+        let y = row;
+        let mut out = String::new();
+        for x in 0..buffer.area.width {
+            if let Some(cell) = buffer.cell((x, y)) {
+                out.push_str(cell.symbol());
+            }
+        }
+        out
+    }
+
+    fn row_styles(
+        terminal: &Terminal<ratatui::backend::TestBackend>,
+        needle: &str,
+    ) -> Vec<(Color, Modifier)> {
+        let buffer = terminal.backend().buffer();
+        for y in 0..buffer.area.height {
+            let mut text = String::new();
+            let mut styles = Vec::new();
+            for x in 0..buffer.area.width {
+                if let Some(cell) = buffer.cell((x, y)) {
+                    text.push_str(cell.symbol());
+                    styles.push((cell.fg, cell.modifier));
+                }
+            }
+            if text.contains(needle) {
+                return styles;
+            }
+        }
+        panic!("no row contains {needle:?}");
+    }
+
+    fn all_cells_no_fg(terminal: &Terminal<ratatui::backend::TestBackend>) -> bool {
+        let buffer = terminal.backend().buffer();
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                if let Some(cell) = buffer.cell((x, y)) {
+                    if cell.fg != Color::Reset {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    fn draw_at(app: &mut App, width: u16, height: u16) -> Terminal<ratatui::backend::TestBackend> {
+        let backend = ratatui::backend::TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, app)).unwrap();
+        terminal
+    }
+
+    #[test]
+    fn layout_responsive_boundaries() {
+        assert!(layout_areas(Rect::new(0, 0, 0, 0), Focus::Targets).is_none());
+        let one = layout_areas(Rect::new(0, 0, 1, 1), Focus::Targets).unwrap();
+        assert_eq!(one.header, Rect::new(0, 0, 1, 1));
+        assert_eq!(one.body.height, 0);
+        assert!(one.footer_status.is_none());
+        assert!(one.footer_hints.is_none());
+
+        let wide = layout_areas(Rect::new(0, 0, 96, 10), Focus::Targets).unwrap();
+        assert_eq!(wide.mode, LayoutMode::Wide);
+        assert_eq!(wide.header.height, 2);
+        assert_eq!(wide.body.height, 6);
+        assert_eq!(wide.footer_status.unwrap().height, 1);
+        assert_eq!(wide.footer_hints.unwrap().height, 1);
+
+        let compact = layout_areas(Rect::new(0, 0, 95, 10), Focus::Targets).unwrap();
+        assert_eq!(compact.mode, LayoutMode::Compact);
+        assert_eq!(compact.body.height, 6);
+
+        let compact64 = layout_areas(Rect::new(0, 0, 64, 12), Focus::Targets).unwrap();
+        assert_eq!(compact64.mode, LayoutMode::Compact);
+        assert_eq!(compact64.header.height, 3);
+        assert_eq!(compact64.body.height, 7);
+
+        let stacked = layout_areas(Rect::new(0, 0, 63, 18), Focus::Targets).unwrap();
+        assert_eq!(stacked.mode, LayoutMode::Stacked);
+        assert_eq!(stacked.header.height, 3);
+        assert_eq!(stacked.body.height, 13);
+        assert_eq!(
+            stacked.panes[0].height + stacked.panes[1].height + stacked.panes[2].height,
+            stacked.body.height
+        );
+
+        let single = layout_areas(Rect::new(0, 0, 63, 12), Focus::Details).unwrap();
+        assert_eq!(single.mode, LayoutMode::Single);
+        assert_eq!(single.panes[1], single.body);
+        assert_eq!(single.panes[0], Rect::ZERO);
+        assert_eq!(single.panes[2], Rect::ZERO);
+
+        let small = layout_areas(Rect::new(0, 0, 40, 10), Focus::Targets).unwrap();
+        assert_eq!(small.mode, LayoutMode::Single);
+        assert_eq!(small.header.height, 2);
+        assert_eq!(small.body.height, 6);
+
+        let two = layout_areas(Rect::new(0, 0, 40, 2), Focus::Targets).unwrap();
+        assert_eq!(two.header.height, 1);
+        assert_eq!(two.body.height, 0);
+        assert!(two.footer_status.is_none());
+        assert_eq!(two.footer_hints.unwrap().height, 1);
+    }
+
+    #[test]
+    fn focus_order_and_visible_fallback_all_modes() {
+        let mut app = sample_app();
+        assert_eq!(app.focus, Focus::Targets);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.focus, Focus::Details);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.focus, Focus::Logs);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.focus, Focus::Targets);
+        press(&mut app, KeyCode::BackTab);
+        assert_eq!(app.focus, Focus::Logs);
+        for (width, height, mode) in [
+            (100, 30, LayoutMode::Wide),
+            (70, 20, LayoutMode::Compact),
+            (50, 20, LayoutMode::Stacked),
+            (40, 10, LayoutMode::Single),
+        ] {
+            for focus in [Focus::Targets, Focus::Details, Focus::Logs] {
+                let layout = layout_areas(Rect::new(0, 0, width, height), focus).unwrap();
+                assert_eq!(layout.mode, mode);
+                let index = focus_index(focus);
+                assert!(layout.panes[index].width > 0 && layout.panes[index].height > 0);
+                if mode == LayoutMode::Single {
+                    for (other, pane) in layout.panes.iter().enumerate() {
+                        if other != index {
+                            assert_eq!(*pane, Rect::ZERO);
+                        }
+                    }
+                }
+            }
+        }
+        app.focus = Focus::Details;
+        let terminal = draw_at(&mut app, 40, 10);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("Details"), "{text}");
+        assert!(text.contains("selector: target:alpha"), "{text}");
+        assert!(!text.contains("Workspace Outline"), "{text}");
+    }
+
+    #[test]
+    fn focus_title_prefix_and_style_cells() {
+        let mut app = sample_app();
+        app.color = true;
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("▸ Workspace Outline"), "{text}");
+        let buffer = terminal.backend().buffer();
+        let corner = buffer.cell((0, 3)).unwrap();
+        assert_eq!(corner.fg, Color::Cyan);
+        assert!(corner.modifier.contains(Modifier::BOLD));
+        let details_title = row_text(&terminal, 3);
+        assert!(details_title.contains("Details"), "{details_title}");
+        assert!(!details_title.contains("▸ Details"), "{details_title}");
+    }
+
+    #[test]
+    fn draw_color_and_no_color_cells_and_tokens() {
+        let mut app = sample_app();
+        app.color = true;
+        app.logs.push("error e: boom".into());
+        app.logs.push("stderr: warn".into());
+        app.logs.push("run success: yes".into());
+        app.states
+            .insert(NodeKey::new(NodeKind::Target, "beta"), NodeState::Ok);
+        app.set_status_success("done ok");
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        for token in [
+            "error e: boom",
+            "stderr: warn",
+            "run success: yes",
+            "beta [ok]",
+            "done ok",
+        ] {
+            assert!(text.contains(token), "missing {token:?} in:\n{text}");
+        }
+        let buffer = terminal.backend().buffer();
+        let mut saw_red = false;
+        let mut saw_yellow = false;
+        let mut saw_green = false;
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                if let Some(cell) = buffer.cell((x, y)) {
+                    saw_red |= cell.fg == Color::Red;
+                    saw_yellow |= cell.fg == Color::Yellow;
+                    saw_green |= cell.fg == Color::Green;
+                }
+            }
+        }
+        assert!(
+            saw_red && saw_yellow && saw_green,
+            "missing semantic colors"
+        );
+        let has_selected = (0..30).any(|y| {
+            (0..100).any(|x| {
+                terminal
+                    .backend()
+                    .buffer()
+                    .cell((x, y))
+                    .map(|cell| {
+                        cell.modifier.contains(Modifier::REVERSED)
+                            && cell.modifier.contains(Modifier::BOLD)
+                    })
+                    .unwrap_or(false)
+            })
+        });
+        assert!(has_selected, "selected row not reversed+bold");
+
+        app.color = false;
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        for token in [
+            "error e: boom",
+            "stderr: warn",
+            "run success: yes",
+            "beta [ok]",
+            "▸ Workspace Outline",
+        ] {
+            assert!(text.contains(token), "missing {token:?} in:\n{text}");
+        }
+        assert!(
+            all_cells_no_fg(&terminal),
+            "no-color still emitted fg colors"
+        );
+        let error_styles = row_styles(&terminal, "error e: boom");
+        assert!(
+            error_styles
+                .iter()
+                .any(|(_, modifier)| modifier.contains(Modifier::BOLD)),
+            "error event not bold in no-color"
+        );
+        let status_styles = row_styles(&terminal, "done ok");
+        assert!(
+            status_styles
+                .iter()
+                .any(|(_, modifier)| modifier.contains(Modifier::BOLD)),
+            "success status not bold in no-color"
+        );
+        let has_selected = (0..30).any(|y| {
+            (0..100).any(|x| {
+                terminal
+                    .backend()
+                    .buffer()
+                    .cell((x, y))
+                    .map(|cell| {
+                        cell.modifier.contains(Modifier::REVERSED)
+                            && cell.modifier.contains(Modifier::BOLD)
+                    })
+                    .unwrap_or(false)
+            })
+        });
+        assert!(has_selected, "no-color selected row not reversed+bold");
+    }
+
+    #[test]
+    fn footer_status_and_hints_persist_together() {
+        let mut app = sample_app();
+        app.set_status_error("boom");
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("boom"), "{text}");
+        assert!(text.contains("Tab focus"), "{text}");
+        assert!(text.contains("? help"), "{text}");
+        assert!(text.contains("q quit"), "{text}");
+        let hints = row_text(&terminal, 29);
+        assert!(hints.trim_end().ends_with("mouse:on"), "{hints:?}");
+    }
+
+    #[test]
+    fn status_lifetime_and_modal_prompt_priority() {
+        let flags = workspace_flags("status-life", "");
+        let mut app = sample_app();
+        app.set_status_error("boom");
+        draw_at(&mut app, 100, 30);
+        press_with(&mut app, KeyCode::Char('j'), &flags);
+        assert_eq!(app.status, "boom", "selection cleared status");
+        app.help_open = true;
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("help: j/k scroll"), "{text}");
+        assert!(
+            !text.contains("boom"),
+            "stored status not overlaid:\n{text}"
+        );
+        app.help_open = false;
+        let terminal = draw_at(&mut app, 100, 30);
+        assert!(buffer_text(&terminal).contains("boom"));
+        app.filter_active = true;
+        app.filter_query = "abc".into();
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("filter: abc_"), "{text}");
+        assert!(text.contains("Enter apply"), "{text}");
+        press_with(&mut app, KeyCode::Esc, &flags);
+        assert!(!app.filter_active);
+        assert_eq!(app.status, "boom", "filter Esc cleared stored status");
+        let terminal = draw_at(&mut app, 100, 30);
+        assert!(buffer_text(&terminal).contains("boom"));
+        press_with(&mut app, KeyCode::Esc, &flags);
+        assert!(app.status.is_empty());
+    }
+
+    #[test]
+    fn footer_mouse_label_pinned_and_hints_tokens_fit() {
+        assert_eq!(footer_mouse_label(100, true, false), Some("mouse:on"));
+        assert_eq!(
+            footer_mouse_label(100, false, false),
+            Some("mouse:off (--no-mouse)")
+        );
+        assert_eq!(
+            footer_mouse_label(100, true, true),
+            Some("mouse:unavailable (keys)")
+        );
+        assert_eq!(footer_mouse_label(60, true, false), Some("m:on"));
+        assert_eq!(footer_mouse_label(40, false, false), Some("m:off"));
+        assert_eq!(footer_mouse_label(40, true, true), Some("m:unavail"));
+        assert_eq!(footer_mouse_label(15, true, false), None);
+
+        let required = vec![
+            "Tab focus".to_string(),
+            "? help".to_string(),
+            "q quit".to_string(),
+        ];
+        let optional = vec![
+            "j/k select".to_string(),
+            "b/t/p/r/c run".to_string(),
+            "/ filter".to_string(),
+            "F5 refresh".to_string(),
+        ];
+        let line = footer_hints(100, &required, &optional, None, Some("mouse:on"));
+        assert!(line.ends_with("mouse:on"), "{line}");
+        assert_eq!(line.len(), 100, "{line:?}");
+        for token in ["Tab focus", "? help", "q quit"] {
+            assert!(line.contains(token), "{line:?}");
+        }
+        let compact = footer_hints(60, &required, &optional, None, Some("m:on"));
+        assert!(compact.ends_with("m:on"), "{compact}");
+        assert_eq!(compact.len(), 60, "{compact:?}");
+        assert!(compact.contains("Tab focus"));
+        let small_req = vec![
+            "Tab".to_string(),
+            "? help".to_string(),
+            "q quit".to_string(),
+        ];
+        let small = footer_hints(40, &small_req, &[], None, Some("m:on"));
+        assert!(small.ends_with("m:on"), "{small}");
+        assert_eq!(small.len(), 40, "{small:?}");
+        for token in ["Tab", "? help", "q quit"] {
+            assert!(small.contains(token), "{small:?}");
+        }
+        let narrow = footer_hints(12, &small_req, &[], None, None);
+        assert!(narrow.len() <= 12, "{narrow:?}");
+        assert_eq!(footer_hints(0, &small_req, &[], None, Some("m:on")), "");
+    }
+
+    #[test]
+    fn help_scrolls_resets_clamps_on_resize() {
+        let mut app = sample_app();
+        press(&mut app, KeyCode::Char('?'));
+        assert!(app.help_open);
+        let _ = draw_at(&mut app, 40, 10);
+        press(&mut app, KeyCode::End);
+        let small_max = app.help_scroll;
+        assert!(small_max > 0);
+        let _ = draw_at(&mut app, 100, 30);
+        assert!(app.help_scroll <= small_max);
+        let large_max = app.help_scroll;
+        let _ = draw_at(&mut app, 40, 10);
+        press(&mut app, KeyCode::End);
+        assert!(app.help_scroll > large_max);
+        let _ = draw_at(&mut app, 100, 30);
+        assert_eq!(app.help_scroll, large_max);
+        press(&mut app, KeyCode::Char('?'));
+        assert!(!app.help_open);
+        assert_eq!(app.help_scroll, 0);
+        press(&mut app, KeyCode::Char('?'));
+        assert_eq!(app.help_scroll, 0);
+    }
+
+    #[test]
+    fn empty_state_hints_for_targets_tasks_filter_and_events() {
+        let mut app = app_for(list_json(&[], &[]), graph_json(&[], &[]));
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        for token in [
+            "Targets (0)",
+            "Tasks (0)",
+            "no targets",
+            "no tasks",
+            "no events yet - press ? for keys",
+            "no node selected",
+        ] {
+            assert!(text.contains(token), "missing {token:?} in:\n{text}");
+        }
+        let terminal = draw_at(&mut app, 220, 30);
+        assert!(buffer_text(&terminal).contains("b builds target; r runs selected target/task"));
+        app.filter_query = "zzz".into();
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("Targets (0/0)"), "{text}");
+        assert!(text.contains("Tasks (0/0)"), "{text}");
+        assert!(text.contains("no matches"), "{text}");
+    }
+
+    #[test]
+    fn dirty_draw_not_enabled_by_idle_poll() {
+        assert!(!should_redraw(false, false, false, false));
+        assert!(should_redraw(true, false, false, false));
+        assert!(should_redraw(false, true, false, false));
+        assert!(should_redraw(false, false, true, false));
+        assert!(should_redraw(false, false, false, true));
+    }
+
+    #[test]
+    fn force_deadline_renders_notice_before_exit() {
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(4);
+        let _ = tx;
+        let mut app = sample_app();
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        app.running = Some(RunningJob {
+            verb: "build",
+            selector: "target:beta".into(),
+            node_key: Some(beta),
+            rx,
+            cancel: CancelState::default(),
+            retry_signal: None,
+            handle: None,
+        });
+        app.request_cancel(0, false);
+        assert_eq!(service_running(&mut app, 6000), Some(1));
+        assert!(app.status.starts_with("force killing build target:beta"));
+        let terminal = draw_at(&mut app, 100, 30);
+        assert!(buffer_text(&terminal).contains("force killing build target:beta"));
     }
 
     #[test]

@@ -1448,6 +1448,9 @@ provider = "host"
         session.resize(60, 18);
         session.expect_screen_for("Targets (2)", Duration::from_secs(5));
         session.expect_screen_for("Details", Duration::from_secs(5));
+        session.expect_screen_for("m:on", Duration::from_secs(5));
+        session.resize(40, 10);
+        session.expect_screen_for("[1/3]", Duration::from_secs(5));
         session.resize(100, 30);
         session.expect_screen_for("selector: target:beta", Duration::from_secs(5));
         session.send("q");
@@ -2027,7 +2030,7 @@ exec_binding = "host"
         session.send("j");
         session.expect_screen_for("selector: target:core", Duration::from_secs(5));
         session.expect_screen_for("dependents: target:app,", Duration::from_secs(5));
-        session.expect_screen_for("target:tool", Duration::from_secs(5));
+        session.expect_screen_for("tool", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("Used by", Duration::from_secs(5));
         session.expect_screen_for("target:tool", Duration::from_secs(5));
@@ -2240,6 +2243,76 @@ exec_binding = "host"
     }
 
     #[test]
+    fn tty_fullscreen_focus_cycle_and_footer_hints() {
+        let ws = fs_workspace("focus-footer");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        for token in ["Tab focus", "? help", "q quit", "mouse:on"] {
+            session.expect_screen_for(token, Duration::from_secs(5));
+        }
+        session.send("\t");
+        session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.expect_screen_for("mouse:on", Duration::from_secs(5));
+        session.send("\t");
+        session.expect_screen_for("▸ Events (0 lines)", Duration::from_secs(5));
+        session.expect_screen_for("f follow", Duration::from_secs(5));
+        session.send("\t");
+        session.expect_screen_for("▸ Workspace Outline", Duration::from_secs(5));
+        session.resize(60, 18);
+        session.expect_screen_for("m:on", Duration::from_secs(5));
+        session.resize(40, 10);
+        session.expect_screen_for("[1/3]", Duration::from_secs(5));
+        session.expect_screen_for("m:on", Duration::from_secs(5));
+        session.resize(100, 30);
+        session.expect_screen_for("mouse:on", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_help_scroll_and_key_precedence() {
+        let ws = fs_workspace("help-scroll");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("?");
+        session.expect_screen_for("Keybindings", Duration::from_secs(5));
+        session.expect_screen_for("Help  1/", Duration::from_secs(5));
+        session.send("j");
+        session.expect_screen_for("Help  2/", Duration::from_secs(5));
+        session.send("q");
+        assert!(
+            session
+                .child
+                .as_mut()
+                .unwrap()
+                .try_wait()
+                .unwrap()
+                .is_none(),
+            "q quit while help modal open"
+        );
+        session.expect_screen_for("Help  2/", Duration::from_secs(5));
+        session.send("\x1b");
+        session.expect_screen_not_for("Help  2/", Duration::from_secs(5));
+        session.send("?");
+        session.expect_screen_for("Help  1/", Duration::from_secs(5));
+        session.expect_screen_for("Keybindings", Duration::from_secs(5));
+        session.send("\x1b[F");
+        session.expect_screen_not_for("Help  1/", Duration::from_secs(5));
+        session.send("\x1b[H");
+        session.expect_screen_for("Help  1/", Duration::from_secs(5));
+        session.send("?");
+        session.expect_screen_not_for("Help  1/", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
     fn tty_fullscreen_suspend_resume_ctrl_z_and_sigtstp() {
         let ws = fs_workspace("suspend-resume");
         let mut session = spawn_tui(&ws, &["tui"], &[]);
@@ -2262,8 +2335,8 @@ exec_binding = "host"
             session.snapshot()
         );
         session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
-        session.send("k");
-        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+        session.send("j");
+        session.expect_screen_for("selector: target:beta", Duration::from_secs(5));
 
         assert_eq!(unsafe { libc::kill(session.pid as i32, libc::SIGTSTP) }, 0);
         assert!(
