@@ -5,6 +5,7 @@
 //! read-only; native commands run with a clean environment, mode flags, bounded
 //! capture and process-tree cancellation through the core scheduler.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -80,9 +81,10 @@ impl LanguageKind {
 
     pub fn verbs(self) -> Vec<Verb> {
         match self {
-            Self::Python | Self::Node | Self::Gradle => {
-                vec![Verb::Build, Verb::Test, Verb::Pack, Verb::Clean]
+            Self::Python | Self::Node => {
+                vec![Verb::Build, Verb::Test, Verb::Pack, Verb::Clean, Verb::Run]
             }
+            Self::Gradle => vec![Verb::Build, Verb::Test, Verb::Pack, Verb::Clean],
             Self::Dotnet => vec![Verb::Build, Verb::Test, Verb::Pack, Verb::Clean, Verb::Run],
             Self::Flutter | Self::Swiftpm => {
                 vec![Verb::Build, Verb::Test, Verb::Clean, Verb::Run]
@@ -413,6 +415,59 @@ impl LanguageAdapter {
         let locked = ctx.mode.is_locked();
         let frozen = ctx.mode.is_frozen();
         let mut notes = Vec::new();
+        let artifact_dir = self.artifact_dir_rel(ctx, parsed)?;
+        if self.kind == LanguageKind::Dotnet && verb == Verb::Run {
+            if !self.manifest.ends_with(".csproj") {
+                return Err(AdapterError::new(
+                    CAPABILITY_CODE,
+                    "dotnet run requires a .csproj manifest, not a solution",
+                )
+                .with_target(self.target.clone()));
+            }
+            let profile = self.selector.profile.as_deref().unwrap_or("Release");
+            let manifest_arg = manifest_filename(&self.manifest);
+            let artifacts_path = relative_between(&cwd_rel, &build_root);
+            let out_dir = relative_between(&cwd_rel, &format!("{build_root}/out"));
+            let mut build_args = vec![
+                "build".to_string(),
+                manifest_arg,
+                "-c".into(),
+                profile.into(),
+                "--output".into(),
+                out_dir,
+                "--artifacts-path".into(),
+                artifacts_path,
+            ];
+            if locked {
+                build_args.push("--no-restore".into());
+            }
+            if let Some(tfm) = &self.selector.native_target {
+                build_args.push("-f".into());
+                build_args.push(tfm.clone());
+            }
+            let build_spec = CommandSpec {
+                program: program.clone(),
+                args: build_args,
+                cwd: cwd_rel.clone(),
+                env_keys: env_keys.clone(),
+                env: Default::default(),
+            };
+            let dll = relative_between(&cwd_rel, &format!("{build_root}/out/{}.dll", parsed.name));
+            let run_spec = CommandSpec {
+                program,
+                args: vec!["exec".into(), dll],
+                cwd: cwd_rel.clone(),
+                env_keys,
+                env: Default::default(),
+            };
+            let outputs = vec![artifact_dir];
+            return Ok(PlanAction::sequence(
+                vec![build_spec, run_spec],
+                outputs,
+                notes,
+            ));
+        }
+        let mut python_env = BTreeMap::new();
         let spec = match self.kind {
             LanguageKind::Python => {
                 if verb == Verb::Clean {
@@ -422,6 +477,9 @@ impl LanguageAdapter {
                     ));
                 }
                 let dist = relative_between(&cwd_rel, &format!("{build_root}/dist"));
+                let venv = relative_between(&cwd_rel, &format!("{build_root}/venv"));
+                python_env.insert("UV_PROJECT_ENVIRONMENT".to_string(), venv);
+                python_env.insert("PYTHONDONTWRITEBYTECODE".to_string(), "1".to_string());
                 let mut args = vec!["build".to_string()];
                 match verb {
                     Verb::Build => {
@@ -443,10 +501,32 @@ impl LanguageAdapter {
                             args.push("--no-sync".into());
                         }
                         args.push("pytest".into());
+                        args.push("-p".into());
+                        args.push("no:cacheprovider".into());
                     }
-                    Verb::Clean | Verb::Run => unreachable!(),
+                    Verb::Run => {
+                        let Some(script) = parsed.scripts.first() else {
+                            return Err(AdapterError::new(
+                                CAPABILITY_CODE,
+                                "python run requires a [project].scripts entry",
+                            )
+                            .with_target(self.target.clone()));
+                        };
+                        args = vec!["run".to_string()];
+                        if frozen {
+                            args.push("--frozen".into());
+                        } else if locked {
+                            args.push("--locked".into());
+                        }
+                        if locked || frozen {
+                            args.push("--offline".into());
+                            args.push("--no-sync".into());
+                        }
+                        args.push(script.clone());
+                    }
+                    Verb::Clean => unreachable!(),
                 }
-                if verb != Verb::Test {
+                if !matches!(verb, Verb::Test | Verb::Run) {
                     if frozen {
                         args.push("--frozen".into());
                     } else if locked {
@@ -469,6 +549,7 @@ impl LanguageAdapter {
                     args,
                     cwd: cwd_rel.clone(),
                     env_keys,
+                    env: python_env,
                 }
             }
             LanguageKind::Node => {
@@ -504,7 +585,11 @@ impl LanguageAdapter {
                                 args.push("--pack-destination".into());
                                 args.push(relative_between(&cwd_rel, &build_root));
                             }
-                            Verb::Clean | Verb::Run => unreachable!(),
+                            Verb::Run => {
+                                args.push("run".into());
+                                args.push("start".into());
+                            }
+                            Verb::Clean => unreachable!(),
                         }
                     }
                     "npm" => {
@@ -520,7 +605,8 @@ impl LanguageAdapter {
                                 args.push("--pack-destination".into());
                                 args.push(relative_between(&cwd_rel, &build_root));
                             }
-                            Verb::Clean | Verb::Run => unreachable!(),
+                            Verb::Run => args.extend(["run".into(), "start".into()]),
+                            Verb::Clean => unreachable!(),
                         }
                     }
                     "yarn" => {
@@ -548,7 +634,8 @@ impl LanguageAdapter {
                                 }
                                 args.push(out);
                             }
-                            Verb::Clean | Verb::Run => unreachable!(),
+                            Verb::Run => args.extend(["run".into(), "start".into()]),
+                            Verb::Clean => unreachable!(),
                         }
                     }
                     other => {
@@ -563,11 +650,19 @@ impl LanguageAdapter {
                     args,
                     cwd: cwd_rel.clone(),
                     env_keys,
+                    env: Default::default(),
                 }
             }
             LanguageKind::Dotnet => {
+                if verb == Verb::Clean {
+                    return Ok(PlanAction::remove_dir(
+                        build_root,
+                        "clean removes the adapter-owned dotnet build directory",
+                    ));
+                }
                 let profile = self.selector.profile.as_deref().unwrap_or("Release");
                 let manifest_arg = manifest_filename(&self.manifest);
+                let artifacts_path = relative_between(&cwd_rel, &build_root);
                 let mut args = Vec::new();
                 match verb {
                     Verb::Build => {
@@ -578,6 +673,8 @@ impl LanguageAdapter {
                             profile.into(),
                             "--output".into(),
                             relative_between(&cwd_rel, &format!("{build_root}/out")),
+                            "--artifacts-path".into(),
+                            artifacts_path,
                         ]);
                         if locked {
                             args.push("--no-restore".into());
@@ -589,6 +686,8 @@ impl LanguageAdapter {
                             manifest_arg,
                             "-c".into(),
                             profile.into(),
+                            "--artifacts-path".into(),
+                            artifacts_path,
                         ]);
                         if locked {
                             args.push("--no-restore".into());
@@ -602,38 +701,14 @@ impl LanguageAdapter {
                             profile.into(),
                             "--output".into(),
                             relative_between(&cwd_rel, &format!("{build_root}/pack")),
+                            "--artifacts-path".into(),
+                            artifacts_path,
                         ]);
                         if locked {
                             args.push("--no-restore".into());
                         }
                     }
-                    Verb::Clean => {
-                        args.extend([
-                            "clean".to_string(),
-                            manifest_arg,
-                            "-c".into(),
-                            profile.into(),
-                        ]);
-                    }
-                    Verb::Run => {
-                        if !self.manifest.ends_with(".csproj") {
-                            return Err(AdapterError::new(
-                                CAPABILITY_CODE,
-                                "dotnet run requires a .csproj manifest, not a solution",
-                            )
-                            .with_target(self.target.clone()));
-                        }
-                        args.extend([
-                            "run".to_string(),
-                            "--project".into(),
-                            manifest_arg,
-                            "-c".into(),
-                            profile.into(),
-                        ]);
-                        if locked {
-                            args.push("--no-restore".into());
-                        }
-                    }
+                    Verb::Clean | Verb::Run => unreachable!(),
                 }
                 if let Some(tfm) = &self.selector.native_target {
                     args.push("-f".into());
@@ -644,6 +719,7 @@ impl LanguageAdapter {
                     args,
                     cwd: cwd_rel.clone(),
                     env_keys,
+                    env: Default::default(),
                 }
             }
             LanguageKind::Gradle => {
@@ -677,6 +753,7 @@ impl LanguageAdapter {
                     args,
                     cwd: cwd_rel.clone(),
                     env_keys,
+                    env: Default::default(),
                 }
             }
             LanguageKind::Flutter => {
@@ -719,6 +796,7 @@ impl LanguageAdapter {
                     args,
                     cwd: cwd_rel.clone(),
                     env_keys,
+                    env: Default::default(),
                 }
             }
             LanguageKind::Swiftpm => {
@@ -765,6 +843,7 @@ impl LanguageAdapter {
                     args,
                     cwd: cwd_rel.clone(),
                     env_keys,
+                    env: Default::default(),
                 }
             }
             LanguageKind::Colcon => {
@@ -826,10 +905,10 @@ impl LanguageAdapter {
                     args,
                     cwd: cwd_rel.clone(),
                     env_keys,
+                    env: Default::default(),
                 }
             }
         };
-        let artifact_dir = self.artifact_dir_rel(ctx, parsed)?;
         let outputs = vec![artifact_dir];
         Ok(PlanAction::command(spec, outputs, notes))
     }
@@ -857,80 +936,132 @@ impl LanguageAdapter {
                     logs: note.clone(),
                 })
             }
-            PlanAction::Command { spec, .. } => {
-                let root = absolute_workspace_root(&ctx.workspace_root);
-                let cwd =
-                    resolve_workspace_rel(&root, &spec.cwd, "cwd", "POLYORCH_CONFIG_INVALID_PATH")?;
-                let env = command_env(ctx);
-                let program = resolve_program(&spec.program, &env, &cwd, RUN_CODE)?
-                    .to_string_lossy()
-                    .into_owned();
-                let run_spec = RunCommandSpec {
-                    program,
-                    args: spec.args.clone(),
-                    cwd,
-                    env: env.into_iter().collect(),
-                    clear_env: true,
-                    timeout: ctx.timeout,
-                    kill_grace: polyorch_core::scheduler::DEFAULT_KILL_GRACE,
-                    output_limit: polyorch_core::scheduler::DEFAULT_OUTPUT_LIMIT,
-                };
-                let outcome = run_command(&run_spec, ctx.cancel.as_deref()).map_err(|error| {
-                    AdapterError::new(
-                        RUN_CODE,
-                        format!(
-                            "failed to execute `{}`: {}",
-                            spec.program, error.diagnostic.message
-                        ),
-                    )
-                    .with_target(self.target.clone())
-                })?;
-                if outcome.cancelled {
-                    return Err(AdapterError::new(
-                        "POLYORCH_TASK_CANCELLED",
-                        format!("{} command was cancelled", self.target),
-                    )
-                    .with_target(self.target.clone()));
-                }
-                if outcome.timed_out {
-                    return Err(AdapterError::new(
-                        "POLYORCH_TASK_TIMEOUT",
-                        format!("{} command timed out", self.target),
-                    )
-                    .with_target(self.target.clone()));
-                }
-                let mut stdout = String::from_utf8_lossy(&outcome.stdout).into_owned();
-                let mut stderr = String::from_utf8_lossy(&outcome.stderr).into_owned();
-                if outcome.stdout_truncated {
-                    stdout.push_str("\n[stdout truncated]\n");
-                }
-                if outcome.stderr_truncated {
-                    stderr.push_str("\n[stderr truncated]\n");
-                }
-                stdout = redact_secrets(&stdout, &ctx.secrets);
-                stderr = redact_secrets(&stderr, &ctx.secrets);
-                let mut logs = stdout.clone();
-                if !stderr.is_empty() {
-                    if !logs.is_empty() {
-                        logs.push('\n');
+            PlanAction::Command { spec, .. } => self.execute_spec(ctx, spec),
+            PlanAction::Sequence { commands, .. } => {
+                let mut combined_stdout = String::new();
+                let mut combined_stderr = String::new();
+                let mut combined_logs = String::new();
+                let mut exit_code = Some(0);
+                for spec in commands {
+                    let outcome = self.execute_spec(ctx, spec)?;
+                    append_with_newline(&mut combined_stdout, &outcome.stdout);
+                    append_with_newline(&mut combined_stderr, &outcome.stderr);
+                    append_with_newline(&mut combined_logs, &outcome.logs);
+                    exit_code = outcome.exit_code;
+                    if !outcome.success {
+                        return Ok(NativeOutcome {
+                            success: false,
+                            exit_code,
+                            stdout: combined_stdout,
+                            stderr: combined_stderr,
+                            logs: combined_logs,
+                        });
                     }
-                    logs.push_str(&stderr);
                 }
                 Ok(NativeOutcome {
-                    success: outcome.success(),
-                    exit_code: outcome.exit_code,
-                    stdout,
-                    stderr,
-                    logs,
+                    success: true,
+                    exit_code,
+                    stdout: combined_stdout,
+                    stderr: combined_stderr,
+                    logs: combined_logs,
                 })
             }
         }
     }
+
+    fn execute_spec(
+        &self,
+        ctx: &RunContext,
+        spec: &CommandSpec,
+    ) -> Result<NativeOutcome, AdapterError> {
+        let root = absolute_workspace_root(&ctx.workspace_root);
+        let cwd = resolve_workspace_rel(&root, &spec.cwd, "cwd", "POLYORCH_CONFIG_INVALID_PATH")?;
+        let mut env = command_env(ctx);
+        for (key, value) in &spec.env {
+            env.insert(key.clone(), value.clone());
+        }
+        let program = resolve_program(&spec.program, &env, &cwd, RUN_CODE)?
+            .to_string_lossy()
+            .into_owned();
+        let run_spec = RunCommandSpec {
+            program,
+            args: spec.args.clone(),
+            cwd,
+            env: env.into_iter().collect(),
+            clear_env: true,
+            timeout: ctx.timeout,
+            kill_grace: polyorch_core::scheduler::DEFAULT_KILL_GRACE,
+            output_limit: polyorch_core::scheduler::DEFAULT_OUTPUT_LIMIT,
+        };
+        let outcome = run_command(&run_spec, ctx.cancel.as_deref()).map_err(|error| {
+            AdapterError::new(
+                RUN_CODE,
+                format!(
+                    "failed to execute `{}`: {}",
+                    spec.program, error.diagnostic.message
+                ),
+            )
+            .with_target(self.target.clone())
+        })?;
+        if outcome.cancelled {
+            return Err(AdapterError::new(
+                "POLYORCH_TASK_CANCELLED",
+                format!("{} command was cancelled", self.target),
+            )
+            .with_target(self.target.clone()));
+        }
+        if outcome.timed_out {
+            return Err(AdapterError::new(
+                "POLYORCH_TASK_TIMEOUT",
+                format!("{} command timed out", self.target),
+            )
+            .with_target(self.target.clone()));
+        }
+        let mut stdout = String::from_utf8_lossy(&outcome.stdout).into_owned();
+        let mut stderr = String::from_utf8_lossy(&outcome.stderr).into_owned();
+        if outcome.stdout_truncated {
+            stdout.push_str("\n[stdout truncated]\n");
+        }
+        if outcome.stderr_truncated {
+            stderr.push_str("\n[stderr truncated]\n");
+        }
+        stdout = redact_secrets(&stdout, &ctx.secrets);
+        stderr = redact_secrets(&stderr, &ctx.secrets);
+        let mut logs = stdout.clone();
+        if !stderr.is_empty() {
+            if !logs.is_empty() {
+                logs.push('\n');
+            }
+            logs.push_str(&stderr);
+        }
+        Ok(NativeOutcome {
+            success: outcome.success(),
+            exit_code: outcome.exit_code,
+            stdout,
+            stderr,
+            logs,
+        })
+    }
+}
+
+fn append_with_newline(target: &mut String, part: &str) {
+    if part.is_empty() {
+        return;
+    }
+    if !target.is_empty() {
+        target.push('\n');
+    }
+    target.push_str(part);
 }
 
 enum PlanAction {
     Command {
         spec: CommandSpec,
+        outputs: Vec<String>,
+        notes: Vec<String>,
+    },
+    Sequence {
+        commands: Vec<CommandSpec>,
         outputs: Vec<String>,
         notes: Vec<String>,
     },
@@ -944,6 +1075,14 @@ impl PlanAction {
     fn command(spec: CommandSpec, outputs: Vec<String>, notes: Vec<String>) -> Self {
         Self::Command {
             spec,
+            outputs,
+            notes,
+        }
+    }
+
+    fn sequence(commands: Vec<CommandSpec>, outputs: Vec<String>, notes: Vec<String>) -> Self {
+        Self::Sequence {
+            commands,
             outputs,
             notes,
         }
@@ -1066,6 +1205,11 @@ impl BuildAdapter for LanguageAdapter {
                 outputs,
                 notes,
             } => (vec![spec.clone()], outputs.clone(), notes.clone()),
+            PlanAction::Sequence {
+                commands,
+                outputs,
+                notes,
+            } => (commands.clone(), outputs.clone(), notes.clone()),
             PlanAction::RemoveDir { note, .. } => (Vec::new(), Vec::new(), vec![note.clone()]),
         };
         notes.extend(extra_notes);
@@ -1105,6 +1249,9 @@ impl BuildAdapter for LanguageAdapter {
                     "logs": logs,
                     "args": match &action {
                         PlanAction::Command { spec, .. } => Some(&spec.args),
+                        PlanAction::Sequence { commands, .. } => {
+                            commands.first().map(|spec| &spec.args)
+                        }
                         PlanAction::RemoveDir { .. } => None,
                     },
                 })),
@@ -1312,11 +1459,12 @@ fn parse_manifest(
                 .get("version")
                 .and_then(toml::Value::as_str)
                 .map(str::to_string);
-            let scripts = project
+            let mut scripts: Vec<String> = project
                 .get("scripts")
                 .and_then(toml::Value::as_table)
                 .map(|table| table.keys().cloned().collect())
                 .unwrap_or_default();
+            scripts.sort();
             Ok(ParsedManifest {
                 name: name.clone(),
                 version,

@@ -40,8 +40,12 @@ Thumbs.db
 *.Debug
 *.Release
 
-# Python byte code
+# Python byte code and tool artifacts
 *.pyc
+__pycache__/
+.venv/
+.pytest_cache/
+*.egg-info/
 
 # Binaries
 # --------
@@ -119,6 +123,8 @@ data/
 /.polyorch/
 /examples/tutorial/polyorch.lock
 /examples/tutorial/.polyorch/
+/examples/tutorial/dotnet/bin/
+/examples/tutorial/dotnet/obj/
 tests/.scratch
 
 # activation scripts installed by examples into workspaces (managed copies)

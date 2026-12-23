@@ -317,6 +317,7 @@ impl BuildAdapter for ProcessAdapter {
                 args,
                 cwd: resolved.cwd,
                 env_keys: resolved.env_keys,
+                env: Default::default(),
             }],
             default_members: Vec::new(),
             notes: Vec::new(),

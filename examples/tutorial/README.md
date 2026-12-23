@@ -55,6 +55,10 @@ polyorch --manifest examples/tutorial/polyorch.toml build target:node_js
 polyorch --manifest examples/tutorial/polyorch.toml test target:node_js
 polyorch --manifest examples/tutorial/polyorch.toml build target:node_ts
 polyorch --manifest examples/tutorial/polyorch.toml test target:node_ts
+polyorch --manifest examples/tutorial/polyorch.toml pack target:python
+polyorch --manifest examples/tutorial/polyorch.toml run target:python
+polyorch --manifest examples/tutorial/polyorch.toml run target:dotnet
+polyorch --manifest examples/tutorial/polyorch.toml clean target:dotnet
 ```
 
 Native toolchains may not be installed on every development or CI host. Automated contract

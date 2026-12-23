@@ -344,6 +344,12 @@ polyorch --manifest examples/tutorial/polyorch.toml build target:node_js
 polyorch --manifest examples/tutorial/polyorch.toml test target:node_js
 polyorch --manifest examples/tutorial/polyorch.toml build target:node_ts
 polyorch --manifest examples/tutorial/polyorch.toml test target:node_ts
+# run/pack/clean are supported for every tutorial target; run uses the first
+# [project.scripts] entry for Python and the `start` script for Node.
+polyorch --manifest examples/tutorial/polyorch.toml run target:cpp
+polyorch --manifest examples/tutorial/polyorch.toml run target:python
+polyorch --manifest examples/tutorial/polyorch.toml run target:node_ts
+polyorch --manifest examples/tutorial/polyorch.toml clean target:dotnet
 ```
 
 Automated contract tests validate schema/query/plan behavior and use a fake-tool boundary

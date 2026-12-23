@@ -193,6 +193,7 @@ impl CmakeAdapter {
             args,
             cwd: ".".into(),
             env_keys: mode_env_keys(&command_env(ctx)),
+            env: Default::default(),
         }
     }
 
@@ -207,6 +208,7 @@ impl CmakeAdapter {
             args,
             cwd: ".".into(),
             env_keys: mode_env_keys(&command_env(ctx)),
+            env: Default::default(),
         }
     }
 
@@ -220,6 +222,7 @@ impl CmakeAdapter {
             ],
             cwd: ".".into(),
             env_keys: mode_env_keys(&command_env(ctx)),
+            env: Default::default(),
         }
     }
 
@@ -234,6 +237,7 @@ impl CmakeAdapter {
             ],
             cwd: ".".into(),
             env_keys: mode_env_keys(&command_env(ctx)),
+            env: Default::default(),
         }
     }
 
@@ -253,6 +257,7 @@ impl CmakeAdapter {
             ],
             cwd: ".".into(),
             env_keys: mode_env_keys(&command_env(ctx)),
+            env: Default::default(),
         }
     }
 
@@ -659,6 +664,7 @@ impl BuildAdapter for CmakeAdapter {
                             args: Vec::new(),
                             cwd: ".".into(),
                             env_keys: mode_env_keys(&command_env(ctx)),
+                            env: Default::default(),
                         });
                     }
                 }
@@ -801,6 +807,7 @@ impl BuildAdapter for CmakeAdapter {
                     args: Vec::new(),
                     cwd: ".".into(),
                     env_keys: mode_env_keys(&command_env(ctx)),
+                    env: Default::default(),
                 };
                 let run = self.execute_native(&spec, ctx, CAPABILITY_CODE)?;
                 Ok(self.outcome_from_native(ctx, verb, run, CAPABILITY_CODE, Vec::new()))

@@ -218,14 +218,27 @@ fn tutorial_workspace_queries_and_fake_tool_commands() {
     for (target, verb) in [
         ("python", "build"),
         ("python", "test"),
+        ("python", "pack"),
+        ("python", "run"),
         ("node_js", "build"),
         ("node_js", "test"),
+        ("node_js", "run"),
         ("node_ts", "build"),
         ("node_ts", "test"),
+        ("node_ts", "run"),
+        ("dotnet", "build"),
+        ("dotnet", "test"),
+        ("dotnet", "pack"),
+        ("dotnet", "run"),
     ] {
         let selector = format!("target:{target}");
         let (code, events) = run_events(&ws, &fakebin, &[verb, &selector, "--json"]);
         assert_eq!(code, 0, "{target} {verb}: {}", events.last().unwrap());
+    }
+    for target in ["python", "node_js", "node_ts", "dotnet"] {
+        let selector = format!("target:{target}");
+        let (code, events) = run_events(&ws, &fakebin, &["clean", &selector, "--json"]);
+        assert_eq!(code, 0, "{target} clean: {}", events.last().unwrap());
     }
 
     let trace_text = fs::read_to_string(&trace).unwrap();
@@ -237,6 +250,10 @@ fn tutorial_workspace_queries_and_fake_tool_commands() {
         "--filter @polyglot/ts-core run build",
         "test",
         "--filter @polyglot/ts-core test",
+        "--artifacts-path",
+        "exec",
+        "polyglot-python-example",
+        "run start",
     ] {
         assert!(
             lines.iter().any(|line| line.contains(expected)),

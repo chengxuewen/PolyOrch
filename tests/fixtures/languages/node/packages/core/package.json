@@ -4,6 +4,7 @@
   "main": "src/index.js",
   "scripts": {
     "build": "echo core-build",
-    "test": "echo core-test"
+    "test": "echo core-test",
+    "start": "echo core-start"
   }
 }

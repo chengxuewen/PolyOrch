@@ -6,6 +6,7 @@
   "scripts": {
     "build": "echo build",
     "test": "echo test",
-    "clean": "echo clean"
+    "clean": "echo clean",
+    "start": "echo start"
   }
 }

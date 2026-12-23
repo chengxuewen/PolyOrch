@@ -114,6 +114,7 @@ impl CargoAdapter {
             args,
             cwd: ".".into(),
             env_keys: mode_env_keys(&command_env(ctx)),
+            env: Default::default(),
         }
     }
 
@@ -186,6 +187,7 @@ impl CargoAdapter {
             args,
             cwd: ".".into(),
             env_keys,
+            env: Default::default(),
         })
     }
 

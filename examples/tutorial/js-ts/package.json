@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node src/index.js",
     "test": "node test/index.test.js",
-    "clean": "echo clean"
+    "clean": "echo clean",
+    "start": "node src/index.js"
   }
 }

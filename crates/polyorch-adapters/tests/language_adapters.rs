@@ -292,6 +292,112 @@ fn real_fixture_probe_gate_plan_and_capability_cards() {
 }
 
 #[test]
+fn language_adapters_isolate_build_outputs_and_support_run() {
+    let python_ws = fixture_workspace(LanguageKind::Python);
+    let python_ctx = host_env_context(&python_ws.path, "linux-x64", Mode::Default);
+    let python = adapter_for(LanguageKind::Python);
+    for verb in [Verb::Build, Verb::Pack, Verb::Test, Verb::Run] {
+        let plan = python.plan(&python_ctx, verb).expect("python plan");
+        let env = &plan.commands[0].env;
+        let venv = env
+            .get("UV_PROJECT_ENVIRONMENT")
+            .expect("python venv isolation");
+        assert!(
+            venv.contains(".polyorch/build/python/linux-x64/python/venv"),
+            "{verb:?}: {venv}"
+        );
+        assert_eq!(
+            env.get("PYTHONDONTWRITEBYTECODE").map(String::as_str),
+            Some("1")
+        );
+    }
+    let test = python.plan(&python_ctx, Verb::Test).expect("python test");
+    let args = &test.commands[0].args;
+    assert!(args.iter().any(|arg| arg == "pytest"), "{args:?}");
+    assert!(
+        args.windows(2)
+            .any(|pair| pair == ["-p", "no:cacheprovider"]),
+        "{args:?}"
+    );
+    let run = python.plan(&python_ctx, Verb::Run).expect("python run");
+    assert!(
+        run.commands[0]
+            .args
+            .iter()
+            .any(|arg| arg == "polyorch-python-fixture"),
+        "{:?}",
+        run.commands[0].args
+    );
+    let clean = python.plan(&python_ctx, Verb::Clean).expect("python clean");
+    assert!(clean.commands.is_empty());
+
+    for (fixture, manager, expected) in [
+        (
+            "node",
+            None,
+            vec!["--filter", "@fixture/core", "run", "start"],
+        ),
+        (
+            "node-npm",
+            Some("npm"),
+            vec!["--workspace", "@fixture/core", "run", "start"],
+        ),
+        (
+            "node-yarn",
+            Some("yarn"),
+            vec!["workspace", "@fixture/core", "run", "start"],
+        ),
+    ] {
+        let ws = node_manager_workspace(fixture);
+        let ctx = host_env_context(&ws.path, "linux-x64", Mode::Default);
+        let adapter = node_adapter(manager);
+        let run = adapter.plan(&ctx, Verb::Run).expect("node run plan");
+        assert_eq!(run.commands[0].args, expected, "{fixture}");
+        let clean = adapter.plan(&ctx, Verb::Clean).expect("node clean");
+        assert!(clean.commands.is_empty());
+    }
+
+    let dotnet_ws = fixture_workspace(LanguageKind::Dotnet);
+    let dotnet_ctx = host_env_context(&dotnet_ws.path, "linux-x64", Mode::Default);
+    let dotnet = adapter_for(LanguageKind::Dotnet);
+    for verb in [Verb::Build, Verb::Test, Verb::Pack] {
+        let plan = dotnet.plan(&dotnet_ctx, verb).expect("dotnet plan");
+        let args = &plan.commands[0].args;
+        let artifacts = args
+            .windows(2)
+            .find(|pair| pair[0] == "--artifacts-path")
+            .unwrap_or_else(|| panic!("{verb:?} missing --artifacts-path: {args:?}"));
+        assert!(
+            artifacts[1].contains(".polyorch/build/dotnet/linux-x64/dotnet"),
+            "{verb:?}: {artifacts:?}"
+        );
+    }
+    let dotnet_run = dotnet
+        .plan(&dotnet_ctx, Verb::Run)
+        .expect("dotnet run plan");
+    assert_eq!(dotnet_run.commands.len(), 2, "{:?}", dotnet_run.commands);
+    let build_args = &dotnet_run.commands[0].args;
+    assert!(
+        build_args.iter().any(|arg| arg == "--artifacts-path"),
+        "{build_args:?}"
+    );
+    assert_eq!(
+        dotnet_run.commands[1].args.first().map(String::as_str),
+        Some("exec")
+    );
+    assert!(
+        dotnet_run.commands[1]
+            .args
+            .last()
+            .is_some_and(|arg| arg.ends_with("/out/Fixture.dll")),
+        "{:?}",
+        dotnet_run.commands[1].args
+    );
+    let dotnet_clean = dotnet.plan(&dotnet_ctx, Verb::Clean).expect("dotnet clean");
+    assert!(dotnet_clean.commands.is_empty());
+}
+
+#[test]
 fn frozen_and_locked_plans_use_offline_no_install_flags() {
     for kind in KINDS {
         let workspace = fixture_workspace(kind);
