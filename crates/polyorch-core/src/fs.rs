@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
+const RESOLVE_NO_SYMLINKS: u64 = 0x04;
 const RESOLVE_BENEATH: u64 = 0x08;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 const SYS_OPENAT2: libc::c_long = 437;
@@ -51,6 +52,28 @@ impl StatInfo {
 pub struct DirEntryInfo {
     pub name: String,
     pub stat: StatInfo,
+}
+
+/// Strict directory entry with escaped display name for non-UTF-8 byte names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StrictDirEntry {
+    pub name: String,
+    pub name_is_utf8: bool,
+    pub kind: FileKind,
+    pub mode: u32,
+    pub size: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StrictDirListing {
+    pub entries: Vec<StrictDirEntry>,
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoundedBytes {
+    pub bytes: Vec<u8>,
+    pub truncated: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -225,6 +248,300 @@ impl FsRoot {
         };
         let parent = self.open_dir_components(parent_comps)?;
         Ok((parent, cstring(leaf)?))
+    }
+
+    fn open_dir_strict(&self, comps: &[String]) -> Result<OwnedFd> {
+        if comps.is_empty() {
+            let dot = cstring(".")?;
+            let raw = unsafe {
+                libc::openat(
+                    self.fd.as_raw_fd(),
+                    dot.as_ptr(),
+                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                )
+            };
+            if raw < 0 {
+                return Err(map_fs_error(".", std::io::Error::last_os_error()));
+            }
+            return Ok(unsafe { OwnedFd::from_raw_fd(raw) });
+        }
+        let rel = comps.join("/");
+        match openat2_beneath_strict(
+            self.fd.as_raw_fd(),
+            &rel,
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        ) {
+            Ok(fd) => Ok(fd),
+            Err(err) if is_openat2_unsupported(&err) => self.open_dir_fallback(comps),
+            Err(err) => Err(map_escape_or_io(&rel, err)),
+        }
+    }
+
+    fn open_parent_strict(&self, comps: &[String]) -> Result<(OwnedFd, CString)> {
+        let Some((leaf, parent_comps)) = comps.split_last() else {
+            return Err(fs_escape_error(
+                "",
+                "path must name an entry below the workspace root",
+            ));
+        };
+        let parent = self.open_dir_strict(parent_comps)?;
+        Ok((parent, cstring(leaf)?))
+    }
+
+    fn open_file_strict(&self, rel: &str, flags: libc::c_int) -> Result<OwnedFd> {
+        let comps = validate_rel_path(rel)?;
+        if comps.is_empty() {
+            return Err(fs_escape_error(
+                rel,
+                "cannot open the workspace root as a file",
+            ));
+        }
+        let rel_norm = comps.join("/");
+        match openat2_beneath_strict(self.fd.as_raw_fd(), &rel_norm, flags | libc::O_CLOEXEC) {
+            Ok(fd) => Ok(fd),
+            Err(err) if is_openat2_unsupported(&err) => {
+                let (parent, leaf) = self.open_parent_strict(&comps)?;
+                let raw = unsafe {
+                    libc::openat(
+                        parent.as_raw_fd(),
+                        leaf.as_ptr(),
+                        flags | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                    )
+                };
+                if raw < 0 {
+                    return Err(map_escape_or_io(&rel_norm, std::io::Error::last_os_error()));
+                }
+                Ok(unsafe { OwnedFd::from_raw_fd(raw) })
+            }
+            Err(err) => Err(map_escape_or_io(&rel_norm, err)),
+        }
+    }
+
+    pub fn stat_strict(&self, rel: &str) -> Result<StatInfo> {
+        let comps = validate_rel_path(rel)?;
+        if comps.is_empty() {
+            return self.stat(rel);
+        }
+        let (parent, leaf) = self.open_parent_strict(&comps)?;
+        let st = self.stat_parent_leaf(&parent, &leaf, rel)?;
+        Ok(stat_info(&st))
+    }
+
+    pub fn read_dir_strict(&self, rel: &str, limit: usize) -> Result<StrictDirListing> {
+        let comps = validate_rel_path(rel)?;
+        let dir = self.open_dir_strict(&comps)?;
+        let mut names = list_dir_names_raw_limited(&dir, rel, limit)?;
+        let truncated = names.len() > limit;
+        if truncated {
+            names.truncate(limit);
+        }
+        names.sort_by(|a, b| escape_name(a).0.cmp(&escape_name(b).0));
+        let mut entries = Vec::with_capacity(names.len());
+        for raw in names {
+            let (name, name_is_utf8) = escape_name(&raw);
+            let c_name =
+                CString::new(raw).map_err(|_| fs_escape_error(rel, "name contains NUL"))?;
+            let st = self.stat_parent_leaf(&dir, &c_name, &format!("{rel}/{name}"))?;
+            entries.push(StrictDirEntry {
+                name,
+                name_is_utf8,
+                kind: file_kind(st.st_mode & libc::S_IFMT),
+                mode: st.st_mode & 0o7777,
+                size: st.st_size.max(0) as u64,
+            });
+        }
+        Ok(StrictDirListing { entries, truncated })
+    }
+
+    pub fn read_file_bounded(&self, rel: &str, limit: u64) -> Result<BoundedBytes> {
+        let fd = self.open_file_strict(rel, libc::O_RDONLY | libc::O_NONBLOCK)?;
+        let mut file = File::from(fd);
+        let meta = file
+            .metadata()
+            .map_err(|err| PolyError::io(format!("stat {rel}"), &err))?;
+        if !meta.is_file() {
+            return Err(special_file_error(rel));
+        }
+        let max = limit.saturating_add(1);
+        let mut data = Vec::new();
+        Read::by_ref(&mut file)
+            .take(max)
+            .read_to_end(&mut data)
+            .map_err(|err| PolyError::io(format!("read {rel}"), &err))?;
+        let truncated = data.len() as u64 > limit;
+        if truncated {
+            data.truncate(limit as usize);
+        }
+        Ok(BoundedBytes {
+            bytes: data,
+            truncated,
+        })
+    }
+
+    pub fn create_file_exclusive(&self, rel: &str, data: &[u8], mode: u32) -> Result<()> {
+        let comps = validate_rel_path(rel)?;
+        if comps.is_empty() {
+            return Err(fs_escape_error(
+                rel,
+                "cannot write the workspace root as a file",
+            ));
+        }
+        let (parent, leaf) = self.open_parent_strict(&comps)?;
+        let fd = openat_create(
+            &parent,
+            &leaf,
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
+            0o600,
+        )?;
+        let mut file = File::from(fd);
+        let result = (|| -> Result<()> {
+            file.write_all(data)
+                .map_err(|err| PolyError::io(format!("write {rel}"), &err))?;
+            file.sync_all()
+                .map_err(|err| PolyError::io(format!("sync {rel}"), &err))?;
+            fchmod(file.as_raw_fd(), mode & 0o777)?;
+            Ok(())
+        })();
+        drop(file);
+        if result.is_err() {
+            let _ = unlinkat_file(&parent, &leaf);
+        }
+        result
+    }
+
+    pub fn write_file_exact_mode(&self, rel: &str, data: &[u8], mode: u32) -> Result<()> {
+        let comps = validate_rel_path(rel)?;
+        if comps.is_empty() {
+            return Err(fs_escape_error(
+                rel,
+                "cannot write the workspace root as a file",
+            ));
+        }
+        let (parent, leaf) = self.open_parent_strict(&comps)?;
+        let temp = create_temp_name("write-exact");
+        let temp_fd = openat_create(
+            &parent,
+            &temp,
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
+            0o600,
+        )?;
+        let result = (|| -> Result<()> {
+            let mut file = File::from(temp_fd);
+            file.write_all(data)
+                .map_err(|err| PolyError::io(format!("write {rel}"), &err))?;
+            file.sync_all()
+                .map_err(|err| PolyError::io(format!("sync {rel}"), &err))?;
+            fchmod(file.as_raw_fd(), mode & 0o777)?;
+            drop(file);
+            finalize_replace(
+                &parent,
+                &temp,
+                &leaf,
+                true,
+                false,
+                "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED",
+                rel,
+            )?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = unlinkat_file(&parent, &temp);
+        }
+        result
+    }
+
+    pub fn rename_noreplace(&self, from: &str, to: &str) -> Result<()> {
+        let from_comps = validate_rel_path(from)?;
+        let to_comps = validate_rel_path(to)?;
+        if from_comps.is_empty() || to_comps.is_empty() {
+            return Err(fs_escape_error(
+                if from_comps.is_empty() { from } else { to },
+                "rename requires entry paths below the workspace root",
+            ));
+        }
+        let (from_parent, from_leaf) = self.open_parent_strict(&from_comps)?;
+        let (to_parent, to_leaf) = self.open_parent_strict(&to_comps)?;
+        let rc = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                from_parent.as_raw_fd(),
+                from_leaf.as_ptr(),
+                to_parent.as_raw_fd(),
+                to_leaf.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        if rc == 0 {
+            return Ok(());
+        }
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::ENOSYS) || err.raw_os_error() == Some(libc::EINVAL) {
+            return rename_noreplace_fallback(
+                &from_parent,
+                &from_leaf,
+                &to_parent,
+                &to_leaf,
+                from,
+                to,
+            );
+        }
+        if err.raw_os_error() == Some(libc::EEXIST) || err.raw_os_error() == Some(libc::ENOTEMPTY) {
+            return Err(fs_atomic_error(
+                "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED",
+                format!("rename destination {to:?} already exists"),
+                to,
+                None,
+            ));
+        }
+        Err(map_fs_error(to, err))
+    }
+
+    pub fn mkdir_strict(&self, rel: &str) -> Result<()> {
+        let comps = validate_rel_path(rel)?;
+        if comps.is_empty() {
+            return Ok(());
+        }
+        let (parent, leaf) = self.open_parent_strict(&comps)?;
+        let rc = unsafe { libc::mkdirat(parent.as_raw_fd(), leaf.as_ptr(), 0o755) };
+        if rc != 0 {
+            return Err(map_fs_error(rel, std::io::Error::last_os_error()));
+        }
+        Ok(())
+    }
+
+    pub fn remove_strict(&self, rel: &str) -> Result<()> {
+        let comps = validate_rel_path(rel)?;
+        if comps.is_empty() {
+            return Err(fs_escape_error(rel, "cannot remove workspace root"));
+        }
+        let (parent, leaf) = self.open_parent_strict(&comps)?;
+        let st = self.stat_parent_leaf(&parent, &leaf, rel)?;
+        if file_kind(st.st_mode & libc::S_IFMT) == FileKind::Symlink {
+            return Err(fs_escape_error(rel, "refusing to remove a symlink"));
+        }
+        let flags = if file_kind(st.st_mode & libc::S_IFMT) == FileKind::Dir {
+            libc::AT_REMOVEDIR
+        } else {
+            0
+        };
+        let rc = unsafe { libc::unlinkat(parent.as_raw_fd(), leaf.as_ptr(), flags) };
+        if rc != 0 {
+            return Err(map_fs_error(rel, std::io::Error::last_os_error()));
+        }
+        Ok(())
+    }
+
+    pub fn remove_dir_all_strict(&self, rel: &str) -> Result<()> {
+        let comps = validate_rel_path(rel)?;
+        if comps.is_empty() {
+            return Err(fs_escape_error(rel, "cannot remove workspace root"));
+        }
+        let (parent, leaf) = self.open_parent_strict(&comps)?;
+        let st = self.stat_parent_leaf(&parent, &leaf, rel)?;
+        if file_kind(st.st_mode & libc::S_IFMT) == FileKind::Symlink {
+            return Err(fs_escape_error(rel, "refusing to remove a symlink"));
+        }
+        remove_tree_at(&parent, &leaf, rel)
     }
 
     fn stat_parent_leaf(&self, parent: &OwnedFd, leaf: &CStr, display: &str) -> Result<libc::stat> {
@@ -1299,6 +1616,122 @@ struct OpenHow {
     resolve: u64,
 }
 
+fn escape_name(raw: &[u8]) -> (String, bool) {
+    match std::str::from_utf8(raw) {
+        Ok(text) => (text.to_string(), true),
+        Err(_) => {
+            let mut out = String::new();
+            for byte in raw {
+                out.push_str(&format!("\\x{:02x}", byte));
+            }
+            (out, false)
+        }
+    }
+}
+
+fn list_dir_names_raw_limited(dir: &OwnedFd, display: &str, limit: usize) -> Result<Vec<Vec<u8>>> {
+    let dup = dup_fd(dir.as_raw_fd())?;
+    let dirp = unsafe { libc::fdopendir(dup.as_raw_fd()) };
+    if dirp.is_null() {
+        return Err(map_fs_error(display, std::io::Error::last_os_error()));
+    }
+    let _guard = DirGuard(dirp);
+    std::mem::forget(dup);
+    let mut names = Vec::new();
+    while names.len() <= limit {
+        let entry = unsafe { libc::readdir(dirp) };
+        if entry.is_null() {
+            break;
+        }
+        let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
+        let bytes = name.to_bytes();
+        if bytes == b"." || bytes == b".." {
+            continue;
+        }
+        names.push(bytes.to_vec());
+    }
+    Ok(names)
+}
+
+fn openat2_beneath_strict(dirfd: RawFd, rel: &str, flags: libc::c_int) -> std::io::Result<OwnedFd> {
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    {
+        let c_rel = CString::new(rel).map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "path contains NUL")
+        })?;
+        let how = OpenHow {
+            flags: (flags | libc::O_CLOEXEC) as u64,
+            mode: 0,
+            resolve: RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_SYMLINKS,
+        };
+        let raw = unsafe {
+            libc::syscall(
+                SYS_OPENAT2,
+                dirfd,
+                c_rel.as_ptr(),
+                &how as *const OpenHow,
+                std::mem::size_of::<OpenHow>(),
+            )
+        };
+        if raw >= 0 {
+            return Ok(unsafe { OwnedFd::from_raw_fd(raw as RawFd) });
+        }
+        Err(std::io::Error::last_os_error())
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        let _ = (dirfd, rel, flags);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "openat2 not implemented on this architecture",
+        ))
+    }
+}
+
+fn rename_noreplace_fallback(
+    from_parent: &OwnedFd,
+    from_leaf: &CStr,
+    to_parent: &OwnedFd,
+    to_leaf: &CStr,
+    from: &str,
+    to: &str,
+) -> Result<()> {
+    let st = stat_parent_leaf_raw(from_parent, from_leaf, from)?;
+    if file_kind(st.st_mode & libc::S_IFMT) != FileKind::File {
+        return Err(fs_atomic_error(
+            "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED",
+            format!(
+                "atomic no-replace rename fallback is only supported for files ({from} -> {to})"
+            ),
+            to,
+            None,
+        ));
+    }
+    let rc = unsafe {
+        libc::linkat(
+            from_parent.as_raw_fd(),
+            from_leaf.as_ptr(),
+            to_parent.as_raw_fd(),
+            to_leaf.as_ptr(),
+            0,
+        )
+    };
+    if rc != 0 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::EEXIST) {
+            return Err(fs_atomic_error(
+                "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED",
+                format!("rename destination {to:?} already exists"),
+                to,
+                None,
+            ));
+        }
+        return Err(map_fs_error(to, err));
+    }
+    unlinkat_file(from_parent, from_leaf)?;
+    Ok(())
+}
+
 fn openat2_beneath(
     dirfd: RawFd,
     rel: &str,
@@ -1731,5 +2164,195 @@ mod tests {
         assert!(!dst_dir.join("linked").exists());
         std::fs::remove_dir_all(&src_dir).ok();
         std::fs::remove_dir_all(&dst_dir).ok();
+    }
+    fn set_mode(path: &std::path::Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(path).unwrap().permissions();
+        perms.set_mode(mode);
+        std::fs::set_permissions(path, perms).unwrap();
+    }
+
+    fn file_mode(path: &std::path::Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
+    }
+
+    #[test]
+    fn strict_paths_reject_intermediate_relative_and_absolute_and_leaf_symlinks() {
+        let dir = temp_ws("strict-links");
+        let root = FsRoot::open(&dir).unwrap();
+        root.mkdir_strict("real").unwrap();
+        root.create_file_exclusive("real/a.txt", b"inside", 0o644)
+            .unwrap();
+        std::os::unix::fs::symlink("real", dir.join("rel-link")).unwrap();
+        std::os::unix::fs::symlink("/etc", dir.join("abs-link")).unwrap();
+        std::os::unix::fs::symlink("real/a.txt", dir.join("leaf-link")).unwrap();
+        assert!(root.stat_strict("rel-link/a.txt").is_err());
+        assert!(root.stat_strict("abs-link/passwd").is_err());
+        assert!(root.read_file_bounded("rel-link/a.txt", 100).is_err());
+        assert!(root.read_file_bounded("abs-link/passwd", 100).is_err());
+        assert_eq!(
+            root.stat_strict("leaf-link").unwrap().kind,
+            FileKind::Symlink
+        );
+        assert!(root.read_file_bounded("leaf-link", 100).is_err());
+        assert!(root.open_dir_fallback(&["rel-link".into()]).is_err());
+        assert_eq!(
+            root.read_file_bounded("real/a.txt", 100).unwrap().bytes,
+            b"inside"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn read_file_bounded_returns_prefix_truncated_and_rejects_fifo_other_and_growth() {
+        let dir = temp_ws("bounded");
+        let root = FsRoot::open(&dir).unwrap();
+        root.create_file_exclusive("big.txt", b"abcdef", 0o644)
+            .unwrap();
+        let got = root.read_file_bounded("big.txt", 3).unwrap();
+        assert_eq!(got.bytes, b"abc");
+        assert!(got.truncated);
+        let exact = root.read_file_bounded("big.txt", 6).unwrap();
+        assert_eq!(exact.bytes, b"abcdef");
+        assert!(!exact.truncated);
+        let fifo = dir.join("pipe");
+        let c = CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        assert_eq!(
+            root.read_file_bounded("pipe", 100).unwrap_err().code(),
+            "POLYORCH_TASK_FS_SPECIAL_FILE"
+        );
+        root.mkdir_strict("d").unwrap();
+        assert_eq!(
+            root.read_file_bounded("d", 100).unwrap_err().code(),
+            "POLYORCH_TASK_FS_SPECIAL_FILE"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn read_dir_strict_stops_at_limit_and_escapes_non_utf8_names_without_collision() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let dir = temp_ws("strict-dirent");
+        let root = FsRoot::open(&dir).unwrap();
+        for i in 0..3 {
+            root.create_file_exclusive(&format!("f{i}.txt"), b"x", 0o644)
+                .unwrap();
+        }
+        std::fs::write(
+            dir.join(OsString::from_vec(vec![b'b', b'a', b'd', 0xff])),
+            b"x",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join(OsString::from_vec(vec![b'b', b'a', b'd', 0xfe])),
+            b"x",
+        )
+        .unwrap();
+        let listing = root.read_dir_strict(".", 2).unwrap();
+        assert_eq!(listing.entries.len(), 2);
+        assert!(listing.truncated);
+        let all = root.read_dir_strict(".", 100).unwrap();
+        assert!(!all.truncated);
+        let non_utf8: Vec<_> = all.entries.iter().filter(|e| !e.name_is_utf8).collect();
+        assert_eq!(non_utf8.len(), 2);
+        assert_ne!(non_utf8[0].name, non_utf8[1].name);
+        assert!(non_utf8.iter().all(|e| e.name.contains("\\x")));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn create_file_exclusive_refuses_existing_atomically() {
+        let dir = temp_ws("exclusive");
+        let root = FsRoot::open(&dir).unwrap();
+        root.create_file_exclusive("a.txt", b"one", 0o644).unwrap();
+        assert!(root.create_file_exclusive("a.txt", b"two", 0o644).is_err());
+        assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"one");
+        assert!(root
+            .create_file_exclusive("missing/a.txt", b"x", 0o644)
+            .is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_file_exact_mode_preserves_0444_0600_0755_and_strips_special_bits() {
+        let dir = temp_ws("exact-mode");
+        let root = FsRoot::open(&dir).unwrap();
+        root.create_file_exclusive("ro.txt", b"old", 0o444).unwrap();
+        assert_eq!(file_mode(&dir.join("ro.txt")), 0o444);
+        root.write_file_exact_mode("ro.txt", b"new", 0o444).unwrap();
+        assert_eq!(std::fs::read(dir.join("ro.txt")).unwrap(), b"new");
+        assert_eq!(file_mode(&dir.join("ro.txt")), 0o444);
+        root.write_file_exact_mode("run.sh", b"#!/bin/sh", 0o755)
+            .unwrap();
+        assert_eq!(file_mode(&dir.join("run.sh")), 0o755);
+        root.write_file_exact_mode("priv", b"x", 0o600).unwrap();
+        assert_eq!(file_mode(&dir.join("priv")), 0o600);
+        root.write_file_exact_mode("suid", b"x", 0o4755).unwrap();
+        assert_eq!(file_mode(&dir.join("suid")), 0o755);
+        set_mode(&dir.join("run.sh"), 0o4644);
+        assert_eq!(file_mode(&dir.join("run.sh")) & 0o7000, 0o4000);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn rename_noreplace_refuses_existing_files_and_dirs_without_replace_fallback() {
+        let dir = temp_ws("rename-noreplace");
+        let root = FsRoot::open(&dir).unwrap();
+        root.create_file_exclusive("a", b"A", 0o644).unwrap();
+        root.create_file_exclusive("b", b"B", 0o644).unwrap();
+        assert!(root.rename_noreplace("a", "b").is_err());
+        assert_eq!(std::fs::read(dir.join("b")).unwrap(), b"B");
+        assert_eq!(std::fs::read(dir.join("a")).unwrap(), b"A");
+        root.rename_noreplace("a", "c").unwrap();
+        assert!(dir.join("c").exists() && !dir.join("a").exists());
+        // fallback file helper preserves no-overwrite
+        root.create_file_exclusive("x", b"X", 0o644).unwrap();
+        root.create_file_exclusive("y", b"Y", 0o644).unwrap();
+        let (xp, xl) = root.open_parent_strict(&["x".into()]).unwrap();
+        let (yp, yl) = root.open_parent_strict(&["y".into()]).unwrap();
+        assert!(rename_noreplace_fallback(&xp, &xl, &yp, &yl, "x", "y").is_err());
+        assert_eq!(std::fs::read(dir.join("y")).unwrap(), b"Y");
+        root.rename_noreplace("x", "z").unwrap();
+        assert!(dir.join("z").exists());
+        // directories cannot use the link/unlink fallback
+        root.mkdir_strict("d1").unwrap();
+        root.mkdir_strict("d2").unwrap();
+        let (p1, l1) = root.open_parent_strict(&["d1".into()]).unwrap();
+        let (p2, l2) = root.open_parent_strict(&["d2".into()]).unwrap();
+        assert!(rename_noreplace_fallback(&p1, &l1, &p2, &l2, "d1", "d2").is_err());
+        assert!(dir.join("d1").is_dir() && dir.join("d2").is_dir());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn mkdir_remove_strict_reject_escape_symlink_ancestors_and_force_fallback() {
+        let dir = temp_ws("strict-mutate");
+        let root = FsRoot::open(&dir).unwrap();
+        root.mkdir_strict("sub").unwrap();
+        assert!(root.mkdir_strict("sub").is_err());
+        root.create_file_exclusive("sub/f.txt", b"x", 0o644)
+            .unwrap();
+        root.remove_strict("sub/f.txt").unwrap();
+        assert!(!dir.join("sub/f.txt").exists());
+        root.remove_strict("sub").unwrap();
+        assert!(!dir.join("sub").exists());
+        // strict remove refuses non-empty recursive through remove_strict
+        root.mkdir_strict("r").unwrap();
+        root.create_file_exclusive("r/f", b"x", 0o644).unwrap();
+        assert!(root.remove_strict("r").is_err());
+        root.remove_dir_all_strict("r").unwrap();
+        assert!(!dir.join("r").exists());
+        // relative inside symlink parent rejected on all strict mutations
+        root.mkdir_strict("real").unwrap();
+        std::os::unix::fs::symlink("real", dir.join("link")).unwrap();
+        assert!(root.create_file_exclusive("link/x", b"x", 0o644).is_err());
+        assert!(root.mkdir_strict("link/d").is_err());
+        assert!(root.remove_dir_all_strict("link").is_err());
+        // direct fallback helper rejects symlink intermediate
+        assert!(root.open_dir_fallback(&["link".into()]).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
