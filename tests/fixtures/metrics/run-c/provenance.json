@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "polyorch": {
+    "version": "0.1.0"
+  },
+  "quickjs": {
+    "version": "2026-06-04",
+    "snapshot": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "contracts": {
+    "configSchema": 1,
+    "lockSchema": 1,
+    "machineSchema": 1,
+    "protocolVersion": "1.0"
+  },
+  "source": {
+    "commit": "1234567",
+    "dirty": false,
+    "origin": "dev"
+  },
+  "run": {
+    "runId": "r-c",
+    "command": "test",
+    "mode": "default",
+    "platform": "linux-x64",
+    "status": "success",
+    "exitCode": 0,
+    "startedAt": "2026-12-22T00:02:00Z",
+    "finishedAt": "2026-12-22T00:02:00.500Z"
+  },
+  "tasks": [
+    {
+      "taskId": "build_py",
+      "kind": "exec",
+      "inputsDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "classification": {
+        "coreComputed": [
+          "inputsDigest"
+        ],
+        "reported": []
+      }
+    }
+  ],
+  "artifacts": [],
+  "secrets": {
+    "names": [],
+    "valuesRecorded": false
+  }
+}

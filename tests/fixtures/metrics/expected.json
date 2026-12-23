@@ -1,6 +1,7 @@
 {
   "actionKeys": [
     {
+      "command": "build",
       "distinctRuns": 2,
       "executions": 2,
       "inputsDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
@@ -8,6 +9,15 @@
       "totalDurationMs": 1000
     },
     {
+      "command": "build",
+      "distinctRuns": 2,
+      "executions": 2,
+      "inputsDigest": null,
+      "taskId": "native_cpp",
+      "totalDurationMs": 400
+    },
+    {
+      "command": "build",
       "distinctRuns": 1,
       "executions": 1,
       "inputsDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
@@ -15,14 +25,23 @@
       "totalDurationMs": 500
     },
     {
+      "command": "build",
       "distinctRuns": 1,
       "executions": 1,
       "inputsDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
       "taskId": "test",
       "totalDurationMs": 500
+    },
+    {
+      "command": "test",
+      "distinctRuns": 1,
+      "executions": 1,
+      "inputsDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "taskId": "build_py",
+      "totalDurationMs": 400
     }
   ],
-  "formulaVersion": 1,
+  "formulaVersion": 2,
   "nonSuccessTaskExecutions": 1,
   "pluginExecutions": 2,
   "pluginNames": [
@@ -31,9 +50,9 @@
   "pluginRuns": 2,
   "repeatExecutions": 1,
   "repeatedKeyDurationMs": 1000,
-  "repeatedKeyWallTimeShare": 0.5,
-  "runs": 2,
+  "repeatedKeyWallTimeShare": 0.357143,
+  "runs": 3,
   "sameInputsRepeatKeys": 1,
-  "taskExecutions": 4,
-  "totalTaskDurationMs": 2000
+  "taskExecutions": 7,
+  "totalTaskDurationMs": 2800
 }

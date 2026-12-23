@@ -45,3 +45,17 @@ Not claimed: thresholds ("meaningful share", plugin pain, SLO) are not invented;
 formula implementation for plan-graph unrelated-target counts, parallel saturation,
 duplicated macro counts, or offline/compliance reports; no Phase 3 candidate code; no
 telemetry/network collection; no remote CI/push/public release.
+
+
+## Addendum (2026-12-23): formula v2
+
+User authorized formula v2 after the
+[`t3-trigger-assessment.md`](./t3-trigger-assessment.md) found that formula v1's action
+key aggregated different verbs and native tasks without declared inputs had
+`inputsDigest=null`. Formula v2 makes the action key `(run.command, taskId,
+inputsDigest)`, adds `command` to `actionKeys`, and restricts cache-repeat metrics F2-F5
+to non-null `inputsDigest`. Fixtures now include a repeated no-inputs task and `run-c`
+(same task/digest under a different command), with self-test mutations for both;
+`validate-workspace-fixtures.py` passes normal and `--self-test`. T3-1 still requires
+real declared-input evidence and a ruling; T3-9 still requires a numeric threshold
+ruling.

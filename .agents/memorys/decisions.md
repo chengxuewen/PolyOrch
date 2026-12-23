@@ -1150,3 +1150,21 @@ and `tools/bench/harness.py --verify-baseline benchmarks/baseline`.
 - T3-9: baseline evidence is valid; numeric threshold ruling pending (and a fresh
   re-baseline at the current commit is advised before fixing thresholds).
 - G3 remains pending; no silent telemetry, push, public release, or remote CI claim.
+
+
+## D84: T3-0 metrics formula v2 (2026-12-23)
+
+User authorized starting the next local steps (formula v2 and T3-9 threshold work).
+Formula v2 updates `tools/metrics/export.py`, `docs/derived/metrics.md`,
+`tests/fixtures/metrics/`, and `scripts/ci/validate-workspace-fixtures.py`:
+
+- Action key is now `(run.command, taskId, inputsDigest)`; F1 reports `command` and
+  sorts by `(command, taskId, inputsDigest)`.
+- Cache-repeat metrics F2-F5 (`repeatExecutions`, `repeatedKeyDurationMs`,
+  `repeatedKeyWallTimeShare`, `sameInputsRepeatKeys`) count only keys with non-null
+  `inputsDigest`; native tasks without declared inputs remain in F1 and total duration
+  but cannot look cacheable.
+- Fixtures add a repeated no-inputs task, a same-task/digest different-command run
+  (`run-c`), and self-test mutations for command-identity and null-input exclusion.
+- T3-1 still requires real archived declared-input evidence and a ruling; T3-9 still
+  requires a numeric threshold ruling; no candidate code landed.

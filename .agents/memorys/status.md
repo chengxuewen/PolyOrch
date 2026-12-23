@@ -26,9 +26,9 @@ integration landed locally 2026-12-23.** G0a/G0b/G1a/G1b/G2a1/G2a2/G2b passed lo
 `cargo test --workspace --locked` rc=0 (430 tests/50 groups), `check.sh --strict` 38 legs, six lanes
 PASS; protocol v1.0 frozen (23 cases), schemas 6/85 fixtures/7 JSON, diagnostics 122 codes;
 v0.1.0 not pushed/published. T2B-8 LuaRocks/Xrepo and T2B-10 release channels deferred by
-LR7; T3-0 metrics basis landed (D77), T3 trigger assessment 2026-12-23 found no
-T3-1..8 trigger met and T3-9 baseline valid pending ruling (T3-1 needs formula v2),
-T3-1..9 implementation pending. D78 added root dogfood/tutorial
+LR7; T3-0 metrics basis landed (D77), formula v2 landed (D84), T3 trigger assessment
+2026-12-23 found no T3-1..8 trigger met and T3-9 baseline valid pending ruling (T3-1
+needs real declared-input evidence), T3-1..9 implementation pending. D78 added root dogfood/tutorial
 workspace/TUI; D79 `./polyorch.sh cli|tui`; D80 full-screen `ratatui 0.29`/`crossterm
 0.28.1`; D81 Workspace Outline/mouse/scrollbar/Action Palette (55 proofs,
 `docs/governance/d81-tui-evidence.md`); D82 added `--env` binding override, clean
@@ -70,8 +70,9 @@ Dependencies/Execution outline nodes with resolved binding/tool details; evidenc
   `docs/governance/g2b-evidence.md` + `g2b-review.md`.
 - [x] **Phase 2c local scope (D76/D77)**: prerequisites/ELF/exit matrix, artifact ELF
   import + T2C-4 IDE adapter; evidence `docs/governance/t2c-local-evidence.md`; G2c pending.
-- [x] **T3-0 metrics basis (D77)**: formula v1 over archived events/provenance; no silent
-  telemetry; evidence `docs/governance/t3-0-evidence.md`; trigger assessment
+- [x] **T3-0 metrics basis (D77/D84)**: formula v2 over archived events/provenance with
+  command identity and non-null inputsDigest cache-repeat rules; no silent telemetry;
+  evidence `docs/governance/t3-0-evidence.md`; trigger assessment
   `docs/governance/t3-trigger-assessment.md`; G3 pending.
 - [x] **Examples/TUI/self-hosting (D78-D82)**: dogfood/tutorial pixi defaults and locks,
   `./polyorch.sh cli|tui`, full-screen/TUI config nodes + env/deps/exec details, release
@@ -80,8 +81,9 @@ Dependencies/Execution outline nodes with resolved binding/tool details; evidenc
 - [ ] **Deferred platform runners**: named CI runner ownership/cost for Linux arm64,
   macOS x64/arm64, Windows x64; T2C-1 runner evidence and T2C-2/T2C-3 pending.
 - [ ] **Phase 3 candidates T3-1..9**: 2026-12-23 trigger assessment (D83) found no
-  T3-1..8 trigger met; T3-1 needs formula v2, T3-9 baseline valid awaiting threshold
-  ruling; implementation requires measured trigger + new ruling.
+  T3-1..8 trigger met; T3-1 needs real declared-input evidence (formula v2 landed),
+  T3-9 baseline valid awaiting threshold ruling; implementation requires measured
+  trigger + new ruling.
 - [ ] **Operational follow-ups**: GitHub release credentials/protected environment setup
   (D71 backup policy); cutover date/migration guide; remote attestation UX/Docker-inner-
   jobserver follow-ups; benchmark threshold ruling; T1B-4 clean-container package-manager

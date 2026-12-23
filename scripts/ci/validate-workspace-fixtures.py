@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T0B-4 workspace/benchmark fixture validation and T3-0 metrics formula validation."""
+"""T0B-4 workspace/benchmark fixture validation and T3-0 metrics formula validation (formula v2)."""
 import argparse
 import importlib.util
 import json
@@ -489,6 +489,31 @@ def self_test():
             p.write_text(orig.replace('"status":"skipped"', '"status":"success"'))
             return lambda: p.write_text(orig)
         mutations.append(("metrics non-success filter drift", mut_metrics_status))
+        def mut_metrics_command():
+            p = t / "tests/fixtures/metrics/run-c/provenance.json"
+            orig = p.read_text()
+            p.write_text(orig.replace('"command": "test"', '"command": "build"', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("metrics command identity drift", mut_metrics_command))
+        def mut_metrics_null_input():
+            paths = [
+                t / "tests/fixtures/metrics/run-a/provenance.json",
+                t / "tests/fixtures/metrics/run-b/provenance.json",
+            ]
+            origs = [p.read_text() for p in paths]
+            for p, orig in zip(paths, origs):
+                d = json.loads(orig)
+                for task in d["tasks"]:
+                    if task["taskId"] == "native_cpp":
+                        task["inputsDigest"] = (
+                            "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+                        )
+                p.write_text(json.dumps(d, indent=2) + "\n")
+            def restore():
+                for p, orig in zip(paths, origs):
+                    p.write_text(orig)
+            return restore
+        mutations.append(("metrics null-input exclusion drift", mut_metrics_null_input))
         def mut_root_manifest():
             p = t / "polyorch.toml"
             orig = p.read_text()
@@ -527,7 +552,7 @@ def self_test():
                     return 1
             finally:
                 restore()
-        print("validate-workspace-fixtures self-test ok: planted preset/JS/bench/metrics/root/tutorial/expectation red")
+        print("validate-workspace-fixtures self-test ok: planted preset/JS/bench/metrics/command/null-input/root/tutorial/expectation red")
         return 0
 
 

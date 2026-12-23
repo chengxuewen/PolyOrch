@@ -3,6 +3,8 @@
 {"schemaVersion":1,"seq":2,"type":"taskFinished","timestamp":"2026-12-22T00:00:00.600Z","taskId":"build_py","status":"success","exitCode":0,"durationMs":500,"artifactIds":["artifact:demo/out.txt"]}
 {"schemaVersion":1,"seq":3,"type":"taskStarted","timestamp":"2026-12-22T00:00:00.700Z","taskId":"test","kind":"exec","ref":"task:test"}
 {"schemaVersion":1,"seq":4,"type":"taskFinished","timestamp":"2026-12-22T00:00:01.200Z","taskId":"test","status":"success","exitCode":0,"durationMs":500}
-{"schemaVersion":1,"seq":5,"type":"taskStarted","timestamp":"2026-12-22T00:00:01.250Z","taskId":"skipped_task","kind":"exec","ref":"task:skipped_task"}
-{"schemaVersion":1,"seq":6,"type":"taskFinished","timestamp":"2026-12-22T00:00:01.250Z","taskId":"skipped_task","status":"skipped","exitCode":0,"durationMs":0}
-{"schemaVersion":1,"seq":7,"type":"runFinished","timestamp":"2026-12-22T00:00:01.300Z","status":"success","exitCode":0,"counts":{"tasks":3,"succeeded":2,"failed":0,"skipped":1,"cancelled":0,"timedOut":0},"diagnostics":[],"runDir":".polyorch/runs/r-a","provenancePath":".polyorch/runs/r-a/provenance.json"}
+{"schemaVersion":1,"seq":5,"type":"taskStarted","timestamp":"2026-12-22T00:00:01.220Z","taskId":"native_cpp","kind":"exec","ref":"task:native_cpp"}
+{"schemaVersion":1,"seq":6,"type":"taskFinished","timestamp":"2026-12-22T00:00:01.420Z","taskId":"native_cpp","status":"success","exitCode":0,"durationMs":200}
+{"schemaVersion":1,"seq":7,"type":"taskStarted","timestamp":"2026-12-22T00:00:01.250Z","taskId":"skipped_task","kind":"exec","ref":"task:skipped_task"}
+{"schemaVersion":1,"seq":8,"type":"taskFinished","timestamp":"2026-12-22T00:00:01.250Z","taskId":"skipped_task","status":"skipped","exitCode":0,"durationMs":0}
+{"schemaVersion":1,"seq":9,"type":"runFinished","timestamp":"2026-12-22T00:00:01.300Z","status":"success","exitCode":0,"counts":{"tasks":4,"succeeded":3,"failed":0,"skipped":1,"cancelled":0,"timedOut":0},"diagnostics":[],"runDir":".polyorch/runs/r-a","provenancePath":".polyorch/runs/r-a/provenance.json"}

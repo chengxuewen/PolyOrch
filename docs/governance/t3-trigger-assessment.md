@@ -85,3 +85,16 @@ meaningfully. Formula v1 and its fixtures are unchanged by this assessment.
   ruling and, if applied to current code, a fresh baseline at the current commit.
 - G3 remains pending. No silent telemetry, network collection, push, public release,
   or remote CI claim is involved.
+
+
+## Addendum (2026-12-23): formula v2
+
+After this assessment, T3-0 formula v2 landed (`tools/metrics/export.py`,
+`tests/fixtures/metrics/`, `docs/derived/metrics.md`): action keys now include
+`run.command` and cache-repeat metrics F2-F5 count only keys with non-null
+`inputsDigest`. The v1 numbers above are kept as historical evidence and are not
+reinterpreted as cache triggers. T3-1 still has no measured trigger: real archived runs
+must show repeated cache-eligible keys (`command`, `taskId`, non-null unchanged
+`inputsDigest`) across >=2 runs at a meaningful wall-time share before a threshold and
+new ruling can be considered. T3-9 still awaits a numeric threshold ruling and, if
+applied to current code, a fresh baseline at the current commit.

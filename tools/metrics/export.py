@@ -10,7 +10,7 @@ import json
 import pathlib
 import sys
 
-FORMULA_VERSION = 1
+FORMULA_VERSION = 2
 
 
 def _load_run(run_dir):
@@ -60,6 +60,9 @@ def compute_metrics(run_dirs):
         run_section = provenance.get("run") or {}
         if not isinstance(run_section, dict):
             raise ValueError("%s provenance run must be an object" % run_dir)
+        command = run_section.get("command")
+        if not isinstance(command, str) or not command:
+            raise ValueError("%s provenance run.command is invalid" % run_dir)
         run_id = run_section.get("runId")
         if run_id is not None and (not isinstance(run_id, str) or not run_id):
             raise ValueError("%s provenance run.runId is invalid" % run_dir)
@@ -125,10 +128,11 @@ def compute_metrics(run_dirs):
                 non_success_task_executions += 1
                 continue
             inputs_digest = inputs_by_task.get(task_id)
-            key = (task_id, inputs_digest)
+            key = (command, task_id, inputs_digest)
             entry = action_keys.get(key)
             if entry is None:
                 entry = {
+                    "command": command,
                     "taskId": task_id,
                     "inputsDigest": inputs_digest,
                     "executions": 0,
@@ -147,17 +151,20 @@ def compute_metrics(run_dirs):
     repeated_key_duration_ms = 0
     same_inputs_repeat_keys = 0
     for entry in sorted(
-        action_keys.values(), key=lambda e: (e["taskId"], e["inputsDigest"] or "")
+        action_keys.values(),
+        key=lambda e: (e["command"], e["taskId"], e["inputsDigest"] or ""),
     ):
         executions = entry["executions"]
         distinct_runs = len(entry["distinctRuns"])
-        if executions >= 2:
-            repeat_executions += executions - 1
-            repeated_key_duration_ms += entry["totalDurationMs"]
-        if distinct_runs >= 2:
-            same_inputs_repeat_keys += 1
+        if entry["inputsDigest"] is not None:
+            if executions >= 2:
+                repeat_executions += executions - 1
+                repeated_key_duration_ms += entry["totalDurationMs"]
+            if distinct_runs >= 2:
+                same_inputs_repeat_keys += 1
         keys.append(
             {
+                "command": entry["command"],
                 "taskId": entry["taskId"],
                 "inputsDigest": entry["inputsDigest"],
                 "executions": executions,
