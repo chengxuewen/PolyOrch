@@ -24,6 +24,13 @@ An **action key** is `(taskId, inputsDigest)` from the matching provenance task 
 cache-key descriptor remains the planning contract; formula version 1 uses only the
 frozen provenance/event fields above.
 
+**Known v1 trigger-evidence limit:** the action key has no verb or command component and
+native adapter targets without declared `inputs` record `inputsDigest: null`. Aggregating
+`build`/`test`/`pack`/`run`/`clean` of one target therefore does not prove cacheable
+repeat work; a formula extension (for example v2 with verb/command identity and required
+non-null `inputsDigest`) is required before T3-1 trigger evidence can be evaluated. See
+[`../governance/t3-trigger-assessment.md`](../governance/t3-trigger-assessment.md).
+
 ## Formula version 1
 
 Action-key and timing formulas count only `taskFinished` events with

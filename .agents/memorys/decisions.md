@@ -1135,3 +1135,18 @@ Execution nodes, read-only config details/actions, atomic list+graph+doctor refr
 wrapper `--env`, docs/evidence. Real-build, release-smoke, negative-proof, and review
 evidence live in `docs/governance/d82-toolchain-evidence.md`; no push/public release/remote
 CI claim.
+
+
+## D83: Phase 3 trigger assessment (2026-12-23)
+
+User chose assessment option A for the Phase 3 candidate backlog. Read-only assessment
+of T3-1..T3-9 against PLAN §7/§12.9 is recorded in
+`docs/governance/t3-trigger-assessment.md` using archived root/tutorial metrics exports
+and `tools/bench/harness.py --verify-baseline benchmarks/baseline`.
+
+- T3-1..T3-8: no measured trigger met with current local evidence; no candidate code.
+- T3-1 formula v1 gap: action key omits verb/command and native adapter targets have
+  `inputsDigest=null`; a formula extension is needed before repeat evidence is meaningful.
+- T3-9: baseline evidence is valid; numeric threshold ruling pending (and a fresh
+  re-baseline at the current commit is advised before fixing thresholds).
+- G3 remains pending; no silent telemetry, push, public release, or remote CI claim.
