@@ -2,10 +2,12 @@
 
 > Local verification record for `docs/plans/d82-toolchain-management/PLAN.md` (D82).
 > All results below were observed on branch `next`; no remote push, public release,
-> or remote CI claim is made. Known limits: Linux x64 only; release smoke uses a local
-> built archive with pinned fixture/bundled pixi; real local builds used the pinned
-> pixi 0.87.0 host binary at `/tmp/opencode/pixi087/pixi` for lock acquisition and
-> clean-env verification; platform runners remain deferred.
+> or remote CI claim is made. Known limits: Linux x64 only; platform runners remain
+> deferred. Release smoke runs offline with a local fixture pixi in CI lanes, plus a
+> separate local run with the real pinned pixi 0.87.0 binary (already downloaded and
+> SHA-verified at `/tmp/opencode/pixi087/pixi.tar.gz`). Real local builds used the
+> pinned pixi 0.87.0 host binary at `/tmp/opencode/pixi087/pixi` for lock acquisition
+> and clean-env verification; no new remote download was performed for the final run.
 
 ## Implementation Commits (Tasks 1-6)
 
@@ -19,8 +21,9 @@
 - `da52c2f` feat(env): default root and tutorial workspaces to pixi
 - `89773d7` fix(platform): accept three-part glibc and provider libstdcxx
 - `ab95ff1` feat(release): bundle pinned pixi binary
-- Task 6 commits: `feat(tui): show environment and tool bindings`,
-  `docs(d82): record toolchain evidence`
+- `8ca348c` feat(tui): show environment and tool bindings
+- `03e89b0` docs(d82): record toolchain evidence
+- `5e02ff0` fix(d82): address whole-branch review findings
 
 ## Real Local Build Evidence (Task 4)
 
@@ -50,21 +53,32 @@
 - `python3 scripts/ci/dependency_license_manifest.py --self-test` -> PASS (bundled
   Pixi notice/manifest negatives).
 - `bash scripts/ci/test-release.sh` -> PASS (archive/checksum/clean-tag/version/
-  malicious proofs; fake pixi fixture).
-- `bash scripts/ci/test-release-smoke.sh` -> PASS: `build-release.sh` staged pinned
-  pixi 0.87.0 (archive sha256 `8b101f60...`) beside `polyorch`, metadata
-  `bundledTools.pixi` matched pin, minimal rootfs smoke passed (`--version`/`init`/
-  `doctor`/`graph`/error path; doctor `pixi` check status `ok` with `bundled `
-  detail), old-glibc smoke passed (bullseye, GLIBC baseline 2.30). Logs:
-  `/tmp/opencode/test-release.log`, `/tmp/opencode/test-release-smoke2.log`.
+  malicious proofs; fake pixi fixture; wrong `--pixi` version rejected; default
+  download path rejected on pinned SHA-256 checksum mismatch via fake curl).
+- `bash scripts/ci/test-release-smoke.sh` -> PASS (offline lane with local fake pixi
+  fixture printing `pixi 0.87.0`): `build-release.sh` version-checked and staged pixi
+  beside `polyorch`, archive metadata `bundledTools.pixi` matched the pin, minimal
+  rootfs smoke passed (`--version`/`init`/`doctor`/`graph`/error path; doctor `pixi`
+  check status `ok` with `bundled ` detail), old-glibc smoke passed (bullseye, GLIBC
+  baseline 2.30), tampered archive rejected. Log: `/tmp/opencode/final-smoke.log`.
+- Real pinned binary local smoke: built the archive through the default download path
+  using a fake `curl` that served the locally SHA-verified upstream tarball
+  (`pixi.tar.gz` sha256 `8b101f60...`, matching `scripts/ci/pins.json`; tarball
+  contents are the pinned `pixi` binary whose sha256 is `51d801eb...`). `build-release.sh`
+  verified the tarball checksum, staged the binary, and `check-release-metadata.py`
+  passed; `old-glibc-smoke.sh` PASS and `release-smoke.sh` PASS (minimal rootfs). Note
+  `release-metadata.json` `bundledTools.pixi.sha256` records the catalog/upstream
+  tarball pin as specified by the plan contract, not the extracted binary digest.
+  Local log dir: `/tmp/opencode/d82-real-smoke.A7J7Ni/`.
 
 ## Final Verification Commands and Counts
 
 - `cargo fmt --all -- --check` -> PASS (touched files formatted).
 - `cargo clippy --workspace --all-targets --locked -- -D warnings` -> PASS.
-- `cargo test --workspace --locked` -> rc=0 (50 result groups, 430 passed, 0
-  failed, 0 ignored, incl. new D82 env/doctor/node/pixi/TUI suites; `tui_exec` PTY
-  54 passed including `tty_fullscreen_environment_nodes_and_active_env`).
+- `cargo test --workspace --locked` -> rc=0 (50 result groups, 433 passed, 0
+  failed, 0 ignored, incl. new D82 env/doctor/node/pixi/TUI suites and review-fix
+  regressions; `tui_exec` PTY 54 passed including
+  `tty_fullscreen_environment_nodes_and_active_env`).
 - Six local lanes (`bash scripts/ci/run-lane.sh {fast,msrv,integration,security,
   system,perf}`) -> PASS.
 - `bash scripts/check.sh --strict` -> ok=38 skip=0 optional_skip=0 fail=0.
@@ -75,8 +89,8 @@
 - `bash scripts/check-entry.sh --self-test && bash scripts/check-entry.sh` -> PASS
   (`tui --env dev` passthrough, value not rewritten, help markers).
 - `python3 scripts/context-budget-check.py --write` -> PASS; byte counts:
-  `.agents/memorys/status.md` 7226/8000, `AGENTS.md` 16336/16384,
-  instructions 52954/65536.
+  `.agents/memorys/status.md` 7234/8000, `AGENTS.md` 16336/16384,
+  instructions 52962/65536.
 - `python3 scripts/agents/agents-cli.py check` -> PASS (generated layers synced).
 
 ## A1-A8 Acceptance Mapping
@@ -89,32 +103,42 @@
   `DOTNET_*`, `CARGO_TARGET_*_LINKER`, deps merge, missing-tool failure — PASS.
 - **A3 doctor/query metadata:** `tests/d82_doctor.rs` (bundled sibling, bound PATH
   version probe, host fallback, conda, wildcard compiler, deps metadata, TUI no
-  probes), `list`/`describe` additive fields, query schema/golden — PASS.
+  probes, in-prefix activation PATH dirs such as dotnet `lib/dotnet` via cache with
+  clean probe env), `list`/`describe` additive fields, query schema/golden — PASS.
 - **A4 Node package manager:** config/schema validation, pnpm/npm/yarn lock and
-  command fixtures, locked/frozen, no auto-detection, yarn strict members,
-  shrinkwrap precedence, selected-lock digest — PASS.
+  command fixtures, locked/frozen, no auto-detection, Yarn classic v1 header+entries
+  without workspace-member keys, Yarn Berry workspace members, shrinkwrap precedence,
+  selected-lock digest — PASS.
 - **A5 pixi workspaces:** root/tutorial `pixi.toml`/`pixi.lock` (lockfile v7,
   pixi 0.87.0), defaults pixi, bootstrap unchanged, `d82_pixi_workspaces`, real
   six-target + root self build — PASS.
 - **A6 bundled pixi release:** pins (`pixi 0.87.0`, BSD-3-Clause), sibling-first
-  resolver, doctor bundled check, `build-release.sh --pixi`/download verification,
-  release metadata `bundledTools` + archive checks, notices/checksum manifest,
+  resolver, doctor bundled check, `build-release.sh --pixi` version check and default
+  download SHA-256 failure path, release metadata `bundledTools` + archive checks,
+  notices/checksum manifest, offline fixture smoke and local real-pinned-binary
   minimal-rootfs/old-glibc smoke — PASS.
 - **A7 TUI config display:** `tui_fullscreen::tests` + `tests/tui_exec.rs` +
   `tests/tui_view.rs`: outline sections/counts/empty `-`, filter by provider,
-  config details, disabled actions, active marker, atomic refresh, PTY
+  config details, disabled actions, active marker, atomic refresh, config-section
+  click/wheel/scrollbar track+thumb drag, PTY
   `tty_fullscreen_environment_nodes_and_active_env`, no state writes, docs markers,
   forbidden-claims contract — PASS.
-- **A8 docs/gates/evidence:** D82 docs updated, D82 decision addendum, this evidence
-  file with A1-A8 + 30 planted red/green proofs, fmt/clippy/workspace tests/six
-  lanes/38-leg check.sh/docs/schema/golden/budget gates — PASS.
+- **A8 docs/gates/evidence:** D82 docs updated (including onboarding/modules/plans
+  stale-claim corrections), D82 decision addendum, this evidence file with A1-A8 + 30
+  planted red/green proofs and recorded fresh-context review disposition,
+  fmt/clippy/workspace tests/six lanes/38-leg check.sh/docs/schema/golden/budget
+  gates — PASS.
 
 ## Planted-Mutation Negative Proofs (30/30 observed red then reverted green)
 
-Each proof planted exactly one defect in a file, ran the named check to observe red
-(non-zero exit), restored the file byte-for-byte, and reran the same check to observe
-green (exit 0). Script: `/tmp/opencode/run_proofs.py`; full log:
-`/tmp/opencode/d82-negative-proofs.log`; summary: `/tmp/opencode/d82-proof-summary.txt`.
+Each proof planted exactly one defect in a file, ran the single named check to observe
+red (non-zero exit), restored the original file content, and reran the same check to
+observe green (exit 0); all 30 were rerun against final code (`5e02ff0`). Local
+artifacts: `/tmp/opencode/run_proofs.py` (not committed), summary log
+`/tmp/opencode/d82-negative-proofs.log` (proof number/status/rc/command only, not full
+failure output), summary `/tmp/opencode/d82-proof-summary-final.txt`. The table below
+is the reproducible record of mutation and command; each row was observed red then
+green.
 
 | # | Planted defect | Check (red rc -> green rc) |
 |---|---|---|
@@ -151,5 +175,49 @@ green (exit 0). Script: `/tmp/opencode/run_proofs.py`; full log:
 
 ## Review Disposition
 
-Fresh-context review of Tasks 4-6 and the whole-branch review are recorded below
-after execution; any Blocking/High findings are fixed before marking D82 complete.
+Two fresh-context, read-only reviewers (whole-branch correctness; evidence and
+devil's advocate) reviewed `bcacb8f..HEAD` after Tasks 4-6. All Blocking/High findings
+were fixed in `5e02ff0`; no open Blocking/High findings remain.
+
+- **Correctness review:**
+  - High: Yarn classic lock validation wrongly required local workspace-member keys
+    (Yarn v1 does not write them). Fixed: classic requires header + non-empty entries;
+    fixture made realistic; Berry keeps member validation; regression test covers a
+    classic entries-only lock.
+  - High: doctor searched only `<prefix>/bin` and missed in-prefix activation PATH
+    dirs (shipped tutorial dotnet lives in `lib/dotnet`). Fixed: doctor reads the
+    matching activation cache without invoking pixi/conda, validates entries are inside
+    the prefix, falls back to `bin`, and probes with a clean env (`PATH`/`HOME`/`TMPDIR`
+    only). Regression test materializes dotnet and checks doctor status/detail.
+  - Medium: frozen activation cache accepted disallowed keys and unfiltered PATH
+    entries. Fixed: cache read rejects non-activation keys and PATH entries outside the
+    provider prefix as corrupt; provider regression tests cover both.
+  - Medium: `output_bounded` timed out the direct child but could hang on descendants
+    holding pipes. Fixed: provider commands run in their own process group; timeout
+    kills the group and pipe collection is bounded; regression test uses a background
+    descendant.
+  - Low: shell-hook `activation_scripts` shape validation; clean doctor probe env
+    (see above); `build-release.sh --pixi` now checks `pixi --version` before staging;
+    rejected mutation restores manifest/lock original bytes (pixi/conda regression
+    assertions); stale pre-D82 docs corrected (`README`, `docs/tutorials`,
+    `docs/derived/environment`, `docs/derived/onboarding`,
+    `docs/modules/02-dependency-workflow`, plans index/PLAN, decisions wording);
+    evidence placeholder replaced by this disposition.
+- **Evidence/devil's-advocate review:**
+  - High: release-smoke evidence overstated real pinned-binary validation (offline lane
+    uses a fake fixture). Fixed by running the default download path and both smoke
+    scripts locally with the real pinned pixi binary, correcting the `8b101f60...`
+    description (upstream/catalog tarball sha, not archive sha; binary sha
+    `51d801eb...`), and recording both fixture and real-binary results separately.
+  - High: review disposition placeholder while docs claimed recorded. Fixed here and in
+    `5e02ff0` plan wording.
+  - Medium: stale "pending approval" wording and pre-D82 product claims in onboarding/
+    modules/environment/docs; fixed. A6 default-download verification lacked an
+    automated negative: added wrong `--pixi` version and download checksum-mismatch
+    tests in `test-release.sh`. `status.md` test counts/tree/verification labels
+    updated.
+  - Low: negative-proof log wording now states summary-only and non-committed script;
+    config-section scrollbar test now performs track click and thumb drag.
+- **Residual limits:** no remote release workflow/attestation execution, no network
+  package re-resolution beyond the local SHA-verified pixi tarball, Linux x64 only;
+  platform runner evidence remains deferred as recorded in `status.md`.
