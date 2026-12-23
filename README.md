@@ -109,7 +109,7 @@ docs/                                 documentation hub — start at docs/README
   plans/next-gen-orchestrator/        whitepaper, architecture, design, plan (D56-D65) for the replacement line
 crates/                               Rust workspace crates (config/core/lock/script/adapters/providers/cli)
 examples/                             public example workspaces (tutorial five-stack workspace)
-polyorch.toml                         repo-root dogfood configuration (system env, target:self)
+polyorch.toml                         repo-root dogfood configuration (pixi env, target:self)
 schemas/                              versioned machine-contract schemas + diagnostic registry
 vendor/                               vendored pinned third-party sources (quickjs/)
 tests/                                contract/fixtures/negative/golden + quarantine.toml

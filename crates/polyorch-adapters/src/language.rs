@@ -1838,7 +1838,7 @@ fn validate_yarn_lock(text: &str, parsed: &ParsedManifest) -> Result<(), String>
         if keys.is_empty() {
             return Err("yarn.lock classic header has no entries".into());
         }
-        validate_yarn_workspace_members(&keys, parsed)?;
+        // Yarn classic v1 does not write local workspace packages into yarn.lock.
         return Ok(());
     }
     if yarn_lock_is_berry(text) {

@@ -170,7 +170,7 @@ The default command resolves/probes, writes the portable per-platform lock atomi
 and may materialize envs. For CI/reproducibility:
 
 ```bash
-# Fresh CI prerequisites: pixi/cmake/cargo already installed (e.g. pinned setup-pixi)
+# Fresh CI: release bundles pinned pixi; declared env materializes on demand from lock
 polyorch doctor --locked
 polyorch env install --locked     # explicit locked provisioning (provider materializeLocked)
 polyorch build target:host --locked   # lock immutable, may materialize locked env
@@ -357,9 +357,10 @@ remain unchanged. See [the public examples index](../examples/README.md) and
 ## 10. Self-Hosting Dogfood Configuration
 
 The repository root carries a dogfood `polyorch.toml` with target `self`, adapter `cargo`,
-manifest `Cargo.toml`, and profile `dev`. It deliberately binds `[env.host]` with
-`provider = "system"` and `[exec.host]` with `provider = "host"`: this is explicit
-non-hermetic host execution, not a locked/frozen or hermetic build claim.
+manifest `Cargo.toml`, and profile `dev`. It binds `[env.dev]` with `provider = "pixi"` and
+committed `pixi.toml`/`pixi.lock`, and `[exec.host]` with `provider = "host"`: project
+tools materialize on demand from the lock, while execution remains explicit host-kernel
+(not an OS-hermetic build claim).
 
 After `./bootstrap.sh`, the repository front door is the shortest path:
 

@@ -653,12 +653,20 @@ pub(crate) fn is_env_name(value: &str) -> bool {
     chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
 }
 
-/// Bounded command execution with ETXTBSY retry; kills the child on timeout.
+/// Bounded command execution with ETXTBSY retry; kills the child process group on timeout.
 pub(crate) fn output_bounded(
     command: &mut std::process::Command,
     timeout: Duration,
 ) -> Result<Output, std::io::Error> {
     use std::io::Read;
+    use std::sync::mpsc;
+    use std::thread::JoinHandle;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -673,24 +681,39 @@ pub(crate) fn output_bounded(
             other => break other?,
         }
     };
+    let pid = child.id();
     let mut stdout_pipe = child.stdout.take().expect("piped stdout");
     let mut stderr_pipe = child.stderr.take().expect("piped stderr");
+    let (out_tx, out_rx) = mpsc::channel();
+    let (err_tx, err_rx) = mpsc::channel();
     let out_handle = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = stdout_pipe.read_to_end(&mut buf);
-        buf
+        let _ = out_tx.send(buf);
     });
     let err_handle = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = stderr_pipe.read_to_end(&mut buf);
-        buf
+        let _ = err_tx.send(buf);
     });
+    let kill_group = || {
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+        }
+        #[cfg(not(unix))]
+        let _ = pid;
+    };
     let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
+            Ok(Some(status)) => {
+                kill_group();
+                break Some(status);
+            }
             Ok(None) => {
                 if Instant::now() >= deadline {
+                    kill_group();
                     let _ = child.kill();
                     let _ = child.wait();
                     break None;
@@ -698,22 +721,44 @@ pub(crate) fn output_bounded(
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err(error) => {
+                kill_group();
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = out_handle.join();
-                let _ = err_handle.join();
                 return Err(error);
             }
         }
     };
-    let stdout = out_handle.join().unwrap_or_default();
-    let stderr = err_handle.join().unwrap_or_default();
+    fn drain(
+        rx: mpsc::Receiver<Vec<u8>>,
+        handle: JoinHandle<()>,
+        wait: Duration,
+    ) -> Option<Vec<u8>> {
+        match rx.recv_timeout(wait) {
+            Ok(buf) => {
+                let _ = handle.join();
+                Some(buf)
+            }
+            Err(_) => {
+                drop(handle);
+                None
+            }
+        }
+    }
+    let drain_wait = Duration::from_millis(500);
+    let stdout = drain(out_rx, out_handle, drain_wait);
+    let stderr = drain(err_rx, err_handle, drain_wait);
     match status {
-        Some(status) => Ok(Output {
-            status,
-            stdout,
-            stderr,
-        }),
+        Some(status) => match (stdout, stderr) {
+            (Some(stdout), Some(stderr)) => Ok(Output {
+                status,
+                stdout,
+                stderr,
+            }),
+            _ => Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "command descendants kept output pipes open",
+            )),
+        },
         None => Err(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
             "command timed out",
@@ -899,6 +944,7 @@ pub(crate) fn write_activation_cache(
 
 pub(crate) fn read_activation_cache(
     root: &Path,
+    prefix_abs: &Path,
     key: &ActivationCacheKey<'_>,
     err_code: &str,
 ) -> Result<Option<BTreeMap<String, String>>, ProviderError> {
@@ -960,14 +1006,90 @@ pub(crate) fn read_activation_cache(
         if text.contains('\0') {
             return Err(corrupted("environment variable value contains NUL"));
         }
+        if name == "PATH" {
+            let prefix = lexical_normalize(prefix_abs);
+            for entry in text.split(':').filter(|entry| !entry.is_empty()) {
+                let candidate = Path::new(entry);
+                if !candidate.is_absolute() || !lexical_normalize(candidate).starts_with(&prefix) {
+                    return Err(corrupted(
+                        "cached PATH entry is outside the provider prefix",
+                    ));
+                }
+            }
+        } else if !activation_allowed_key(name) {
+            return Err(corrupted(
+                "cached environment variable is not an activation-safe key",
+            ));
+        }
         out.insert(name.clone(), text.to_string());
     }
     Ok(Some(out))
 }
 
+/// Read-only doctor helper: return activation PATH directories inside the provider prefix
+/// from the matching materialization cache, or empty when absent/corrupt (fall back to bin).
+pub fn activation_path_dirs(
+    workspace_root: &Path,
+    provider: &str,
+    manifest: &str,
+    lockfile: Option<&str>,
+    environment: &str,
+) -> Vec<String> {
+    let root = absolute_workspace_root(workspace_root);
+    let (prefix_rel, err_code) = match provider {
+        "pixi" => (
+            format!(".pixi/envs/{environment}"),
+            "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED",
+        ),
+        "conda" => (
+            format!(".polyorch/envs/conda/{environment}"),
+            "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED",
+        ),
+        _ => return Vec::new(),
+    };
+    let prefix_abs = root.join(prefix_rel);
+    let Ok(manifest_bytes) = fs::read(root.join(manifest)) else {
+        return Vec::new();
+    };
+    let manifest_digest = polyorch_core::digest::digest_bytes(&manifest_bytes);
+    let lock_digest = match lockfile {
+        Some(rel) => match fs::read(root.join(rel)) {
+            Ok(bytes) => Some(polyorch_core::digest::digest_bytes(&bytes)),
+            Err(_) => return Vec::new(),
+        },
+        None => None,
+    };
+    let key = ActivationCacheKey {
+        provider,
+        manifest,
+        lockfile,
+        environment,
+        manifest_digest: &manifest_digest,
+        lock_digest: lock_digest.as_deref(),
+    };
+    match read_activation_cache(&root, &prefix_abs, &key, err_code) {
+        Ok(Some(vars)) => vars
+            .get("PATH")
+            .map(|raw| filter_activation_path(raw, &prefix_abs))
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_bounded_kills_process_group_and_does_not_hang_on_descendants() {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "sleep 30 & sleep 30"]);
+        let started = Instant::now();
+        let error =
+            output_bounded(&mut command, Duration::from_millis(150)).expect_err("timeout expected");
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
 
     #[test]
     fn workspace_relative_paths_are_confined() {

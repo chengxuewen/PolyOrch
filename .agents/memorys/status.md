@@ -23,7 +23,7 @@
 **G2b passed locally 2026-12-22 (D75); Phase 2c local landed (D76), platform runners
 deferred; D78-D81 examples/front-door/TUI landed; D82 toolchain/environment/package-manager
 integration landed locally 2026-12-23.** G0a/G0b/G1a/G1b/G2a1/G2a2/G2b passed locally:
-`cargo test --workspace --locked` rc=0 (390 tests), `check.sh --strict` 38 legs, six lanes
+`cargo test --workspace --locked` rc=0 (430 tests/50 groups), `check.sh --strict` 38 legs, six lanes
 PASS; protocol v1.0 frozen (23 cases), schemas 6/85 fixtures/7 JSON, diagnostics 122 codes;
 v0.1.0 not pushed/published. T2B-8 LuaRocks/Xrepo and T2B-10 release channels deferred by
 LR7; T3-0 metrics basis landed (D77), T3-1..9 pending. D78 added root dogfood/tutorial
@@ -42,7 +42,7 @@ Dependencies/Execution outline nodes with resolved binding/tool details; evidenc
 | Area | What |
 |---|---|
 | Target core modules | `polyorch-config` closed TOML schema v1; `polyorch-core` graph/planner/scheduler/fs/provenance/platform/ELF; `polyorch-script` embedded QuickJS runner/host API; `polyorch-adapters` CMake/Cargo/process + Phase 2b language adapters; `polyorch-providers` Pixi/conda/vcpkg/Conan/Docker-Podman/system; `polyorch-cli`/`polyorch-lock`; see `docs/modules/00-overview.md`, DESIGN §1/§12 |
-| Current `next` tree | Workspace crates, `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/`, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local + D78 root `polyorch.toml`/`examples/tutorial/` + D80 full-screen TUI + D81 unified Workspace Outline/mouse/palette (`tui_fullscreen.rs`) |
+| Current `next` tree | Workspace crates, `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/`, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local + D78 root `polyorch.toml`/`examples/tutorial/` + D80-D82 TUI/config nodes + D82 pixi env/toolchain/release (`tui_fullscreen.rs`) |
 | Old line | `cmake/PolyOrch*.cmake`, old `tests/`/`examples/` — old line only, maintenance-only 90 days after v0.1.0 (LR2); history in git/`history-archive.md` |
 | Governance | `.agents/` rules/memory/skills/roles/teams, `scripts/agents/` (AgentsKit submodule + PolyOrch extension), `scripts/check.sh` 38-leg census |
 
@@ -50,9 +50,9 @@ Dependencies/Execution outline nodes with resolved binding/tool details; evidenc
 
 | Check | Command | Result |
 |---|---|---|
-| Workspace tests | `cargo test --workspace --locked` | rc=0; 46 result groups ok, 390 passed, 0 failed/ignored, 46 targets (2026-12-23) |
-| Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 optional_skip=0 fail=0 (2026-12-23; D81) |
-| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-23 (D81) |
+| Workspace tests | `cargo test --workspace --locked` | rc=0; 50 result groups ok, 433 passed, 0 failed/ignored (2026-12-23; D82 review fixes) |
+| Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 optional_skip=0 fail=0 (2026-12-23; D82) |
+| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-23 (D82) |
 | Schema/diagnostics/docs | `validate-schemas.py`; `check-schema-golden.py`; `check-diagnostics.py`; `check-doc-examples.py`; `check-conventions.py` | 6 schemas/85 fixtures/7 JSON; 122 codes; doc examples/conventions PASS |
 | QuickJS security | `bash scripts/ci/run-lane.sh security` | PASS (QuickJS/protocol/attestation checks; pinned clean-container system lane PASS) |
 | Old-line baseline | `bash tests/run.sh` (old line only) | pass=84 fail=15 skip=50 (2026-12-18 host baseline; not `next` evidence) |

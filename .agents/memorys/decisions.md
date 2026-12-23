@@ -1109,8 +1109,9 @@ Ten points were walked one by one and ruled (order 1-10); plan and open risks li
     pre-packed environment bundles now; `--env` selects the active binding and TUI/docs
     show it read-only.
 
-No adjudication was skipped. Implementation is pending explicit user approval; no source
-code changed during adjudication.
+No adjudication was skipped. Implementation remained pending explicit user approval until
+the 2026-12-23 authorization and landed addendum below; no source code changed during
+adjudication.
 
 
 D82 landed addendum (2026-12-23): user authorized all six implementation tasks; at the

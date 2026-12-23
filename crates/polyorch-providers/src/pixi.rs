@@ -317,6 +317,11 @@ impl PixiProvider {
     ) -> Result<(), ProviderError> {
         let (manifest_after, lock_after) = self.raw_state(ctx)?;
         if manifest_after != manifest_before || lock_after != lock_before {
+            let root = absolute_workspace_root(&ctx.workspace_root);
+            let manifest_path = resolve_workspace_rel(&root, &self.manifest, "manifest")?;
+            let lock_path = resolve_workspace_rel(&root, &self.lockfile, "lockfile")?;
+            let _ = fs::write(&manifest_path, manifest_before);
+            let _ = fs::write(&lock_path, lock_before);
             return Err(ProviderError::new(
                 LOCK_CODE,
                 format!(
@@ -390,14 +395,22 @@ impl PixiProvider {
                     "pixi shell-hook output is missing environment_variables object",
                 )
             })?;
-        if obj
+        let scripts = obj
             .get("activation_scripts")
             .and_then(Value::as_array)
-            .is_none()
+            .ok_or_else(|| {
+                ProviderError::new(
+                    INSTALL_CODE,
+                    "pixi shell-hook output is missing activation_scripts array",
+                )
+            })?;
+        if scripts
+            .iter()
+            .any(|script| !(script.is_string() || script.is_object()))
         {
             return Err(ProviderError::new(
                 INSTALL_CODE,
-                "pixi shell-hook output is missing activation_scripts array",
+                "pixi shell-hook activation_scripts entries must be strings or objects",
             ));
         }
         let mut raw = BTreeMap::new();
@@ -606,6 +619,7 @@ impl EnvironmentProvider for PixiProvider {
         let key = self.activation_key(&manifest_digest, &lock_digest);
         let activation = read_activation_cache(
             &absolute_workspace_root(&ctx.workspace_root),
+            &self.prefix_abs(ctx),
             &key,
             VERIFY_CODE,
         )?;

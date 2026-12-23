@@ -374,6 +374,88 @@ fn doctor_checks_tools_inside_bound_pixi_prefix_not_host_path() {
 }
 
 #[test]
+fn doctor_finds_in_prefix_activation_path_tools_with_clean_probe_env() {
+    let ws = tmp("activation-path-tools");
+    write_pixi_files(&ws);
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "d82doc-activation"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "pixi"
+exec = "host"
+platform_set = "linux"
+
+[platform_sets.linux]
+platforms = ["linux-x64"]
+
+[env.pixi]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[exec.host]
+provider = "host"
+
+[targets.dotnet]
+adapter = "dotnet"
+manifest = "TutorialApp.csproj"
+"#,
+    )
+    .unwrap();
+    fs::write(ws.join("TutorialApp.csproj"), "<Project />\n").unwrap();
+    let bin = ws.join("bin");
+    let dotnet = ws.join(".pixi/envs/default/lib/dotnet/dotnet");
+    write_executable(
+        &bin.join("pixi"),
+        r#"#!/bin/sh
+if [ "$1" = "install" ]; then
+  mkdir -p .pixi/envs/default/bin .pixi/envs/default/lib/dotnet
+  exit 0
+fi
+if [ "$1" = "shell-hook" ]; then
+  printf '{"environment_variables":{"PATH":"%s/.pixi/envs/default/lib/dotnet:%s/.pixi/envs/default/bin"},"activation_scripts":[]}
+' "$PWD" "$PWD"
+  exit 0
+fi
+exit 0
+"#,
+    );
+    write_executable(
+        &dotnet,
+        "#!/bin/sh\nif [ -n \"$DOTNET_ROOT\" ]; then echo host-leak; exit 1; fi\necho 'dotnet version 9.9.9'\n",
+    );
+    let path = bin.to_string_lossy().into_owned();
+    let (code, installed, out) =
+        run_json(&ws, &["--env", "pixi", "env", "install", "--json"], &path);
+    assert_eq!(
+        code,
+        0,
+        "installed={installed}\nstderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = Command::new(binary())
+        .current_dir(&ws)
+        .env("PATH", &path)
+        .env("DOTNET_ROOT", "/host/dotnet")
+        .args(["doctor", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let target = find_check(&doc, "target:dotnet");
+    assert_eq!(target["status"], "ok", "{target}");
+    assert!(
+        target["detail"].as_str().unwrap_or("").contains("9.9.9"),
+        "{target}"
+    );
+}
+
+#[test]
 fn doctor_reports_conda_metadata_and_bound_prefix_tools() {
     let ws = tmp("conda-tools");
     write_pixi_files(&ws);

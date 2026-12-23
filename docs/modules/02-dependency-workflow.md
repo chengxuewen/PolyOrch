@@ -14,16 +14,22 @@
 | Environment | Explicit `[env.*]` single-provider binding (v1 Pixi typed manifest/lockfile/environment + explicit system non-hermetic); host-first PATH discovery recorded; Phase 2a-2 narrow managed store `pixi`/optional `uv` via explicit `polyorch tool install` | Reproducible toolchains while native tools stay authoritative |
 | Plugins | `[plugins.<id>]` explicit command/clean env/pass_env/secrets; lock/provenance logical identity + local digest verification; four-face JSON-RPC protocol Phase 2a-1 | Third-party adapters/providers; equal trust to project code |
 
-- Fresh-CI prerequisites (D64 #13): v1 does NOT download tools. `doctor` checks
-  Pixi/CMake/Cargo versions with fix hints; docs/CI examples pin official setup-pixi
-  action version plus CMake/Cargo prerequisites (C2 sources in DESIGN §11); no implicit
-  managed-store downloads in v1 (managed store Phase 2a-2).
+- Fresh-CI prerequisites (D64 #13, updated by D82): release archives bundle pinned
+  `pixi` beside `polyorch`; project environments materialize tools on demand from
+  committed `pixi.toml`/`pixi.lock` during default/`--locked` into pixi's cache/
+  `.pixi/envs`; `plan`/`--dry-run`/`--frozen` stay read-only and `polyorch env install`
+  prewarms. `doctor` reports bundled/host pixi status and checks bound-env tools with fix
+  hints; development trees/CI may pin the official setup-pixi action, while native
+  manifests/locks remain authoritative (C2 sources in DESIGN §11); the explicit managed
+  store stays narrow (pixi/optional uv).
 - Release trust: v1 checksums are integrity-only (not publisher authentication); Phase
   2a-2 adds GitHub Immutable Releases + Artifact Attestations and package channels one at a
   time on demand with documented ownership/rollback (D61/R3). Third-party notices incl.
-  QuickJS MIT shipped/checked; old-glibc smoke unconditional pinned image.
-- No implicit tool-binary downloads; build commands never auto-install tools (including
-  `--locked`); `--frozen` verifies existing locked tools/digests, never installs.
+  QuickJS MIT and bundled Pixi BSD-3-Clause shipped/checked; old-glibc smoke
+  unconditional pinned image.
+- Downloads happen only through declared pixi/conda environment materialization
+  (default/`--locked`) or explicit `polyorch tool install`; `--frozen` verifies existing
+  locked tools/digests with no network/install/env writes.
 - No toolchain Bundle/CAS/Bundle export/import in v1; Phase 3 trigger candidates (D62/S2).
 
 ## Contributor Bootstrap (D65)

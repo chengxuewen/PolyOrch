@@ -273,6 +273,7 @@ exit 0
 #[test]
 fn conda_capture_mutation_leaves_no_activation_cache() {
     let w = ws("conda-capture-mutate");
+    let original_manifest = fs::read(w.path.join("environment.yml")).unwrap();
     let bin = TempDir::new("conda-capture-mutate-bin");
     let fake = bin.path.join("conda");
     write_executable(
@@ -301,6 +302,11 @@ exit 0
         .materialize_locked(&locked_ctx)
         .expect_err("manifest mutation during capture must fail");
     assert_eq!(error.code(), NATIVE_FILE_MUTATED);
+    assert_eq!(
+        fs::read(w.path.join("environment.yml")).unwrap(),
+        original_manifest,
+        "rejected manifest mutation must be restored"
+    );
     assert!(
         !w.path.join(".polyorch/env-activation").exists(),
         "failed conda activation capture must not write a cache"

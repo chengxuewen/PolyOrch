@@ -9178,6 +9178,65 @@ exec_binding = "host"
             app.selection,
             Selection::Node(NodeKey::new(NodeKind::Env, "dev"))
         );
+        // Scrollbar track click and thumb drag move config sections without changing selection.
+        let _ = draw_at(&mut app, 40, 8);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner[0];
+        let total = app.flatten_rows().len();
+        let height = inner.height as usize;
+        let geom = scrollbar_geom(inner, total, height, app.outline_scroll).unwrap();
+        let selection_before = app.selection.clone();
+        let track_bottom = geom.track.y + geom.track.height - 1;
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.track.x,
+                track_bottom,
+            ),
+            &Flags::default(),
+            0,
+        );
+        assert_eq!(app.outline_scroll, total - height);
+        assert_eq!(app.selection, selection_before);
+        let _ = draw_at(&mut app, 40, 8);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner[0];
+        let geom = scrollbar_geom(inner, total, height, app.outline_scroll).unwrap();
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.thumb.x,
+                geom.thumb.y,
+            ),
+            &Flags::default(),
+            0,
+        );
+        assert!(app.scroll_drag.is_some());
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Drag(MouseButton::Left),
+                geom.thumb.x,
+                geom.track.y,
+            ),
+            &Flags::default(),
+            0,
+        );
+        assert_eq!(app.outline_scroll, 0);
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Up(MouseButton::Left),
+                geom.thumb.x,
+                geom.track.y,
+            ),
+            &Flags::default(),
+            0,
+        );
+        assert!(app.scroll_drag.is_none());
+        assert_eq!(app.selection, selection_before);
     }
 
     #[test]

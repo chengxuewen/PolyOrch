@@ -474,6 +474,7 @@ impl EnvironmentProvider for CondaProvider {
         let key = self.activation_key(&state);
         let activation = read_activation_cache(
             &absolute_workspace_root(&ctx.workspace_root),
+            &self.prefix_abs(ctx),
             &key,
             VERIFY_FAILED,
         )?;

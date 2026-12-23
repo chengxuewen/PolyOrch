@@ -43,6 +43,33 @@ if python3 "$ROOT/scripts/ci/check-release-metadata.py" --repo "$REPO" --archive
   fail "tampered archive accepted"
 fi
 
+# Wrong --pixi executable version is rejected before staging.
+WRONG_PIXI="$T/wrong-pixi"
+printf '#!/bin/sh\necho "pixi 0.0.0"\n' > "$WRONG_PIXI"
+chmod 755 "$WRONG_PIXI"
+if bash "$ROOT/scripts/release/build-release.sh" --repo "$REPO" --out-dir "$T/out-wrongpixi" --binary "$BIN" --pixi "$WRONG_PIXI" >"$T/wrong-pixi.log" 2>&1; then
+  fail "wrong pixi version accepted"
+fi
+grep -q "pixi binary version mismatch" "$T/wrong-pixi.log" || fail "wrong pixi rejection missing reason"
+
+# Default download path verifies the pinned checksum before staging.
+FAKE_CURL_DIR="$T/fake-curl"
+mkdir -p "$FAKE_CURL_DIR"
+cat > "$FAKE_CURL_DIR/curl" <<'SH'
+#!/bin/sh
+out=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi
+done
+[ -n "$out" ] || exit 1
+printf 'not-the-pinned-pixi' > "$out"
+SH
+chmod 755 "$FAKE_CURL_DIR/curl"
+if PATH="$FAKE_CURL_DIR:$PATH" bash "$ROOT/scripts/release/build-release.sh" --repo "$REPO" --out-dir "$T/out-download" --binary "$BIN" >"$T/download.log" 2>&1; then
+  fail "unverified pixi download accepted"
+fi
+grep -q "pixi checksum mismatch" "$T/download.log" || fail "download checksum rejection missing reason"
+
 # Untracked file blocks release guard.
 printf 'dirty\n' > "$REPO/untracked.txt"
 if bash "$ROOT/scripts/release/build-release.sh" --repo "$REPO" --out-dir "$T/out-dirty" --binary "$BIN" >/dev/null 2>&1; then

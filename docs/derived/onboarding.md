@@ -14,18 +14,25 @@ and follow [`../tutorials.md`](../tutorials.md); the repository-root dogfood man
 be inspected with `./polyorch.sh cli plan target:self --json` (or
 `polyorch --manifest polyorch.toml plan target:self --json` with a released binary).
 
-PolyOrch v1 does not download project toolchains. A fresh CI job must provide:
+Released PolyOrch binaries need no host project toolchains: release archives bundle the
+pinned `pixi` executable beside `polyorch` (sibling wins over host PATH; host PATH remains
+a development-tree fallback), and project environments declared in `polyorch.toml`
+materialize on demand from committed `pixi.toml`/`pixi.lock` during default/`--locked`
+execution (`plan`/`--dry-run`/`--frozen` stay read-only; `polyorch env install` prewarms).
+A fresh CI job must provide:
 
-- CMake presets + Ninja and the native toolchain for the workspace targets;
-- Cargo/Rust for Cargo targets (or through the project's Pixi environment);
-- `pixi` on PATH via the official `prefix-dev/setup-pixi` GitHub Action, pinned by a
-  40-hex commit SHA in workflow YAML (pin value owned by CI triage; see primary source
-  https://github.com/prefix-dev/setup-pixi). Do not use floating tags; record any
-  action-pin update in CI review.
 - the pinned PolyOrch release binary via `tools/polyorch` wrapper with `.polyorch-version`
-  or a dev override for source builds.
+  or a dev override for source builds;
+- for development trees or explicit host setup, `pixi` on PATH via the official
+  `prefix-dev/setup-pixi` GitHub Action, pinned by a 40-hex commit SHA in workflow YAML
+  (pin value owned by CI triage; see primary source
+  https://github.com/prefix-dev/setup-pixi). Do not use floating tags; record any
+  action-pin update in CI review. Release archives use the bundled pixi instead;
+- whatever tools the workspace's selected environment declares; native manifests/locks
+  remain authoritative, and tools not declared there must be added explicitly (or an
+  explicit `system` binding opted in).
 
-Example step shape (pin the SHA in the real workflow):
+Example dev-tree step shape (pin the SHA in the real workflow):
 
 ```yaml
 - uses: prefix-dev/setup-pixi@<40-hex-commit-sha>

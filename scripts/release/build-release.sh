@@ -53,6 +53,11 @@ if [ -z "$PIXI" ]; then
   PIXI="$PIXI_UNPACK/pixi"
 fi
 [ -x "$PIXI" ] || { echo "build-release: pixi is missing or not executable: $PIXI" >&2; exit 1; }
+PIXI_VERSION_OUTPUT="$("$PIXI" --version 2>&1 || true)"
+case "$PIXI_VERSION_OUTPUT" in
+  *"pixi $PIXI_VERSION"*) ;;
+  *) echo "build-release: pixi binary version mismatch (expected pixi $PIXI_VERSION, got: $PIXI_VERSION_OUTPUT)" >&2; exit 1 ;;
+esac
 cp "$PIXI" "$STAGE/pixi"
 chmod 755 "$STAGE/pixi"
 rm -rf "$STAGE/.pixi-download.tar.gz" "$STAGE/.pixi-unpack"

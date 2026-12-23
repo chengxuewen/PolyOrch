@@ -180,13 +180,16 @@ pub(crate) fn snapshot_unchanged(
     before: &[u8],
     provider: &str,
 ) -> Result<(), ProviderError> {
-    let after = fs::read(resolve_workspace_rel(root, rel, "native file")?).map_err(|error| {
+    let resolved = resolve_workspace_rel(root, rel, "native file")?;
+    let after = fs::read(&resolved).map_err(|error| {
+        let _ = fs::write(&resolved, before);
         ProviderError::new(
             NATIVE_FILE_MUTATED,
             format!("provider `{provider}` native file `{rel}` is unreadable after materialization: {error}"),
         )
     })?;
     if after != before {
+        let _ = fs::write(&resolved, before);
         return Err(ProviderError::new(
             NATIVE_FILE_MUTATED,
             format!("provider `{provider}` native file `{rel}` changed during materialization"),

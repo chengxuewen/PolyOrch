@@ -925,14 +925,21 @@ fn node_root_package_commands_and_npm_shrinkwrap_precedence() {
         "node/npm-shrinkwrap.json"
     );
 
-    // Malformed yarn locks (indented-only fields, garbage, mismatched member).
+    // Malformed yarn locks (indented-only fields, garbage, Berry mismatched member).
+    // Classic v1 does not list local workspace packages, so an entries-only lock is valid.
     let workspace = node_manager_workspace("node-yarn");
     let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
     let yarn = node_adapter(Some("yarn"));
+    fs::write(
+        workspace.path.join("node/yarn.lock"),
+        "# yarn lockfile v1\n\n\"other@^1.0.0\":\n  version \"1.0.0\"\n",
+    )
+    .unwrap();
+    yarn.probe_readonly(&ctx)
+        .expect("classic lock without workspace entry");
     for bad in [
         "# yarn lockfile v1\n  version \"1.0.0\"\n",
         "# yarn lockfile v1\nnot a lockfile\n",
-        "# yarn lockfile v1\n\"other@^1.0.0\":\n  version \"1.0.0\"\n",
         "__metadata:\n  version: 8\n\n\"other@^1.0.0\":\n  version: 1.0.0\n",
     ] {
         fs::write(workspace.path.join("node/yarn.lock"), bad).unwrap();

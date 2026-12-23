@@ -3,7 +3,7 @@
 > **Status: implemented locally 2026-12-23 (Tasks 1-6; 10/10 rulings plus A1/A2
 > real-build gate approval); evidence and reviews recorded in
 > `docs/governance/d82-toolchain-evidence.md`; no push/public release/remote CI claim.**
-> No implementation task starts until the user approves this plan.
+> Implementation was explicitly approved and Tasks 1-6 landed locally on 2026-12-23.
 >
 > **For agentic workers:** REQUIRED SUB-SKILL: use `executing-plans` (inline) or
 > `parallel-subagent-delivery` task by task; each task starts with failing tests and

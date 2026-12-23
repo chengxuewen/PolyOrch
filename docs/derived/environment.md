@@ -61,10 +61,10 @@ reads them; `--locked` may call `materializeLocked` (Pixi `pixi install --locked
   symlink/hardlink/escape/setuid/size rejected through core archive), atomic move under
   flock with stale-lock recovery; `polyorch tool list|verify|remove`; `verify` is offline
   and allowed under `--locked`/`--frozen`; install/remove are explicit default-mode only
-  and rejected locked/frozen; no background auto-update; build commands never
-  auto-install and providers remain explicit host PATH discovery in Phase 2a-2 (the
-  managed cache is an explicit CLI management surface, not auto-selected by env
-  providers); `tool verify` re-verifies cached executable digests offline. Catalog update automation
+  and rejected locked/frozen; no background auto-update; the managed cache is an
+  explicit CLI management surface not auto-selected by env providers; project tools are
+  provisioned only through declared pixi/conda environment materialization
+  (default/`--locked`); `tool verify` re-verifies cached executable digests offline. Catalog update automation
   owner: PolyOrch maintainers via explicit reviewed catalog-bump PR verified against
   upstream `.sha256` files (no background updater in v1).
 - **No automatic breadth:** no `mode = auto|managed|system|path`, no implicit
@@ -75,9 +75,10 @@ reads them; `--locked` may call `materializeLocked` (Pixi `pixi install --locked
   managed|host`; managed archive digest is catalog-pinned); host path/executable digest
   lives in `.polyorch/local-state.json`/provenance (D64 #1). In Phase 2a-2 the managed
   cache is managed explicitly via `polyorch tool`; env/exec providers do not
-  auto-select managed tool entries, so build paths keep host PATH/system behavior.
-  Host-provided tool digests still recorded in provenance; `--frozen` verifies exact
-  version and local digest if recorded.
+  auto-select managed tool entries. Non-system env providers run target/task children in
+  their clean provider environment delta, while explicit `system` keeps host
+  PATH/`CARGO_HOME`/`RUSTUP_HOME` behavior. Host-provided tool digests still recorded in
+  provenance; `--frozen` verifies exact version and local digest if recorded.
 - **Fresh-CI onboarding:** release archives bundle the pinned `pixi` executable beside
   `polyorch` (sibling wins over host PATH; host PATH remains a dev-tree fallback), and
   project environments provision tools on demand from committed `pixi.toml`/`pixi.lock`
@@ -93,8 +94,11 @@ reads them; `--locked` may call `materializeLocked` (Pixi `pixi install --locked
   explicit host fallback. Activation environment is cached privately under
   `.polyorch/env-activation` by materialization; `--frozen` verifies/uses the cache or
   static delta without invoking pixi/conda. Docs/`doctor` report bundled/host pixi status
-  and check tools/compilers inside the bound env; CI tutorial pins official setup-pixi
-  action version + CMake/Cargo prerequisites (C2 sources in DESIGN §11).
+  and check tools/compilers inside the bound env, including in-prefix activation PATH
+  entries such as dotnet's `lib/dotnet`. Development trees/CI may install `pixi` via the
+  official setup-pixi action pinned by a 40-hex SHA; release archives use the bundled
+  pinned pixi, and CMake/Cargo/etc. come from declared project environments (C2 sources
+  in DESIGN §11).
 
 ## Repository Bootstrap and Contributor Onboarding (D65)
 

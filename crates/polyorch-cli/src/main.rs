@@ -1340,47 +1340,86 @@ fn env_tool_search(root: &Path, cfg: &Config, env_id: &str) -> Option<EnvToolSea
                 .environment
                 .clone()
                 .unwrap_or_else(|| "default".to_string());
-            let prefix_rel = format!(".pixi/envs/{env_name}");
-            let prefix_dir = root.join(&prefix_rel);
-            let dir = prefix_dir.join("bin");
-            let prefix_missing = if prefix_dir.is_dir() {
-                None
-            } else {
-                Some(format!(
-                    "materialize env `{env_id}`: prefix `{prefix_rel}` is missing (run `polyorch env install --env {env_id}`)"
-                ))
-            };
-            let path_value = dir.to_string_lossy().into_owned();
-            Some(EnvToolSearch {
-                dirs: vec![dir],
-                path_value,
-                prefix_missing,
-            })
+            let manifest = binding
+                .manifest
+                .clone()
+                .unwrap_or_else(|| "pixi.toml".to_string());
+            let lockfile =
+                binding
+                    .lockfile
+                    .clone()
+                    .unwrap_or_else(|| match manifest.rsplit_once('/') {
+                        Some((dir, _)) if !dir.is_empty() => format!("{dir}/pixi.lock"),
+                        _ => "pixi.lock".to_string(),
+                    });
+            bound_env_tool_search(
+                root,
+                env_id,
+                "pixi",
+                &format!(".pixi/envs/{env_name}"),
+                &manifest,
+                Some(&lockfile),
+                &env_name,
+            )
         }
         "conda" => {
             let env_name = binding
                 .environment
                 .clone()
                 .unwrap_or_else(|| "default".to_string());
-            let prefix_rel = format!(".polyorch/envs/conda/{env_name}");
-            let prefix_dir = root.join(&prefix_rel);
-            let dir = prefix_dir.join("bin");
-            let prefix_missing = if prefix_dir.is_dir() {
-                None
-            } else {
-                Some(format!(
-                    "materialize env `{env_id}`: conda prefix `{prefix_rel}` is missing (run `polyorch env install --env {env_id}`)"
-                ))
-            };
-            let path_value = dir.to_string_lossy().into_owned();
-            Some(EnvToolSearch {
-                dirs: vec![dir],
-                path_value,
-                prefix_missing,
-            })
+            let manifest = binding
+                .manifest
+                .clone()
+                .unwrap_or_else(|| "environment.yml".to_string());
+            bound_env_tool_search(
+                root,
+                env_id,
+                "conda",
+                &format!(".polyorch/envs/conda/{env_name}"),
+                &manifest,
+                binding.lockfile.as_deref(),
+                &env_name,
+            )
         }
         _ => None,
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bound_env_tool_search(
+    root: &Path,
+    env_id: &str,
+    provider: &str,
+    prefix_rel: &str,
+    manifest: &str,
+    lockfile: Option<&str>,
+    environment: &str,
+) -> Option<EnvToolSearch> {
+    let prefix_dir = root.join(prefix_rel);
+    let prefix_missing = if prefix_dir.is_dir() {
+        None
+    } else {
+        Some(format!(
+            "materialize env `{env_id}`: prefix `{prefix_rel}` is missing (run `polyorch env install --env {env_id}`)"
+        ))
+    };
+    let bin = prefix_dir.join("bin");
+    let mut dirs = vec![bin.clone()];
+    let mut path_parts = vec![bin.to_string_lossy().into_owned()];
+    for extra in
+        polyorch_providers::activation_path_dirs(root, provider, manifest, lockfile, environment)
+    {
+        let candidate = PathBuf::from(&extra);
+        if !dirs.contains(&candidate) {
+            path_parts.push(extra);
+            dirs.push(candidate);
+        }
+    }
+    Some(EnvToolSearch {
+        dirs,
+        path_value: path_parts.join(":"),
+        prefix_missing,
+    })
 }
 
 fn find_tool_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
@@ -1433,11 +1472,14 @@ fn find_compiler_in_dirs(cxx: bool, dirs: &[PathBuf]) -> Option<PathBuf> {
 }
 
 fn version_probe_in_env(program: &Path, path_value: &str) -> Option<String> {
-    let output = std::process::Command::new(program)
-        .arg("--version")
-        .env("PATH", path_value)
-        .output()
-        .ok()?;
+    let mut command = std::process::Command::new(program);
+    command.arg("--version").env_clear().env("PATH", path_value);
+    for key in ["HOME", "TMPDIR"] {
+        if let Ok(value) = env::var(key) {
+            command.env(key, value);
+        }
+    }
+    let output = command.output().ok()?;
     if !output.status.success() {
         return None;
     }

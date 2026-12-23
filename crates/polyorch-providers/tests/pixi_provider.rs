@@ -453,7 +453,7 @@ exit 0
     // Corrupt/stale cache fails verification with the provider verify code.
     fs::create_dir_all(&cache_dir).unwrap();
     fs::set_permissions(&cache_dir, fs::Permissions::from_mode(0o700)).unwrap();
-    let mut tampered = cache;
+    let mut tampered = cache.clone();
     tampered["manifestDigest"] = serde_json::json!("sha256:stale");
     fs::write(&cache_file, serde_json::to_string(&tampered).unwrap()).unwrap();
     fs::set_permissions(&cache_file, fs::Permissions::from_mode(0o600)).unwrap();
@@ -462,11 +462,32 @@ exit 0
         .expect_err("stale cache");
     assert_eq!(error.code(), "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED");
     assert!(error.diagnostic.help.is_some());
+
+    // Cached PATH outside the provider prefix is rejected (no host PATH injection).
+    let mut outside = cache.clone();
+    outside["environmentVariables"]["PATH"] = serde_json::json!("/usr/bin");
+    fs::write(&cache_file, serde_json::to_string(&outside).unwrap()).unwrap();
+    fs::set_permissions(&cache_file, fs::Permissions::from_mode(0o600)).unwrap();
+    let error = provider
+        .verify_locked(&context(&workspace, Mode::Frozen))
+        .expect_err("outside cached PATH");
+    assert_eq!(error.code(), "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED");
+
+    // Disallowed cached keys are rejected as corrupt cache.
+    let mut disallowed = cache.clone();
+    disallowed["environmentVariables"]["SECRET_HOST"] = serde_json::json!("no");
+    fs::write(&cache_file, serde_json::to_string(&disallowed).unwrap()).unwrap();
+    fs::set_permissions(&cache_file, fs::Permissions::from_mode(0o600)).unwrap();
+    let error = provider
+        .verify_locked(&context(&workspace, Mode::Frozen))
+        .expect_err("disallowed cached key");
+    assert_eq!(error.code(), "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED");
 }
 
 #[test]
 fn shell_hook_lock_mutation_is_rejected() {
     let workspace = fixture_workspace("pixi-shell-hook-mutate");
+    let original_lock = fs::read(workspace.path.join("pixi.lock")).unwrap();
     let bin = TempDir::new("pixi-shell-hook-mutate-bin");
     let fake = bin.path.join("pixi");
     write_executable(
@@ -488,8 +509,39 @@ exit 0
         .materialize_locked(&context(&workspace, Mode::Locked))
         .expect_err("lock mutation must fail");
     assert_eq!(error.code(), "POLYORCH_PROVIDER_PIXI_LOCK_INVALID");
+    assert_eq!(
+        fs::read(workspace.path.join("pixi.lock")).unwrap(),
+        original_lock,
+        "rejected lock mutation must be restored"
+    );
     assert!(
         !workspace.path.join(".polyorch/env-activation").exists(),
         "failed shell-hook must not leave an activation cache entry"
     );
+}
+
+#[test]
+fn shell_hook_rejects_invalid_activation_scripts_shape() {
+    let workspace = fixture_workspace("pixi-shell-hook-shape");
+    let bin = TempDir::new("pixi-shell-hook-shape-bin");
+    let fake = bin.path.join("pixi");
+    write_executable(
+        &fake,
+        r#"#!/bin/sh
+if [ "$1" = "install" ]; then mkdir -p .pixi/envs/default; exit 0; fi
+if [ "$1" = "shell-hook" ]; then
+  printf '{"environment_variables":{},"activation_scripts":[42]}
+'
+  exit 0
+fi
+exit 0
+"#,
+    );
+    let provider = PixiProvider::from_binding(None, None, None)
+        .unwrap()
+        .with_program(fake.to_string_lossy().into_owned());
+    let error = provider
+        .materialize_locked(&context(&workspace, Mode::Locked))
+        .expect_err("invalid activation_scripts entry");
+    assert_eq!(error.code(), "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED");
 }

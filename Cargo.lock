@@ -469,6 +469,7 @@ dependencies = [
 name = "polyorch-providers"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "polyorch-config",
  "polyorch-core",
  "serde",
