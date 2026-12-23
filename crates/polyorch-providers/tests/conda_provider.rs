@@ -195,7 +195,7 @@ exit 0
         "{env_path}"
     );
     assert!(!env_path.contains("/host/bin"), "{env_path}");
-    assert!(env.get("DOTNET_ROOT").is_some());
+    assert!(env.contains_key("DOTNET_ROOT"));
     assert!(!env.contains_key("SECRET_HOST"));
     let trace_text = fs::read_to_string(&trace).unwrap();
     assert!(

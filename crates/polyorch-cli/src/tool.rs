@@ -1198,4 +1198,20 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn builtin_catalog_pixi_matches_pins_json() {
+        let pins_path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/ci/pins.json");
+        let pins: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(pins_path).unwrap()).unwrap();
+        let pin = &pins["pixi"];
+        let catalog = builtin_catalog();
+        let pixi = catalog
+            .iter()
+            .find(|entry| entry.name == "pixi")
+            .expect("pixi catalog entry");
+        assert_eq!(pixi.version, pin["version"].as_str().unwrap());
+        assert_eq!(pixi.url, pin["url"].as_str().unwrap());
+        assert_eq!(pixi.sha256, pin["sha256"].as_str().unwrap());
+    }
 }

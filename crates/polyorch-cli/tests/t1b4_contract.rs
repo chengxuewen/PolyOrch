@@ -223,3 +223,97 @@ fn doctor_checks_plugins_permissions_and_platform() {
     assert_ne!(e["status"], "ok", "{v}");
     let _ = fs::remove_dir_all(&d);
 }
+
+#[test]
+fn bundled_pixi_sibling_wins_over_host_path_and_falls_back() {
+    let ws = tmp("sibling-pixi");
+    fs::write(
+        ws.join("pixi.toml"),
+        "[workspace]\nname = \"x\"\nchannels = [\"conda-forge\"]\nplatforms = [\"linux-64\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        ws.join("pixi.lock"),
+        "version: 6\nenvironments:\n  default:\n    packages: {}\npackages: []\n",
+    )
+    .unwrap();
+    fs::write(
+        ws.join("polyorch.toml"),
+        "[workspace]\nname = \"app\"\nschema = 1\npolyorch = \">=0.1,<0.2\"\n[defaults]\nenv = \"dev\"\nexec = \"host\"\n[platform_sets.linux]\nplatforms = [\"linux-x64\"]\n[env.dev]\nprovider = \"pixi\"\nmanifest = \"pixi.toml\"\nlockfile = \"pixi.lock\"\nenvironment = \"default\"\n[exec.host]\nprovider = \"host\"\n[targets.t]\nadapter = \"process\"\nmanifest = \"process.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        ws.join("process.toml"),
+        "[build]\ncommand = [\"/bin/true\"]\n",
+    )
+    .unwrap();
+    let exe_dir = tmp("sibling-pixi-bin");
+    let copied = exe_dir.join("polyorch");
+    fs::copy(binary(), &copied).unwrap();
+    fs::set_permissions(&copied, fs::Permissions::from_mode(0o755)).unwrap();
+    let sibling_log = exe_dir.join("sibling.log");
+    let host_log = exe_dir.join("host.log");
+    let script = |log: &Path| {
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then /bin/mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'; fi\nexit 0\n",
+            log.display()
+        )
+    };
+    fs::write(exe_dir.join("pixi"), script(&sibling_log)).unwrap();
+    fs::set_permissions(exe_dir.join("pixi"), fs::Permissions::from_mode(0o755)).unwrap();
+    let hostbin = tmp("sibling-pixi-hostbin");
+    fs::write(hostbin.join("pixi"), script(&host_log)).unwrap();
+    fs::set_permissions(hostbin.join("pixi"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", hostbin.display());
+    // Sibling wins for provider materialization and doctor bundled check.
+    let out = Command::new(&copied)
+        .current_dir(&ws)
+        .env("PATH", &path)
+        .args(["build", "target:t", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(sibling_log.is_file(), "sibling pixi must be invoked");
+    assert!(!host_log.exists(), "host pixi must not be invoked");
+    let out = Command::new(&copied)
+        .current_dir(&ws)
+        .env("PATH", &path)
+        .args(["doctor", "--json"])
+        .output()
+        .unwrap();
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let pixi = doc["data"]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "pixi")
+        .unwrap();
+    assert_eq!(pixi["status"], "ok", "{pixi}");
+    assert_eq!(pixi["detail"], "bundled 0.87.0");
+
+    // Without the sibling, resolution falls back to host PATH for dev trees.
+    fs::remove_file(exe_dir.join("pixi")).unwrap();
+    let _ = fs::remove_dir_all(ws.join(".polyorch"));
+    let out = Command::new(&copied)
+        .current_dir(&ws)
+        .env("PATH", &path)
+        .args(["build", "target:t", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(host_log.is_file(), "host pixi fallback must be invoked");
+    let _ = fs::remove_dir_all(&ws);
+    let _ = fs::remove_dir_all(&exe_dir);
+}

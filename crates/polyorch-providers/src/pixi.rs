@@ -19,6 +19,44 @@ use polyorch_core::digest::digest_bytes;
 use std::time::Duration;
 
 const PROVIDER_ID: &str = "pixi";
+
+/// Return the bundled sibling `pixi` executable when present next to the
+/// current PolyOrch executable; release archives ship it beside `polyorch`.
+pub fn bundled_pixi_sibling() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let sibling = exe.parent()?.join("pixi");
+    if is_executable(&sibling) {
+        Some(sibling)
+    } else {
+        None
+    }
+}
+
+/// Runtime resolution: bundled sibling wins deterministically, else host PATH
+/// lookup of `pixi` (development tree).
+pub fn resolve_pixi_program() -> String {
+    if let Some(sibling) = bundled_pixi_sibling() {
+        return sibling.to_string_lossy().into_owned();
+    }
+    PROVIDER_ID.to_string()
+}
+
+fn is_executable(path: &std::path::Path) -> bool {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                meta.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            {
+                true
+            }
+        }
+        _ => false,
+    }
+}
 const MANIFEST_CODE: &str = "POLYORCH_PROVIDER_PIXI_MANIFEST_INVALID";
 const LOCK_CODE: &str = "POLYORCH_PROVIDER_PIXI_LOCK_INVALID";
 const INSTALL_CODE: &str = "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED";

@@ -60,6 +60,14 @@ out="$(bwrap --bind "$T/rootfs" / --proc /proc --dev /dev --unshare-user --uid 0
   --ro-bind "$T/payload" /opt/polyorch --bind "$T/workspace" /workspace --chdir /workspace \
   env -i HOME=/workspace PATH=/usr/bin:/bin /opt/polyorch/polyorch --version)" || { echo "old-glibc-smoke: binary failed on pinned old-glibc image" >&2; exit 1; }
 [ "$out" = "$(tr -d '[:space:]' < "$T/payload/.polyorch-version")" ] || { echo "old-glibc-smoke: version mismatch" >&2; exit 1; }
+[ -x "$T/payload/pixi" ] || { echo "old-glibc-smoke: bundled pixi missing" >&2; exit 1; }
+pixi_out="$(bwrap --bind "$T/rootfs" / --proc /proc --dev /dev --unshare-user --uid 0 --gid 0 \
+  --ro-bind "$T/payload" /opt/polyorch --bind "$T/workspace" /workspace --chdir /workspace \
+  env -i HOME=/workspace PATH=/usr/bin:/bin /opt/polyorch/pixi --version)" || { echo "old-glibc-smoke: bundled pixi failed on old-glibc image" >&2; exit 1; }
+case "$pixi_out" in
+  *0.87.0*) ;;
+  *) echo "old-glibc-smoke: bundled pixi version mismatch: $pixi_out" >&2; exit 1 ;;
+esac
 bwrap --bind "$T/rootfs" / --proc /proc --dev /dev --unshare-user --uid 0 --gid 0 \
   --ro-bind "$T/payload" /opt/polyorch --bind "$T/workspace" /workspace --chdir /workspace \
   env -i HOME=/workspace PATH=/usr/bin:/bin /opt/polyorch/polyorch init /workspace/app >/dev/null || { echo "old-glibc-smoke: init failed on old-glibc image" >&2; exit 1; }

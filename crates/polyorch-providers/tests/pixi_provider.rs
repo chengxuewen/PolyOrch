@@ -416,12 +416,7 @@ exit 0
         "{cached_path}"
     );
     assert!(!cached_path.contains("/host/bin"), "{cached_path}");
-    assert_eq!(
-        cache["environmentVariables"]["DOTNET_ROOT"]
-            .as_str()
-            .is_some(),
-        true
-    );
+    assert!(cache["environmentVariables"]["DOTNET_ROOT"].is_string());
 
     // Frozen verify reads the cache and never invokes the tool.
     let trace_before = fs::read_to_string(&trace).unwrap();

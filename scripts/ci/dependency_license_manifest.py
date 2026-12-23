@@ -148,12 +148,23 @@ def build(root):
             "version": pkg["version"],
             "license": pkg.get("license") or "UNKNOWN",
         }
+    pins = json.loads((root / "scripts/ci/pins.json").read_text(encoding="utf-8"))
+    pixi = pins["pixi"]
+    bundled = [{
+        "name": "Pixi",
+        "version": pixi["version"],
+        "license": "BSD-3-Clause",
+        "url": pixi["url"],
+        "sha256": pixi["sha256"],
+        "checked": pixi["checked"],
+    }]
     manifest = {
         "schemaVersion": 1,
         "generatedBy": "scripts/ci/dependency_license_manifest.py --write",
         "licensePolicy": "permissive-only allowlist enforced by scripts/ci/check-licenses.py",
         "thirdParty": [third[k] for k in sorted(third)],
         "vendored": [QUICKJS],
+        "bundled": bundled,
     }
     return manifest
 
@@ -218,6 +229,18 @@ def check(root):
     vendored = manifest.get("vendored")
     if not isinstance(vendored, list) or not any(v.get("name") == "QuickJS" and v.get("license") == "MIT" for v in vendored):
         bad.append("dependency manifest missing vendored QuickJS MIT entry")
+    bundled = manifest.get("bundled")
+    if not isinstance(bundled, list):
+        bad.append("dependency manifest bundled must be a list")
+        bundled = []
+    pixi_ok = False
+    for item in bundled:
+        if item.get("name") == "Pixi" and item.get("license") == "BSD-3-Clause":
+            required = ("version", "url", "sha256", "checked")
+            if all(isinstance(item.get(k), str) and item.get(k).strip() for k in required):
+                pixi_ok = True
+    if not pixi_ok:
+        bad.append("dependency manifest missing bundled Pixi BSD-3-Clause entry")
     notices = root / "THIRD_PARTY_NOTICES"
     if not notices.is_file():
         bad.append("THIRD_PARTY_NOTICES missing")
@@ -225,6 +248,8 @@ def check(root):
         text = notices.read_text(encoding="utf-8", errors="ignore")
         if "QuickJS" not in text or "MIT" not in text:
             bad.append("THIRD_PARTY_NOTICES missing QuickJS MIT notice")
+        if "Pixi" not in text or "BSD-3-Clause" not in text:
+            bad.append("THIRD_PARTY_NOTICES missing Pixi BSD-3-Clause notice")
         if str(MANIFEST_REL) not in text:
             bad.append("THIRD_PARTY_NOTICES does not reference %s" % MANIFEST_REL)
         if "integrity only" not in text.lower():
@@ -246,7 +271,7 @@ def self_test():
         t = pathlib.Path(tmp)
         (t / "docs/governance").mkdir(parents=True)
         (t / "THIRD_PARTY_NOTICES").write_text(
-            "QuickJS MIT\nDependency license manifest: docs/governance/dependency-license-manifest.json\n"
+            "QuickJS MIT\nPixi BSD-3-Clause\nDependency license manifest: docs/governance/dependency-license-manifest.json\n"
             "SHA-256 is integrity only, not publisher authentication.\n", encoding="utf-8")
         (t / "Cargo.lock").write_text('[[package]]\nname = "libc"\nversion = "0.2.1"\nsource = "registry+x"\n',
                                       encoding="utf-8")
@@ -254,6 +279,10 @@ def self_test():
             "schemaVersion": 1,
             "thirdParty": [{"name": "libc", "version": "0.2.1", "license": "MIT OR Apache-2.0"}],
             "vendored": [{"name": "QuickJS", "version": "2026-06-04", "license": "MIT"}],
+            "bundled": [{
+                "name": "Pixi", "version": "0.87.0", "license": "BSD-3-Clause",
+                "url": "https://example.invalid/pixi.tar.gz", "sha256": "0" * 64, "checked": "2026-12-23",
+            }],
         }
         m = t / MANIFEST_REL
         m.write_text(json.dumps(good), encoding="utf-8")
@@ -269,11 +298,26 @@ def self_test():
         if not check(t):
             print("dependency-license-manifest self-test FAIL: missing lock package accepted")
             return 1
+        m.write_text(json.dumps(dict(good, bundled=[])), encoding="utf-8")
+        if not check(t):
+            print("dependency-license-manifest self-test FAIL: missing bundled Pixi entry accepted")
+            return 1
+        m.write_text(json.dumps(dict(good, bundled=[dict(good["bundled"][0], license="MIT")])), encoding="utf-8")
+        if not check(t):
+            print("dependency-license-manifest self-test FAIL: wrong bundled license accepted")
+            return 1
         m.write_text(json.dumps(good), encoding="utf-8")
-        (t / "THIRD_PARTY_NOTICES").write_text("QuickJS MIT\n", encoding="utf-8")
+        notices = t / "THIRD_PARTY_NOTICES"
+        good_notices = notices.read_text(encoding="utf-8")
+        notices.write_text("QuickJS MIT\nPixi BSD-3-Clause\n", encoding="utf-8")
         if not check(t):
             print("dependency-license-manifest self-test FAIL: missing manifest reference accepted")
             return 1
+        notices.write_text(good_notices.replace("Pixi BSD-3-Clause", "Pixi MIT"), encoding="utf-8")
+        if not check(t):
+            print("dependency-license-manifest self-test FAIL: wrong Pixi notice accepted")
+            return 1
+        notices.write_text(good_notices, encoding="utf-8")
         good_exprs = [
             "MIT",
             "MIT OR Apache-2.0",

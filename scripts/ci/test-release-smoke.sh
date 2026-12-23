@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 T="$(mktemp -d "${TMPDIR:-/tmp}/polyorch-release-smoke-test.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
 BIN="${POLYORCH_RELEASE_TEST_BINARY:-$ROOT/target/release/polyorch}"
-if [ ! -x "$BIN" ]; then
+if [ -z "${POLYORCH_RELEASE_TEST_BINARY:-}" ]; then
   ( cd "$ROOT" && cargo build --release --locked --bin polyorch ) || { echo "test-release-smoke: cannot build release binary" >&2; exit 1; }
 fi
 REPO="$T/repo"
@@ -19,8 +19,11 @@ git -C "$REPO" config user.name t
 git -C "$REPO" add .
 git -C "$REPO" commit -q -m "release fixture"
 git -C "$REPO" tag v0.1.0
+FAKE_PIXI="$T/fake-pixi"
+printf '#!/bin/sh\necho "pixi 0.87.0"\n' > "$FAKE_PIXI"
+chmod 755 "$FAKE_PIXI"
 OUT="$T/out"
-bash "$ROOT/scripts/release/build-release.sh" --repo "$REPO" --out-dir "$OUT" --binary "$BIN" >/dev/null || { echo "test-release-smoke: archive build failed" >&2; exit 1; }
+bash "$ROOT/scripts/release/build-release.sh" --repo "$REPO" --out-dir "$OUT" --binary "$BIN" --pixi "$FAKE_PIXI" >/dev/null || { echo "test-release-smoke: archive build failed" >&2; exit 1; }
 ARCHIVE="$OUT/polyorch-v0.1.0-x86_64-unknown-linux-gnu.tar.gz"
 bash "$ROOT/scripts/ci/old-glibc-smoke.sh" --archive "$ARCHIVE" || exit 1
 bash "$ROOT/scripts/ci/release-smoke.sh" --archive "$ARCHIVE" || exit 1

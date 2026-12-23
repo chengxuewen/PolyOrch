@@ -502,7 +502,8 @@ fn make_provider(binding: &EnvBinding) -> Result<Box<dyn EnvironmentProvider>, P
                 binding.lockfile.as_deref(),
                 binding.environment.as_deref(),
             )
-            .map_err(provider_to_poly)?;
+            .map_err(provider_to_poly)?
+            .with_program(polyorch_providers::pixi::resolve_pixi_program());
             Ok(Box::new(provider))
         }
         "conda" => {

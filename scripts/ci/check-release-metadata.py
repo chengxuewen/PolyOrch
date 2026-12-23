@@ -14,10 +14,15 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 REQUIRED_ARCHIVE = {
-    "polyorch", "LICENSE", "LICENSE-MIT", "LICENSE-APACHE",
+    "polyorch", "pixi", "LICENSE", "LICENSE-MIT", "LICENSE-APACHE",
     "THIRD_PARTY_NOTICES", ".polyorch-version", "release-metadata.json",
     "docs/governance/dependency-license-manifest.json",
 }
+
+
+def load_pixi_pin():
+    pins = json.loads((ROOT / "scripts/ci/pins.json").read_text(encoding="utf-8"))
+    return pins["pixi"]
 
 
 def read_version_file(path):
@@ -124,15 +129,36 @@ def check_archive(archive, version):
             bad.append("archive release-metadata.json version %r != %s" % (meta.get("version"), version))
         if "integrity only" not in str(meta.get("checksum", {})).lower():
             bad.append("archive release-metadata.json missing checksum integrity-only wording")
+        pin = load_pixi_pin()
+        bundled = meta.get("bundledTools")
+        if not isinstance(bundled, list) or not bundled:
+            bad.append("archive release-metadata.json missing bundledTools")
+        else:
+            pixi_meta = next((item for item in bundled if isinstance(item, dict) and item.get("name") == "pixi"), None)
+            if pixi_meta is None:
+                bad.append("archive release-metadata.json bundledTools missing pixi")
+            else:
+                if pixi_meta.get("version") != pin["version"]:
+                    bad.append("archive bundledTools pixi version %r != pinned %s" % (pixi_meta.get("version"), pin["version"]))
+                if pixi_meta.get("sha256") != pin["sha256"]:
+                    bad.append("archive bundledTools pixi sha256 does not match pinned digest")
         f = tf.extractfile(members["THIRD_PARTY_NOTICES"])
         notices = f.read().decode("utf-8", errors="replace") if f else ""
         if "QuickJS" not in notices or "MIT" not in notices:
             bad.append("archive THIRD_PARTY_NOTICES missing QuickJS MIT notice")
+        if "Pixi" not in notices or "BSD-3-Clause" not in notices:
+            bad.append("archive THIRD_PARTY_NOTICES missing Pixi BSD-3-Clause notice")
         if "docs/governance/dependency-license-manifest.json" not in notices:
             bad.append("archive THIRD_PARTY_NOTICES missing dependency manifest reference")
         f = tf.extractfile(members["polyorch"])
         if f is None or not f.read(4):
             bad.append("archive polyorch binary is empty")
+        pixi_member = members["pixi"]
+        if pixi_member.mode & 0o111 == 0:
+            bad.append("archive pixi must be executable")
+        f = tf.extractfile(pixi_member)
+        if f is None or not f.read(4):
+            bad.append("archive pixi binary is empty")
     return bad
 
 
@@ -204,15 +230,22 @@ def self_test():
         # Build good and malicious archives.
         stage = t / "stage"
         stage.mkdir()
+        pin = load_pixi_pin()
         (stage / "polyorch").write_bytes(b"\x7fELF")
+        (stage / "pixi").write_bytes(b"\x7fELFpixi")
+        os.chmod(stage / "pixi", 0o755)
         for name in ("LICENSE", "LICENSE-MIT", "LICENSE-APACHE"):
             (stage / name).write_text("license\n", encoding="utf-8")
         (stage / "THIRD_PARTY_NOTICES").write_text(
-            "QuickJS MIT\nDependency license manifest: docs/governance/dependency-license-manifest.json\n",
+            "QuickJS MIT\nPixi BSD-3-Clause\nDependency license manifest: docs/governance/dependency-license-manifest.json\n",
             encoding="utf-8")
         (stage / ".polyorch-version").write_text("0.1.0\n", encoding="utf-8")
         (stage / "release-metadata.json").write_text(
-            json.dumps({"version": "0.1.0", "checksum": "SHA-256 integrity only; not publisher authentication"}), encoding="utf-8")
+            json.dumps({
+                "version": "0.1.0",
+                "checksum": "SHA-256 integrity only; not publisher authentication",
+                "bundledTools": [{"name": "pixi", "version": pin["version"], "sha256": pin["sha256"]}],
+            }), encoding="utf-8")
         (stage / "docs/governance").mkdir(parents=True)
         (stage / "docs/governance/dependency-license-manifest.json").write_text("{}", encoding="utf-8")
         good = t / "polyorch-v0.1.0-x86_64-unknown-linux-gnu.tar.gz"
@@ -226,6 +259,60 @@ def self_test():
         if not check_archive(good, "0.2.0"):
             print("check-release-metadata self-test FAIL: archive version mismatch not caught")
             return 1
+
+        def rebuild_archive(path):
+            with tarfile.open(path, "w:gz") as tf:
+                for p in sorted(stage.rglob("*")):
+                    if p.is_file():
+                        tf.add(p, arcname=str(p.relative_to(stage)))
+
+        # Required pixi/tool/notice negatives.
+        os.chmod(stage / "pixi", 0o644)
+        rebuild_archive(good)
+        if not any("executable" in e for e in check_archive(good, "0.1.0")):
+            print("check-release-metadata self-test FAIL: non-executable pixi accepted")
+            return 1
+        os.chmod(stage / "pixi", 0o755)
+        pixi_bytes = (stage / "pixi").read_bytes()
+        (stage / "pixi").write_bytes(b"")
+        rebuild_archive(good)
+        if not any("empty" in e for e in check_archive(good, "0.1.0")):
+            print("check-release-metadata self-test FAIL: empty pixi accepted")
+            return 1
+        (stage / "pixi").write_bytes(pixi_bytes)
+        os.remove(stage / "pixi")
+        rebuild_archive(good)
+        if not any("pixi" in e for e in check_archive(good, "0.1.0")):
+            print("check-release-metadata self-test FAIL: missing pixi accepted")
+            return 1
+        (stage / "pixi").write_bytes(pixi_bytes)
+        os.chmod(stage / "pixi", 0o755)
+        meta_path = stage / "release-metadata.json"
+        good_meta = meta_path.read_text(encoding="utf-8")
+        meta_obj = json.loads(good_meta)
+        meta_obj.pop("bundledTools")
+        meta_path.write_text(json.dumps(meta_obj), encoding="utf-8")
+        rebuild_archive(good)
+        if not any("bundledTools" in e for e in check_archive(good, "0.1.0")):
+            print("check-release-metadata self-test FAIL: missing bundledTools accepted")
+            return 1
+        meta_obj = json.loads(good_meta)
+        meta_obj["bundledTools"][0]["sha256"] = "0" * 64
+        meta_path.write_text(json.dumps(meta_obj), encoding="utf-8")
+        rebuild_archive(good)
+        if not any("pixi sha256" in e for e in check_archive(good, "0.1.0")):
+            print("check-release-metadata self-test FAIL: wrong bundledTools digest accepted")
+            return 1
+        meta_path.write_text(good_meta, encoding="utf-8")
+        notices_path = stage / "THIRD_PARTY_NOTICES"
+        good_notices = notices_path.read_text(encoding="utf-8")
+        notices_path.write_text(good_notices.replace("Pixi BSD-3-Clause", "Pixi MIT"), encoding="utf-8")
+        rebuild_archive(good)
+        if not any("Pixi BSD-3-Clause" in e for e in check_archive(good, "0.1.0")):
+            print("check-release-metadata self-test FAIL: missing Pixi BSD-3-Clause notice accepted")
+            return 1
+        notices_path.write_text(good_notices, encoding="utf-8")
+        rebuild_archive(good)
         # checksum file good/mismatch
         h = hashlib.sha256(good.read_bytes()).hexdigest()
         ck = t / (good.name + ".sha256")

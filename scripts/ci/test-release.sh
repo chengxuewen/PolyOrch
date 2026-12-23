@@ -21,15 +21,18 @@ git -C "$REPO" add .
 git -C "$REPO" commit -q -m "release fixture"
 git -C "$REPO" tag v0.1.0
 
+FAKE_PIXI="$T/fake-pixi"
+printf '#!/bin/sh\necho "pixi 0.87.0"\n' > "$FAKE_PIXI"
+chmod 755 "$FAKE_PIXI"
 OUT="$T/out"
-bash "$ROOT/scripts/release/build-release.sh" --repo "$REPO" --out-dir "$OUT" --binary "$BIN" >"$T/build.log" 2>&1 || fail "build-release failed: $(tail -5 "$T/build.log")"
+bash "$ROOT/scripts/release/build-release.sh" --repo "$REPO" --out-dir "$OUT" --binary "$BIN" --pixi "$FAKE_PIXI" >"$T/build.log" 2>&1 || fail "build-release failed: $(tail -5 "$T/build.log")"
 ARCHIVE="$OUT/polyorch-v0.1.0-x86_64-unknown-linux-gnu.tar.gz"
 [ -f "$ARCHIVE" ] || fail "archive missing"
 [ -f "$ARCHIVE.sha256" ] || fail "checksum file missing"
 grep -q "integrity only" "$T/build.log" || fail "integrity-only wording missing"
 python3 "$ROOT/scripts/ci/check-release-metadata.py" --repo "$REPO" --archive "$ARCHIVE" --sha256 "$ARCHIVE.sha256" >/dev/null || fail "archive validation failed"
 tar -tzf "$ARCHIVE" > "$T/archive-list.txt"
-for member in ./polyorch ./release-metadata.json ./docs/governance/dependency-license-manifest.json ./THIRD_PARTY_NOTICES ./LICENSE-APACHE ./LICENSE-MIT ./.polyorch-version; do
+for member in ./polyorch ./pixi ./release-metadata.json ./docs/governance/dependency-license-manifest.json ./THIRD_PARTY_NOTICES ./LICENSE-APACHE ./LICENSE-MIT ./.polyorch-version; do
   grep -qxF "$member" "$T/archive-list.txt" || fail "archive missing $member"
 done
 

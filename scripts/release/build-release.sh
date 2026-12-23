@@ -5,16 +5,18 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 REPO="$ROOT"
 OUT_DIR=""
 BINARY=""
+PIXI=""
 TARGET="x86_64-unknown-linux-gnu"
 COMPAT=""
 usage() {
-  echo "usage: build-release.sh [--repo DIR] [--out-dir DIR] [--binary PATH] [--target TARGET] [--compat-baseline FILE]"
+  echo "usage: build-release.sh [--repo DIR] [--out-dir DIR] [--binary PATH] [--pixi PATH] [--target TARGET] [--compat-baseline FILE]"
 }
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --repo) REPO="$2"; shift 2 ;;
     --out-dir) OUT_DIR="$2"; shift 2 ;;
     --binary) BINARY="$2"; shift 2 ;;
+    --pixi) PIXI="$2"; shift 2 ;;
     --target) TARGET="$2"; shift 2 ;;
     --compat-baseline) COMPAT="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -38,6 +40,22 @@ chmod 700 "$STAGE"
 mkdir -p "$STAGE/docs/governance"
 cp "$BINARY" "$STAGE/polyorch"
 chmod 755 "$STAGE/polyorch"
+PIXI_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pixi"]["version"])' "$ROOT/scripts/ci/pins.json")"
+PIXI_SHA="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pixi"]["sha256"])' "$ROOT/scripts/ci/pins.json")"
+if [ -z "$PIXI" ]; then
+  PIXI_URL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pixi"]["url"])' "$ROOT/scripts/ci/pins.json")"
+  PIXI_DOWNLOAD="$STAGE/.pixi-download.tar.gz"
+  PIXI_UNPACK="$STAGE/.pixi-unpack"
+  curl -fsSL "$PIXI_URL" -o "$PIXI_DOWNLOAD" || { echo "build-release: failed to download pixi from $PIXI_URL" >&2; exit 1; }
+  printf '%s  %s\n' "$PIXI_SHA" "$PIXI_DOWNLOAD" | sha256sum -c - >/dev/null || { echo "build-release: pixi checksum mismatch" >&2; exit 1; }
+  mkdir -p "$PIXI_UNPACK"
+  tar -xzf "$PIXI_DOWNLOAD" -C "$PIXI_UNPACK" || { echo "build-release: cannot extract pixi archive" >&2; exit 1; }
+  PIXI="$PIXI_UNPACK/pixi"
+fi
+[ -x "$PIXI" ] || { echo "build-release: pixi is missing or not executable: $PIXI" >&2; exit 1; }
+cp "$PIXI" "$STAGE/pixi"
+chmod 755 "$STAGE/pixi"
+rm -rf "$STAGE/.pixi-download.tar.gz" "$STAGE/.pixi-unpack"
 for f in LICENSE LICENSE-MIT LICENSE-APACHE THIRD_PARTY_NOTICES .polyorch-version; do
   [ -f "$REPO/$f" ] || { echo "build-release: source file missing: $f" >&2; exit 1; }
   cp "$REPO/$f" "$STAGE/$f"
@@ -52,9 +70,9 @@ if [ -n "$COMPAT" ] && [ -f "$COMPAT" ]; then
 else
   COMPAT_JSON="null"
 fi
-python3 - "$STAGE/release-metadata.json" "$VERSION" "$TARGET" "$ARCHIVE_NAME" "$BUILD_IMAGE" "$COMPAT_JSON" <<'PY'
+python3 - "$STAGE/release-metadata.json" "$VERSION" "$TARGET" "$ARCHIVE_NAME" "$BUILD_IMAGE" "$COMPAT_JSON" "$PIXI_VERSION" "$PIXI_SHA" <<'PY'
 import json, sys
-path, version, target, archive, image, compat = sys.argv[1:]
+path, version, target, archive, image, compat, pixi_version, pixi_sha = sys.argv[1:]
 metadata = {
     "schemaVersion": 1,
     "version": version,
@@ -63,6 +81,9 @@ metadata = {
     "checksum": {"algorithm": "sha256", "file": archive + ".sha256", "meaning": "download integrity only; not publisher authentication"},
     "buildImage": image,
     "compatibilityBaseline": json.loads(compat),
+    "bundledTools": [
+        {"name": "pixi", "version": pixi_version, "sha256": pixi_sha},
+    ],
 }
 open(path, "w", encoding="utf-8").write(json.dumps(metadata, indent=2) + "\n")
 PY

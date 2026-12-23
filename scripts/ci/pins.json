@@ -26,7 +26,7 @@
     "rustup_update_root": "https://mirrors.tuna.tsinghua.edu.cn/rustup/rustup",
     "cargo_sparse_registry": "sparse+https://rsproxy.cn/index/",
     "checked": "2026-12-21",
-    "revalidation": "Re-verify mirror endpoints on every rustup-init pin or mirror endpoint update; record date/source here and in DESIGN §8; never persist mirror config."
+    "revalidation": "Re-verify mirror endpoints on every rustup-init pin or mirror endpoint update; record date/source here and in DESIGN \u00a78; never persist mirror config."
   },
   "quickjs": {
     "version": "2026-06-04",
@@ -67,5 +67,12 @@
     "compiler": "gcc 10.2.1-6 (bullseye snapshot)",
     "note": "minimal clean-container smoke only; full package-manager matrix is T1B-4",
     "checked": "2026-12-21"
+  },
+  "pixi": {
+    "version": "0.87.0",
+    "url": "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-unknown-linux-musl.tar.gz",
+    "sha256": "8b101f60fcd7a3792e5788f92477f9e5d77ab7aa57f30ab25e244fbf7bac6aa7",
+    "source": "https://github.com/prefix-dev/pixi/releases/tag/v0.87.0",
+    "checked": "2026-12-23"
   }
 }

@@ -1448,13 +1448,7 @@ fn version_probe_in_env(program: &Path, path_value: &str) -> Option<String> {
 }
 
 fn sibling_bundled_pixi() -> Option<PathBuf> {
-    let exe = env::current_exe().ok()?;
-    let sibling = exe.parent()?.join("pixi");
-    if is_executable_file(&sibling) {
-        Some(sibling)
-    } else {
-        None
-    }
+    polyorch_providers::pixi::bundled_pixi_sibling()
 }
 
 fn bundled_pixi_version() -> String {
