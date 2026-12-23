@@ -1763,6 +1763,153 @@ fn section_heading(kind: NodeKind, total: usize, visible: usize, filtered: bool)
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InputMode {
+    Normal,
+    Filter,
+    Help,
+    Palette,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PaletteConfirm {
+    action_id: &'static str,
+    node: NodeKey,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ActionDef {
+    id: &'static str,
+    title: &'static str,
+    shortcut: Option<&'static str>,
+}
+
+static ACTIONS: &[ActionDef] = &[
+    ActionDef {
+        id: "target.build",
+        title: "Build target",
+        shortcut: Some("b"),
+    },
+    ActionDef {
+        id: "target.test",
+        title: "Test target",
+        shortcut: Some("t"),
+    },
+    ActionDef {
+        id: "target.pack",
+        title: "Pack target",
+        shortcut: Some("p"),
+    },
+    ActionDef {
+        id: "target.run",
+        title: "Run target",
+        shortcut: Some("r"),
+    },
+    ActionDef {
+        id: "target.clean",
+        title: "Clean target",
+        shortcut: Some("c"),
+    },
+    ActionDef {
+        id: "task.run",
+        title: "Run task",
+        shortcut: Some("r"),
+    },
+    ActionDef {
+        id: "execution.cancel",
+        title: "Cancel execution",
+        shortcut: Some("x"),
+    },
+    ActionDef {
+        id: "view.refresh",
+        title: "Refresh workspace",
+        shortcut: Some("F5"),
+    },
+    ActionDef {
+        id: "view.filter",
+        title: "Filter workspace outline",
+        shortcut: Some("/"),
+    },
+    ActionDef {
+        id: "logs.toggle_follow",
+        title: "Toggle log follow",
+        shortcut: Some("f"),
+    },
+    ActionDef {
+        id: "logs.toggle_wrap",
+        title: "Toggle log wrap",
+        shortcut: Some("w"),
+    },
+    ActionDef {
+        id: "outline.expand_selected",
+        title: "Expand selected",
+        shortcut: Some("Right"),
+    },
+    ActionDef {
+        id: "outline.collapse_selected",
+        title: "Collapse selected",
+        shortcut: Some("Left"),
+    },
+    ActionDef {
+        id: "outline.expand_all",
+        title: "Expand all outline",
+        shortcut: None,
+    },
+    ActionDef {
+        id: "outline.collapse_all",
+        title: "Collapse all outline",
+        shortcut: None,
+    },
+    ActionDef {
+        id: "help.show",
+        title: "Show help",
+        shortcut: Some("?"),
+    },
+];
+
+fn palette_filtered_indices(query: &str) -> Vec<usize> {
+    let query = query.to_lowercase();
+    ACTIONS
+        .iter()
+        .enumerate()
+        .filter(|(_, action)| {
+            if query.is_empty() {
+                return true;
+            }
+            action.title.to_lowercase().contains(&query)
+                || action.id.to_lowercase().contains(&query)
+                || action
+                    .shortcut
+                    .map(|shortcut| shortcut.to_lowercase().contains(&query))
+                    .unwrap_or(false)
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn palette_prompt(app: &App) -> String {
+    if let Some(confirm) = &app.palette_confirm {
+        format!(
+            "Clean {}? Enter again to confirm, Esc cancel",
+            sanitize_terminal_text(&confirm.node.selector())
+        )
+    } else {
+        format!("> {}_", sanitize_terminal_text(&app.palette_query))
+    }
+}
+
+fn palette_row_index(geom: &PopupGeom, scroll: usize, column: u16, row: u16) -> Option<usize> {
+    if !point_in(geom.inner, column, row) || row == geom.inner.y {
+        return None;
+    }
+    let viewport = (geom.inner.height as usize).saturating_sub(1);
+    if viewport == 0 {
+        return None;
+    }
+    let line_index = (row - geom.inner.y - 1) as usize;
+    line_index.checked_add(scroll)
+}
+
 struct App {
     model: WorkspaceModel,
     disabled: Option<&'static str>,
@@ -1788,6 +1935,12 @@ struct App {
     help_open: bool,
     help_scroll: usize,
     help_popup: Option<PopupGeom>,
+    palette_open: bool,
+    palette_query: String,
+    palette_selected: usize,
+    palette_scroll: usize,
+    palette_confirm: Option<PaletteConfirm>,
+    palette_popup: Option<PopupGeom>,
     last_layout: Option<LayoutAreas>,
     last_area: Rect,
     status: String,
@@ -1834,6 +1987,12 @@ impl App {
             help_open: false,
             help_scroll: 0,
             help_popup: None,
+            palette_open: false,
+            palette_query: String::new(),
+            palette_selected: 0,
+            palette_scroll: 0,
+            palette_confirm: None,
+            palette_popup: None,
             last_layout: None,
             last_area: Rect::ZERO,
             status: String::new(),
@@ -1886,6 +2045,279 @@ impl App {
         let line = sanitize_terminal_text(&line);
         self.logs.push(line.clone());
         self.set_status_error(line);
+    }
+
+    fn input_mode(&self) -> InputMode {
+        if self.palette_open {
+            InputMode::Palette
+        } else if self.help_open {
+            InputMode::Help
+        } else if self.filter_active {
+            InputMode::Filter
+        } else {
+            InputMode::Normal
+        }
+    }
+
+    fn open_help(&mut self) {
+        self.palette_open = false;
+        self.filter_active = false;
+        self.help_open = true;
+        self.help_scroll = 0;
+        self.palette_confirm = None;
+        self.cancel_drag();
+    }
+
+    fn close_help(&mut self) {
+        self.help_open = false;
+        self.help_scroll = 0;
+        self.cancel_drag();
+    }
+
+    fn open_filter(&mut self) {
+        self.palette_open = false;
+        self.help_open = false;
+        self.filter_active = true;
+        self.palette_confirm = None;
+        self.cancel_drag();
+    }
+
+    fn open_palette(&mut self) {
+        self.help_open = false;
+        self.filter_active = false;
+        self.palette_open = true;
+        self.palette_query.clear();
+        self.palette_selected = 0;
+        self.palette_scroll = 0;
+        self.palette_confirm = None;
+        self.cancel_drag();
+    }
+
+    fn close_palette(&mut self) {
+        self.palette_open = false;
+        self.palette_confirm = None;
+        self.cancel_drag();
+    }
+
+    fn palette_viewport_rows(&self) -> usize {
+        self.palette_popup
+            .map(|geom| (geom.inner.height as usize).saturating_sub(1))
+            .unwrap_or(0)
+    }
+
+    fn ensure_palette_selected_visible(&mut self) {
+        let filtered = palette_filtered_indices(&self.palette_query);
+        if filtered.is_empty() {
+            self.palette_selected = 0;
+            self.palette_scroll = 0;
+            return;
+        }
+        self.palette_selected = self.palette_selected.min(filtered.len() - 1);
+        let viewport = self.palette_viewport_rows();
+        if viewport == 0 {
+            self.palette_scroll = 0;
+            return;
+        }
+        if self.palette_selected < self.palette_scroll {
+            self.palette_scroll = self.palette_selected;
+        } else if self.palette_selected >= self.palette_scroll + viewport {
+            self.palette_scroll = self.palette_selected + 1 - viewport;
+        }
+    }
+
+    fn palette_action_enabled(&self, action_id: &str) -> Result<(), &'static str> {
+        let running = self.running.is_some();
+        match action_id {
+            "target.build" | "target.test" | "target.pack" | "target.run" | "target.clean" => {
+                if running {
+                    Err("execution already running")
+                } else {
+                    match &self.selection {
+                        Selection::Node(key) => match key.kind {
+                            NodeKind::Target => Ok(()),
+                            NodeKind::Task => Err("task selected (use task.run)"),
+                        },
+                        Selection::Section(_) => Err("no target selected"),
+                        Selection::Reference { .. } => Err("reference/section row selected"),
+                    }
+                }
+            }
+            "task.run" => {
+                if running {
+                    Err("execution already running")
+                } else {
+                    match &self.selection {
+                        Selection::Node(key) if key.kind == NodeKind::Task => Ok(()),
+                        _ => Err("select a task"),
+                    }
+                }
+            }
+            "execution.cancel" => {
+                if running {
+                    Ok(())
+                } else {
+                    Err("no running execution")
+                }
+            }
+            "view.refresh" => {
+                if running {
+                    Err("execution already running")
+                } else {
+                    Ok(())
+                }
+            }
+            "view.filter" | "logs.toggle_follow" | "logs.toggle_wrap" | "help.show" => Ok(()),
+            "outline.expand_selected" | "outline.collapse_selected" => match &self.selection {
+                Selection::Section(_) => Ok(()),
+                Selection::Node(key) if self.has_children(key) => Ok(()),
+                _ => Err("selection has no expandable children"),
+            },
+            "outline.expand_all" | "outline.collapse_all" => {
+                if self.model.nodes.is_empty() {
+                    Err("no targets or tasks")
+                } else {
+                    Ok(())
+                }
+            }
+            _ => Err("unknown action"),
+        }
+    }
+
+    fn palette_move(&mut self, delta: isize) {
+        if self.palette_confirm.is_some() {
+            self.palette_confirm = None;
+        }
+        let filtered = palette_filtered_indices(&self.palette_query);
+        if filtered.is_empty() {
+            return;
+        }
+        let current = self.palette_selected.min(filtered.len() - 1);
+        let next = (current as isize + delta).clamp(0, filtered.len() as isize - 1) as usize;
+        self.palette_selected = next;
+        self.ensure_palette_selected_visible();
+    }
+
+    fn palette_query_changed(&mut self, query: String) {
+        self.palette_query = query;
+        self.palette_selected = 0;
+        self.palette_scroll = 0;
+        self.palette_confirm = None;
+    }
+
+    fn dispatch_palette_action(&mut self, action_id: &'static str, flags: &Flags, now_ms: u64) {
+        self.close_palette();
+        match action_id {
+            "target.build" => self.start_execution("build", flags),
+            "target.test" => self.start_execution("test", flags),
+            "target.pack" => self.start_execution("pack", flags),
+            "target.run" | "task.run" => self.start_execution("run", flags),
+            "target.clean" => self.start_execution("clean", flags),
+            "execution.cancel" => {
+                if self.running.is_some() {
+                    self.request_cancel(now_ms, false);
+                }
+            }
+            "view.refresh" => self.refresh(flags),
+            "view.filter" => self.open_filter(),
+            "logs.toggle_follow" => self.toggle_log_follow(),
+            "logs.toggle_wrap" => self.toggle_log_wrap(),
+            "outline.expand_selected" => self.set_selected_expansion(true),
+            "outline.collapse_selected" => self.set_selected_expansion(false),
+            "outline.expand_all" => {
+                self.cancel_drag();
+                self.targets_section_expanded = true;
+                self.tasks_section_expanded = true;
+                let keys: Vec<NodeKey> = self
+                    .model
+                    .nodes
+                    .keys()
+                    .filter(|key| self.has_children(key))
+                    .cloned()
+                    .collect();
+                for key in keys {
+                    self.expanded.insert(key, true);
+                }
+                self.ensure_selection_visible_layout();
+            }
+            "outline.collapse_all" => {
+                self.cancel_drag();
+                self.targets_section_expanded = false;
+                self.tasks_section_expanded = false;
+                for expanded in self.expanded.values_mut() {
+                    *expanded = false;
+                }
+                self.ensure_selection_visible_layout();
+            }
+            "help.show" => self.open_help(),
+            _ => {}
+        }
+    }
+
+    fn palette_activate(&mut self, flags: &Flags, now_ms: u64) {
+        let geom = if self.last_area.width == 0 || self.last_area.height == 0 {
+            Some(PopupGeom {
+                outer: Rect::new(0, 0, 80, 20),
+                inner: Rect::new(1, 1, 78, 18),
+            })
+        } else {
+            self.palette_popup
+                .or_else(|| popup_geometry(self.last_area))
+        };
+        let Some(geom) = geom else {
+            self.set_status_error("terminal too small for action palette");
+            return;
+        };
+        if geom.inner.height <= 1 {
+            self.set_status_error("terminal too small for action palette");
+            return;
+        }
+        let filtered = palette_filtered_indices(&self.palette_query);
+        if filtered.is_empty() {
+            return;
+        }
+        let selected = self.palette_selected.min(filtered.len() - 1);
+        let action = ACTIONS[filtered[selected]];
+        if let Some(confirm) = self.palette_confirm.clone() {
+            let current_target = match &self.selection {
+                Selection::Node(key) if key.kind == NodeKind::Target => Some(key.clone()),
+                _ => None,
+            };
+            if confirm.action_id == action.id
+                && current_target.as_ref() == Some(&confirm.node)
+                && self.palette_action_enabled(action.id).is_ok()
+            {
+                self.close_palette();
+                self.start_execution("clean", flags);
+            } else {
+                self.palette_confirm = None;
+                match self.palette_action_enabled(action.id) {
+                    Err(reason) => {
+                        self.set_status_error(format!("action disabled: {reason}"));
+                    }
+                    Ok(()) => self.set_status_error("clean confirmation invalidated"),
+                }
+            }
+            return;
+        }
+        match self.palette_action_enabled(action.id) {
+            Err(reason) => {
+                self.set_status_error(format!("action disabled: {reason}"));
+            }
+            Ok(()) => {
+                if action.id == "target.clean" {
+                    if let Selection::Node(key) = &self.selection {
+                        if key.kind == NodeKind::Target {
+                            self.palette_confirm = Some(PaletteConfirm {
+                                action_id: "target.clean",
+                                node: key.clone(),
+                            });
+                        }
+                    }
+                } else {
+                    self.dispatch_palette_action(action.id, flags, now_ms);
+                }
+            }
+        }
     }
 
     fn target_count(&self) -> usize {
@@ -2062,6 +2494,7 @@ impl App {
 
     fn set_selection(&mut self, selection: Selection, flags: &Flags) {
         self.selection = selection;
+        self.palette_confirm = None;
         self.detail_scroll = 0;
         if let Selection::Node(key) = self.selection.clone() {
             self.ensure_describe(&key, flags);
@@ -2240,6 +2673,7 @@ impl App {
 
     fn on_resize(&mut self) {
         self.cancel_drag();
+        self.palette_confirm = None;
     }
 
     fn outline_viewport_h(&self) -> usize {
@@ -2505,6 +2939,7 @@ impl App {
 
     fn apply_refresh(&mut self, list: &Value, graph: Value, flags: &Flags) {
         self.cancel_drag();
+        self.palette_confirm = None;
         let (new_model, _) = WorkspaceModel::build(list, Ok(graph));
         let old_states = std::mem::take(&mut self.states);
         self.states = old_states
@@ -2601,7 +3036,9 @@ fn help_wrapped_rows(width: u16) -> Vec<String> {
 }
 
 fn modal_prompt(app: &App) -> Option<String> {
-    if app.help_open {
+    if app.palette_open {
+        Some(palette_prompt(app))
+    } else if app.help_open {
         Some("help: j/k scroll  ?/Esc close".to_string())
     } else if app.filter_active {
         Some(format!(
@@ -2619,6 +3056,23 @@ fn footer_token_plan(
 ) -> (Vec<String>, Vec<String>, Option<String>) {
     let width = layout.footer_hints.map(|area| area.width).unwrap_or(0);
     let compact = width < 48;
+    if app.palette_open {
+        let leading = if layout.footer_status.is_none() {
+            Some(palette_prompt(app))
+        } else {
+            None
+        };
+        return (
+            vec![
+                "type filter".to_string(),
+                "Up/Down select".to_string(),
+                "Enter run".to_string(),
+                "Esc close".to_string(),
+            ],
+            Vec::new(),
+            leading,
+        );
+    }
     if app.help_open {
         return (
             vec!["j/k scroll help".to_string(), "?/Esc close".to_string()],
@@ -3086,9 +3540,98 @@ fn outline_click(
     }
 }
 
+#[cfg(test)]
 fn handle_mouse(app: &mut App, mouse: MouseEvent, flags: &Flags) {
+    handle_mouse_at(app, mouse, flags, 0);
+}
+
+fn handle_palette_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, now_ms: u64) {
+    let Some(geom) = app.palette_popup.or_else(|| popup_geometry(app.last_area)) else {
+        return;
+    };
     let column = mouse.column;
     let row = mouse.row;
+    match mouse.kind {
+        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+            if point_in(geom.outer, column, row) {
+                if mouse.kind == MouseEventKind::ScrollUp {
+                    app.palette_move(-1);
+                } else {
+                    app.palette_move(1);
+                }
+            }
+        }
+        MouseEventKind::Down(MouseButton::Left) => {
+            if !point_in(geom.outer, column, row) {
+                app.close_palette();
+                return;
+            }
+            if !point_in(geom.inner, column, row) || row == geom.inner.y {
+                return;
+            }
+            let viewport = (geom.inner.height as usize).saturating_sub(1);
+            if viewport == 0 {
+                app.set_status_error("terminal too small for action palette");
+                return;
+            }
+            let Some(action_index) = palette_row_index(&geom, app.palette_scroll, column, row)
+            else {
+                return;
+            };
+            let filtered = palette_filtered_indices(&app.palette_query);
+            let Some(registry_index) = filtered.get(action_index).copied() else {
+                return;
+            };
+            let action = ACTIONS[registry_index];
+            if let Some(confirm) = app.palette_confirm.clone() {
+                let same_clean = confirm.action_id == action.id
+                    && action.id == "target.clean"
+                    && matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Target && key == &confirm.node);
+                app.palette_selected = action_index.min(filtered.len() - 1);
+                app.ensure_palette_selected_visible();
+                if same_clean {
+                    app.palette_activate(flags, now_ms);
+                } else {
+                    app.palette_confirm = None;
+                }
+                return;
+            }
+            app.palette_selected = action_index.min(filtered.len() - 1);
+            app.ensure_palette_selected_visible();
+            match app.palette_action_enabled(action.id) {
+                Err(reason) => {
+                    app.set_status_error(format!("action disabled: {reason}"));
+                }
+                Ok(()) => {
+                    if action.id == "target.clean" {
+                        if let Selection::Node(key) = &app.selection {
+                            if key.kind == NodeKind::Target {
+                                app.palette_confirm = Some(PaletteConfirm {
+                                    action_id: "target.clean",
+                                    node: key.clone(),
+                                });
+                            }
+                        }
+                    } else {
+                        app.dispatch_palette_action(action.id, flags, now_ms);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64) {
+    let column = mouse.column;
+    let row = mouse.row;
+    if !app.mouse_requested || app.mouse_failed {
+        return;
+    }
+    if app.palette_open {
+        handle_palette_mouse(app, &mouse, flags, now_ms);
+        return;
+    }
     if app.help_open {
         if let Some(geom) = app.help_popup {
             match mouse.kind {
@@ -3346,7 +3889,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
     }
 
     app.help_popup = None;
-    if app.help_open {
+    if app.help_open && !app.palette_open {
         if let Some(geom) = popup_geometry(area) {
             app.help_popup = Some(geom);
             let rows = help_wrapped_rows(geom.inner.width);
@@ -3381,6 +3924,72 @@ fn draw(frame: &mut Frame, app: &mut App) {
             frame.render_widget(paragraph, geom.outer);
         }
     }
+    app.palette_popup = None;
+    if app.palette_open {
+        if let Some(geom) = popup_geometry(area) {
+            app.palette_popup = Some(geom);
+            let filtered = palette_filtered_indices(&app.palette_query);
+            if filtered.is_empty() {
+                app.palette_selected = 0;
+                app.palette_scroll = 0;
+            }
+            app.ensure_palette_selected_visible();
+            let viewport = (geom.inner.height as usize).saturating_sub(1);
+            let title = if app.palette_confirm.is_some() {
+                "Actions (confirm)".to_string()
+            } else {
+                format!("Actions ({}/{})", filtered.len(), ACTIONS.len())
+            };
+            let prompt = sanitize_terminal_text(&palette_prompt(app));
+            let mut lines: Vec<Line> = vec![Line::from(prompt)];
+            if viewport > 0 {
+                if filtered.is_empty() {
+                    lines.push(Line::from("No matching actions"));
+                } else {
+                    for slot in 0..viewport {
+                        let index = app.palette_scroll + slot;
+                        let Some(registry_index) = filtered.get(index).copied() else {
+                            break;
+                        };
+                        let action = ACTIONS[registry_index];
+                        let marker = if index == app.palette_selected {
+                            "▸ "
+                        } else {
+                            "  "
+                        };
+                        let mut text = format!("{marker}{}", action.title);
+                        if let Some(shortcut) = action.shortcut {
+                            text.push_str(&format!("  [{shortcut}]"));
+                        }
+                        if let Err(reason) = app.palette_action_enabled(action.id) {
+                            text.push_str(&format!(" (disabled: {reason})"));
+                        }
+                        let style = if index == app.palette_selected {
+                            Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+                        } else {
+                            Style::default()
+                        };
+                        lines.push(Line::styled(text, style));
+                    }
+                }
+            }
+            let border_style = if app.color {
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().add_modifier(Modifier::BOLD)
+            };
+            let paragraph = Paragraph::new(lines).block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(border_style)
+                    .title(Line::styled(title, border_style)),
+            );
+            frame.render_widget(ratatui::widgets::Clear, geom.outer);
+            frame.render_widget(paragraph, geom.outer);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3390,92 +3999,138 @@ enum KeyOutcome {
     Suspend,
 }
 
+fn handle_help_key(app: &mut App, key: KeyEvent) {
+    match key.code {
+        KeyCode::Char('?') | KeyCode::Esc => app.close_help(),
+        KeyCode::Down | KeyCode::Char('j') => {
+            app.help_scroll = app.help_scroll.saturating_add(1);
+            app.clamp_help_scroll();
+        }
+        KeyCode::Up | KeyCode::Char('k') => {
+            app.help_scroll = app.help_scroll.saturating_sub(1);
+        }
+        KeyCode::PageDown => {
+            app.help_scroll = app.help_scroll.saturating_add(10);
+            app.clamp_help_scroll();
+        }
+        KeyCode::PageUp => {
+            app.help_scroll = app.help_scroll.saturating_sub(10);
+        }
+        KeyCode::Home => app.help_scroll = 0,
+        KeyCode::End => {
+            app.help_scroll = usize::MAX;
+            app.clamp_help_scroll();
+        }
+        _ => {}
+    }
+}
+
+fn handle_filter_key(app: &mut App, key: KeyEvent, flags: &Flags) {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    if ctrl && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
+        app.apply_filter_query(String::new());
+        app.select_first_visible(flags);
+        return;
+    }
+    match key.code {
+        KeyCode::Char(ch) if !ctrl && !ch.is_control() => {
+            let mut query = app.filter_query.clone();
+            query.push(ch);
+            app.apply_filter_query(query);
+            app.select_first_visible(flags);
+        }
+        KeyCode::Backspace => {
+            let mut query = app.filter_query.clone();
+            query.pop();
+            app.apply_filter_query(query);
+            app.select_first_visible(flags);
+        }
+        KeyCode::Up => app.move_selection(-1, flags),
+        KeyCode::Down => app.move_selection(1, flags),
+        KeyCode::Enter => {
+            app.filter_active = false;
+        }
+        KeyCode::Esc => {
+            app.apply_filter_query(String::new());
+            app.filter_active = false;
+            app.select_first_visible(flags);
+        }
+        _ => {}
+    }
+}
+
+fn handle_palette_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    if ctrl && matches!(key.code, KeyCode::Char('p') | KeyCode::Char('P')) {
+        app.close_palette();
+        return;
+    }
+    if ctrl && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
+        app.palette_query_changed(String::new());
+        return;
+    }
+    match key.code {
+        KeyCode::Char(ch) if !ctrl && !ch.is_control() => {
+            let mut query = app.palette_query.clone();
+            query.push(ch);
+            app.palette_query_changed(query);
+        }
+        KeyCode::Backspace => {
+            let mut query = app.palette_query.clone();
+            query.pop();
+            app.palette_query_changed(query);
+        }
+        KeyCode::Up => app.palette_move(-1),
+        KeyCode::Down => app.palette_move(1),
+        KeyCode::Enter => app.palette_activate(flags, now_ms),
+        KeyCode::Esc => app.close_palette(),
+        _ => {}
+    }
+}
+
 fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOutcome {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     if ctrl && matches!(key.code, KeyCode::Char('z') | KeyCode::Char('Z')) {
         return KeyOutcome::Suspend;
     }
+    let mode = app.input_mode();
     if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
         if app.running.is_some() {
             app.request_cancel(now_ms, false);
             return KeyOutcome::Continue;
         }
-        if app.help_open {
-            app.help_open = false;
-            app.help_scroll = 0;
-            app.cancel_drag();
-            return KeyOutcome::Continue;
-        }
-        if app.filter_active {
-            app.filter_active = false;
-            app.apply_filter_query(String::new());
-            app.select_first_visible(flags);
-            return KeyOutcome::Continue;
-        }
-        return KeyOutcome::Quit;
-    }
-    if app.help_open {
-        match key.code {
-            KeyCode::Char('?') | KeyCode::Esc => {
-                app.help_open = false;
-                app.help_scroll = 0;
-                app.cancel_drag();
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                app.help_scroll = app.help_scroll.saturating_add(1);
-                app.clamp_help_scroll();
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                app.help_scroll = app.help_scroll.saturating_sub(1);
-            }
-            KeyCode::PageDown => {
-                app.help_scroll = app.help_scroll.saturating_add(10);
-                app.clamp_help_scroll();
-            }
-            KeyCode::PageUp => {
-                app.help_scroll = app.help_scroll.saturating_sub(10);
-            }
-            KeyCode::Home => app.help_scroll = 0,
-            KeyCode::End => {
-                app.help_scroll = usize::MAX;
-                app.clamp_help_scroll();
-            }
-            _ => {}
-        }
-        return KeyOutcome::Continue;
-    }
-    if app.filter_active {
-        if ctrl && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
-            app.apply_filter_query(String::new());
-            app.select_first_visible(flags);
-            return KeyOutcome::Continue;
-        }
-        match key.code {
-            KeyCode::Char(ch) if !ctrl && !ch.is_control() => {
-                let mut query = app.filter_query.clone();
-                query.push(ch);
-                app.apply_filter_query(query);
-                app.select_first_visible(flags);
-            }
-            KeyCode::Backspace => {
-                let mut query = app.filter_query.clone();
-                query.pop();
-                app.apply_filter_query(query);
-                app.select_first_visible(flags);
-            }
-            KeyCode::Up => app.move_selection(-1, flags),
-            KeyCode::Down => app.move_selection(1, flags),
-            KeyCode::Enter => {
+        match mode {
+            InputMode::Normal => return KeyOutcome::Quit,
+            InputMode::Filter => {
                 app.filter_active = false;
-            }
-            KeyCode::Esc => {
                 app.apply_filter_query(String::new());
-                app.filter_active = false;
                 app.select_first_visible(flags);
+                return KeyOutcome::Continue;
             }
-            _ => {}
+            InputMode::Help => {
+                app.close_help();
+                return KeyOutcome::Continue;
+            }
+            InputMode::Palette => {
+                app.close_palette();
+                return KeyOutcome::Continue;
+            }
         }
-        return KeyOutcome::Continue;
+    }
+    match mode {
+        InputMode::Help => {
+            handle_help_key(app, key);
+            return KeyOutcome::Continue;
+        }
+        InputMode::Palette => {
+            handle_palette_key(app, key, flags, now_ms);
+            return KeyOutcome::Continue;
+        }
+        InputMode::Filter => {
+            handle_filter_key(app, key, flags);
+            return KeyOutcome::Continue;
+        }
+        InputMode::Normal => {}
     }
     if key.code == KeyCode::Char('q') {
         if app.running.is_some() {
@@ -3485,9 +4140,15 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         return KeyOutcome::Quit;
     }
     if key.code == KeyCode::Char('?') {
-        app.help_open = true;
-        app.help_scroll = 0;
-        app.cancel_drag();
+        app.open_help();
+        return KeyOutcome::Continue;
+    }
+    if ctrl && matches!(key.code, KeyCode::Char('p') | KeyCode::Char('P')) {
+        app.open_palette();
+        return KeyOutcome::Continue;
+    }
+    if key.code == KeyCode::Char(':') {
+        app.open_palette();
         return KeyOutcome::Continue;
     }
     if key.code == KeyCode::Esc {
@@ -3608,10 +4269,7 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             Focus::Targets => app.set_selected_expansion(false),
             Focus::Details | Focus::Logs => {}
         },
-        KeyCode::Char('/') => {
-            app.filter_active = true;
-            app.cancel_drag();
-        }
+        KeyCode::Char('/') => app.open_filter(),
         KeyCode::Char('x') => {
             if app.running.is_some() {
                 app.request_cancel(now_ms, false);
@@ -3835,7 +4493,7 @@ fn event_loop(
                     app.on_resize();
                 }
                 Event::Mouse(mouse) => {
-                    handle_mouse(app, mouse, flags);
+                    handle_mouse_at(app, mouse, flags, now_ms);
                 }
                 _ => {}
             }
@@ -6335,6 +6993,1412 @@ exec_binding = "host"
         let small = popup_geometry(Rect::new(0, 0, 8, 8)).unwrap();
         assert_eq!(small.outer, Rect::new(2, 1, 4, 6));
         assert_eq!(small.inner, Rect::new(3, 2, 2, 4));
+        let mut app = sample_app();
+        app.open_palette();
+        let _ = draw_at(&mut app, 1, 1);
+        assert!(app.palette_popup.is_none());
+        let _ = draw_at(&mut app, 6, 5);
+        assert!(app.palette_popup.is_none());
+        app.palette_activate(&Flags::default(), 0);
+        assert!(app.palette_open);
+        assert_eq!(app.status, "terminal too small for action palette");
+        app.help_open = true;
+        app.palette_open = false;
+        let _ = draw_at(&mut app, 1, 1);
+        assert!(app.help_popup.is_none());
+        let _ = draw_at(&mut app, 6, 5);
+        assert!(app.help_popup.is_none());
+    }
+
+    fn key_event(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(code, modifiers)
+    }
+
+    fn type_text(app: &mut App, flags: &Flags, text: &str) {
+        for ch in text.chars() {
+            let _ = handle_key(
+                app,
+                key_event(KeyCode::Char(ch), KeyModifiers::NONE),
+                flags,
+                0,
+            );
+        }
+    }
+
+    fn drain_running(app: &mut App) {
+        let started = std::time::Instant::now();
+        while app.running.is_some() && started.elapsed() < std::time::Duration::from_secs(3) {
+            let now = started.elapsed().as_millis() as u64;
+            if service_running(app, now).is_some() {
+                break;
+            }
+            if app.running.is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+        assert!(app.running.is_none(), "running job did not finish");
+    }
+
+    #[test]
+    fn modal_key_precedence_matrix() {
+        let flags = workspace_flags("modal-keys", "");
+        // Normal idle Ctrl-C exits; idle Ctrl-C in modals closes modal without exit.
+        let mut app = sample_app();
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Quit
+        );
+        app.open_filter();
+        assert_eq!(app.input_mode(), InputMode::Filter);
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert_eq!(app.input_mode(), InputMode::Normal);
+        assert!(app.filter_query.is_empty());
+        app.open_help();
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert_eq!(app.input_mode(), InputMode::Normal);
+        app.open_palette();
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert_eq!(app.input_mode(), InputMode::Normal);
+
+        // Ctrl-Z suspends from any mode.
+        for mode in [
+            InputMode::Normal,
+            InputMode::Filter,
+            InputMode::Help,
+            InputMode::Palette,
+        ] {
+            let mut app = sample_app();
+            match mode {
+                InputMode::Normal => {}
+                InputMode::Filter => app.open_filter(),
+                InputMode::Help => app.open_help(),
+                InputMode::Palette => app.open_palette(),
+            }
+            assert_eq!(
+                handle_key(
+                    &mut app,
+                    key_event(KeyCode::Char('z'), KeyModifiers::CONTROL),
+                    &flags,
+                    0
+                ),
+                KeyOutcome::Suspend,
+                "mode {mode:?}"
+            );
+        }
+
+        // Running Ctrl-C cancels and keeps the modal open.
+        for mode in [
+            InputMode::Normal,
+            InputMode::Filter,
+            InputMode::Help,
+            InputMode::Palette,
+        ] {
+            let mut app = sample_app();
+            let (tx, rx) = mpsc::sync_channel::<UiEvent>(4);
+            let _ = tx;
+            app.running = Some(RunningJob {
+                verb: "build",
+                selector: "target:alpha".into(),
+                node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
+                rx,
+                cancel: CancelState::default(),
+                retry_signal: None,
+                handle: None,
+            });
+            match mode {
+                InputMode::Normal => {}
+                InputMode::Filter => app.open_filter(),
+                InputMode::Help => app.open_help(),
+                InputMode::Palette => app.open_palette(),
+            }
+            assert_eq!(
+                handle_key(
+                    &mut app,
+                    key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                    &flags,
+                    10
+                ),
+                KeyOutcome::Continue
+            );
+            assert!(app.running.as_ref().unwrap().cancel.pending());
+            assert_eq!(app.input_mode(), mode, "modal closed by running Ctrl-C");
+        }
+
+        // Help consumes global letters and shortcuts.
+        let mut app = sample_app();
+        app.open_help();
+        for ch in ['q', 'b', 'r', 'x', '/', ':', 'w', 'f'] {
+            assert_eq!(
+                handle_key(
+                    &mut app,
+                    key_event(KeyCode::Char(ch), KeyModifiers::NONE),
+                    &flags,
+                    0
+                ),
+                KeyOutcome::Continue
+            );
+            assert!(app.help_open, "help closed by {ch}");
+            assert!(app.running.is_none());
+            assert!(!app.filter_active);
+            assert!(!app.palette_open);
+            assert_eq!(
+                app.selection,
+                Selection::Node(NodeKey::new(NodeKind::Target, "alpha"))
+            );
+        }
+        for code in [
+            KeyCode::Tab,
+            KeyCode::BackTab,
+            KeyCode::Left,
+            KeyCode::Right,
+            KeyCode::Enter,
+            KeyCode::Char(' '),
+            KeyCode::F(5),
+        ] {
+            assert_eq!(
+                handle_key(&mut app, key_event(code, KeyModifiers::NONE), &flags, 0),
+                KeyOutcome::Continue
+            );
+            assert!(app.help_open);
+        }
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('p'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert!(app.help_open && !app.palette_open);
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Esc, KeyModifiers::NONE),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert_eq!(app.input_mode(), InputMode::Normal);
+
+        // Filter typing treats q/j/k/r/:/?/ as text; Enter applies, Esc clears.
+        let mut app = sample_app();
+        app.open_filter();
+        type_text(&mut app, &flags, "qjkrbpc?:");
+        assert_eq!(app.filter_query, "qjkrbpc?:");
+        assert!(app.filter_active);
+        assert!(app.running.is_none());
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Tab, KeyModifiers::NONE),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('p'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert!(!app.palette_open);
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('u'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert!(app.filter_query.is_empty());
+        type_text(&mut app, &flags, "alpha");
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Enter, KeyModifiers::NONE),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert_eq!(app.input_mode(), InputMode::Normal);
+        assert_eq!(app.filter_query, "alpha");
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Esc, KeyModifiers::NONE),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert!(app.filter_query.is_empty());
+
+        // Palette typing never triggers global keys; Ctrl-P and Esc close it.
+        let mut app = sample_app();
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('p'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert_eq!(app.input_mode(), InputMode::Palette);
+        type_text(&mut app, &flags, "qjkrbpc?:/");
+        assert_eq!(app.palette_query, "qjkrbpc?:/");
+        assert!(app.palette_open);
+        assert!(app.running.is_none());
+        assert!(!app.help_open && !app.filter_active);
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('p'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert_eq!(app.input_mode(), InputMode::Normal);
+        app.open_palette();
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Esc, KeyModifiers::NONE),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert_eq!(app.input_mode(), InputMode::Normal);
+
+        // Opening any modal closes the others (modals never stack).
+        app.open_help();
+        app.open_palette();
+        assert_eq!(app.input_mode(), InputMode::Palette);
+        assert!(!app.help_open && !app.filter_active);
+        app.open_filter();
+        assert_eq!(app.input_mode(), InputMode::Filter);
+        assert!(!app.palette_open && !app.help_open);
+        app.open_help();
+        assert_eq!(app.input_mode(), InputMode::Help);
+        assert!(!app.palette_open && !app.filter_active);
+    }
+
+    #[test]
+    fn filter_typing_includes_global_letters_and_updates_counts() {
+        let flags = workspace_flags("filter-global", "");
+        let mut app = sample_app();
+        app.open_filter();
+        type_text(&mut app, &flags, "qjkrbpc?:");
+        assert_eq!(app.filter_query, "qjkrbpc?:");
+        let rows = app.flatten_rows();
+        assert!(rows.contains(&Row::Section {
+            kind: NodeKind::Target,
+            total: 2,
+            visible: 0,
+            filtered: true
+        }));
+        assert!(rows.contains(&Row::Section {
+            kind: NodeKind::Task,
+            total: 0,
+            visible: 0,
+            filtered: true
+        }));
+        assert!(app.running.is_none());
+        assert!(app.filter_active);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.filter_query.is_empty());
+        type_text(&mut app, &flags, "a");
+        assert_eq!(app.filter_query, "a");
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha"))
+        );
+        press_with(&mut app, KeyCode::Down, &flags);
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "beta"))
+        );
+        assert!(app.filter_active, "Up/Down must keep filter input active");
+        press_with(&mut app, KeyCode::Up, &flags);
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha"))
+        );
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('\u{1b}'), KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert_eq!(app.filter_query, "a", "control chars rejected in filter");
+        type_text(&mut app, &flags, "alpha");
+        assert_eq!(app.filter_query, "aalpha");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Backspace, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert_eq!(app.filter_query, "aalph");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        type_text(&mut app, &flags, "alpha");
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha"))
+        );
+        let rows = app.flatten_rows();
+        assert!(rows.contains(&Row::Section {
+            kind: NodeKind::Target,
+            total: 2,
+            visible: 1,
+            filtered: true
+        }));
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.filter_active);
+        assert_eq!(app.filter_query, "alpha");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Esc, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(app.filter_query.is_empty());
+        assert!(app.flatten_rows().contains(&Row::Section {
+            kind: NodeKind::Target,
+            total: 2,
+            visible: 2,
+            filtered: false
+        }));
+        // UTF-8 backspace deletes one character.
+        app.open_filter();
+        type_text(&mut app, &flags, "éa");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Backspace, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert_eq!(app.filter_query, "é");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Backspace, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(app.filter_query.is_empty());
+    }
+
+    #[test]
+    fn filter_mouse_click_selects_and_wheel_scrolls_only() {
+        let flags = workspace_flags("filter-mouse", "");
+        let mut app = sample_app();
+        app.open_filter();
+        type_text(&mut app, &flags, "a");
+        let _ = draw_at(&mut app, 100, 30);
+        app.focus = Focus::Details;
+        let layout = app.last_layout.clone().unwrap();
+        let outline_inner = layout.inner[0];
+        let before = app.selection.clone();
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::ScrollDown,
+                outline_inner.x + 4,
+                outline_inner.y + 1,
+            ),
+            &Flags::default(),
+        );
+        assert_ne!(app.selection, before);
+        assert!(app.filter_active, "wheel over outline exited filter");
+        assert_eq!(app.focus, Focus::Details, "wheel changed focus");
+        let details_inner = layout.inner[1];
+        let details_scroll = app.detail_scroll;
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::ScrollDown,
+                details_inner.x + 2,
+                details_inner.y + 2,
+            ),
+            &Flags::default(),
+        );
+        assert_eq!(app.detail_scroll, details_scroll);
+        assert!(app.filter_active);
+        assert_eq!(app.focus, Focus::Details);
+        // Click beta row (row 2 -> y = inner.y + 2) selects it and exits Filter, keeping the query.
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                outline_inner.x + 5,
+                outline_inner.y + 2,
+            ),
+            &Flags::default(),
+        );
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "beta"))
+        );
+        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(app.filter_query, "a");
+        assert!(!app.filter_active);
+        assert!(app.scroll_drag.is_none());
+    }
+
+    #[test]
+    fn action_registry_covers_initial_actions_and_disabled_reasons() {
+        let expected_ids = [
+            "target.build",
+            "target.test",
+            "target.pack",
+            "target.run",
+            "target.clean",
+            "task.run",
+            "execution.cancel",
+            "view.refresh",
+            "view.filter",
+            "logs.toggle_follow",
+            "logs.toggle_wrap",
+            "outline.expand_selected",
+            "outline.collapse_selected",
+            "outline.expand_all",
+            "outline.collapse_all",
+            "help.show",
+        ];
+        let ids: Vec<&str> = ACTIONS.iter().map(|action| action.id).collect();
+        assert_eq!(ids, expected_ids);
+        let mut unique = std::collections::HashSet::new();
+        for action in ACTIONS {
+            assert!(unique.insert(action.id));
+            assert!(!action.title.is_empty());
+            assert!(!action.id.contains("quit"));
+            assert!(!action.title.to_lowercase().contains("quit"));
+            assert!(!action.id.contains("shell"));
+            assert!(!action.title.to_lowercase().contains("shell"));
+        }
+
+        let mut app = sample_app();
+        // Idle Target selection.
+        for id in [
+            "target.build",
+            "target.test",
+            "target.pack",
+            "target.run",
+            "target.clean",
+        ] {
+            assert_eq!(app.palette_action_enabled(id), Ok(()));
+        }
+        assert_eq!(app.palette_action_enabled("task.run"), Err("select a task"));
+        assert_eq!(
+            app.palette_action_enabled("execution.cancel"),
+            Err("no running execution")
+        );
+        assert_eq!(app.palette_action_enabled("view.refresh"), Ok(()));
+        assert_eq!(app.palette_action_enabled("view.filter"), Ok(()));
+        assert_eq!(app.palette_action_enabled("logs.toggle_follow"), Ok(()));
+        assert_eq!(app.palette_action_enabled("logs.toggle_wrap"), Ok(()));
+        assert_eq!(
+            app.palette_action_enabled("outline.expand_selected"),
+            Ok(())
+        );
+        assert_eq!(
+            app.palette_action_enabled("outline.collapse_selected"),
+            Ok(())
+        );
+        assert_eq!(app.palette_action_enabled("outline.expand_all"), Ok(()));
+        assert_eq!(app.palette_action_enabled("outline.collapse_all"), Ok(()));
+        assert_eq!(app.palette_action_enabled("help.show"), Ok(()));
+        app.selection = Selection::Node(NodeKey::new(NodeKind::Target, "beta"));
+        assert_eq!(
+            app.palette_action_enabled("outline.expand_selected"),
+            Ok(())
+        );
+        let leaf = app_for(
+            list_json(&["leaf"], &[]),
+            graph_json(&[("target", "leaf", &[])], &[]),
+        );
+        assert_eq!(
+            leaf.palette_action_enabled("outline.expand_selected"),
+            Err("selection has no expandable children")
+        );
+        assert_eq!(
+            leaf.palette_action_enabled("outline.collapse_selected"),
+            Err("selection has no expandable children")
+        );
+
+        // Task selection.
+        app.selection = Selection::Node(NodeKey::new(NodeKind::Task, "demo"));
+        for id in [
+            "target.build",
+            "target.test",
+            "target.pack",
+            "target.run",
+            "target.clean",
+        ] {
+            assert_eq!(
+                app.palette_action_enabled(id),
+                Err("task selected (use task.run)")
+            );
+        }
+        assert_eq!(app.palette_action_enabled("task.run"), Ok(()));
+
+        // Section selection.
+        app.selection = Selection::Section(NodeKind::Target);
+        for id in [
+            "target.build",
+            "target.test",
+            "target.pack",
+            "target.run",
+            "target.clean",
+        ] {
+            assert_eq!(app.palette_action_enabled(id), Err("no target selected"));
+        }
+        assert_eq!(app.palette_action_enabled("task.run"), Err("select a task"));
+        assert_eq!(
+            app.palette_action_enabled("outline.expand_selected"),
+            Ok(())
+        );
+
+        // Reference selection.
+        app.selection = Selection::Reference {
+            from: NodeKey::new(NodeKind::Target, "alpha"),
+            group: RefGroup::Needs,
+            raw: "target:beta".into(),
+        };
+        for id in [
+            "target.build",
+            "target.test",
+            "target.pack",
+            "target.run",
+            "target.clean",
+        ] {
+            assert_eq!(
+                app.palette_action_enabled(id),
+                Err("reference/section row selected")
+            );
+        }
+        assert_eq!(app.palette_action_enabled("task.run"), Err("select a task"));
+        assert_eq!(
+            app.palette_action_enabled("outline.expand_selected"),
+            Err("selection has no expandable children")
+        );
+
+        // Running state.
+        app.selection = Selection::Node(NodeKey::new(NodeKind::Target, "alpha"));
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(4);
+        let _ = tx;
+        app.running = Some(RunningJob {
+            verb: "build",
+            selector: "target:alpha".into(),
+            node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
+            rx,
+            cancel: CancelState::default(),
+            retry_signal: None,
+            handle: None,
+        });
+        for id in [
+            "target.build",
+            "target.test",
+            "target.pack",
+            "target.run",
+            "target.clean",
+        ] {
+            assert_eq!(
+                app.palette_action_enabled(id),
+                Err("execution already running")
+            );
+        }
+        assert_eq!(
+            app.palette_action_enabled("task.run"),
+            Err("execution already running")
+        );
+        assert_eq!(app.palette_action_enabled("execution.cancel"), Ok(()));
+        assert_eq!(
+            app.palette_action_enabled("view.refresh"),
+            Err("execution already running")
+        );
+        assert_eq!(app.palette_action_enabled("view.filter"), Ok(()));
+
+        // Empty workspace.
+        let empty = app_for(list_json(&[], &[]), graph_json(&[], &[]));
+        assert_eq!(
+            empty.palette_action_enabled("outline.expand_all"),
+            Err("no targets or tasks")
+        );
+        assert_eq!(
+            empty.palette_action_enabled("outline.collapse_all"),
+            Err("no targets or tasks")
+        );
+    }
+
+    #[test]
+    fn palette_filter_select_execute_disabled_and_no_results() {
+        let flags = workspace_flags("palette-filter", "");
+        let mut app = sample_app();
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('p'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(app.input_mode(), InputMode::Palette);
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("Actions (16/16)"), "{text}");
+        assert!(text.contains("Build target"), "{text}");
+        assert!(text.contains("[b]"), "{text}");
+        assert!(!text.contains("No matching actions"));
+        type_text(&mut app, &flags, "refresh");
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("Actions (1/16)"), "{text}");
+        assert!(text.contains("Refresh workspace"), "{text}");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Esc, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert_eq!(app.input_mode(), InputMode::Normal);
+
+        // Shortcut matching and disabled Enter behavior.
+        app.open_palette();
+        type_text(&mut app, &flags, "task");
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("Run task"), "{text}");
+        assert!(text.contains("(disabled: select a task)"), "{text}");
+        assert!(text.contains("Actions (1/16)"), "{text}");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(app.palette_open, "disabled action closed palette");
+        assert!(app.running.is_none());
+        assert!(app.status.contains("select a task"), "{}", app.status);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Esc, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+
+        // No results: Enter/click no-op, stays open.
+        app.open_palette();
+        type_text(&mut app, &flags, "zzzz");
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("Actions (0/16)"), "{text}");
+        assert!(text.contains("No matching actions"), "{text}");
+        let before_status = app.status.clone();
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(app.palette_open);
+        assert_eq!(app.status, before_status);
+        assert!(app.running.is_none());
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Esc, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+
+        // Execute a view action via filtered palette.
+        app.open_palette();
+        type_text(&mut app, &flags, "refresh");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        assert_eq!(app.status, "refreshed");
+        app.open_palette();
+        type_text(&mut app, &flags, "F5");
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("Actions (1/16)"), "{text}");
+        assert!(text.contains("Refresh workspace"), "{text}");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Esc, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+    }
+
+    #[test]
+    fn palette_clean_requires_confirmation_and_no_quit() {
+        let mut flags = workspace_flags("palette-clean", "");
+        flags.dry_run = true;
+        let mut app = sample_app();
+        app.open_palette();
+        type_text(&mut app, &flags, "clean");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(app.palette_confirm.is_some());
+        assert!(app.running.is_none());
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("Actions (confirm)"), "{text}");
+        assert!(
+            text.contains("Clean target:alpha? Enter again to confirm, Esc cancel"),
+            "{text}"
+        );
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        let job = app.running.as_ref().expect("clean started after confirm");
+        assert_eq!(job.verb, "clean");
+        assert_eq!(job.selector, "target:alpha");
+        drain_running(&mut app);
+
+        // Esc cancels confirmation; q is a query char and never a quit action.
+        let mut app = sample_app();
+        app.open_palette();
+        type_text(&mut app, &flags, "clean");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(app.palette_confirm.is_some());
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Esc, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        assert!(app.palette_confirm.is_none());
+        assert!(app.running.is_none());
+        app.open_palette();
+        type_text(&mut app, &flags, "q");
+        assert!(app.palette_open);
+        assert_eq!(app.palette_query, "q");
+        assert!(app.running.is_none());
+        let terminal = draw_at(&mut app, 100, 30);
+        assert!(buffer_text(&terminal).contains("No matching actions"));
+    }
+
+    #[test]
+    fn palette_confirm_cancels_on_selection_change() {
+        let mut flags = workspace_flags("palette-confirm-cancel", "");
+        flags.dry_run = true;
+        let open_clean_confirm = |flags: &Flags| -> App {
+            let mut app = sample_app();
+            app.open_palette();
+            type_text(&mut app, flags, "clean");
+            let _ = handle_key(
+                &mut app,
+                key_event(KeyCode::Enter, KeyModifiers::NONE),
+                flags,
+                0,
+            );
+            assert!(app.palette_confirm.is_some());
+            app
+        };
+
+        let mut app = open_clean_confirm(&flags);
+        let mut query = app.palette_query.clone();
+        query.push('x');
+        app.palette_query_changed(query);
+        assert!(app.palette_confirm.is_none());
+        assert!(app.palette_open);
+
+        let mut app = open_clean_confirm(&flags);
+        app.palette_move(-1);
+        assert!(app.palette_confirm.is_none());
+
+        let mut app = sample_app();
+        app.open_palette();
+        for _ in 0..4 {
+            let _ = handle_key(
+                &mut app,
+                key_event(KeyCode::Down, KeyModifiers::NONE),
+                &flags,
+                0,
+            );
+        }
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            app.palette_confirm.as_ref().unwrap().action_id,
+            "target.clean"
+        );
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Down, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(app.palette_confirm.is_none());
+
+        let mut app = sample_app();
+        app.open_palette();
+        let _ = draw_at(&mut app, 100, 30);
+        for _ in 0..4 {
+            let _ = handle_key(
+                &mut app,
+                key_event(KeyCode::Down, KeyModifiers::NONE),
+                &flags,
+                0,
+            );
+        }
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(app.palette_confirm.is_some());
+        let geom = popup_geometry(Rect::new(0, 0, 100, 30)).unwrap();
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.inner.x + 2,
+                geom.inner.y + 1,
+            ),
+            &flags,
+        );
+        assert!(app.palette_confirm.is_none());
+        assert_eq!(app.palette_selected, 0);
+        assert!(app.palette_open);
+        assert!(app.running.is_none());
+
+        let mut app = open_clean_confirm(&flags);
+        app.on_resize();
+        assert!(app.palette_confirm.is_none());
+
+        let mut app = open_clean_confirm(&flags);
+        app.close_palette();
+        app.open_palette();
+        assert!(app.palette_confirm.is_none());
+
+        let mut app = open_clean_confirm(&flags);
+        app.refresh_from_queries(
+            Ok(list_json(&["alpha", "beta"], &[])),
+            Ok(sample_graph()),
+            &flags,
+        );
+        assert!(app.palette_confirm.is_none());
+
+        let mut app = open_clean_confirm(&flags);
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Target, "beta")),
+            &flags,
+        );
+        assert!(app.palette_confirm.is_none());
+
+        // Revalidation fails if selection changed out from under the confirmation.
+        let mut app = open_clean_confirm(&flags);
+        app.selection = Selection::Node(NodeKey::new(NodeKind::Target, "beta"));
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(app.palette_confirm.is_none());
+        assert!(app.running.is_none());
+        assert!(
+            app.status.contains("invalidated") || app.status.contains("disabled"),
+            "{}",
+            app.status
+        );
+    }
+
+    #[test]
+    fn palette_typing_does_not_trigger_global_keys() {
+        let flags = workspace_flags("palette-typing", "");
+        let mut app = sample_app();
+        app.open_palette();
+        let before_selection = app.selection.clone();
+        let typed = "qjkrbpc:?/fwxt";
+        for ch in typed.chars() {
+            assert_eq!(
+                handle_key(
+                    &mut app,
+                    key_event(KeyCode::Char(ch), KeyModifiers::NONE),
+                    &flags,
+                    0
+                ),
+                KeyOutcome::Continue,
+                "char {ch} triggered quit/suspend"
+            );
+            assert!(app.palette_open);
+            assert!(!app.help_open && !app.filter_active);
+            assert!(app.running.is_none());
+            assert_eq!(app.selection, before_selection);
+        }
+        assert_eq!(app.palette_query, typed);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('\u{1b}'), KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            app.palette_query, typed,
+            "control chars rejected in palette"
+        );
+    }
+
+    #[test]
+    fn palette_refresh_closes_before_dispatch() {
+        let flags = workspace_flags("palette-dispatch", "");
+        let mut app = sample_app();
+        app.open_palette();
+        type_text(&mut app, &flags, "refresh");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        assert_eq!(app.input_mode(), InputMode::Normal);
+        assert_eq!(app.status, "refreshed");
+
+        app.open_palette();
+        type_text(&mut app, &flags, "filter");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        assert_eq!(app.input_mode(), InputMode::Filter);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Esc, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+
+        app.open_palette();
+        type_text(&mut app, &flags, "help");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        assert_eq!(app.input_mode(), InputMode::Help);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Esc, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+
+        app.open_palette();
+        type_text(&mut app, &flags, "follow");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        assert!(!app.log_follow);
+
+        app.open_palette();
+        type_text(&mut app, &flags, "wrap");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        assert!(!app.log_wrap);
+        assert_eq!(app.status, "log wrap off");
+
+        let mut dry = flags.clone();
+        dry.dry_run = true;
+        let mut exec_app = sample_app();
+        exec_app.open_palette();
+        type_text(&mut exec_app, &dry, "build");
+        let _ = handle_key(
+            &mut exec_app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &dry,
+            0,
+        );
+        assert!(!exec_app.palette_open);
+        let job = exec_app.running.as_ref().expect("build dispatched");
+        assert_eq!(job.verb, "build");
+        assert_eq!(job.selector, "target:alpha");
+        drain_running(&mut exec_app);
+    }
+
+    #[test]
+    fn palette_hit_test_uses_filtered_scrolled_rows() {
+        let geom = popup_geometry(Rect::new(0, 0, 100, 12)).unwrap();
+        assert!(palette_row_index(&geom, 0, geom.inner.x, geom.inner.y).is_none());
+        assert_eq!(
+            palette_row_index(&geom, 2, geom.inner.x, geom.inner.y + 1),
+            Some(2)
+        );
+        assert!(
+            palette_row_index(&geom, 2, geom.inner.x, geom.inner.y + geom.inner.height).is_none()
+        );
+        let tiny = PopupGeom {
+            outer: Rect::new(0, 0, 3, 3),
+            inner: Rect::new(1, 1, 1, 1),
+        };
+        assert!(palette_row_index(&tiny, 0, 1, 1).is_none());
+
+        let mut app = sample_app();
+        app.open_palette();
+        let _ = draw_at(&mut app, 100, 12);
+        app.palette_selected = 12;
+        app.ensure_palette_selected_visible();
+        let scroll = app.palette_scroll;
+        assert!(scroll > 0, "fixture should scroll");
+        let _ = draw_at(&mut app, 100, 12);
+        assert_eq!(app.palette_scroll, scroll);
+        let filtered = palette_filtered_indices(&app.palette_query);
+        let geom = app.palette_popup.unwrap();
+        let index = palette_row_index(
+            &geom,
+            app.palette_scroll,
+            geom.inner.x + 2,
+            geom.inner.y + 3,
+        )
+        .unwrap();
+        assert_eq!(index, scroll + 2);
+        assert!(index < filtered.len());
+        assert_eq!(filtered[index], index);
+    }
+
+    #[test]
+    fn palette_click_executes_only_filtered_scrolled_rows() {
+        let mut flags = workspace_flags("palette-click", "");
+        flags.dry_run = true;
+        // Filtered row: query "test" maps row 0 to target.test, not target.build.
+        let mut app = sample_app();
+        app.open_palette();
+        type_text(&mut app, &flags, "test");
+        let _ = draw_at(&mut app, 100, 30);
+        let geom = app.palette_popup.unwrap();
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.inner.x + 2,
+                geom.inner.y + 1,
+            ),
+            &flags,
+        );
+        assert!(!app.palette_open);
+        let job = app.running.as_ref().expect("test action executed");
+        assert_eq!(job.verb, "test");
+        assert_eq!(job.selector, "target:alpha");
+        drain_running(&mut app);
+
+        // Scrolled row: click view.filter while the list is scrolled in a small terminal.
+        let flags = workspace_flags("palette-click-scroll", "");
+        let mut app = sample_app();
+        app.open_palette();
+        let _ = draw_at(&mut app, 100, 12);
+        app.palette_selected = 12;
+        app.ensure_palette_selected_visible();
+        let scroll = app.palette_scroll;
+        let _ = draw_at(&mut app, 100, 12);
+        let geom = app.palette_popup.unwrap();
+        let filtered = palette_filtered_indices(&app.palette_query);
+        let filter_index = filtered
+            .iter()
+            .position(|index| ACTIONS[*index].id == "view.filter")
+            .unwrap();
+        assert!(filter_index >= scroll);
+        let row = geom.inner.y + 1 + (filter_index - scroll) as u16;
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.inner.x + 2,
+                row,
+            ),
+            &flags,
+        );
+        assert!(!app.palette_open);
+        assert_eq!(app.input_mode(), InputMode::Filter);
+
+        // Disabled row click selects it and reports the disabled reason only.
+        let mut app = sample_app();
+        app.open_palette();
+        let _ = draw_at(&mut app, 100, 30);
+        let geom = app.palette_popup.unwrap();
+        let filtered = palette_filtered_indices(&app.palette_query);
+        let task_index = filtered
+            .iter()
+            .position(|index| ACTIONS[*index].id == "task.run")
+            .unwrap();
+        let row = geom.inner.y + 1 + task_index as u16;
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.inner.x + 2,
+                row,
+            ),
+            &flags,
+        );
+        assert!(app.palette_open);
+        assert_eq!(app.palette_selected, task_index);
+        assert!(app.status.contains("select a task"), "{}", app.status);
+        assert!(app.running.is_none());
+    }
+
+    #[test]
+    fn palette_click_same_clean_row_confirms() {
+        let mut flags = workspace_flags("palette-click-clean", "");
+        flags.dry_run = true;
+        let mut app = sample_app();
+        app.open_palette();
+        type_text(&mut app, &flags, "clean");
+        let _ = draw_at(&mut app, 100, 30);
+        let geom = app.palette_popup.unwrap();
+        let row = geom.inner.y + 1;
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.inner.x + 2,
+                row,
+            ),
+            &flags,
+        );
+        assert!(app.palette_confirm.is_some());
+        assert!(app.running.is_none());
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.inner.x + 2,
+                row,
+            ),
+            &flags,
+        );
+        assert!(!app.palette_open);
+        let job = app
+            .running
+            .as_ref()
+            .expect("clean executed on second click");
+        assert_eq!(job.verb, "clean");
+        assert_eq!(job.selector, "target:alpha");
+        drain_running(&mut app);
+    }
+
+    #[test]
+    fn modal_prompts_sanitize_control_and_bidi_input() {
+        let mut app = sample_app();
+        app.open_filter();
+        app.apply_filter_query("bad\x1b[31m\u{202e}".into());
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(!text.contains('\x1b'), "raw ESC in filter prompt:\n{text}");
+        assert!(!text.contains('\u{202e}'), "raw bidi in filter prompt");
+        assert!(text.contains("\\x1b[31m"), "{text}");
+        assert!(text.contains("\\u{202E}"), "{text}");
+
+        app.open_palette();
+        app.palette_query = "bad\x1b[31m\u{202e}".into();
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(!text.contains('\x1b'), "raw ESC in palette:\n{text}");
+        assert!(!text.contains('\u{202e}'), "raw bidi in palette");
+        assert!(text.contains("\\x1b[31m"), "{text}");
+        assert!(text.contains("\\u{202E}"), "{text}");
+
+        app.close_palette();
+        app.selection = Selection::Reference {
+            from: NodeKey::new(NodeKind::Target, "alpha"),
+            group: RefGroup::Needs,
+            raw: "target:x\x1b[31m\u{202e}".into(),
+        };
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(!text.contains('\x1b'), "raw ESC in reference details");
+        assert!(!text.contains('\u{202e}'), "raw bidi in reference details");
+        assert!(text.contains("reference:"), "{text}");
+        assert!(
+            text.contains("\\x1b[31m") || text.contains("\\x1b"),
+            "{text}"
+        );
+
+        // Inputs reject control characters.
+        app.open_filter();
+        app.apply_filter_query(String::new());
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('\u{1b}'), KeyModifiers::NONE),
+            &Flags::default(),
+            0,
+        );
+        assert!(app.filter_query.is_empty());
+        app.open_palette();
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('\u{1b}'), KeyModifiers::NONE),
+            &Flags::default(),
+            0,
+        );
+        assert!(app.palette_query.is_empty());
+    }
+
+    #[test]
+    fn click_outside_modal_is_consumed_without_fallthrough() {
+        let flags = workspace_flags("modal-click", "");
+        let mut app = sample_app();
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.clone().unwrap();
+        let outline_inner = layout.inner[0];
+        let before_selection = app.selection.clone();
+        let before_focus = app.focus;
+
+        // Help: click outside closes, click inside is consumed, no outline selection.
+        app.open_help();
+        let _ = draw_at(&mut app, 100, 30);
+        handle_mouse(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), 1, 1),
+            &flags,
+        );
+        assert!(!app.help_open);
+        assert_eq!(app.selection, before_selection);
+        assert_eq!(app.focus, before_focus);
+        app.open_help();
+        let _ = draw_at(&mut app, 100, 30);
+        let geom = app.help_popup.unwrap();
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.inner.x + 2,
+                geom.inner.y + 2,
+            ),
+            &flags,
+        );
+        assert!(app.help_open);
+        assert_eq!(app.selection, before_selection);
+        app.close_help();
+
+        // Filter: other-pane clicks are consumed no-ops; outline click exits Filter.
+        app.open_filter();
+        let _ = draw_at(&mut app, 100, 30);
+        let details_inner = layout.inner[1];
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                details_inner.x + 2,
+                details_inner.y + 2,
+            ),
+            &flags,
+        );
+        assert!(app.filter_active);
+        assert_eq!(app.focus, before_focus);
+        assert_eq!(app.selection, before_selection);
+        app.filter_active = false;
+
+        // Palette: click outside closes and is not forwarded to outline row selection.
+        app.open_palette();
+        let _ = draw_at(&mut app, 100, 30);
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                outline_inner.x + 4,
+                outline_inner.y + 1,
+            ),
+            &flags,
+        );
+        assert!(!app.palette_open);
+        assert_eq!(app.selection, before_selection);
+        assert_eq!(app.focus, before_focus);
+        assert!(app.scroll_drag.is_none());
     }
 
     #[test]

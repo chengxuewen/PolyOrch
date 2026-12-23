@@ -1008,7 +1008,7 @@ mouse filtered-scrolled row; clean two-step confirmation; no quit action; palett
 dispatch for target/task build/test/pack/run/clean/cancel/refresh/filter/follow/wrap/
 expand/collapse/help.
 
-- [ ] **Step 1:** Add failing unit tests `modal_key_precedence_matrix`,
+- [x] **Step 1:** Add failing unit tests `modal_key_precedence_matrix`,
   `filter_typing_includes_global_letters_and_updates_counts`,
   `action_registry_covers_initial_actions_and_disabled_reasons`,
   `palette_filter_select_execute_disabled_and_no_results`,
@@ -1023,10 +1023,10 @@ expand/collapse/help.
   `tty_fullscreen_action_palette_keyboard_and_mouse`,
   `tty_fullscreen_filter_input_and_modal_keys`,
   update help/navigation PTY tests.
-- [ ] **Step 2:** Implement input-mode state machine/palette overlay/action registry/
+- [x] **Step 2:** Implement input-mode state machine/palette overlay/action registry/
   clean confirm/modal mouse dispatch; ensure actions call existing execution/refresh/
   scroll/view handlers only.
-- [ ] **Step 3:** Run targeted tests + fmt/clippy; commit
+- [x] **Step 3:** Run targeted tests + fmt/clippy; commit
   `feat(tui): add filter, help and action palette modals`.
 
 ### Task 6: Docs/wrapper/READMEs/tutorials/plan/status/budgets, evidence + gates/lanes

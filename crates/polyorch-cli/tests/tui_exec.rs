@@ -2555,6 +2555,230 @@ exec_binding = "host"
     }
 
     #[test]
+    fn tty_fullscreen_action_palette_keyboard_and_mouse() {
+        let ws = outline_workspace("palette-ui");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (3)", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:app", Duration::from_secs(5));
+        session.send("\x10");
+        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.expect_screen_for("Build target", Duration::from_secs(5));
+        session.send("q/j/r");
+        session.expect_screen_for("> q/j/r_", Duration::from_secs(5));
+        assert!(
+            session
+                .child
+                .as_mut()
+                .unwrap()
+                .try_wait()
+                .unwrap()
+                .is_none(),
+            "palette typing quit the process"
+        );
+        session.send("\x15");
+        session.send("refresh");
+        session.expect_screen_for("Actions (1/16)", Duration::from_secs(5));
+        session.expect_screen_for("Refresh workspace", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("refreshed", Duration::from_secs(5));
+        session.expect_screen_not_for("Actions (", Duration::from_secs(5));
+
+        session.send(":");
+        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.send("follow");
+        session.send("\r");
+        session.expect_screen_for("[paused]", Duration::from_secs(5));
+        session.send("\x10");
+        session.send("wrap");
+        session.send("\r");
+        session.expect_screen_for("log wrap off", Duration::from_secs(5));
+        session.expect_screen_for("[nowrap]", Duration::from_secs(5));
+
+        session.send("\x10");
+        session.send("cancel");
+        session.expect_screen_for("(disabled: no running execution)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Actions (1/16)", Duration::from_secs(5));
+        session.send("\x1b");
+        session.expect_screen_for(
+            "action disabled: no running execution",
+            Duration::from_secs(5),
+        );
+        session.send("\x10");
+        session.send("zz");
+        session.expect_screen_for("Actions (0/16)", Duration::from_secs(5));
+        session.expect_screen_for("No matching actions", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Actions (0/16)", Duration::from_secs(5));
+        session.send("\x1b");
+        session.expect_screen_not_for("Actions (", Duration::from_secs(5));
+
+        session.send("\x10");
+        session.send("clean");
+        session.send("\r");
+        session.expect_screen_for("Actions (confirm)", Duration::from_secs(5));
+        session.expect_screen_for(
+            "Clean target:app? Enter again to confirm, Esc cancel",
+            Duration::from_secs(5),
+        );
+        session.send("\x1b");
+        session.expect_screen_not_for("Actions (", Duration::from_secs(5));
+
+        // Click outside the palette closes it without selecting the outline row underneath.
+        session.send("\x10");
+        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.send(&mouse_down(2, 2));
+        session.send(&mouse_up(2, 2));
+        session.expect_screen_not_for("Actions (", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:app", Duration::from_secs(5));
+
+        // Click the first filtered action row (popup inner row 1 -> y=7 in 100x30).
+        session.send("\x10");
+        session.send("refresh");
+        session.expect_screen_for("Actions (1/16)", Duration::from_secs(5));
+        session.send(&mouse_down(14, 7));
+        session.send(&mouse_up(14, 7));
+        session.expect_screen_for("refreshed", Duration::from_secs(5));
+        session.expect_screen_not_for("Actions (", Duration::from_secs(5));
+
+        // Run a task via palette after selecting the task row.
+        session.send("\x1b[F");
+        session.expect_screen_for("selector: task:prep", Duration::from_secs(5));
+        session.send("\x10");
+        session.send("run task");
+        session.expect_screen_for("Actions (1/16)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("run task:prep exited 0", Duration::from_secs(15));
+        session.expect_screen_for("prep [ok]", Duration::from_secs(5));
+        assert!(wait_for_file(&ws.join("prep.txt"), Duration::from_secs(5)));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+
+        // --no-mouse keyboard palette works and mouse events are ignored.
+        let ws = fs_workspace("palette-no-mouse");
+        let mut session = spawn_tui(&ws, &["tui", "--no-mouse"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("\x10");
+        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.expect_screen_for("mouse:off (--no-mouse)", Duration::from_secs(5));
+        session.send(&mouse_down(2, 2));
+        session.send(&mouse_up(2, 2));
+        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.send("\x15");
+        session.send("refresh");
+        session.send("\r");
+        session.expect_screen_for("refreshed", Duration::from_secs(5));
+        session.expect_screen_not_for("Actions (", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_filter_input_and_modal_keys() {
+        let ws = fs_workspace("filter-modal");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("/");
+        session.send("qjkrbpc?:");
+        session.expect_screen_for("filter: qjkrbpc?:", Duration::from_secs(5));
+        session.expect_screen_for("no matches", Duration::from_secs(5));
+        assert!(
+            session
+                .child
+                .as_mut()
+                .unwrap()
+                .try_wait()
+                .unwrap()
+                .is_none(),
+            "filter typing quit the process"
+        );
+        session.send("\x15");
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("alpha");
+        session.send("\r");
+        session.expect_screen_for("Targets (1/2)", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+
+        session.send("?");
+        session.expect_screen_for("Help  1/", Duration::from_secs(5));
+        session.send("\x10");
+        session.expect_screen_not_for("Actions (", Duration::from_secs(2));
+        session.send("q");
+        assert!(
+            session
+                .child
+                .as_mut()
+                .unwrap()
+                .try_wait()
+                .unwrap()
+                .is_none(),
+            "q quit while help modal open"
+        );
+        session.expect_screen_for("Help  1/", Duration::from_secs(5));
+        session.send("\x03");
+        session.expect_screen_not_for("Help  1/", Duration::from_secs(5));
+        assert!(
+            session
+                .child
+                .as_mut()
+                .unwrap()
+                .try_wait()
+                .unwrap()
+                .is_none(),
+            "Ctrl-C idle in Help exited"
+        );
+
+        session.send(":");
+        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.send("\x03");
+        session.expect_screen_not_for("Actions (", Duration::from_secs(5));
+        assert!(
+            session
+                .child
+                .as_mut()
+                .unwrap()
+                .try_wait()
+                .unwrap()
+                .is_none(),
+            "Ctrl-C idle in Palette exited"
+        );
+
+        session.send("/");
+        session.expect_screen_for("filter:", Duration::from_secs(5));
+        session.send("\x03");
+        session.expect_screen_not_for("filter:", Duration::from_secs(5));
+        assert!(
+            session
+                .child
+                .as_mut()
+                .unwrap()
+                .try_wait()
+                .unwrap()
+                .is_none(),
+            "Ctrl-C idle in Filter exited"
+        );
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+
+        // Help click outside closes consumed.
+        session.send("?");
+        session.expect_screen_for("Keybindings", Duration::from_secs(5));
+        session.send(&mouse_down(2, 2));
+        session.send(&mouse_up(2, 2));
+        session.expect_screen_not_for("Keybindings", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+
+        session.send("\x03");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
     fn tty_fullscreen_suspend_resume_ctrl_z_and_sigtstp() {
         let ws = fs_workspace("suspend-resume");
         let mut session = spawn_tui(&ws, &["tui"], &[]);
