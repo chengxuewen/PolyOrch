@@ -3,7 +3,7 @@
 //! secret redaction stay in the CLI child engine.
 
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::io::{self, IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe};
@@ -13,7 +13,6 @@ use std::sync::{Once, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use polyorch_core::diag::PolyError;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::crossterm::terminal::{disable_raw_mode, enable_raw_mode};
@@ -389,23 +388,330 @@ impl SignalGuard {
     fn restore(&mut self) {}
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum NodeKind {
+    Target,
+    Task,
+}
+
+impl NodeKind {
+    fn prefix(self) -> &'static str {
+        match self {
+            NodeKind::Target => "target",
+            NodeKind::Task => "task",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            NodeKind::Target => "Targets",
+            NodeKind::Task => "Tasks",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct NodeKey {
+    kind: NodeKind,
+    id: String,
+}
+
+impl NodeKey {
+    fn new(kind: NodeKind, id: impl Into<String>) -> Self {
+        Self {
+            kind,
+            id: id.into(),
+        }
+    }
+
+    fn selector(&self) -> String {
+        format!("{}:{}", self.kind.prefix(), self.id)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TargetState {
+enum NodeState {
     Idle,
     Running,
     Ok,
     Failed,
 }
 
+impl NodeState {
+    fn label(self) -> &'static str {
+        match self {
+            NodeState::Idle => "",
+            NodeState::Running => " [running]",
+            NodeState::Ok => " [ok]",
+            NodeState::Failed => " [failed]",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DependentRef {
+    source: NodeKey,
+    raw: String,
+    raw_refs: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
-struct TargetInfo {
-    id: String,
+struct NodeInfo {
+    needs_raw: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct WorkspaceModel {
+    target_ids: Vec<String>,
+    task_ids: Vec<String>,
+    env_count: usize,
+    nodes: HashMap<NodeKey, NodeInfo>,
+    dependents_direct: HashMap<NodeKey, Vec<DependentRef>>,
+}
+
+fn value_ids(value: Option<&Value>) -> Vec<String> {
+    let mut ids: Vec<String> = value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| match item {
+                    Value::String(text) => Some(text.clone()),
+                    Value::Object(map) => map.get("id").and_then(Value::as_str).map(str::to_string),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+fn string_list(value: &Value, key: &str) -> Vec<String> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_reference_target(raw: &str) -> Option<NodeKey> {
+    if let Some(rest) = raw.strip_prefix("target:") {
+        let id = rest.split('#').next().unwrap_or(rest);
+        if !id.is_empty() {
+            return Some(NodeKey::new(NodeKind::Target, id));
+        }
+    }
+    if let Some(rest) = raw.strip_prefix("task:") {
+        let id = rest.split('#').next().unwrap_or(rest);
+        if !id.is_empty() {
+            return Some(NodeKey::new(NodeKind::Task, id));
+        }
+    }
+    None
+}
+
+fn normalize_reference(raw: &str, nodes: &HashMap<NodeKey, NodeInfo>) -> Option<NodeKey> {
+    if let Some(key) = parse_reference_target(raw) {
+        return nodes.contains_key(&key).then_some(key);
+    }
+    if let Some(rest) = raw.strip_prefix("artifact:") {
+        let producer = rest.split('/').next().unwrap_or(rest);
+        if !producer.is_empty() {
+            let key = NodeKey::new(NodeKind::Target, producer);
+            return nodes.contains_key(&key).then_some(key);
+        }
+    }
+    None
+}
+
+fn graph_edges_reverse(
+    nodes: &HashMap<NodeKey, NodeInfo>,
+    edges: Option<&Value>,
+) -> HashMap<NodeKey, Vec<DependentRef>> {
+    let mut collected: HashMap<NodeKey, HashMap<NodeKey, Vec<String>>> = HashMap::new();
+    let items = edges.and_then(Value::as_array).cloned().unwrap_or_default();
+    for edge in items {
+        let Some(from_raw) = edge.get("from").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(to_raw) = edge.get("to").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(source) = parse_reference_target(from_raw) else {
+            continue;
+        };
+        if !nodes.contains_key(&source) {
+            continue;
+        }
+        let Some(target) = normalize_reference(to_raw, nodes) else {
+            continue;
+        };
+        collected
+            .entry(target)
+            .or_default()
+            .entry(source)
+            .or_default()
+            .push(to_raw.to_string());
+    }
+    let mut result: HashMap<NodeKey, Vec<DependentRef>> = HashMap::new();
+    for (target, sources) in collected {
+        let mut row: Vec<DependentRef> = sources
+            .into_iter()
+            .map(|(source, mut raw_refs)| {
+                raw_refs.sort();
+                raw_refs.dedup();
+                let raw = source.selector();
+                DependentRef {
+                    source,
+                    raw,
+                    raw_refs,
+                }
+            })
+            .collect();
+        row.sort_by(|a, b| (a.source.kind, &a.source.id).cmp(&(b.source.kind, &b.source.id)));
+        result.insert(target, row);
+    }
+    result
+}
+
+impl WorkspaceModel {
+    fn build(list: &Value, graph: Result<Value, String>) -> (Self, Option<String>) {
+        let target_ids = value_ids(list.get("targets"));
+        let task_ids = value_ids(list.get("tasks"));
+        let env_count = list
+            .get("envs")
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0);
+        let mut model = Self {
+            target_ids: target_ids.clone(),
+            task_ids: task_ids.clone(),
+            env_count,
+            nodes: HashMap::new(),
+            dependents_direct: HashMap::new(),
+        };
+        for id in target_ids {
+            let key = NodeKey::new(NodeKind::Target, id);
+            model.nodes.insert(
+                key.clone(),
+                NodeInfo {
+                    needs_raw: Vec::new(),
+                },
+            );
+        }
+        for id in task_ids {
+            let key = NodeKey::new(NodeKind::Task, id);
+            model.nodes.insert(
+                key.clone(),
+                NodeInfo {
+                    needs_raw: Vec::new(),
+                },
+            );
+        }
+        match graph {
+            Ok(data) => {
+                if let Some(nodes) = data.get("nodes").and_then(Value::as_array) {
+                    for node in nodes {
+                        let kind = match node.get("kind").and_then(Value::as_str) {
+                            Some("target") => NodeKind::Target,
+                            Some("task") => NodeKind::Task,
+                            _ => continue,
+                        };
+                        let Some(id) = node.get("id").and_then(Value::as_str) else {
+                            continue;
+                        };
+                        let key = NodeKey::new(kind, id);
+                        if let Some(info) = model.nodes.get_mut(&key) {
+                            info.needs_raw = string_list(node, "needs");
+                        }
+                    }
+                }
+                model.dependents_direct = graph_edges_reverse(&model.nodes, data.get("edges"));
+                (model, None)
+            }
+            Err(error) => (model, Some(error)),
+        }
+    }
+
+    fn ids(&self, kind: NodeKind) -> &[String] {
+        match kind {
+            NodeKind::Target => &self.target_ids,
+            NodeKind::Task => &self.task_ids,
+        }
+    }
+
+    fn needs(&self, key: &NodeKey) -> &[String] {
+        self.nodes
+            .get(key)
+            .map(|node| node.needs_raw.as_slice())
+            .unwrap_or(&[])
+    }
+
+    fn dependents(&self, key: &NodeKey) -> &[DependentRef] {
+        self.dependents_direct
+            .get(key)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DescribeInfo {
     selector: String,
-    adapter: String,
-    needs: Vec<String>,
+    kind: String,
+    id: String,
+    adapter: Option<String>,
+    needs: Option<Vec<String>>,
     platforms: Vec<String>,
     platform_set: Option<String>,
-    state: TargetState,
+}
+
+impl DescribeInfo {
+    fn from_value(data: &Value, selector: &str) -> Self {
+        let adapter = data
+            .get("adapter")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let needs = data.get("needs").and_then(Value::as_array).map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        });
+        Self {
+            selector: data
+                .get("selector")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| selector.to_string()),
+            kind: data
+                .get("kind")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| "-".to_string()),
+            id: data
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| "-".to_string()),
+            adapter,
+            needs,
+            platforms: string_list(data, "platforms"),
+            platform_set: data
+                .get("platformSet")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        }
+    }
 }
 
 fn sanitize_or_dash(value: &str) -> String {
@@ -428,85 +734,77 @@ fn join_ids(ids: &[String]) -> String {
     }
 }
 
-fn string_list(value: &Value, key: &str) -> Vec<String> {
-    value
-        .get(key)
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+fn dependents_text(model: &WorkspaceModel, key: &NodeKey) -> String {
+    let deps = model.dependents(key);
+    if deps.is_empty() {
+        "-".to_string()
+    } else {
+        deps.iter()
+            .map(|dep| sanitize_or_dash(&dep.source.selector()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
 }
 
-fn detail_lines(target: &TargetInfo) -> Vec<String> {
-    vec![
-        format!("selector: {}", sanitize_or_dash(&target.selector)),
-        format!("adapter: {}", sanitize_or_dash(&target.adapter)),
-        format!("needs: {}", join_ids(&target.needs)),
-        format!("platforms: {}", join_ids(&target.platforms)),
-        format!(
-            "platformSet: {}",
-            target
-                .platform_set
-                .as_deref()
-                .map(sanitize_or_dash)
-                .unwrap_or_else(|| "-".to_string())
-        ),
-    ]
-}
-
-fn target_from_describe(
-    selector: &str,
-    described: Result<Value, PolyError>,
-) -> (TargetInfo, Option<String>) {
+fn detail_lines_for_node(
+    key: &NodeKey,
+    described: Option<&Result<DescribeInfo, String>>,
+    model: &WorkspaceModel,
+) -> Vec<String> {
     match described {
-        Ok(data) => {
-            let id = data
-                .get("id")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_default();
-            let info = TargetInfo {
-                id,
-                selector: data
-                    .get("selector")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .unwrap_or_else(|| selector.to_string()),
-                adapter: data
-                    .get("adapter")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .unwrap_or_default(),
-                needs: string_list(&data, "needs"),
-                platforms: string_list(&data, "platforms"),
-                platform_set: data
-                    .get("platformSet")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                state: TargetState::Idle,
-            };
-            (info, None)
+        Some(Ok(info)) => {
+            let needs = info
+                .needs
+                .as_deref()
+                .filter(|items| !items.is_empty())
+                .unwrap_or_else(|| model.needs(key));
+            vec![
+                format!("selector: {}", sanitize_or_dash(&info.selector)),
+                format!("kind: {}", sanitize_or_dash(&info.kind)),
+                format!(
+                    "adapter: {}",
+                    info.adapter
+                        .as_deref()
+                        .map(sanitize_or_dash)
+                        .unwrap_or_else(|| "-".to_string())
+                ),
+                format!("needs: {}", join_ids(needs)),
+                format!("dependents: {}", dependents_text(model, key)),
+                format!(
+                    "platforms: {}",
+                    if info.platforms.is_empty() {
+                        "-".to_string()
+                    } else {
+                        join_ids(&info.platforms)
+                    }
+                ),
+                format!(
+                    "platformSet: {}",
+                    info.platform_set
+                        .as_deref()
+                        .map(sanitize_or_dash)
+                        .unwrap_or_else(|| "-".to_string())
+                ),
+            ]
         }
-        Err(error) => (
-            TargetInfo {
-                id: selector
-                    .strip_prefix("target:")
-                    .unwrap_or(selector)
-                    .to_string(),
-                selector: selector.to_string(),
-                adapter: "?".to_string(),
-                needs: Vec::new(),
-                platforms: Vec::new(),
-                platform_set: None,
-                state: TargetState::Idle,
-            },
-            Some(render_error("describe", &error)),
-        ),
+        Some(Err(_)) => vec![
+            format!("selector: {}", sanitize_or_dash(&key.selector())),
+            format!("kind: {}", key.kind.prefix()),
+            "adapter: ?".to_string(),
+            format!("needs: {}", join_ids(model.needs(key))),
+            format!("dependents: {}", dependents_text(model, key)),
+            "platforms: -".to_string(),
+            "platformSet: -".to_string(),
+        ],
+        None => vec![
+            format!("selector: {}", sanitize_or_dash(&key.selector())),
+            format!("kind: {}", key.kind.prefix()),
+            "adapter: -".to_string(),
+            format!("needs: {}", join_ids(model.needs(key))),
+            format!("dependents: {}", dependents_text(model, key)),
+            "platforms: -".to_string(),
+            "platformSet: -".to_string(),
+        ],
     }
 }
 
@@ -698,7 +996,7 @@ impl CancelState {
 struct RunningJob {
     verb: &'static str,
     selector: String,
-    target_index: Option<usize>,
+    node_key: Option<NodeKey>,
     rx: Receiver<UiEvent>,
     cancel: CancelState,
     retry_signal: Option<i32>,
@@ -711,14 +1009,100 @@ enum Focus {
     Logs,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RefGroup {
+    Needs,
+    UsedBy,
+}
+
+impl RefGroup {
+    fn title(self) -> &'static str {
+        match self {
+            RefGroup::Needs => "Needs",
+            RefGroup::UsedBy => "Used by",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Row {
+    Section {
+        kind: NodeKind,
+        total: usize,
+        visible: usize,
+        filtered: bool,
+    },
+    Node(NodeKey),
+    ReferenceGroup {
+        from: NodeKey,
+        group: RefGroup,
+    },
+    Reference {
+        from: NodeKey,
+        group: RefGroup,
+        raw: String,
+        resolved: Option<NodeKey>,
+    },
+    Inert(String),
+}
+
+impl Row {
+    fn focusable(&self) -> bool {
+        matches!(
+            self,
+            Row::Section { .. } | Row::Node(_) | Row::Reference { .. }
+        )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Selection {
+    Section(NodeKind),
+    Node(NodeKey),
+    Reference {
+        from: NodeKey,
+        group: RefGroup,
+        raw: String,
+    },
+}
+
+fn selection_for_row(row: &Row) -> Option<Selection> {
+    match row {
+        Row::Section { kind, .. } => Some(Selection::Section(*kind)),
+        Row::Node(key) => Some(Selection::Node(key.clone())),
+        Row::Reference {
+            from, group, raw, ..
+        } => Some(Selection::Reference {
+            from: from.clone(),
+            group: *group,
+            raw: raw.clone(),
+        }),
+        _ => None,
+    }
+}
+
+fn section_heading(kind: NodeKind, total: usize, visible: usize, filtered: bool) -> String {
+    if filtered {
+        format!("{} ({}/{})", kind.title(), visible, total)
+    } else {
+        format!("{} ({})", kind.title(), total)
+    }
+}
+
 struct App {
-    target_count: usize,
-    task_count: usize,
-    env_count: usize,
+    model: WorkspaceModel,
     disabled: Option<&'static str>,
-    targets: Vec<TargetInfo>,
-    selected: usize,
+    selection: Selection,
     focus: Focus,
+    states: HashMap<NodeKey, NodeState>,
+    details: HashMap<NodeKey, Result<DescribeInfo, String>>,
+    expanded: HashMap<NodeKey, bool>,
+    targets_section_expanded: bool,
+    tasks_section_expanded: bool,
+    filter_query: String,
+    filter_active: bool,
+    outline_scroll: usize,
+    detail_scroll: usize,
     logs: LogBuffer,
     log_scroll: usize,
     help_open: bool,
@@ -731,48 +1115,30 @@ struct App {
 }
 
 impl App {
-    fn load(flags: &Flags, list: &Value) -> Self {
-        let target_ids: Vec<String> = list
-            .get("targets")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let task_count = list
-            .get("tasks")
-            .and_then(Value::as_array)
-            .map(Vec::len)
-            .unwrap_or(0);
-        let env_count = list
-            .get("envs")
-            .and_then(Value::as_array)
-            .map(Vec::len)
-            .unwrap_or(0);
-        let mut targets = Vec::new();
-        let mut logs = LogBuffer::default();
-        for id in &target_ids {
-            let selector = format!("target:{id}");
-            let described = query_data("describe", Some(&selector), flags);
-            let (info, error) = target_from_describe(&selector, described);
-            targets.push(info);
-            if let Some(line) = error {
-                logs.push(sanitize_terminal_text(&line));
-            }
-        }
-        Self {
-            target_count: target_ids.len(),
-            task_count,
-            env_count,
+    fn from_queries(flags: &Flags, list: &Value, graph: Result<Value, String>) -> Self {
+        let (model, graph_error) = WorkspaceModel::build(list, graph);
+        let selection = if let Some(id) = model.target_ids.first() {
+            Selection::Node(NodeKey::new(NodeKind::Target, id.clone()))
+        } else if let Some(id) = model.task_ids.first() {
+            Selection::Node(NodeKey::new(NodeKind::Task, id.clone()))
+        } else {
+            Selection::Section(NodeKind::Target)
+        };
+        let mut app = Self {
+            model,
             disabled: crate::tui_exec::disabled_reason(flags),
-            targets,
-            selected: 0,
+            selection,
             focus: Focus::Targets,
-            logs,
+            states: HashMap::new(),
+            details: HashMap::new(),
+            expanded: HashMap::new(),
+            targets_section_expanded: true,
+            tasks_section_expanded: true,
+            filter_query: String::new(),
+            filter_active: false,
+            outline_scroll: 0,
+            detail_scroll: 0,
+            logs: LogBuffer::default(),
             log_scroll: 0,
             help_open: false,
             status: String::new(),
@@ -781,7 +1147,35 @@ impl App {
             mouse_requested: !flags.no_mouse,
             mouse_failed: false,
             color: color_enabled(flags.no_color, std::env::var_os("NO_COLOR").as_deref()),
+        };
+        if let Some(error) = graph_error {
+            app.append_error_line(error);
         }
+        app
+    }
+
+    fn ensure_selected_describe(&mut self, flags: &Flags) {
+        if let Selection::Node(key) = self.selection.clone() {
+            self.ensure_describe(&key, flags);
+        }
+    }
+
+    fn append_error_line(&mut self, line: String) {
+        let line = sanitize_terminal_text(&line);
+        self.logs.push(line.clone());
+        self.status = line;
+    }
+
+    fn target_count(&self) -> usize {
+        self.model.target_ids.len()
+    }
+
+    fn task_count(&self) -> usize {
+        self.model.task_ids.len()
+    }
+
+    fn env_count(&self) -> usize {
+        self.model.env_count
     }
 
     fn mouse_label(&self) -> &'static str {
@@ -794,10 +1188,6 @@ impl App {
         }
     }
 
-    fn current_target(&self) -> Option<&TargetInfo> {
-        self.targets.get(self.selected)
-    }
-
     fn execution_status(&self) -> String {
         match self.disabled {
             Some(reason) => format!("execution: disabled ({})", sanitize_terminal_text(reason)),
@@ -805,30 +1195,360 @@ impl App {
         }
     }
 
-    fn select_next(&mut self) {
-        if self.targets.is_empty() {
-            return;
+    #[cfg(test)]
+    fn section_expanded_set_for_test(&mut self, kind: NodeKind, expanded: bool) {
+        match kind {
+            NodeKind::Target => self.targets_section_expanded = expanded,
+            NodeKind::Task => self.tasks_section_expanded = expanded,
         }
-        if self.selected + 1 < self.targets.len() {
-            self.selected += 1;
-        }
-        self.log_scroll = 0;
     }
 
-    fn select_previous(&mut self) {
-        if self.targets.is_empty() {
-            return;
+    fn section_expanded(&self, kind: NodeKind) -> bool {
+        match kind {
+            NodeKind::Target => self.targets_section_expanded,
+            NodeKind::Task => self.tasks_section_expanded,
         }
-        self.selected = self.selected.saturating_sub(1);
-        self.log_scroll = 0;
     }
 
-    fn target_state_label(state: TargetState) -> &'static str {
-        match state {
-            TargetState::Idle => "",
-            TargetState::Running => " [running]",
-            TargetState::Ok => " [ok]",
-            TargetState::Failed => " [failed]",
+    fn set_section_expanded(&mut self, kind: NodeKind, expanded: bool) {
+        match kind {
+            NodeKind::Target => self.targets_section_expanded = expanded,
+            NodeKind::Task => self.tasks_section_expanded = expanded,
+        }
+        self.cancel_drag();
+    }
+
+    fn has_children(&self, key: &NodeKey) -> bool {
+        !self.model.needs(key).is_empty() || !self.model.dependents(key).is_empty()
+    }
+
+    fn node_expanded(&self, key: &NodeKey) -> bool {
+        *self.expanded.get(key).unwrap_or(&false)
+    }
+
+    fn node_matches_filter(&self, key: &NodeKey) -> bool {
+        if self.filter_query.is_empty() {
+            return true;
+        }
+        let query = self.filter_query.to_lowercase();
+        key.id.to_lowercase().contains(&query)
+            || key.selector().to_lowercase().contains(&query)
+            || key.kind.prefix().contains(&query)
+    }
+
+    fn flatten_rows(&self) -> Vec<Row> {
+        let filtered = !self.filter_query.is_empty();
+        let mut rows = Vec::new();
+        for kind in [NodeKind::Target, NodeKind::Task] {
+            let ids = self.model.ids(kind);
+            let visible: Vec<&String> = ids
+                .iter()
+                .filter(|id| self.node_matches_filter(&NodeKey::new(kind, (*id).clone())))
+                .collect();
+            rows.push(Row::Section {
+                kind,
+                total: ids.len(),
+                visible: visible.len(),
+                filtered,
+            });
+            if !self.section_expanded(kind) {
+                continue;
+            }
+            if filtered && visible.is_empty() {
+                rows.push(Row::Inert("no matches".to_string()));
+                continue;
+            }
+            if ids.is_empty() {
+                rows.push(Row::Inert(match kind {
+                    NodeKind::Target => "no targets".to_string(),
+                    NodeKind::Task => "no tasks".to_string(),
+                }));
+                continue;
+            }
+            for id in visible {
+                let key = NodeKey::new(kind, id.clone());
+                rows.push(Row::Node(key.clone()));
+                if !self.node_expanded(&key) || !self.has_children(&key) {
+                    continue;
+                }
+                let mut seen = HashSet::new();
+                let mut need_refs = Vec::new();
+                for raw in self.model.needs(&key) {
+                    if seen.insert(raw.clone()) {
+                        need_refs.push(raw.clone());
+                    }
+                }
+                if !need_refs.is_empty() {
+                    rows.push(Row::ReferenceGroup {
+                        from: key.clone(),
+                        group: RefGroup::Needs,
+                    });
+                    for raw in need_refs {
+                        let resolved = normalize_reference(&raw, &self.model.nodes);
+                        rows.push(Row::Reference {
+                            from: key.clone(),
+                            group: RefGroup::Needs,
+                            raw,
+                            resolved,
+                        });
+                    }
+                }
+                let deps = self.model.dependents(&key);
+                if !deps.is_empty() {
+                    rows.push(Row::ReferenceGroup {
+                        from: key.clone(),
+                        group: RefGroup::UsedBy,
+                    });
+                    for dep in deps {
+                        rows.push(Row::Reference {
+                            from: key.clone(),
+                            group: RefGroup::UsedBy,
+                            raw: dep.raw.clone(),
+                            resolved: Some(dep.source.clone()),
+                        });
+                    }
+                }
+            }
+        }
+        rows
+    }
+
+    fn selected_row_index(&self, rows: &[Row]) -> Option<usize> {
+        rows.iter().position(|row| match (&self.selection, row) {
+            (Selection::Section(kind), Row::Section { kind: row_kind, .. }) => kind == row_kind,
+            (Selection::Node(key), Row::Node(row_key)) => key == row_key,
+            (
+                Selection::Reference { from, group, raw },
+                Row::Reference {
+                    from: row_from,
+                    group: row_group,
+                    raw: row_raw,
+                    ..
+                },
+            ) => from == row_from && group == row_group && raw == row_raw,
+            _ => false,
+        })
+    }
+
+    fn ensure_describe(&mut self, key: &NodeKey, flags: &Flags) {
+        if self.details.contains_key(key) {
+            return;
+        }
+        let selector = key.selector();
+        match query_data("describe", Some(&selector), flags) {
+            Ok(data) => {
+                let info = DescribeInfo::from_value(&data, &selector);
+                self.details.insert(key.clone(), Ok(info));
+            }
+            Err(error) => {
+                let line = render_error("describe", &error);
+                self.logs.push(line.clone());
+                self.details.insert(key.clone(), Err(line));
+            }
+        }
+    }
+
+    fn set_selection(&mut self, selection: Selection, flags: &Flags) {
+        self.selection = selection;
+        self.detail_scroll = 0;
+        if let Selection::Node(key) = self.selection.clone() {
+            self.ensure_describe(&key, flags);
+        }
+    }
+
+    fn select_row_index(&mut self, rows: &[Row], index: usize, flags: &Flags) {
+        let Some(row) = rows.get(index) else {
+            return;
+        };
+        if let Some(selection) = selection_for_row(row) {
+            self.set_selection(selection, flags);
+        }
+    }
+
+    fn move_selection(&mut self, delta: isize, flags: &Flags) {
+        let rows = self.flatten_rows();
+        let focusable: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.focusable())
+            .map(|(index, _)| index)
+            .collect();
+        if focusable.is_empty() {
+            return;
+        }
+        let current = self.selected_row_index(&rows);
+        let position =
+            current.and_then(|index| focusable.iter().position(|candidate| *candidate == index));
+        let new_position = match (position, delta) {
+            (Some(position), delta) => {
+                let candidate = position as isize + delta;
+                candidate.clamp(0, focusable.len() as isize - 1) as usize
+            }
+            (None, delta) if delta < 0 => focusable.len() - 1,
+            (None, _) => 0,
+        };
+        let index = focusable[new_position];
+        self.select_row_index(&rows, index, flags);
+        if index < self.outline_scroll {
+            self.outline_scroll = index;
+        }
+    }
+
+    fn select_first_visible(&mut self, flags: &Flags) {
+        let rows = self.flatten_rows();
+        let index = rows
+            .iter()
+            .position(|row| matches!(row, Row::Node(_)))
+            .unwrap_or(0);
+        self.select_row_index(&rows, index, flags);
+        self.outline_scroll = 0;
+    }
+
+    fn select_edge(&mut self, last: bool, flags: &Flags) {
+        let rows = self.flatten_rows();
+        let focusable: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.focusable())
+            .map(|(index, _)| index)
+            .collect();
+        if let Some(index) = if last {
+            focusable.last().copied()
+        } else {
+            focusable.first().copied()
+        } {
+            self.select_row_index(&rows, index, flags);
+        }
+    }
+
+    fn page_selection(&mut self, pages: isize, flags: &Flags) {
+        let rows = self.flatten_rows();
+        let focusable: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.focusable())
+            .map(|(index, _)| index)
+            .collect();
+        if focusable.is_empty() {
+            return;
+        }
+        let current = self
+            .selected_row_index(&rows)
+            .and_then(|index| focusable.iter().position(|candidate| *candidate == index))
+            .unwrap_or(0);
+        let target =
+            (current as isize + pages * 10).clamp(0, focusable.len() as isize - 1) as usize;
+        self.select_row_index(&rows, focusable[target], flags);
+    }
+
+    fn detail_lines(&self) -> Vec<String> {
+        match &self.selection {
+            Selection::Section(_) => vec!["no node selected".to_string()],
+            Selection::Node(key) => detail_lines_for_node(key, self.details.get(key), &self.model),
+            Selection::Reference { raw, .. } => {
+                let resolved = normalize_reference(raw, &self.model.nodes);
+                vec![
+                    format!("reference: {}", sanitize_or_dash(raw)),
+                    format!(
+                        "resolved: {}",
+                        resolved
+                            .map(|key| key.selector())
+                            .unwrap_or_else(|| "not a node".to_string())
+                    ),
+                ]
+            }
+        }
+    }
+
+    fn jump_reference(&mut self, raw: &str, flags: &Flags) {
+        match normalize_reference(raw, &self.model.nodes) {
+            Some(key) => {
+                if !self.filter_query.is_empty() && !self.node_matches_filter(&key) {
+                    self.filter_query.clear();
+                }
+                self.set_section_expanded(key.kind, true);
+                self.set_selection(Selection::Node(key), flags);
+                let rows = self.flatten_rows();
+                if let Some(index) = self.selected_row_index(&rows) {
+                    self.outline_scroll = index;
+                }
+                self.cancel_drag();
+            }
+            None => {
+                self.status = format!(
+                    "reference {} is not a workspace node",
+                    sanitize_terminal_text(raw)
+                );
+            }
+        }
+    }
+
+    fn toggle_expand_selected(&mut self, flags: &Flags) {
+        match self.selection.clone() {
+            Selection::Section(kind) => {
+                let expanded = self.section_expanded(kind);
+                self.set_section_expanded(kind, !expanded);
+            }
+            Selection::Node(key) => {
+                if self.has_children(&key) {
+                    let expanded = self.node_expanded(&key);
+                    self.expanded.insert(key, !expanded);
+                    self.cancel_drag();
+                }
+            }
+            Selection::Reference { raw, .. } => {
+                self.jump_reference(&raw, flags);
+            }
+        }
+    }
+
+    fn set_selected_expansion(&mut self, expanded: bool) {
+        match self.selection.clone() {
+            Selection::Section(kind) => self.set_section_expanded(kind, expanded),
+            Selection::Node(key) => {
+                if self.has_children(&key) {
+                    self.expanded.insert(key, expanded);
+                    self.cancel_drag();
+                } else if expanded {
+                    // leaf has no children
+                }
+            }
+            Selection::Reference { .. } => {}
+        }
+    }
+
+    fn cancel_drag(&mut self) {}
+
+    fn exec_plan_for_selection(&self, mut verb: &'static str) -> Result<ExecPlan, String> {
+        match &self.selection {
+            Selection::Node(key) => match key.kind {
+                NodeKind::Task if verb == "run" => Ok(ExecPlan {
+                    verb,
+                    selector: key.selector(),
+                    node: key.clone(),
+                }),
+                NodeKind::Task => Err("task supports run only (r)".to_string()),
+                NodeKind::Target => {
+                    if !matches!(verb, "build" | "test" | "pack" | "run" | "clean") {
+                        verb = "run";
+                    }
+                    Ok(ExecPlan {
+                        verb,
+                        selector: key.selector(),
+                        node: key.clone(),
+                    })
+                }
+            },
+            Selection::Reference { .. } => {
+                Err("reference row not executable (Enter jumps)".to_string())
+            }
+            Selection::Section(_) => {
+                if verb == "run" {
+                    Err("no target or task selected".to_string())
+                } else {
+                    Err("no target selected".to_string())
+                }
+            }
         }
     }
 
@@ -837,12 +1557,18 @@ impl App {
             self.status = "execution already running".to_string();
             return;
         }
-        let Some(index) = self.targets.get(self.selected).map(|_| self.selected) else {
-            self.status = "no target selected".to_string();
-            return;
-        };
-        let target_id = self.targets[index].id.clone();
-        let selector = format!("target:{target_id}");
+        match self.exec_plan_for_selection(verb) {
+            Ok(plan) => self.spawn_execution(plan, flags),
+            Err(status) => self.status = status,
+        }
+    }
+
+    fn spawn_execution(&mut self, plan: ExecPlan, flags: &Flags) {
+        let ExecPlan {
+            verb,
+            selector,
+            node,
+        } = plan;
         let flags_clone = flags.clone();
         let worker_selector = selector.clone();
         let (tx, rx) = mpsc::sync_channel::<UiEvent>(UI_CHANNEL_BOUND);
@@ -879,12 +1605,12 @@ impl App {
                 code,
             });
         });
-        self.targets[index].state = TargetState::Running;
+        self.states.insert(node.clone(), NodeState::Running);
         self.status = format!("running {verb} {selector}");
         self.running = Some(RunningJob {
             verb,
             selector,
-            target_index: Some(index),
+            node_key: Some(node),
             rx,
             cancel: CancelState::default(),
             retry_signal: None,
@@ -897,6 +1623,71 @@ impl App {
             job.cancel.request(now_ms, quit_after_done);
         }
     }
+
+    fn apply_refresh(&mut self, list: &Value, graph: Value, flags: &Flags) {
+        let (new_model, _) = WorkspaceModel::build(list, Ok(graph));
+        let old_states = std::mem::take(&mut self.states);
+        self.states = old_states
+            .into_iter()
+            .filter(|(key, _)| new_model.nodes.contains_key(key))
+            .collect();
+        self.expanded
+            .retain(|key, _| new_model.nodes.contains_key(key));
+        self.model = new_model;
+        self.details.clear();
+        let rows = self.flatten_rows();
+        if self.selected_row_index(&rows).is_none() {
+            self.select_first_visible(flags);
+        } else if let Selection::Node(key) = self.selection.clone() {
+            self.ensure_describe(&key, flags);
+        }
+        self.outline_scroll = self.outline_scroll.min(rows.len().saturating_sub(1));
+        self.status = "refreshed".to_string();
+    }
+
+    fn refresh_from_queries(
+        &mut self,
+        list: Result<Value, String>,
+        graph: Result<Value, String>,
+        flags: &Flags,
+    ) {
+        if self.running.is_some() {
+            self.status = "execution already running".to_string();
+            return;
+        }
+        let list = match list {
+            Ok(list) => list,
+            Err(error) => {
+                self.append_error_line(error);
+                return;
+            }
+        };
+        let graph = match graph {
+            Ok(graph) => graph,
+            Err(error) => {
+                self.append_error_line(error);
+                return;
+            }
+        };
+        self.apply_refresh(&list, graph, flags);
+    }
+
+    fn refresh(&mut self, flags: &Flags) {
+        let list = query_data("list", None, flags).map_err(|error| render_error("list", &error));
+        let graph = if list.is_ok() {
+            query_data("graph", None, flags).map_err(|error| render_error("graph", &error))
+        } else {
+            Err(String::new())
+        };
+        self.refresh_from_queries(list, graph, flags);
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ExecPlan {
+    verb: &'static str,
+    selector: String,
+    node: NodeKey,
 }
 
 fn draw_help(frame: &mut Frame, area: Rect) {
@@ -957,6 +1748,51 @@ fn draw_layout(area: Rect) -> Option<(Rect, Rect, Rect, [Rect; 3])> {
     Some((chunks[0], chunks[1], chunks[2], [body[0], body[1], body[2]]))
 }
 
+fn outline_lines(app: &App) -> Vec<Line<'static>> {
+    let rows = app.flatten_rows();
+    let mut lines = Vec::new();
+    for row in rows.iter().skip(app.outline_scroll) {
+        let text = match row {
+            Row::Section {
+                kind,
+                total,
+                visible,
+                filtered,
+            } => {
+                let expanded = app.section_expanded(*kind);
+                let glyph = if expanded { "▾" } else { "▸" };
+                format!(
+                    "{} {}",
+                    glyph,
+                    section_heading(*kind, *total, *visible, *filtered)
+                )
+            }
+            Row::Node(key) => {
+                let expander = if app.has_children(key) {
+                    if app.node_expanded(key) {
+                        "▾ "
+                    } else {
+                        "▸ "
+                    }
+                } else {
+                    "  "
+                };
+                let state = app.states.get(key).copied().unwrap_or(NodeState::Idle);
+                format!("{}{}{}", expander, sanitize_or_dash(&key.id), state.label())
+            }
+            Row::ReferenceGroup { group, .. } => {
+                format!("    {}", group.title())
+            }
+            Row::Reference { raw, .. } => {
+                format!("      {}", sanitize_or_dash(raw))
+            }
+            Row::Inert(text) => format!("    {}", sanitize_or_dash(text)),
+        };
+        lines.push(Line::from(text));
+    }
+    lines
+}
+
 fn draw(frame: &mut Frame, app: &App) {
     let _color_enabled = app.color;
     let area = frame.area();
@@ -967,40 +1803,26 @@ fn draw(frame: &mut Frame, app: &App) {
         Line::from("PolyOrch TUI"),
         Line::from(format!(
             "targets: {}  tasks: {}  envs: {}",
-            app.target_count, app.task_count, app.env_count
+            app.target_count(),
+            app.task_count(),
+            app.env_count()
         )),
         Line::from(app.execution_status()),
     ]);
     frame.render_widget(header, header_area);
 
-    let mut target_lines: Vec<Line> = Vec::new();
-    if app.targets.is_empty() {
-        target_lines.push(Line::from("no targets"));
-    } else {
-        for (index, target) in app.targets.iter().enumerate() {
-            let marker = if index == app.selected { "▸ " } else { "  " };
-            target_lines.push(Line::from(format!(
-                "{}{}{}",
-                marker,
-                sanitize_or_dash(&target.id),
-                App::target_state_label(target.state)
-            )));
-        }
-    }
-    let targets_pane = Paragraph::new(target_lines).block(
+    let outline_pane = Paragraph::new(outline_lines(app)).block(
         Block::default()
             .borders(Borders::ALL)
-            .title(format!("Targets ({})", app.targets.len())),
+            .title(format!("Workspace Outline ({})", app.model.nodes.len())),
     );
-    frame.render_widget(targets_pane, body[0]);
+    frame.render_widget(outline_pane, body[0]);
 
-    let detail = match app.current_target() {
-        Some(target) => detail_lines(target)
-            .into_iter()
-            .map(Line::from)
-            .collect::<Vec<_>>(),
-        None => vec![Line::from("no target selected")],
-    };
+    let detail = app
+        .detail_lines()
+        .into_iter()
+        .map(Line::from)
+        .collect::<Vec<_>>();
     let details_pane = Paragraph::new(detail)
         .wrap(Wrap { trim: true })
         .block(Block::default().borders(Borders::ALL).title("Details"));
@@ -1008,7 +1830,7 @@ fn draw(frame: &mut Frame, app: &App) {
 
     let events_height = body[2].height.saturating_sub(2) as usize;
     let event_lines: Vec<Line> = if app.logs.is_empty() {
-        vec![Line::from("no events yet")]
+        vec![Line::from("no events yet - press ? for keys")]
     } else {
         app.logs
             .visible(app.log_scroll, events_height.max(1))
@@ -1023,7 +1845,12 @@ fn draw(frame: &mut Frame, app: &App) {
     );
     frame.render_widget(events_pane, body[2]);
 
-    let footer_base = if app.status.is_empty() {
+    let footer_base = if app.filter_active {
+        format!(
+            "filter: {}_ (Enter apply, Esc clear)",
+            sanitize_terminal_text(&app.filter_query)
+        )
+    } else if app.status.is_empty() {
         "q quit  ? help  Tab focus  b/t/p/r/c execute  x cancel".to_string()
     } else {
         sanitize_terminal_text(&app.status)
@@ -1049,6 +1876,45 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
     if ctrl && matches!(key.code, KeyCode::Char('z') | KeyCode::Char('Z')) {
         return KeyOutcome::Suspend;
     }
+    if app.filter_active {
+        if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
+            if app.running.is_some() {
+                app.request_cancel(now_ms, false);
+            } else {
+                app.filter_query.clear();
+                app.filter_active = false;
+                app.select_first_visible(flags);
+            }
+            return KeyOutcome::Continue;
+        }
+        if ctrl && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
+            app.filter_query.clear();
+            app.select_first_visible(flags);
+            return KeyOutcome::Continue;
+        }
+        match key.code {
+            KeyCode::Char(ch) if !ctrl && !ch.is_control() => {
+                app.filter_query.push(ch);
+                app.select_first_visible(flags);
+            }
+            KeyCode::Backspace => {
+                app.filter_query.pop();
+                app.select_first_visible(flags);
+            }
+            KeyCode::Up => app.move_selection(-1, flags),
+            KeyCode::Down => app.move_selection(1, flags),
+            KeyCode::Enter => {
+                app.filter_active = false;
+            }
+            KeyCode::Esc => {
+                app.filter_query.clear();
+                app.filter_active = false;
+                app.select_first_visible(flags);
+            }
+            _ => {}
+        }
+        return KeyOutcome::Continue;
+    }
     if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
         if app.running.is_some() {
             app.request_cancel(now_ms, false);
@@ -1070,6 +1936,9 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
     if key.code == KeyCode::Esc {
         if app.help_open {
             app.help_open = false;
+        } else if !app.filter_query.is_empty() {
+            app.filter_query.clear();
+            app.select_first_visible(flags);
         } else {
             app.status.clear();
         }
@@ -1078,7 +1947,12 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
     if app.help_open {
         return KeyOutcome::Continue;
     }
+    if ctrl && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R')) {
+        app.refresh(flags);
+        return KeyOutcome::Continue;
+    }
     match key.code {
+        KeyCode::F(5) => app.refresh(flags),
         KeyCode::Tab | KeyCode::BackTab => {
             app.focus = match app.focus {
                 Focus::Targets => Focus::Logs,
@@ -1086,25 +1960,48 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             };
         }
         KeyCode::Up | KeyCode::Char('k') => match app.focus {
-            Focus::Targets => app.select_previous(),
+            Focus::Targets => app.move_selection(-1, flags),
             Focus::Logs => {
                 app.log_scroll = (app.log_scroll + 1).min(app.logs.len());
             }
         },
         KeyCode::Down | KeyCode::Char('j') => match app.focus {
-            Focus::Targets => app.select_next(),
+            Focus::Targets => app.move_selection(1, flags),
             Focus::Logs => {
                 app.log_scroll = app.log_scroll.saturating_sub(1);
             }
         },
-        KeyCode::PageUp => {
-            app.log_scroll = (app.log_scroll + 10).min(app.logs.len());
+        KeyCode::PageUp => match app.focus {
+            Focus::Targets => app.page_selection(-1, flags),
+            Focus::Logs => app.log_scroll = (app.log_scroll + 10).min(app.logs.len()),
+        },
+        KeyCode::PageDown => match app.focus {
+            Focus::Targets => app.page_selection(1, flags),
+            Focus::Logs => app.log_scroll = app.log_scroll.saturating_sub(10),
+        },
+        KeyCode::Home => match app.focus {
+            Focus::Targets => app.select_edge(false, flags),
+            Focus::Logs => app.log_scroll = app.logs.len(),
+        },
+        KeyCode::End => match app.focus {
+            Focus::Targets => app.select_edge(true, flags),
+            Focus::Logs => app.log_scroll = 0,
+        },
+        KeyCode::Enter | KeyCode::Char(' ') => match app.focus {
+            Focus::Targets => app.toggle_expand_selected(flags),
+            Focus::Logs => {}
+        },
+        KeyCode::Right => match app.focus {
+            Focus::Targets => app.set_selected_expansion(true),
+            Focus::Logs => {}
+        },
+        KeyCode::Left => match app.focus {
+            Focus::Targets => app.set_selected_expansion(false),
+            Focus::Logs => {}
+        },
+        KeyCode::Char('/') => {
+            app.filter_active = true;
         }
-        KeyCode::PageDown => {
-            app.log_scroll = app.log_scroll.saturating_sub(10);
-        }
-        KeyCode::Home => app.log_scroll = app.logs.len(),
-        KeyCode::End => app.log_scroll = 0,
         KeyCode::Char('x') => {
             if app.running.is_some() {
                 app.request_cancel(now_ms, false);
@@ -1112,41 +2009,11 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
                 app.status = "no running execution".to_string();
             }
         }
-        KeyCode::Char('b') => {
-            if app.current_target().is_some() {
-                app.start_execution("build", flags);
-            } else {
-                app.status = "no target selected".to_string();
-            }
-        }
-        KeyCode::Char('t') => {
-            if app.current_target().is_some() {
-                app.start_execution("test", flags);
-            } else {
-                app.status = "no target selected".to_string();
-            }
-        }
-        KeyCode::Char('p') => {
-            if app.current_target().is_some() {
-                app.start_execution("pack", flags);
-            } else {
-                app.status = "no target selected".to_string();
-            }
-        }
-        KeyCode::Char('r') => {
-            if app.current_target().is_some() {
-                app.start_execution("run", flags);
-            } else {
-                app.status = "no target selected".to_string();
-            }
-        }
-        KeyCode::Char('c') => {
-            if app.current_target().is_some() {
-                app.start_execution("clean", flags);
-            } else {
-                app.status = "no target selected".to_string();
-            }
-        }
+        KeyCode::Char('b') => app.start_execution("build", flags),
+        KeyCode::Char('t') => app.start_execution("test", flags),
+        KeyCode::Char('p') => app.start_execution("pack", flags),
+        KeyCode::Char('r') => app.start_execution("run", flags),
+        KeyCode::Char('c') => app.start_execution("clean", flags),
         _ => {}
     }
     KeyOutcome::Continue
@@ -1202,7 +2069,7 @@ fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
             if let Some(handle) = job.handle.take() {
                 let _ = handle.join();
             }
-            app.status = format!("{} {} aborted after force deadline", job.verb, job.selector);
+            app.status = format!("force killing {} {}", job.verb, job.selector);
             return Some(1);
         }
         CancelAction::None => {}
@@ -1221,14 +2088,15 @@ fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
         if let Some(handle) = job.handle.take() {
             let _ = handle.join();
         }
-        if let Some(index) = job.target_index {
-            if let Some(target) = app.targets.get_mut(index) {
-                target.state = if code == 0 {
-                    TargetState::Ok
+        if let Some(key) = job.node_key.clone() {
+            app.states.insert(
+                key,
+                if code == 0 {
+                    NodeState::Ok
                 } else {
-                    TargetState::Failed
-                };
-            }
+                    NodeState::Failed
+                },
+            );
         }
         let status = format!("{verb} {selector} exited {code}");
         app.logs.push(status.clone());
@@ -1397,7 +2265,9 @@ pub(crate) fn run(flags: &Flags) -> i32 {
         return 1;
     }
     let mouse_requested = !flags.no_mouse;
-    let mut app = App::load(flags, &list);
+    let graph = query_data("graph", None, flags).map_err(|error| render_error("graph", &error));
+    let mut app = App::from_queries(flags, &list, graph);
+    app.ensure_selected_describe(flags);
     install_panic_hook();
     let mut signal_guard = SignalGuard::install();
     let mut session = match TerminalSession::enter_with(RealOps, mouse_requested) {
@@ -1452,7 +2322,7 @@ pub(crate) fn run(flags: &Flags) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use polyorch_core::diag::Diagnostic;
+    use polyorch_core::diag::{Diagnostic, PolyError};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -1684,93 +2554,86 @@ mod tests {
         assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
-    #[test]
-    fn describe_error_marks_unknown_adapter_and_sanitizes_event() {
-        let error = PolyError::validation(Diagnostic::error(
-            "POLYORCH_TEST_DESCRIBE",
-            "bad \x1b[31m adapter",
-        ));
-        let (target, event) = target_from_describe("target:demo", Err(error));
-        assert_eq!(target.adapter, "?");
-        assert_eq!(target.selector, "target:demo");
-        let event = event.expect("event line");
-        assert!(!event.contains('\x1b'), "{event:?}");
-        assert!(event.contains("\\x1b"), "{event:?}");
-        let details = detail_lines(&target);
-        assert!(details.contains(&"adapter: ?".to_string()));
-        assert!(details.contains(&"needs: -".to_string()));
-        assert!(details.contains(&"platforms: -".to_string()));
-        assert!(details.contains(&"platformSet: -".to_string()));
+    fn list_json(targets: &[&str], tasks: &[&str]) -> Value {
+        serde_json::json!({"targets": targets, "tasks": tasks, "envs": ["dev"]})
     }
 
-    #[test]
-    fn detail_lines_render_all_fields_with_dashes_for_absent() {
-        let target = TargetInfo {
-            id: "demo".into(),
-            selector: "target:demo".into(),
-            adapter: "process".into(),
-            needs: vec!["task:secret".into(), "target:alpha".into()],
-            platforms: Vec::new(),
-            platform_set: None,
-            state: TargetState::Idle,
-        };
-        let lines = detail_lines(&target);
-        assert_eq!(lines[0], "selector: target:demo");
-        assert_eq!(lines[1], "adapter: process");
-        assert_eq!(lines[2], "needs: task:secret, target:alpha");
-        assert_eq!(lines[3], "platforms: -");
-        assert_eq!(lines[4], "platformSet: -");
+    fn graph_json(nodes: &[(&str, &str, &[&str])], edges: &[(&str, &str)]) -> Value {
+        let nodes: Vec<Value> = nodes
+            .iter()
+            .map(|(kind, id, needs)| serde_json::json!({"kind": kind, "id": id, "needs": needs}))
+            .collect();
+        let edges: Vec<Value> = edges
+            .iter()
+            .map(|(from, to)| serde_json::json!({"from": from, "to": to}))
+            .collect();
+        serde_json::json!({"nodes": nodes, "edges": edges})
     }
 
-    fn test_app(targets: Vec<TargetInfo>, logs: &[&str]) -> App {
-        let mut buffer = LogBuffer::default();
-        for line in logs {
-            buffer.push((*line).to_string());
-        }
-        App {
-            target_count: targets.len(),
-            task_count: 0,
-            env_count: 1,
-            disabled: None,
-            targets,
-            selected: 0,
-            focus: Focus::Targets,
-            logs: buffer,
-            log_scroll: 0,
-            help_open: false,
-            status: String::new(),
-            running: None,
-            external_exit: false,
-            mouse_requested: true,
-            mouse_failed: false,
-            color: true,
-        }
+    fn app_for(list: Value, graph: Value) -> App {
+        App::from_queries(&Flags::default(), &list, Ok(graph))
     }
 
-    fn app_with_targets() -> App {
-        test_app(
-            vec![
-                TargetInfo {
-                    id: "alpha".into(),
-                    selector: "target:alpha".into(),
-                    adapter: "process".into(),
-                    needs: Vec::new(),
-                    platforms: Vec::new(),
-                    platform_set: None,
-                    state: TargetState::Idle,
-                },
-                TargetInfo {
-                    id: "beta".into(),
-                    selector: "target:beta".into(),
-                    adapter: "process".into(),
-                    needs: vec!["target:alpha".into()],
-                    platforms: vec!["linux-x64".into()],
-                    platform_set: Some("linux".into()),
-                    state: TargetState::Idle,
-                },
+    fn sample_graph() -> Value {
+        graph_json(
+            &[
+                ("target", "alpha", &[]),
+                ("target", "beta", &["target:alpha"]),
             ],
-            &[],
+            &[("target:beta", "target:alpha")],
         )
+    }
+
+    fn sample_app() -> App {
+        app_for(list_json(&["alpha", "beta"], &[]), sample_graph())
+    }
+
+    fn workspace_flags(tag: &str, extra: &str) -> Flags {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let dir = std::env::temp_dir().join(format!(
+            "polyorch-tui-unit-{tag}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["alpha.toml", "beta.toml"] {
+            std::fs::write(dir.join(name), "[build]\ncommand = [\"/bin/true\"]\n").unwrap();
+        }
+        let toml = format!(
+            r#"[workspace]
+name = "unit"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.alpha]
+adapter = "process"
+manifest = "alpha.toml"
+
+[targets.beta]
+adapter = "process"
+manifest = "beta.toml"
+{extra}
+"#
+        );
+        let manifest = dir.join("polyorch.toml");
+        std::fs::write(&manifest, toml).unwrap();
+        Flags {
+            manifest: Some(manifest.to_string_lossy().into_owned()),
+            ..Flags::default()
+        }
     }
 
     fn key(code: KeyCode) -> KeyEvent {
@@ -1779,6 +2642,10 @@ mod tests {
 
     fn press(app: &mut App, code: KeyCode) -> KeyOutcome {
         handle_key(app, key(code), &Flags::default(), 0)
+    }
+
+    fn press_with(app: &mut App, code: KeyCode, flags: &Flags) -> KeyOutcome {
+        handle_key(app, key(code), flags, 0)
     }
 
     fn buffer_text(terminal: &Terminal<ratatui::backend::TestBackend>) -> String {
@@ -1794,6 +2661,689 @@ mod tests {
             out.push('\n');
         }
         out
+    }
+
+    #[test]
+    fn workspace_snapshot_handles_target_task_same_id() {
+        let list = list_json(&["same"], &["same"]);
+        let graph = graph_json(
+            &[("target", "same", &["task:same"]), ("task", "same", &[])],
+            &[("target:same", "task:same")],
+        );
+        let app = app_for(list, graph);
+        let target = NodeKey::new(NodeKind::Target, "same");
+        let task = NodeKey::new(NodeKind::Task, "same");
+        assert_ne!(target, task);
+        assert_eq!(target.selector(), "target:same");
+        assert_eq!(task.selector(), "task:same");
+        assert!(app.model.nodes.contains_key(&target));
+        assert!(app.model.nodes.contains_key(&task));
+        assert_eq!(
+            normalize_reference("task:same", &app.model.nodes),
+            Some(task.clone())
+        );
+        let deps = app.model.dependents(&task);
+        assert_eq!(deps.len(), 1);
+        assert_eq!(deps[0].source, target);
+        assert_eq!(app.model.needs(&target), &["task:same".to_string()]);
+        let rows = app.flatten_rows();
+        assert!(rows.iter().any(|row| row == &Row::Node(target.clone())));
+        assert!(rows.iter().any(|row| row == &Row::Node(task.clone())));
+    }
+
+    #[test]
+    fn reference_normalization_handles_verb_artifact_diamond_and_dedupe() {
+        let list = list_json(&["a", "b", "c", "d"], &["t"]);
+        let graph = graph_json(
+            &[
+                ("target", "a", &[]),
+                ("target", "b", &["target:a"]),
+                ("target", "c", &["target:a"]),
+                ("target", "d", &["target:a#compile", "target:a#link"]),
+                ("task", "t", &["artifact:a/out"]),
+            ],
+            &[
+                ("target:b", "target:a"),
+                ("target:c", "target:a"),
+                ("target:d", "target:a#compile"),
+                ("target:d", "target:a#link"),
+                ("task:t", "artifact:a/out"),
+                ("task:t", "artifact:missing/out"),
+            ],
+        );
+        let app = app_for(list, graph);
+        let a = NodeKey::new(NodeKind::Target, "a");
+        let d = NodeKey::new(NodeKind::Target, "d");
+        let t = NodeKey::new(NodeKind::Task, "t");
+        assert_eq!(
+            normalize_reference("target:a#compile", &app.model.nodes),
+            Some(a.clone())
+        );
+        assert_eq!(
+            normalize_reference("artifact:a/out", &app.model.nodes),
+            Some(a.clone())
+        );
+        assert_eq!(
+            normalize_reference("artifact:missing/out", &app.model.nodes),
+            None
+        );
+        assert_eq!(normalize_reference("target:ghost", &app.model.nodes), None);
+        let deps = app.model.dependents(&a);
+        let sources: Vec<&NodeKey> = deps.iter().map(|dep| &dep.source).collect();
+        assert_eq!(
+            sources,
+            vec![
+                &NodeKey::new(NodeKind::Target, "b"),
+                &NodeKey::new(NodeKind::Target, "c"),
+                &d,
+                &t
+            ]
+        );
+        let d_dep = deps.iter().find(|dep| dep.source == d).unwrap();
+        assert_eq!(
+            d_dep.raw_refs,
+            vec!["target:a#compile".to_string(), "target:a#link".to_string()]
+        );
+        assert_eq!(d_dep.raw, "target:d");
+        assert_eq!(app.model.dependents(&d).len(), 0);
+    }
+
+    #[test]
+    fn outline_flatten_expand_collapse_section_and_group_rules() {
+        let list = list_json(&["a", "b"], &["t"]);
+        let graph = graph_json(
+            &[
+                ("target", "a", &[]),
+                ("target", "b", &["target:a"]),
+                ("task", "t", &[]),
+            ],
+            &[("target:b", "target:a")],
+        );
+        let mut app = app_for(list, graph);
+        let a = NodeKey::new(NodeKind::Target, "a");
+        let b = NodeKey::new(NodeKind::Target, "b");
+        let t = NodeKey::new(NodeKind::Task, "t");
+        let rows = app.flatten_rows();
+        assert!(matches!(
+            rows[0],
+            Row::Section {
+                kind: NodeKind::Target,
+                total: 2,
+                visible: 2,
+                filtered: false
+            }
+        ));
+        assert!(rows.contains(&Row::Node(a.clone())));
+        assert!(rows.contains(&Row::Node(b.clone())));
+        assert!(rows.contains(&Row::Node(t.clone())));
+        assert!(!rows
+            .iter()
+            .any(|row| matches!(row, Row::ReferenceGroup { .. })));
+
+        app.expanded.insert(b.clone(), true);
+        let rows = app.flatten_rows();
+        let node_index = rows
+            .iter()
+            .position(|row| row == &Row::Node(b.clone()))
+            .unwrap();
+        assert_eq!(
+            rows[node_index + 1],
+            Row::ReferenceGroup {
+                from: b.clone(),
+                group: RefGroup::Needs
+            }
+        );
+        assert_eq!(
+            rows[node_index + 2],
+            Row::Reference {
+                from: b.clone(),
+                group: RefGroup::Needs,
+                raw: "target:a".into(),
+                resolved: Some(a.clone())
+            }
+        );
+        assert!(!rows.iter().any(|row| matches!(
+            row,
+            Row::ReferenceGroup {
+                group: RefGroup::UsedBy,
+                ..
+            }
+        )));
+
+        app.expanded.insert(a.clone(), true);
+        let rows = app.flatten_rows();
+        let a_index = rows
+            .iter()
+            .position(|row| row == &Row::Node(a.clone()))
+            .unwrap();
+        assert_eq!(
+            rows[a_index + 1],
+            Row::ReferenceGroup {
+                from: a.clone(),
+                group: RefGroup::UsedBy
+            }
+        );
+        assert_eq!(
+            rows[a_index + 2],
+            Row::Reference {
+                from: a.clone(),
+                group: RefGroup::UsedBy,
+                raw: "target:b".into(),
+                resolved: Some(b.clone())
+            }
+        );
+
+        app.expanded.insert(t.clone(), true);
+        let rows = app.flatten_rows();
+        let t_index = rows
+            .iter()
+            .position(|row| row == &Row::Node(t.clone()))
+            .unwrap();
+        assert!(!rows
+            .iter()
+            .skip(t_index + 1)
+            .any(|row| matches!(row, Row::ReferenceGroup { from, .. } if from == &t)));
+
+        app.section_expanded_set_for_test(NodeKind::Task, false);
+        let rows = app.flatten_rows();
+        assert!(!rows.iter().any(|row| row == &Row::Node(t.clone())));
+        app.section_expanded_set_for_test(NodeKind::Target, false);
+        let rows = app.flatten_rows();
+        assert!(rows.iter().all(|row| !matches!(row, Row::Node(_))));
+    }
+
+    #[test]
+    fn outline_filter_preserves_references_and_counts() {
+        let list = list_json(&["a", "b"], &["t"]);
+        let graph = graph_json(
+            &[
+                ("target", "a", &[]),
+                ("target", "b", &["target:a"]),
+                ("task", "t", &[]),
+            ],
+            &[("target:b", "target:a")],
+        );
+        let mut app = app_for(list, graph);
+        let b = NodeKey::new(NodeKind::Target, "b");
+        app.expanded.insert(b.clone(), true);
+        app.filter_query = "b".into();
+        let rows = app.flatten_rows();
+        assert!(rows.contains(&Row::Section {
+            kind: NodeKind::Target,
+            total: 2,
+            visible: 1,
+            filtered: true
+        }));
+        assert!(rows.contains(&Row::Node(b.clone())));
+        assert!(!rows.contains(&Row::Node(NodeKey::new(NodeKind::Target, "a"))));
+        assert!(rows.contains(&Row::Reference {
+            from: b.clone(),
+            group: RefGroup::Needs,
+            raw: "target:a".into(),
+            resolved: Some(NodeKey::new(NodeKind::Target, "a"))
+        }));
+        assert!(rows.contains(&Row::Section {
+            kind: NodeKind::Task,
+            total: 1,
+            visible: 0,
+            filtered: true
+        }));
+        assert!(rows.contains(&Row::Inert("no matches".into())));
+
+        app.filter_query = "zzz".into();
+        let rows = app.flatten_rows();
+        assert!(rows.contains(&Row::Section {
+            kind: NodeKind::Target,
+            total: 2,
+            visible: 0,
+            filtered: true
+        }));
+        assert!(rows.contains(&Row::Section {
+            kind: NodeKind::Task,
+            total: 1,
+            visible: 0,
+            filtered: true
+        }));
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row == &&Row::Inert("no matches".into()))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn filter_matches_only_id_selector_kind_not_adapter() {
+        let mut app = app_for(
+            list_json(&["alpha"], &["build"]),
+            graph_json(&[("target", "alpha", &[]), ("task", "build", &[])], &[]),
+        );
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        app.details.insert(
+            alpha.clone(),
+            Ok(DescribeInfo {
+                selector: "target:alpha".into(),
+                kind: "target".into(),
+                id: "alpha".into(),
+                adapter: Some("quirkcraft".into()),
+                needs: Some(Vec::new()),
+                platforms: Vec::new(),
+                platform_set: None,
+            }),
+        );
+        assert!(app.node_matches_filter(&alpha));
+        app.filter_query = "quirkcraft".into();
+        assert!(!app.node_matches_filter(&alpha));
+        app.filter_query = "alpha".into();
+        assert!(app.node_matches_filter(&alpha));
+        app.filter_query = "TARGET:ALPHA".into();
+        assert!(app.node_matches_filter(&alpha));
+        app.filter_query = "target".into();
+        assert!(app.node_matches_filter(&alpha));
+        app.filter_query = "task".into();
+        assert!(!app.node_matches_filter(&alpha));
+        let build = NodeKey::new(NodeKind::Task, "build");
+        assert!(app.node_matches_filter(&build));
+        app.filter_query = "alpha".into();
+        assert!(!app.node_matches_filter(&build));
+    }
+
+    #[test]
+    fn outline_reference_jump_and_inert_ref_status() {
+        let flags = workspace_flags("jump", "");
+        let app = app_for(list_json(&["alpha", "beta"], &[]), sample_graph());
+        let mut app = app;
+        app.filter_query = "beta".into();
+        app.jump_reference("target:alpha", &flags);
+        assert!(app.filter_query.is_empty());
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha"))
+        );
+        assert!(matches!(
+            app.details.get(&NodeKey::new(NodeKind::Target, "alpha")),
+            Some(Ok(_))
+        ));
+        let before = app.selection.clone();
+        app.jump_reference("target:ghost", &flags);
+        assert_eq!(app.selection, before);
+        assert!(app
+            .status
+            .contains("reference target:ghost is not a workspace node"));
+    }
+
+    #[test]
+    fn lazy_describe_cache_and_error_event() {
+        let flags = workspace_flags("lazy", "");
+        let app = app_for(
+            list_json(&["alpha", "ghost"], &[]),
+            graph_json(&[("target", "alpha", &[]), ("target", "ghost", &[])], &[]),
+        );
+        let mut app = app;
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        let ghost = NodeKey::new(NodeKind::Target, "ghost");
+        app.ensure_describe(&alpha, &flags);
+        assert!(matches!(app.details.get(&alpha), Some(Ok(_))));
+        assert_eq!(app.logs.len(), 0);
+        app.ensure_describe(&alpha, &flags);
+        assert_eq!(app.logs.len(), 0);
+        app.ensure_describe(&ghost, &flags);
+        assert!(matches!(app.details.get(&ghost), Some(Err(_))));
+        assert_eq!(app.logs.len(), 1);
+        assert!(
+            app.logs.lines[0].starts_with("error describe:"),
+            "{:?}",
+            app.logs.lines
+        );
+        app.ensure_describe(&ghost, &flags);
+        assert_eq!(app.logs.len(), 1, "cached error must not retry");
+        app.details.clear();
+        app.ensure_describe(&ghost, &flags);
+        assert_eq!(app.logs.len(), 2, "cleared cache retries");
+    }
+
+    #[test]
+    fn graph_load_failure_keeps_tui_usable_and_logs_error() {
+        let list = list_json(&["alpha"], &["build"]);
+        let app = App::from_queries(
+            &Flags::default(),
+            &list,
+            Err("error graph: POLYCH_TEST: bad \x1b[31m".to_string()),
+        );
+        assert_eq!(app.target_count(), 1);
+        assert_eq!(app.task_count(), 1);
+        assert_eq!(app.logs.len(), 1);
+        assert!(!app.logs.lines[0].contains('\x1b'));
+        assert!(app.logs.lines[0].contains("\\x1b[31m"));
+        assert!(app.status.contains("error graph:"));
+        assert!(app
+            .model
+            .nodes
+            .contains_key(&NodeKey::new(NodeKind::Target, "alpha")));
+        assert_eq!(
+            app.flatten_rows()
+                .iter()
+                .filter(|row| matches!(row, Row::Node(_)))
+                .count(),
+            2
+        );
+        let backend = ratatui::backend::TestBackend::new(80, 20);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+    }
+
+    #[test]
+    fn describe_error_marks_unknown_adapter_and_sanitizes_event() {
+        let error = PolyError::validation(Diagnostic::error(
+            "POLYCH_TEST_DESCRIBE",
+            "bad \x1b[31m adapter",
+        ));
+        let line = render_error("describe", &error);
+        assert!(!line.contains('\x1b'), "{line:?}");
+        let key = NodeKey::new(NodeKind::Target, "demo");
+        let mut nodes = HashMap::new();
+        nodes.insert(
+            key.clone(),
+            NodeInfo {
+                needs_raw: vec!["target:alpha".into()],
+            },
+        );
+        let model = WorkspaceModel {
+            target_ids: vec!["demo".into()],
+            task_ids: Vec::new(),
+            env_count: 0,
+            nodes,
+            dependents_direct: HashMap::new(),
+        };
+        let details = detail_lines_for_node(&key, Some(&Err(line)), &model);
+        assert!(details.contains(&"selector: target:demo".to_string()));
+        assert!(details.contains(&"kind: target".to_string()));
+        assert!(details.contains(&"adapter: ?".to_string()));
+        assert!(details.contains(&"needs: target:alpha".to_string()));
+        assert!(details.contains(&"dependents: -".to_string()));
+        assert!(details.contains(&"platforms: -".to_string()));
+        assert!(details.contains(&"platformSet: -".to_string()));
+    }
+
+    #[test]
+    fn detail_lines_render_all_fields_with_dashes_for_absent() {
+        let list = list_json(&["demo"], &["secret"]);
+        let graph = graph_json(
+            &[
+                ("target", "demo", &["task:secret", "target:alpha"]),
+                ("task", "secret", &[]),
+            ],
+            &[("task:secret", "target:demo")],
+        );
+        let app = app_for(list, graph);
+        let key = NodeKey::new(NodeKind::Target, "demo");
+        let info = DescribeInfo {
+            selector: "target:demo".into(),
+            kind: "target".into(),
+            id: "demo".into(),
+            adapter: Some("process".into()),
+            needs: Some(vec!["task:secret".into(), "target:alpha".into()]),
+            platforms: Vec::new(),
+            platform_set: None,
+        };
+        let lines = detail_lines_for_node(&key, Some(&Ok(info)), &app.model);
+        assert_eq!(
+            lines,
+            vec![
+                "selector: target:demo",
+                "kind: target",
+                "adapter: process",
+                "needs: task:secret, target:alpha",
+                "dependents: task:secret",
+                "platforms: -",
+                "platformSet: -"
+            ]
+        );
+        let task_key = NodeKey::new(NodeKind::Task, "secret");
+        let task_info = DescribeInfo {
+            selector: "task:secret".into(),
+            kind: "task".into(),
+            id: "secret".into(),
+            adapter: None,
+            needs: Some(vec!["target:demo".into()]),
+            platforms: Vec::new(),
+            platform_set: None,
+        };
+        let task_lines = detail_lines_for_node(&task_key, Some(&Ok(task_info)), &app.model);
+        assert_eq!(
+            task_lines,
+            vec![
+                "selector: task:secret",
+                "kind: task",
+                "adapter: -",
+                "needs: target:demo",
+                "dependents: -",
+                "platforms: -",
+                "platformSet: -"
+            ]
+        );
+    }
+
+    #[test]
+    fn task_execution_request_and_disabled_target_verbs() {
+        let flags = workspace_flags(
+            "task-exec",
+            r#"
+[tasks.demo]
+kind = "exec"
+command = ["/bin/true"]
+outputs = ["out.txt"]
+env_binding = "dev"
+exec_binding = "host"
+"#,
+        );
+        let app = app_for(
+            list_json(&["alpha"], &["demo"]),
+            graph_json(&[("target", "alpha", &[]), ("task", "demo", &[])], &[]),
+        );
+        let mut app = app;
+        let task = NodeKey::new(NodeKind::Task, "demo");
+        app.set_selection(Selection::Node(task.clone()), &flags);
+        for verb in ["build", "test", "pack", "clean"] {
+            assert_eq!(
+                app.exec_plan_for_selection(verb).unwrap_err(),
+                "task supports run only (r)"
+            );
+        }
+        let plan = app.exec_plan_for_selection("run").unwrap();
+        assert_eq!(plan.verb, "run");
+        assert_eq!(plan.selector, "task:demo");
+        assert_eq!(plan.node, task);
+        app.start_execution("build", &flags);
+        assert!(app.running.is_none());
+        assert_eq!(app.status, "task supports run only (r)");
+        app.set_selection(Selection::Section(NodeKind::Target), &flags);
+        assert_eq!(
+            app.exec_plan_for_selection("build").unwrap_err(),
+            "no target selected"
+        );
+        assert_eq!(
+            app.exec_plan_for_selection("run").unwrap_err(),
+            "no target or task selected"
+        );
+        app.set_selection(
+            Selection::Reference {
+                from: NodeKey::new(NodeKind::Target, "alpha"),
+                group: RefGroup::Needs,
+                raw: "target:demo".into(),
+            },
+            &flags,
+        );
+        assert_eq!(
+            app.exec_plan_for_selection("build").unwrap_err(),
+            "reference row not executable (Enter jumps)"
+        );
+    }
+
+    #[test]
+    fn refresh_preserves_selection_states_logs_filter_expansion() {
+        let flags = workspace_flags("refresh-preserve", "");
+        let app = app_for(list_json(&["alpha", "beta"], &[]), sample_graph());
+        let mut app = app;
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        app.states.insert(alpha.clone(), NodeState::Ok);
+        app.states.insert(beta.clone(), NodeState::Failed);
+        app.logs.push("old log".into());
+        app.filter_query = "beta".into();
+        app.expanded.insert(beta.clone(), true);
+        app.set_selection(Selection::Node(beta.clone()), &flags);
+        app.status.clear();
+        let list = list_json(&["alpha", "beta", "gamma"], &["build"]);
+        let graph = graph_json(
+            &[
+                ("target", "alpha", &[]),
+                ("target", "beta", &["target:alpha"]),
+                ("target", "gamma", &[]),
+                ("task", "build", &[]),
+            ],
+            &[("target:beta", "target:alpha")],
+        );
+        app.refresh_from_queries(Ok(list), Ok(graph), &flags);
+        assert_eq!(app.selection, Selection::Node(beta.clone()));
+        assert_eq!(app.states.get(&alpha), Some(&NodeState::Ok));
+        assert_eq!(app.states.get(&beta), Some(&NodeState::Failed));
+        assert!(app.logs.lines.contains(&"old log".to_string()));
+        assert_eq!(app.filter_query, "beta");
+        assert!(app.node_expanded(&beta));
+        assert!(app
+            .model
+            .nodes
+            .contains_key(&NodeKey::new(NodeKind::Target, "gamma")));
+        assert_eq!(app.status, "refreshed");
+    }
+
+    #[test]
+    fn refresh_refuses_while_running() {
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(4);
+        let _ = tx;
+        let mut app = sample_app();
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        app.running = Some(RunningJob {
+            verb: "build",
+            selector: "target:beta".into(),
+            node_key: Some(beta),
+            rx,
+            cancel: CancelState::default(),
+            retry_signal: None,
+            handle: None,
+        });
+        app.status.clear();
+        let list = list_json(&["gamma"], &[]);
+        let graph = graph_json(&[("target", "gamma", &[])], &[]);
+        app.refresh_from_queries(Ok(list), Ok(graph), &Flags::default());
+        assert_eq!(app.status, "execution already running");
+        assert!(app
+            .model
+            .nodes
+            .contains_key(&NodeKey::new(NodeKind::Target, "alpha")));
+        assert!(!app
+            .model
+            .nodes
+            .contains_key(&NodeKey::new(NodeKind::Target, "gamma")));
+    }
+
+    #[test]
+    fn refresh_keeps_old_model_on_graph_error() {
+        let mut app = sample_app();
+        app.status.clear();
+        let list = list_json(&["gamma"], &[]);
+        app.refresh_from_queries(
+            Ok(list),
+            Err("error graph: POLYCH_TEST: boom \x1b[31m".into()),
+            &Flags::default(),
+        );
+        assert!(app
+            .model
+            .nodes
+            .contains_key(&NodeKey::new(NodeKind::Target, "alpha")));
+        assert!(!app
+            .model
+            .nodes
+            .contains_key(&NodeKey::new(NodeKind::Target, "gamma")));
+        assert!(app.status.contains("error graph:"));
+        assert!(!app.status.contains('\x1b'));
+        assert_eq!(app.logs.len(), 1);
+        assert!(app.logs.lines[0].contains("error graph:"));
+    }
+
+    #[test]
+    fn node_state_updates_by_key_when_filtered() {
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(8);
+        let mut app = sample_app();
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        app.filter_query = "alpha".into();
+        app.states.insert(beta.clone(), NodeState::Running);
+        app.running = Some(RunningJob {
+            verb: "build",
+            selector: "target:beta".into(),
+            node_key: Some(beta.clone()),
+            rx,
+            cancel: CancelState::default(),
+            retry_signal: None,
+            handle: None,
+        });
+        tx.send(UiEvent::Done {
+            verb: "build",
+            selector: "target:beta".into(),
+            code: 0,
+        })
+        .unwrap();
+        assert_eq!(service_running(&mut app, 0), None);
+        assert_eq!(app.states.get(&beta), Some(&NodeState::Ok));
+        assert_eq!(app.status, "build target:beta exited 0");
+        let rows = app.flatten_rows();
+        assert!(!rows.contains(&Row::Node(beta)));
+    }
+
+    #[test]
+    fn task_run_uses_external_engine_cancel_reap() {
+        let flags = workspace_flags(
+            "task-run",
+            r#"
+[tasks.demo]
+kind = "exec"
+command = ["/bin/true"]
+outputs = ["out.txt"]
+env_binding = "dev"
+exec_binding = "host"
+"#,
+        );
+        let app = app_for(
+            list_json(&["alpha"], &["demo"]),
+            graph_json(&[("target", "alpha", &[]), ("task", "demo", &[])], &[]),
+        );
+        let mut app = app;
+        let task = NodeKey::new(NodeKind::Task, "demo");
+        app.set_selection(Selection::Node(task.clone()), &flags);
+        let mut exec_flags = flags.clone();
+        exec_flags.dry_run = true;
+        app.start_execution("run", &exec_flags);
+        let job = app.running.as_ref().expect("task run job");
+        assert_eq!(job.verb, "run");
+        assert_eq!(job.selector, "task:demo");
+        assert_eq!(job.node_key, Some(task.clone()));
+        assert_eq!(app.states.get(&task), Some(&NodeState::Running));
+        let started = std::time::Instant::now();
+        while app.running.is_some() && started.elapsed() < std::time::Duration::from_secs(5) {
+            let now = started.elapsed().as_millis() as u64;
+            service_running(&mut app, now);
+            if app.running.is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+        assert!(app.running.is_none(), "worker did not finish");
+        assert_eq!(app.states.get(&task), Some(&NodeState::Failed));
+        assert!(
+            app.status.contains("run task:demo exited"),
+            "{}",
+            app.status
+        );
     }
 
     #[test]
@@ -1851,21 +3401,36 @@ mod tests {
 
     #[test]
     fn navigation_focus_scroll_and_help_transitions() {
-        let mut app = app_with_targets();
-        assert_eq!(app.selected, 0);
-        press(&mut app, KeyCode::Char('j'));
-        assert_eq!(app.selected, 1);
-        press(&mut app, KeyCode::Down);
-        assert_eq!(app.selected, 1);
-        press(&mut app, KeyCode::Char('k'));
-        assert_eq!(app.selected, 0);
-        press(&mut app, KeyCode::Up);
-        assert_eq!(app.selected, 0);
+        let flags = workspace_flags("nav", "");
+        let mut app = app_for(list_json(&["alpha", "beta"], &[]), sample_graph());
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha"))
+        );
+        press_with(&mut app, KeyCode::Char('j'), &flags);
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "beta"))
+        );
+        press_with(&mut app, KeyCode::Down, &flags);
+        assert_eq!(app.selection, Selection::Section(NodeKind::Task));
+        press_with(&mut app, KeyCode::Char('k'), &flags);
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "beta"))
+        );
+        press_with(&mut app, KeyCode::Up, &flags);
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha"))
+        );
         assert_eq!(app.focus, Focus::Targets);
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.focus, Focus::Logs);
         press(&mut app, KeyCode::BackTab);
         assert_eq!(app.focus, Focus::Targets);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.focus, Focus::Logs);
         app.log_scroll = 100;
         press(&mut app, KeyCode::End);
         assert_eq!(app.log_scroll, 0);
@@ -1887,18 +3452,20 @@ mod tests {
 
     #[test]
     fn empty_targets_navigation_and_execute_keys_are_safe() {
-        let mut app = test_app(Vec::new(), &[]);
+        let mut app = app_for(list_json(&[], &[]), graph_json(&[], &[]));
+        assert_eq!(app.selection, Selection::Section(NodeKind::Target));
         press(&mut app, KeyCode::Char('j'));
         press(&mut app, KeyCode::Char('k'));
         press(&mut app, KeyCode::Char('b'));
-        assert_eq!(app.selected, 0);
-        assert!(app.current_target().is_none());
+        assert_eq!(app.status, "no target selected");
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(app.status, "no target or task selected");
     }
 
     #[test]
     fn draw_renders_shell_and_help_without_panicking_at_small_sizes() {
         for (width, height) in [(40, 10), (1, 1)] {
-            let app = app_with_targets();
+            let app = sample_app();
             let backend = ratatui::backend::TestBackend::new(width, height);
             let mut terminal = Terminal::new(backend).unwrap();
             terminal.draw(|frame| draw(frame, &app)).unwrap();
@@ -1908,7 +3475,7 @@ mod tests {
                 assert!(text.contains("targets: 2"), "{text}");
             }
         }
-        let mut app = app_with_targets();
+        let mut app = sample_app();
         app.help_open = true;
         let backend = ratatui::backend::TestBackend::new(40, 10);
         let mut terminal = Terminal::new(backend).unwrap();
@@ -1919,14 +3486,16 @@ mod tests {
 
     #[test]
     fn draw_renders_empty_targets_and_events_state() {
-        let app = test_app(Vec::new(), &[]);
+        let app = app_for(list_json(&[], &[]), graph_json(&[], &[]));
         let backend = ratatui::backend::TestBackend::new(80, 20);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|frame| draw(frame, &app)).unwrap();
         let text = buffer_text(&terminal);
         assert!(text.contains("Targets (0)"), "{text}");
+        assert!(text.contains("Tasks (0)"), "{text}");
+        assert!(text.contains("no targets"), "{text}");
         assert!(text.contains("no events yet"), "{text}");
-        assert!(text.contains("no target selected"), "{text}");
+        assert!(text.contains("no node selected"), "{text}");
     }
 
     #[test]
@@ -2033,12 +3602,13 @@ mod tests {
             code: 0,
         })
         .unwrap();
-        let mut app = app_with_targets();
-        app.targets[0].state = TargetState::Running;
+        let mut app = sample_app();
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        app.states.insert(alpha.clone(), NodeState::Running);
         app.running = Some(RunningJob {
             verb: "build",
             selector: "target:alpha".into(),
-            target_index: Some(0),
+            node_key: Some(alpha.clone()),
             rx,
             cancel: CancelState::default(),
             retry_signal: None,
@@ -2047,11 +3617,11 @@ mod tests {
         assert_eq!(service_running(&mut app, 0), None);
         assert_eq!(app.logs.len(), MAX_DRAIN_PER_TICK);
         assert!(app.running.is_some());
-        assert_eq!(app.targets[0].state, TargetState::Running);
+        assert_eq!(app.states.get(&alpha), Some(&NodeState::Running));
         assert_eq!(service_running(&mut app, 0), None);
         assert!(app.running.is_none());
         assert_eq!(app.logs.len(), 301);
-        assert_eq!(app.targets[0].state, TargetState::Ok);
+        assert_eq!(app.states.get(&alpha), Some(&NodeState::Ok));
         assert_eq!(app.status, "build target:alpha exited 0");
         assert_eq!(app.logs.lines.back().unwrap(), &app.status);
     }
@@ -2059,11 +3629,12 @@ mod tests {
     #[test]
     fn service_running_exits_on_pending_quit_after_done() {
         let (tx, rx) = mpsc::sync_channel::<UiEvent>(8);
-        let mut app = app_with_targets();
+        let mut app = sample_app();
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
         app.running = Some(RunningJob {
             verb: "build",
             selector: "target:alpha".into(),
-            target_index: Some(0),
+            node_key: Some(alpha.clone()),
             rx,
             cancel: CancelState::default(),
             retry_signal: None,
@@ -2078,6 +3649,6 @@ mod tests {
         .unwrap();
         assert_eq!(service_running(&mut app, 10), Some(0));
         assert!(app.running.is_none());
-        assert_eq!(app.targets[0].state, TargetState::Failed);
+        assert_eq!(app.states.get(&alpha), Some(&NodeState::Failed));
     }
 }

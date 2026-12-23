@@ -875,6 +875,64 @@ needs = ["target:alpha"]
         .unwrap();
     }
 
+    fn write_outline_workspace(ws: &Path) {
+        for (name, text) in [("app", "app"), ("core", "core"), ("tool", "tool")] {
+            fs::write(
+                ws.join(format!("{name}.toml")),
+                format!(
+                    "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf {text} > {name}.txt\"]\n"
+                ),
+            )
+            .unwrap();
+        }
+        fs::write(
+            ws.join("polyorch.toml"),
+            r#"[workspace]
+name = "outline-test"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.app]
+adapter = "process"
+manifest = "app.toml"
+needs = ["target:core", "task:prep"]
+
+[targets.core]
+adapter = "process"
+manifest = "core.toml"
+
+[targets.tool]
+adapter = "process"
+manifest = "tool.toml"
+needs = ["artifact:core/out"]
+
+[tasks.prep]
+kind = "exec"
+command = ["/bin/sh", "-c", "printf prep > prep.txt"]
+outputs = ["prep.txt"]
+env_binding = "dev"
+exec_binding = "host"
+"#,
+        )
+        .unwrap();
+    }
+
+    fn outline_workspace(tag: &str) -> PathBuf {
+        let ws = temp_ws(tag);
+        write_outline_workspace(&ws);
+        ws
+    }
+
     fn fs_workspace(tag: &str) -> PathBuf {
         let ws = temp_ws(tag);
         write_fs_workspace(&ws);
@@ -1945,6 +2003,116 @@ exec_binding = "host"
         assert!(raw.contains("\x1b[?1049h"), "missing alt enter");
         assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
         assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_workspace_outline_tasks() {
+        let ws = outline_workspace("outline-tasks");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        for token in [
+            "Targets (3)",
+            "Tasks (1)",
+            "selector: target:app",
+            "needs: target:core, task:prep",
+        ] {
+            session.expect_screen_for(token, Duration::from_secs(5));
+        }
+        session.send("\r");
+        session.expect_screen_for("Needs", Duration::from_secs(5));
+        session.expect_screen_for("target:core", Duration::from_secs(5));
+        session.expect_screen_for("task:prep", Duration::from_secs(5));
+        session.send("\x1b[D");
+        session.expect_screen_not_for("Needs", Duration::from_secs(5));
+        session.send("j");
+        session.expect_screen_for("selector: target:core", Duration::from_secs(5));
+        session.expect_screen_for("dependents: target:app,", Duration::from_secs(5));
+        session.expect_screen_for("target:tool", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Used by", Duration::from_secs(5));
+        session.expect_screen_for("target:tool", Duration::from_secs(5));
+        session.send("\x1b[D");
+        session.expect_screen_not_for("Used by", Duration::from_secs(5));
+        session.send("j");
+        session.expect_screen_for("selector: target:tool", Duration::from_secs(5));
+        session.send("\x1b[F");
+        session.expect_screen_for("selector: task:prep", Duration::from_secs(5));
+        session.expect_screen_for("kind: task", Duration::from_secs(5));
+        session.expect_screen_for("adapter: -", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("task supports run only (r)", Duration::from_secs(5));
+        assert!(!ws.join("prep.txt").exists(), "task build must not spawn");
+        session.send("r");
+        session.expect_screen_for("run task:prep exited 0", Duration::from_secs(15));
+        session.expect_screen_for("prep [ok]", Duration::from_secs(5));
+        assert!(wait_for_file(&ws.join("prep.txt"), Duration::from_secs(5)));
+        assert_eq!(fs::read_to_string(ws.join("prep.txt")).unwrap(), "prep");
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_filter_refresh_tasks() {
+        let ws = outline_workspace("filter-refresh");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (3)", Duration::from_secs(5));
+        session.send("j");
+        session.expect_screen_for("selector: target:core", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Used by", Duration::from_secs(5));
+        session.send("/");
+        session.send("core");
+        session.expect_screen_for("Targets (1/3)", Duration::from_secs(5));
+        session.expect_screen_for("Tasks (0/1)", Duration::from_secs(5));
+        session.expect_screen_for("Used by", Duration::from_secs(5));
+        session.expect_screen_for("target:tool", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Targets (1/3)", Duration::from_secs(5));
+        session.send("\x1b");
+        session.expect_screen_for("Targets (3)", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:app", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Needs", Duration::from_secs(5));
+        session.send("/");
+        session.send("app");
+        session.expect_screen_for("Targets (1/3)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Needs", Duration::from_secs(5));
+        session.send("\x12");
+        session.expect_screen_for("refreshed", Duration::from_secs(5));
+        session.expect_screen_for("Targets (1/3)", Duration::from_secs(5));
+        session.expect_screen_for("Needs", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:app", Duration::from_secs(5));
+        assert!(!ws.join("polyorch.lock").exists());
+        assert!(!ws.join(".polyorch").exists());
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+
+        let (ws, _) = python_workspace("refresh-running", "");
+        let body = basic_uv_script(&ws);
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(10));
+        session.send("\x12");
+        session.expect_screen_for("execution already running", Duration::from_secs(5));
+        session.send("x");
+        session.expect_screen_for("cancelled", Duration::from_secs(10));
+        assert!(wait_pid_gone(pid, Duration::from_secs(5)));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
         let _ = fs::remove_dir_all(&ws);
     }
 

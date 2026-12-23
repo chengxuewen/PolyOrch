@@ -904,7 +904,7 @@ logs/expansion; `TuiExecRequest` task run selector; RunningJob target_index -> n
 initial selection rule; `App::load/list/graph` preflight; outline flatten/row model
 (section/node/group/reference) and expansion state; describe error event generation.
 
-- [ ] **Step 1:** Add failing unit tests `workspace_snapshot_handles_target_task_same_id`,
+- [x] **Step 1:** Add failing unit tests `workspace_snapshot_handles_target_task_same_id`,
   `reference_normalization_handles_verb_artifact_diamond_and_dedupe`,
   `outline_flatten_expand_collapse_section_and_group_rules`,
   `outline_filter_preserves_references_and_counts`, `filter_matches_only_id_selector_kind_not_adapter`,
@@ -919,9 +919,9 @@ initial selection rule; `App::load/list/graph` preflight; outline flatten/row mo
   `task_run_uses_external_engine_cancel_reap`; add PTY fixture helper combining
   targets+tasks+artifact/diamond (`write_outline_workspace`) and tests
   `tty_fullscreen_workspace_outline_tasks`, `tty_fullscreen_filter_refresh_tasks`.
-- [ ] **Step 2:** Implement model/list+graph loading, lazy describe/cache/errors,
+- [x] **Step 2:** Implement model/list+graph loading, lazy describe/cache/errors,
   filters/counts, references/jump, expansion, task execution mapping, refresh/reconcile.
-- [ ] **Step 3:** Run targeted unit/PTY tests + fmt/clippy; commit
+- [x] **Step 3:** Run targeted unit/PTY tests + fmt/clippy; commit
   `feat(tui): add workspace outline model with tasks and references`.
 
 ### Task 3: Responsive layout, focus, styles/no-color, status/hints/help, dirty redraw
