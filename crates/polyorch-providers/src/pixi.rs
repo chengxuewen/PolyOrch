@@ -9,11 +9,11 @@ use serde_json::{json, Value};
 
 use crate::{
     absolute_workspace_root, activation_allowed_key as activation_allowed_key_local, command_env,
-    filter_activation_env, is_env_name, output_bounded, read_activation_cache,
-    resolve_workspace_rel, validate_workspace_rel, write_activation_cache, ActivationCacheKey,
-    CapabilityCard, ContributionKind, EnvironmentProvider, Face, LockIdentity, MaterializeOutcome,
-    MergedContributions, ProviderContribution, ProviderError, ProviderMetadata, ProviderProbe,
-    ResolvedEnvironment, ResolvedTool, RunContext, VerifyOutcome, BUILTIN_CONTRACT,
+    filter_activation_env, filter_activation_path, is_env_name, output_bounded,
+    read_activation_cache, resolve_workspace_rel, validate_workspace_rel, write_activation_cache,
+    ActivationCacheKey, CapabilityCard, ContributionKind, EnvironmentProvider, Face, LockIdentity,
+    MaterializeOutcome, MergedContributions, ProviderContribution, ProviderError, ProviderMetadata,
+    ProviderProbe, ResolvedEnvironment, ResolvedTool, RunContext, VerifyOutcome, BUILTIN_CONTRACT,
 };
 use polyorch_core::digest::digest_bytes;
 use std::time::Duration;
@@ -194,20 +194,32 @@ impl PixiProvider {
     ) -> Vec<ProviderContribution> {
         let prefix_rel = self.prefix_rel();
         let prefix_abs = self.prefix_abs(ctx);
+        let prefix_bin = format!("{}/bin", prefix_abs.display());
         let mut env = BTreeMap::new();
-        env.insert("PATH".to_string(), format!("{}/bin", prefix_abs.display()));
+        let mut extra_paths: Vec<String> = Vec::new();
+        if let Some(vars) = activation {
+            for (key, value) in vars {
+                if key == "PATH" {
+                    for entry in value.split(':').filter(|entry| !entry.is_empty()) {
+                        if entry != prefix_bin && !extra_paths.iter().any(|item| item == entry) {
+                            extra_paths.push(entry.to_string());
+                        }
+                    }
+                } else if activation_allowed_key_local(key) {
+                    env.insert(key.clone(), value.clone());
+                }
+            }
+        }
         env.insert(
             "PIXI_ENVIRONMENT_NAME".to_string(),
             self.environment.clone(),
         );
-        if let Some(vars) = activation {
-            for (key, value) in vars {
-                if activation_allowed_key_local(key) {
-                    env.insert(key.clone(), value.clone());
-                }
-            }
-            env.insert("PATH".to_string(), format!("{}/bin", prefix_abs.display()));
+        let mut path_value = prefix_bin;
+        for entry in extra_paths {
+            path_value.push(':');
+            path_value.push_str(&entry);
         }
+        env.insert("PATH".to_string(), path_value);
         let identity = self.identity_value(manifest, lock);
         vec![
             ProviderContribution::EnvDelta {
@@ -372,7 +384,15 @@ impl PixiProvider {
             }
             raw.insert(name.clone(), text.to_string());
         }
-        Ok(filter_activation_env(&raw))
+        let mut filtered = filter_activation_env(&raw);
+        let prefix_abs = self.prefix_abs(ctx);
+        if let Some(raw_path) = raw.get("PATH") {
+            let safe_path = filter_activation_path(raw_path, &prefix_abs);
+            if !safe_path.is_empty() {
+                filtered.insert("PATH".to_string(), safe_path.join(":"));
+            }
+        }
+        Ok(filtered)
     }
 
     fn identity_value(&self, manifest: &ParsedPixiManifest, lock: &ParsedPixiLock) -> Value {

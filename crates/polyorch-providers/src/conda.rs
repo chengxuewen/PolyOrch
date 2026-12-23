@@ -11,11 +11,12 @@ use crate::dependency::{
     provider_command_env, read_workspace_file, resolve_tool, run_native_tool, snapshot_unchanged,
 };
 use crate::{
-    absolute_workspace_root, activation_allowed_key, filter_activation_env, is_env_name,
-    output_bounded, read_activation_cache, validate_workspace_rel, write_activation_cache,
-    ActivationCacheKey, CapabilityCard, ContributionKind, EnvironmentProvider, Face, LockIdentity,
-    MaterializeOutcome, Mode, ProviderContribution, ProviderError, ProviderMetadata, ProviderProbe,
-    ResolvedEnvironment, ResolvedTool, RunContext, VerifyOutcome, BUILTIN_CONTRACT,
+    absolute_workspace_root, activation_allowed_key, filter_activation_env, filter_activation_path,
+    is_env_name, output_bounded, read_activation_cache, validate_workspace_rel,
+    write_activation_cache, ActivationCacheKey, CapabilityCard, ContributionKind,
+    EnvironmentProvider, Face, LockIdentity, MaterializeOutcome, Mode, ProviderContribution,
+    ProviderError, ProviderMetadata, ProviderProbe, ResolvedEnvironment, ResolvedTool, RunContext,
+    VerifyOutcome, BUILTIN_CONTRACT,
 };
 use polyorch_core::digest::digest_bytes;
 
@@ -195,15 +196,28 @@ impl CondaProvider {
     ) -> Vec<ProviderContribution> {
         let prefix_rel = self.prefix_rel();
         let prefix_abs = self.prefix_abs(ctx);
+        let prefix_bin = format!("{}/bin", prefix_abs.display());
         let mut env = BTreeMap::new();
+        let mut extra_paths: Vec<String> = Vec::new();
         if let Some(vars) = activation {
             for (key, value) in vars {
-                if activation_allowed_key(key) {
+                if key == "PATH" {
+                    for entry in value.split(':').filter(|entry| !entry.is_empty()) {
+                        if entry != prefix_bin && !extra_paths.iter().any(|item| item == entry) {
+                            extra_paths.push(entry.to_string());
+                        }
+                    }
+                } else if activation_allowed_key(key) {
                     env.insert(key.clone(), value.clone());
                 }
             }
         }
-        env.insert("PATH".to_string(), format!("{}/bin", prefix_abs.display()));
+        let mut path_value = prefix_bin;
+        for entry in extra_paths {
+            path_value.push(':');
+            path_value.push_str(&entry);
+        }
+        env.insert("PATH".to_string(), path_value);
         env.insert(
             "CONDA_PREFIX".to_string(),
             prefix_abs.to_string_lossy().into_owned(),
@@ -302,7 +316,15 @@ impl CondaProvider {
             }
             raw.insert(name.to_string(), value.to_string());
         }
-        Ok(filter_activation_env(&raw))
+        let mut filtered = filter_activation_env(&raw);
+        let prefix_abs = self.prefix_abs(ctx);
+        if let Some(raw_path) = raw.get("PATH") {
+            let safe_path = filter_activation_path(raw_path, &prefix_abs);
+            if !safe_path.is_empty() {
+                filtered.insert("PATH".to_string(), safe_path.join(":"));
+            }
+        }
+        Ok(filtered)
     }
 
     fn materialize(&self, ctx: &RunContext) -> Result<MaterializeOutcome, ProviderError> {

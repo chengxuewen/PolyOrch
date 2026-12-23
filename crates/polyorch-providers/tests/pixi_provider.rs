@@ -303,7 +303,7 @@ fn activation_shell_hook_filters_env_writes_cache_and_frozen_never_invokes() {
 printf '%s\n' "$*" >> '{trace}'
 if [ "$1" = "install" ]; then mkdir -p .pixi/envs/default; exit 0; fi
 if [ "$1" = "shell-hook" ]; then
-  printf '{{"environment_variables":{{"CC":"my-cc","CXX":"my-cxx","CMAKE_ARGS":"-DFOO=1","PATH":"/host/bin","PIXI_EXE":"/x","SECRET_HOST":"no"}},"activation_scripts":[]}}\n'
+  printf '{{"environment_variables":{{"CC":"my-cc","CXX":"my-cxx","CMAKE_ARGS":"-DFOO=1","PATH":"%s/.pixi/envs/default/lib/dotnet:%s/.pixi/envs/default/bin:/host/bin","PIXI_EXE":"/x","SECRET_HOST":"no","DOTNET_ROOT":"%s/.pixi/envs/default/lib/dotnet","DOTNET_TOOLS":"%s/.pixi/envs/default/lib/dotnet/tools","_CONDA_BACKUP_DOTNET_ROOT":"","CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER":"x86_64-conda-linux-gnu-cc"}},"activation_scripts":[]}}\n' "$PWD" "$PWD" "$PWD" "$PWD"
   exit 0
 fi
 exit 0
@@ -357,9 +357,29 @@ exit 0
     assert_eq!(env.get("CC").map(String::as_str), Some("my-cc"));
     assert_eq!(env.get("CXX").map(String::as_str), Some("my-cxx"));
     assert_eq!(env.get("CMAKE_ARGS").map(String::as_str), Some("-DFOO=1"));
+    let root = workspace.path.canonicalize().unwrap();
+    let expected_prefix = root
+        .join(".pixi/envs/default/bin")
+        .to_string_lossy()
+        .into_owned();
+    let expected_dotnet = root
+        .join(".pixi/envs/default/lib/dotnet")
+        .to_string_lossy()
+        .into_owned();
     let path = env.get("PATH").unwrap();
-    assert!(path.ends_with(".pixi/envs/default/bin"), "{path}");
+    assert!(path.starts_with(&expected_prefix), "{path}");
+    assert!(path.contains(".pixi/envs/default/lib/dotnet"), "{path}");
     assert!(!path.contains("/host/bin"), "{path}");
+    assert_eq!(
+        env.get("DOTNET_ROOT").map(String::as_str),
+        Some(expected_dotnet.as_str())
+    );
+    assert_eq!(
+        env.get("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER")
+            .map(String::as_str),
+        Some("x86_64-conda-linux-gnu-cc")
+    );
+    assert!(!env.contains_key("_CONDA_BACKUP_DOTNET_ROOT"));
     assert!(!env.contains_key("PIXI_EXE"));
     assert!(!env.contains_key("SECRET_HOST"));
     let trace_text = fs::read_to_string(&trace).unwrap();
@@ -390,7 +410,18 @@ exit 0
         serde_json::from_str(&fs::read_to_string(&cache_file).unwrap()).unwrap();
     assert_eq!(cache["environmentVariables"]["CC"], "my-cc");
     assert!(cache["environmentVariables"].get("SECRET_HOST").is_none());
-    assert!(cache["environmentVariables"].get("PATH").is_none());
+    let cached_path = cache["environmentVariables"]["PATH"].as_str().unwrap();
+    assert!(
+        cached_path.contains(".pixi/envs/default/lib/dotnet"),
+        "{cached_path}"
+    );
+    assert!(!cached_path.contains("/host/bin"), "{cached_path}");
+    assert_eq!(
+        cache["environmentVariables"]["DOTNET_ROOT"]
+            .as_str()
+            .is_some(),
+        true
+    );
 
     // Frozen verify reads the cache and never invokes the tool.
     let trace_before = fs::read_to_string(&trace).unwrap();

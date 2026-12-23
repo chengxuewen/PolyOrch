@@ -746,6 +746,34 @@ pub(crate) fn activation_allowed_key(key: &str) -> bool {
             | "PKG_CONFIG_PATH"
             | "SDKROOT"
     ) || key.starts_with("CONDA_")
+        || key.starts_with("DOTNET_")
+        || (key.starts_with("CARGO_TARGET_") && key.ends_with("_LINKER"))
+}
+
+/// Keep only activation PATH entries located inside the provider prefix.
+/// Host PATH entries are always dropped; the provider prefix/bin is added by
+/// the contribution builder first.
+pub(crate) fn filter_activation_path(raw_path: &str, prefix_abs: &Path) -> Vec<String> {
+    let prefix = lexical_normalize(prefix_abs);
+    let mut out = Vec::new();
+    for entry in raw_path.split(':') {
+        if entry.is_empty() {
+            continue;
+        }
+        let candidate = Path::new(entry);
+        if !candidate.is_absolute() {
+            continue;
+        }
+        let normalized = lexical_normalize(candidate);
+        if !normalized.starts_with(&prefix) {
+            continue;
+        }
+        let text = normalized.to_string_lossy().into_owned();
+        if !out.contains(&text) {
+            out.push(text);
+        }
+    }
+    out
 }
 
 pub(crate) fn filter_activation_env(raw: &BTreeMap<String, String>) -> BTreeMap<String, String> {

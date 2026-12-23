@@ -161,7 +161,7 @@ if [ "$1" = "env" ]; then
   exit 0
 fi
 if [ "$1" = "run" ]; then
-  printf 'CC=conda-cc\000CXX=conda-cxx\000CMAKE_ARGS=-DCONDA=1\000PATH=/host/bin\000SECRET_HOST=no\000'
+  printf 'CC=conda-cc\000CXX=conda-cxx\000CMAKE_ARGS=-DCONDA=1\000PATH=%s/.polyorch/envs/conda/ci/bin:/host/bin\000DOTNET_ROOT=%s/.polyorch/envs/conda/ci/lib/dotnet\000SECRET_HOST=no\000' "$PWD" "$PWD"
   exit 0
 fi
 exit 0
@@ -195,6 +195,7 @@ exit 0
         "{env_path}"
     );
     assert!(!env_path.contains("/host/bin"), "{env_path}");
+    assert!(env.get("DOTNET_ROOT").is_some());
     assert!(!env.contains_key("SECRET_HOST"));
     let trace_text = fs::read_to_string(&trace).unwrap();
     assert!(
@@ -223,7 +224,13 @@ exit 0
         serde_json::from_str(&fs::read_to_string(&cache_file).unwrap()).unwrap();
     assert_eq!(cache["environmentVariables"]["CC"], "conda-cc");
     assert!(cache["environmentVariables"].get("SECRET_HOST").is_none());
-    assert!(cache["environmentVariables"].get("PATH").is_none());
+    let cached_path = cache["environmentVariables"]["PATH"].as_str().unwrap();
+    assert!(
+        cached_path.contains(".polyorch/envs/conda/ci/bin"),
+        "{cached_path}"
+    );
+    assert!(!cached_path.contains("/host/bin"), "{cached_path}");
+    assert!(cache["environmentVariables"]["DOTNET_ROOT"].is_string());
 
     let trace_before = fs::read_to_string(&trace).unwrap();
     let frozen = ctx(&w, Mode::Frozen);
