@@ -932,3 +932,28 @@ commands while preserving its static-first help and exit-code contract:
 - repo-root dogfood/tutorial runtime artifacts (`/polyorch.lock`, `/.polyorch/`,
   `/examples/tutorial/polyorch.lock`, `/examples/tutorial/.polyorch/`) are git-ignored.
 No product engine, config schema, execution gating, or release wrapper surface changes.
+
+
+## D80: Full-screen interactive TUI ruling and plan (2026-12-23)
+
+User ruled to stop deferring full-screen interaction and advance now with a real
+interactive TUI; discussion-stage adjudication:
+- Product surface: `polyorch tui` / `./polyorch.sh tui` defaults to a full-screen
+  interactive TUI on an interactive TTY when execution gates pass; non-TTY, CI, TERM
+  unavailable/dumb, dry-run, and explicit `--plain` retain the line-oriented snapshot/REPL
+  fallback. `polyorch.sh` stays a thin `exec` wrapper; gates remain product-owned.
+- Dependency/UI stack: adopt `ratatui 0.29` + `crossterm 0.28` (ratatui 0.29 MSRV 1.74
+  satisfies workspace MSRV 1.85; ratatui 0.30 requires Rust 1.88 and is rejected); allow
+  the permissive `LLVM-exception` token in the dependency-license allowlist because
+  transitive `linux-raw-sys`/`rustix`/`wasi` declare `Apache-2.0 WITH LLVM-exception OR
+  Apache-2.0 OR MIT`. Custom ANSI/termios is rejected for long-term maintenance cost.
+- Architecture: full-screen TUI is a thin frontend over existing query/CLI engine seams;
+  background execution thread + bounded event channel; target/details/events/status panes,
+  keyboard navigation/help/scroll/resize, Ctrl-C/x forwarding SIGINT to the child process
+  group, terminal restore on normal exit/panic/signals, child-owned secret redaction and
+  cleanup, no duplicate scheduler/credentials.
+- First-version scope: target list/detail/events/status, keyboard/help/cancel, alternate
+  screen/restore; no agent chat, server/client split, mouse UI, markdown/diff editor, Web,
+  or IDE/LSP surface.
+- Plan tracked at `docs/plans/d80-fullscreen-tui/PLAN.md`; implementation is pending and
+  not yet claimed.

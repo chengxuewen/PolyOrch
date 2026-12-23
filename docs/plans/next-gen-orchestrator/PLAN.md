@@ -21,7 +21,7 @@ do not reimplement engines.
 
 Explicit non-goals for v1: compatibility with old `cmake/` embedding APIs; external plugin
 protocol; vcpkg/Conan/Docker/Podman/conda providers; adapters beyond Cargo, CMake, process;
-macOS/Windows/other architectures; full-screen interactive TUI/Web/VS Code UI (D78 adds the line-oriented executable thin TUI; T2C-4 adds thin IDE CLI/JSON); task result caching, affected
+macOS/Windows/other architectures; Web/VS Code UI (D78 added the line-oriented executable thin TUI; D80 approved and plans the full-screen interactive TUI; T2C-4 adds thin IDE CLI/JSON); task result caching, affected
 analysis, remote execution, CAS/Bundle distribution, SBOM, signing; external
 Python/Node/Lua orchestration script runtimes; Starlark config macros (backlog);
 Pkl/CUE/Jsonnet/Nix. Embedded QuickJS JS scripts ARE in v1 (D62/S1): `runtime = "js"` is
@@ -130,10 +130,13 @@ and `docs/plans/d78-executable-tui/PLAN.md` executed their tracked tasks (root
 `polyorch.toml`, `examples/tutorial/` five-stack workspace, tutorial/contract tests,
 line-oriented target counts/tree/details, execution parser/gate/streaming runner,
 PTY/signal/secret tests, and docs/status updates). Addendum (2026-12-22): TUI target view
-ruling A chose a line-oriented target count/tree/detail snapshot first and defers a
-full-screen interactive CMake-style TUI to a later plan/ruling. Local verification is
-recorded in `.agents/memorys/status.md`; G2c/G3 remain pending and public v0.1.0
-release/remote CI are not claimed.
+ruling A initially chose a line-oriented target count/tree/detail snapshot first. D80
+(2026-12-23) supersedes the deferral for user-visible interaction: full-screen interactive
+TUI (ratatui 0.29/crossterm 0.28, panes/keyboard/help/cancel/restore, `--plain`/disabled
+line fallback) is approved and tracked at
+[`../d80-fullscreen-tui/PLAN.md`](../d80-fullscreen-tui/PLAN.md); implementation is
+pending. Local verification is recorded in `.agents/memorys/status.md`; G2c/G3 remain
+pending and public v0.1.0 release/remote CI are not claimed.
 
 ## 3. Delivery Dependency Graph
 
@@ -269,7 +272,7 @@ Each candidate requires evidence from opt-in exported events/provenance (no sile
 - Demand-backed channels/Xrepo: LR7 resolved a mandatory recorded demand record (requester/use case, target link or rockspec, owner, credentials, rollback), one channel at a time, and explicit user deferral ruling when no demand exists; actual demand records are required only when a channel/Xrepo task is proposed (T2B-8/T2B-10).
 - D65 bootstrap: LR8 resolved exact pinned `rustup-init` version+SHA-256 with named update owner/procedure, clean-container per-distro package-manager matrix, mirror endpoint revalidation, optional Dev Container docs, and no private Zig compiler without demand plus ruling; exact values/commands are recorded in T0A-3/T1B-4.
 - Phase 0a closure ledger: §12.1a must be filled with owner, resolved value/DESIGN section and verification evidence for every G0a item before G0a; §12.1b later-gate items need only a recorded owner/disposition at G0a.
-- D78 examples/TUI/language rulings (2026-12-22): dual-track dogfood config + public multi-language example workspace; executable thin TUI reusing the CLI engine; core five stacks first, with Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, and Colcon/ROS 2 public examples deferred; implementation landed on branch `next` under the D78 plans with local verification (G2c/G3 still pending; no public release/remote CI claim).
+- D78 examples/TUI/language rulings (2026-12-22): dual-track dogfood config + public multi-language example workspace; executable thin TUI reusing the CLI engine; core five stacks first, with Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, and Colcon/ROS 2 public examples deferred; implementation landed on branch `next` under the D78 plans with local verification (G2c/G3 still pending; no public release/remote CI claim). D80 (2026-12-23) rules full-screen interactive TUI now and tracks `docs/plans/d80-fullscreen-tui/PLAN.md`; implementation pending.
 - Phase 3 items remain evidence-gated with defined measurement formulas but thresholds/implementation require new ruling (cache/affected/remote/WASM/offline mirrors/Bundle+CAS/SBOM/Starlark/Bazel evaluation).
 - Historical current-line open items (T-H7 legacy knob removal, python face beta, Rust deferred register, O2/O5 whitepaper claim cleanup) remain on old line; O4 closed in history archive.
 - Resolved by D64 (closed): lock portability/multi-platform/QuickJS placeholder; frozen/hermetic/probe purity; artifact handoff/provider composition; config schema closure/matrix/metadata/native/process fields; v1 adapter/provider contracts + capability fields; QuickJS source/version/security/notices; JS host API/module/determinism/limits; fs/archive security; scheduler/jobserver/determinism/output conflicts/timeouts/cancel/exit matrix/workspace lock/backpressure; provenance/artifact digest/redaction/release guard; CLI/schema/diagnostics/version table; plugin config/trust/JSON-RPC protocol; phase split/init/doctor/dependents/cache-key readiness/measurement/governance.
@@ -479,7 +482,7 @@ claim without naming and running these cases against its fixture.
 | **T2B-6** SwiftPM/xcodebuild | W4 | SwiftPM adapter + fixture | G2a2 | Adapter contract suite + real fixture |
 | **T2B-7** Colcon/ROS 2 | W4 | Colcon/ROS 2 adapter + fixture | G2a2 | Adapter contract suite + real fixture |
 | **T2B-8** On-demand LuaRocks/Xrepo | W4 | LuaRocks only with real rockspec fixture; Xrepo only with recorded real-demand evidence (D61/R6, single ownership in 2b) containing requester/use case, target repo/rockspec link, owner, rollback; no adapter credentials required; if no demand record exists, deferral requires explicit user ruling recorded in the gate (LR7) | G2a2 | Recorded demand record (requester/use case, target link/rockspec, owner, rollback) + explicit deferral ruling when no demand + adapter contract suite + real fixture; no credential secret material in record; no speculative adapter surface |
-| **T2B-9** TUI thin client | W5 | TUI thin client after MCP/contract stability; no views for nonexistent features; D78 EX2 upgrades it to executable line-oriented thin frontend over the existing CLI engine (no duplicate engine/credentials; non-TTY/CI/dry-run gated; Linux x64 phase); full-screen interactive TUI deferred | G2a2, T2A2-8 | TUI smoke/contract/PTY tests over stable JSON and NDJSON contracts; no duplicate engine; docs/outline updated |
+| **T2B-9** TUI thin client | W5 | TUI thin client after MCP/contract stability; no views for nonexistent features; D78 EX2 upgrades it to executable line-oriented thin frontend; D80 approves full-screen interactive TUI plan (ratatui 0.29/crossterm 0.28, `--plain`/disabled line fallback, no duplicate engine/credentials); implementation pending | G2a2, T2A2-8 | TUI smoke/contract/PTY tests over stable JSON and NDJSON contracts; no duplicate engine; docs/outline updated |
 | **T2B-10** Demand-backed release channels (on demand) | W6 | One channel at a time only after recorded demand evidence (requester/use case, target repo/package link, owner, rollback, credential owner/custodian and secret-store reference — never secret values) and explicit user deferral ruling if absent; no broad simultaneous launch (LR7) | G2a2, T2A2-5 | Demand record with requester/use case/target link/owner/credential-owner-custodian/secret-store reference/rollback; secret-scan proves no secret values; channel package/install smoke; rollback procedure test; required gate cannot start without demand record or explicit deferral ruling |
 
 **G2b acceptance:** each adapter task (T2B-1..8) has its real fixture, named
@@ -568,7 +571,7 @@ Status is updated only at verified completion/gate boundaries; initial state is 
 - [x] T2B-6 SwiftPM/xcodebuild adapter
 - [x] T2B-7 Colcon/ROS 2 adapter
 - [x] T2B-8 on-demand LuaRocks/Xrepo (explicit LR7 deferral ruling; no demand record; see `docs/governance/lr7-deferrals.md`)
-- [x] T2B-9 TUI thin client (D78 executable line-oriented frontend + target view landed; full-screen TUI deferred)
+- [x] T2B-9 TUI thin client (D78 executable line-oriented frontend + target view landed; D80 full-screen interactive TUI ruled and tracked in `docs/plans/d80-fullscreen-tui/PLAN.md`, implementation pending)
 - [x] T2B-10 demand-backed release channels (on demand) (explicit LR7 deferral ruling; no demand record/secret values; see `docs/governance/lr7-deferrals.md`)
 - [ ] T2C-1 Linux arm64 + prerequisite foundation (prerequisite/ELF/exit-matrix foundation and produced-artifact ELF import validation landed; Linux arm64 runner deferred pending owner/cost)
 - [ ] T2C-2 macOS (deferred pending named runner owner/cost)

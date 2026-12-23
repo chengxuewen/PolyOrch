@@ -43,8 +43,8 @@ no silent telemetry; T3-1..9 pending measured trigger + ruling
 Python uv, JS/TS pnpm), tutorial/docs, and `polyorch tui` target count/tree/describe
 views plus gated streaming execution (`tui_exec.rs`) with sanitization, signal
 reaping, secret-redaction and PTY tests; `./polyorch.sh cli|tui` front door with
-static `-h` help and fail-fast binary lookup added (D79); further public
-examples/full-screen TUI deferred.
+static `-h` help and fail-fast binary lookup added (D79); D80 ruled full-screen
+TUI; plan `docs/plans/d80-fullscreen-tui/PLAN.md` pending; further examples deferred.
 
 ## Modules (Target vs Current)
 
@@ -86,9 +86,11 @@ examples/full-screen TUI deferred.
   (`target:self`, non-hermetic system env), `examples/tutorial/` five-stack workspace
   with contract tests, tutorial/README updates, executable line-oriented TUI target
   view + gated streaming execution (`dry-run/CI/TERM/non-TTY`, 64 KiB line cap,
-  sanitizer, signal/reap/fallback, PTY/secret tests); Gradle/Android, Flutter/Dart,
-  SwiftPM/xcodebuild, Colcon/ROS 2 public examples and full-screen TUI deferred;
-  real native language toolchains absent (fake-tool boundary).
+  sanitizer, signal/reap/fallback, PTY/secret tests); D80 ruled full-screen interactive
+  TUI now (ratatui/crossterm, `--plain`/disabled fallback; plan pending);
+  Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild,
+  Colcon/ROS 2 public examples deferred; real native language toolchains absent
+  (fake-tool boundary).
 - [ ] **Deferred platform runners**: named CI runner ownership/cost for Linux arm64,
   macOS x64/arm64, Windows x64; T2C-1 runner evidence and T2C-2/T2C-3 pending.
 - [ ] **Phase 3 candidates T3-1..9**: measured-trigger evidence + new rulings; not
