@@ -970,3 +970,19 @@ allowlist with positive/negative tests; pin `instability 0.3.10` for MSRV 1.85; 
 crash/signal/panic/resize/orphan tests; targets-only first-version scope; stale wrapper
 help/README/README_zh/outline/modules/docs/PLAN updates and status/AGENTS budget trimming.
 Implementation remains pending.
+
+Second-round re-review (2026-12-23): fresh-context four-role panel found no Blocking
+findings after the first hardening pass. Remaining High/Medium findings were applied to
+`docs/plans/d80-fullscreen-tui/PLAN.md`: PTY `setsid` replaces `process_group(0)` and
+fails fast on controlling-TTY setup; secret canary fixture uses a target needing
+`task:secret` because target adapter contexts do not receive secrets; bounded reader
+`poll`/stop-flag/child-try_wait drain replaces unbounded scoped joins with documented
+`setsid`-escape limit; `ChildGuard`/`abort_active_child` cleanup covers worker/UI panic,
+draw errors, SIGHUP, and force deadline; signal guard install/restore ordering and EINTR
+policy specified; panic restore-before-chain + worker panic output suppression; pure
+helpers tested in-module while PTY tests assert screen tokens; added idle Ctrl-C,
+partial-init/describe failure, help close, continuous-output, byte non-UTF-8,
+same-group SIGINT-ignoring grandchild, pipe-holding descendant tests; Task 4 adds
+architecture/CONTRIBUTING/READMEs/DESIGN/ARCHITECTURE stale-surface review and correct
+budget baseline (7992/8000 B, 16369/16384 B); SPDX malformed/legacy cases added;
+sanitizer extends format controls. Implementation remains pending.
