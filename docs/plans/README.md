@@ -6,12 +6,16 @@
 > **implemented locally** (adjudication closed with 10/10 rulings on 2026-12-23; Tasks
 > 1-6 landed with A1/A2 gate approval; evidence and review disposition in
 > [`../governance/d82-toolchain-evidence.md`](../governance/d82-toolchain-evidence.md)).
+> [`tui-action-affordances/PLAN.md`](./tui-action-affordances/PLAN.md) has its
+> **adjudication closed 2026-12-23** (3/3 user-adjudicated one by one); implementation
+> is pending explicit approval.
 > D81 [`d81-tui-usability/PLAN.md`](./d81-tui-usability/PLAN.md) is **completed** (20/20
 > steps; evidence in [`../governance/d81-tui-evidence.md`](../governance/d81-tui-evidence.md)).
 > [`d80-fullscreen-tui/PLAN.md`](./d80-fullscreen-tui/PLAN.md) is **completed**
 > (15/15 steps; evidence in [`../governance/d80-tui-evidence.md`](../governance/d80-tui-evidence.md)).
 > Completed plans remain as history/evidence and are not re-executed; D82 is implemented
 > locally with no remaining implementation tasks (no push/public release/remote CI claim).
+> The TUI action-affordances plan is adjudication-closed and awaits implementation approval.
 
 ## Plan Status
 
@@ -23,6 +27,7 @@
 | [D80 Full-Screen Interactive TUI](./d80-fullscreen-tui/PLAN.md) | **Completed** (15/15 steps) | Real full-screen TUI (ratatui 0.29/crossterm 0.28.1), signal/terminal lifecycle, cancellation, safety tests, A1-A13 acceptance matrix | Implemented and verified locally; evidence [`../governance/d80-tui-evidence.md`](../governance/d80-tui-evidence.md); see Related Plans section |
 | [D81 TUI Usability, Mouse, and Unified Workspace Outline](./d81-tui-usability/PLAN.md) | **Completed** (20/20 steps) | Mouse + keyboard fallback, responsive layout/footer/styles, scrollbar drag, unified Targets+Tasks outline with Needs/Used by references, Action Palette, log wrap/follow, details scroll, filter/refresh/feedback, B1-B9 acceptance | Implemented and verified locally; evidence [`../governance/d81-tui-evidence.md`](../governance/d81-tui-evidence.md); P0+P1 and four P2 adjudications recorded 2026-12-23 |
 | [D82 Toolchain, Environment, and Package Manager Integration](./d82-toolchain-management/PLAN.md) | **Implemented locally (Tasks 1-6)** (10/10 rulings + A1/A2 gate approval) | Bundled pixi, tutorial/root pixi environments, clean-env target delivery, TUI environment/deps/exec nodes and tool details, uv/PyPI boundary, on-demand pixi provisioning, `--env` binding switch, Node package_manager selector, cache/offline policy, release/license/gate updates | Completed locally; evidence and review disposition in `docs/governance/d82-toolchain-evidence.md`; no push/public release/remote CI claim |
+| [TUI Action Affordances and Footer Redesign](./tui-action-affordances/PLAN.md) | **Adjudication closed 2026-12-23 (3/3)**; implementation pending approval | Contextual 3-5 action hints, clickable footer action hints + Actions/Ctrl-P palette entry, registry-driven footer/help/palette, keyboard parity and `--no-mouse` preservation | Active plan; decisions written back; implementation task/test slice awaits explicit approval |
 | D79 Front Door (`polyorch.sh cli\|tui`) | **Completed** (no separate `PLAN.md`) | Thin self-host wrapper with static `-h`, binary lookup, exec passthrough | Prerequisite for `./polyorch.sh tui`; recorded in `.agents/memorys/decisions.md` D79 and committed as `4652643` |
 | [AgentsKit Governance Refactor](./agentskit-governance-refactor/PLAN.md) | **Completed** (22/22 steps) | Governance migration onto pinned AgentsKit submodule | Historical/implemented governance record; independent of product TUI/examples |
 | [Agent Governance Port](./agent-governance-port/PLAN.md) | **Historical record** | 2026-12-18 governance-port plan of record | Historical governance context; independent of product TUI/examples |
@@ -30,7 +35,8 @@
 ## Reading Rule
 
 1. D82 is implemented locally with evidence and review disposition recorded; all task
-   slices landed under explicit user approval. No other active implementation plan exists.
+   slices landed under explicit user approval. The TUI action-affordances plan is
+   adjudication-closed (3/3) with implementation pending explicit approval.
 2. Completed plans keep their checkboxes and evidence for audit; do not rewrite or
    re-execute them.
 3. D80 completed the D78 TUI plan's deferred full-screen interaction upgrade; D81
