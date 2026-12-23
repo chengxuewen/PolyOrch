@@ -462,4 +462,8 @@ exit 0
         .materialize_locked(&context(&workspace, Mode::Locked))
         .expect_err("lock mutation must fail");
     assert_eq!(error.code(), "POLYORCH_PROVIDER_PIXI_LOCK_INVALID");
+    assert!(
+        !workspace.path.join(".polyorch/env-activation").exists(),
+        "failed shell-hook must not leave an activation cache entry"
+    );
 }

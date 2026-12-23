@@ -835,7 +835,7 @@ fn leaf_fs_exclude_and_query_schema_shapes() {
 }
 
 #[test]
-fn all_skipped_still_validates_lock_provider_and_frozen() {
+fn all_skipped_validates_lock_digest_and_does_not_materialize_or_reject_env() {
     let ws = fixture("skip-validate");
     append_config(
         &ws,
@@ -865,25 +865,28 @@ fn all_skipped_still_validates_lock_provider_and_frozen() {
         .any(|d| d["code"] == "POLYORCH_LOCK_INPUT_DIGEST_MISMATCH"));
     fs::write(&lock_path, &lock_before).unwrap();
 
-    // Provider materialization failure must occur before the skipped fast path.
+    // An all-skipped plan materializes no environment providers (active-only),
+    // even when pixi is absent from PATH under --locked.
+    let _ = fs::remove_dir_all(ws.join(".pixi"));
     let no_pixi = host_path_without_pixi();
     let out = run_env(
         &ws,
         &["run", "task:platform_only", "--locked", "--json"],
         &[("PATH", no_pixi.as_str())],
     );
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    let lines = assert_event_stream(&out, "validation_failed");
+    assert_eq!(out.status.code(), Some(3), "{out:?}");
+    let lines = assert_event_stream(&out, "skipped");
     assert!(
-        lines.last().unwrap()["diagnostics"]
+        !lines.last().unwrap()["diagnostics"]
             .as_array()
             .unwrap()
             .iter()
             .any(|d| d["code"] == "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED"),
         "{out:?}"
     );
+    assert!(!ws.join(".pixi").exists());
 
-    // System provider rejection under --frozen must win over the skipped fast path.
+    // A skipped plan also does not select a system provider for frozen rejection.
     let ws2 = fixture("skip-system-frozen");
     replace_config(
         &ws2,
@@ -894,14 +897,19 @@ fn all_skipped_still_validates_lock_provider_and_frozen() {
         &ws2,
         "\n[tasks.platform_only]\nkind = \"copy\"\nfrom = [\"frontend/dist/\"]\nto = \"out/other/\"\nplatforms = [\"macos-arm64\"]\n",
     );
+    let default_out = run(&ws2, &["run", "task:copy_assets", "--json"]);
+    assert_eq!(default_out.status.code(), Some(0), "{default_out:?}");
     let out = run(&ws2, &["run", "task:platform_only", "--frozen", "--json"]);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    let lines = assert_event_stream(&out, "validation_failed");
-    assert!(lines.last().unwrap()["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|d| d["code"] == "POLYORCH_FROZEN_PROVIDER_NOT_VERIFIABLE"));
+    assert_eq!(out.status.code(), Some(3), "{out:?}");
+    let lines = assert_event_stream(&out, "skipped");
+    assert!(
+        !lines.last().unwrap()["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "POLYORCH_FROZEN_PROVIDER_NOT_VERIFIABLE"),
+        "{out:?}"
+    );
 }
 
 #[test]

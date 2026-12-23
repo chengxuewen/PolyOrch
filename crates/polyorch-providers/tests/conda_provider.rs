@@ -262,3 +262,40 @@ exit 0
     assert_eq!(error.code(), "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED");
     assert!(error.diagnostic.help.is_some());
 }
+
+#[test]
+fn conda_capture_mutation_leaves_no_activation_cache() {
+    let w = ws("conda-capture-mutate");
+    let bin = TempDir::new("conda-capture-mutate-bin");
+    let fake = bin.path.join("conda");
+    write_executable(
+        &fake,
+        r#"#!/bin/sh
+if [ "$1" = "env" ]; then
+  mkdir -p .polyorch/envs/conda/ci/conda-meta
+  exit 0
+fi
+if [ "$1" = "run" ]; then
+  printf '#mutated
+' >> environment.yml
+  printf 'CC=conda-cc\000'
+  exit 0
+fi
+exit 0
+"#,
+    );
+    let provider =
+        CondaProvider::from_binding(Some("environment.yml"), Some("conda.lock"), Some("ci"))
+            .unwrap()
+            .with_program(fake.to_string_lossy().into_owned());
+    let path = format!("{}:/usr/bin:/bin", bin.path.display());
+    let locked_ctx = ctx(&w, Mode::Locked).with_env("PATH", &path);
+    let error = provider
+        .materialize_locked(&locked_ctx)
+        .expect_err("manifest mutation during capture must fail");
+    assert_eq!(error.code(), NATIVE_FILE_MUTATED);
+    assert!(
+        !w.path.join(".polyorch/env-activation").exists(),
+        "failed conda activation capture must not write a cache"
+    );
+}

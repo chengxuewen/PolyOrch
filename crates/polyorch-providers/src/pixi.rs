@@ -284,8 +284,6 @@ impl PixiProvider {
     fn capture_activation(
         &self,
         ctx: &RunContext,
-        manifest_digest: &str,
-        lock_digest: &str,
     ) -> Result<BTreeMap<String, String>, ProviderError> {
         let cwd = absolute_workspace_root(&ctx.workspace_root);
         let args = vec![
@@ -374,15 +372,7 @@ impl PixiProvider {
             }
             raw.insert(name.clone(), text.to_string());
         }
-        let filtered = filter_activation_env(&raw);
-        let key = self.activation_key(manifest_digest, lock_digest);
-        write_activation_cache(
-            &absolute_workspace_root(&ctx.workspace_root),
-            &key,
-            &filtered,
-            INSTALL_CODE,
-        )?;
-        Ok(filtered)
+        Ok(filter_activation_env(&raw))
     }
 
     fn identity_value(&self, manifest: &ParsedPixiManifest, lock: &ParsedPixiLock) -> Value {
@@ -442,8 +432,10 @@ impl PixiProvider {
             })));
         }
         self.check_state_unchanged(ctx, &manifest_before, &lock_before)?;
-        let activation = self.capture_activation(ctx, &manifest_digest, &lock_digest)?;
+        let activation = self.capture_activation(ctx)?;
         self.check_state_unchanged(ctx, &manifest_before, &lock_before)?;
+        let key = self.activation_key(&manifest_digest, &lock_digest);
+        write_activation_cache(&cwd, &key, &activation, INSTALL_CODE)?;
         let contributions =
             self.contributions_with_activation(ctx, &manifest, &lock, Some(&activation));
         Ok(MaterializeOutcome {

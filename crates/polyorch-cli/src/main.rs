@@ -1790,13 +1790,28 @@ fn main() {
     let code = if cmd == "init" {
         cmd_init(&flags)
     } else if cmd == "mcp" {
+        if flags.env.is_some() {
+            if let Err(e) = load_config(&flags) {
+                pre_run_error(&flags, "mcp", &e);
+            }
+        }
         mcp::serve(&flags)
     } else if cmd == "tui" {
         match tui_flags(&flags) {
-            Ok(flags) => tui::serve(&flags),
+            Ok(flags) => {
+                if let Err(e) = load_config(&flags) {
+                    pre_run_error(&flags, "tui", &e);
+                }
+                tui::serve(&flags)
+            }
             Err(e) => pre_run_error(&flags, "tui", &e),
         }
     } else if cmd == "ide" {
+        if flags.env.is_some() {
+            if let Err(e) = load_config(&flags) {
+                pre_run_error(&flags, "ide", &e);
+            }
+        }
         ide::serve(&flags)
     } else if cmd == "tool" {
         cmd_tool(&flags)

@@ -664,6 +664,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn clean_command_env_and_program_resolution() {
+        let workspace =
+            std::env::temp_dir().join(format!("polyorch-adapter-clean-env-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&workspace);
+        std::fs::create_dir_all(&workspace).unwrap();
+        let bin = workspace.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let tool = bin.join("clean-only-tool");
+        std::fs::write(&tool, "#!/bin/sh\nexit 0\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let ctx = RunContext::new(&workspace, "linux-x64", Mode::Default)
+            .with_env("PATH", bin.to_string_lossy().into_owned());
+        let env = command_env(&ctx);
+        assert!(env.contains_key("PATH"));
+        assert!(!env.contains_key("CARGO_HOME"));
+        assert!(!env.contains_key("RUSTUP_HOME"));
+        let program = resolve_program("clean-only-tool", &env, &workspace, "TEST_CODE")
+            .expect("resolved from clean PATH");
+        assert_eq!(program, tool);
+        assert!(resolve_program("host-only-tool", &env, &workspace, "TEST_CODE").is_err());
+        let _ = std::fs::remove_dir_all(&workspace);
+    }
+
+    #[test]
     fn workspace_relative_paths_reject_escapes_and_absolute_paths() {
         assert_eq!(validate_workspace_rel("a/./b", "p").unwrap(), "a/b");
         assert_eq!(validate_workspace_rel(".", "p").unwrap(), ".");

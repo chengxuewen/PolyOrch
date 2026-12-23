@@ -61,6 +61,9 @@ pub(crate) fn active_env_ids(
     }
     let mut ids = BTreeSet::new();
     for node in &plan.nodes {
+        if node.skipped {
+            continue;
+        }
         if let Some(target_id) = &node.target {
             if let Some(target) = config.targets.get(target_id) {
                 ids.insert(resolve_target_env(config, target, None)?);

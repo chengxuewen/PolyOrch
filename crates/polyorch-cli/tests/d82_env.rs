@@ -299,7 +299,8 @@ fn env_override_selects_only_active_env_and_clean_target_env() {
         "unset"
     );
 
-    // Explicit gcc binding still works.
+    // Explicit gcc binding still works and lock content is independent of --env.
+    let lock_before_gcc = fs::read(ws.join("polyorch.lock")).unwrap();
     reset_dump(&ws);
     let (code, _, out) = run_json_with_path(
         &ws,
@@ -309,6 +310,11 @@ fn env_override_selects_only_active_env_and_clean_target_env() {
     );
     assert_eq!(code, 0, "stderr={}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(fs::read_to_string(ws.join("cc.txt")).unwrap(), "gcc-cc");
+    assert_eq!(
+        fs::read(ws.join("polyorch.lock")).unwrap(),
+        lock_before_gcc,
+        "portable lock must not change with --env"
+    );
 
     // Missing tool in clean PATH fails instead of falling back to host PATH.
     let (code, value, out) = run_json_with_path(
@@ -404,6 +410,15 @@ fn unknown_env_override_is_rejected_everywhere_and_env_show_conflicts() {
         vec!["doctor", "--env", "nope", "--json"],
         vec!["env", "show", "gcc", "--env", "nope", "--json"],
         vec!["build", "target:t", "--env", "nope", "--json"],
+        vec!["test", "target:t", "--env", "nope", "--json"],
+        vec!["pack", "target:t", "--env", "nope", "--json"],
+        vec!["run", "target:t", "--env", "nope", "--json"],
+        vec!["clean", "target:t", "--env", "nope", "--json"],
+        vec![
+            "fs", "copy", "--from", "a", "--to", "b", "--env", "nope", "--json",
+        ],
+        vec!["mcp", "--env", "nope", "--json"],
+        vec!["ide", "--env", "nope", "--json"],
     ] {
         let (code, value, _) = run_json_with_path(&ws, &args, &path, &[]);
         assert_eq!(code, 2, "args={args:?} value={value}");
@@ -415,6 +430,8 @@ fn unknown_env_override_is_rejected_everywhere_and_env_show_conflicts() {
             "args={args:?} value={value}"
         );
     }
+    let tui_out = run_with_path(&ws, &["tui", "--plain", "--env", "nope"], &path, &[]);
+    assert_eq!(tui_out.status.code(), Some(2), "{tui_out:?}");
 
     // env show with matching env-id or resolving a target through the override.
     let (code, value, _) = run_json_with_path(&ws, &["env", "show", "clang", "--json"], &path, &[]);

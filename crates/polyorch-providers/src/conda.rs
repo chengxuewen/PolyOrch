@@ -240,7 +240,6 @@ impl CondaProvider {
         &self,
         ctx: &RunContext,
         program: &std::path::Path,
-        state: &CondaState,
     ) -> Result<BTreeMap<String, String>, ProviderError> {
         let root = absolute_workspace_root(&ctx.workspace_root);
         let prefix_abs = self.prefix_abs(ctx);
@@ -303,10 +302,7 @@ impl CondaProvider {
             }
             raw.insert(name.to_string(), value.to_string());
         }
-        let filtered = filter_activation_env(&raw);
-        let key = self.activation_key(state);
-        write_activation_cache(&root, &key, &filtered, INSTALL_FAILED)?;
-        Ok(filtered)
+        Ok(filter_activation_env(&raw))
     }
 
     fn materialize(&self, ctx: &RunContext) -> Result<MaterializeOutcome, ProviderError> {
@@ -338,7 +334,7 @@ impl CondaProvider {
         if let (Some(path), Some(bytes)) = (&state.lockfile_path, &state.lockfile_bytes) {
             snapshot_unchanged(&root, path, bytes, PROVIDER_ID)?;
         }
-        let activation = self.capture_activation(ctx, &program, &state)?;
+        let activation = self.capture_activation(ctx, &program)?;
         if let (Some(path), Some(bytes)) = (&state.lockfile_path, &state.lockfile_bytes) {
             snapshot_unchanged(&root, path, bytes, PROVIDER_ID)?;
         }
@@ -348,6 +344,8 @@ impl CondaProvider {
             &state.manifest_bytes,
             PROVIDER_ID,
         )?;
+        let key = self.activation_key(&state);
+        write_activation_cache(&root, &key, &activation, INSTALL_FAILED)?;
         let logs = format!(
             "{}{}",
             String::from_utf8_lossy(&output.stdout),
