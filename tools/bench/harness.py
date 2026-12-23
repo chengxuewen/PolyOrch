@@ -26,6 +26,8 @@ BASELINE_FILES = [
     for scenario in sorted(SCENARIOS, key=lambda s: SCENARIOS[s])
     for mode in MODES
 ]
+REGRESSION_RATIO = 1.5
+CONTEXT_FIELDS = ("hardware", "os", "runner", "toolchain")
 
 
 def load_validator():
@@ -306,11 +308,92 @@ def write_baseline(out_dir, binary, repeats, timeout, runner_kind, runner_label,
         "checksummed in `SHA256SUMS`; `--verify-baseline benchmarks/baseline` validates\n"
         "schema, checksums, and record invariants.\n\n"
         "Re-baseline invalidation rule: re-run and update these artifacts whenever the\n"
-        "measured commit, runner/image, toolchain, harness measurement code, or synthetic\n"
-        "scenario changes. Numeric SLO/regression thresholds are not set here; they require\n"
-        "the T3-9 ruling with this baseline as evidence.\n",
+        "runner/hardware, OS/image, toolchain, harness measurement code, or synthetic\n"
+        "scenario changes. The recorded `commit` identifies the measured source; a new\n"
+        "commit is compared against this baseline and does not by itself require a refresh.\n"
+        "T3-9 ruling: same-context median time or peak-memory regression over 1.5x fails;\n"
+        "context mismatch is advisory only (see docs/plans/next-gen-orchestrator/BENCHMARK.md).\n",
         encoding="utf-8")
     return 0
+
+
+def _load_comparable(path):
+    rec = json.loads(path.read_text(encoding="utf-8"))
+    errs = validate_record(rec)
+    if errs:
+        raise ValueError("%s: %s" % (path, "; ".join(errs)))
+    if rec.get("placeholderRecord") is not False:
+        raise ValueError("%s: placeholderRecord must be false" % path)
+    if rec.get("repeats", 0) < 5:
+        raise ValueError("%s: repeats must be >= 5" % path)
+    return rec
+
+
+def _context_diff(base_ctx, cand_ctx):
+    diffs = []
+    for field in CONTEXT_FIELDS:
+        if base_ctx.get(field) != cand_ctx.get(field):
+            diffs.append(field)
+    return diffs
+
+
+def compare_baseline(base_dir, cand_dir):
+    """Compare candidate records to baseline: same-context >1.5x fails; mismatch reports."""
+    base = pathlib.Path(base_dir)
+    cand = pathlib.Path(cand_dir)
+    errors = []
+    lines = []
+    for name in BASELINE_FILES:
+        bp = base / name
+        cp = cand / name
+        if not bp.is_file():
+            errors.append("baseline artifact missing: %s" % bp)
+            continue
+        if not cp.is_file():
+            errors.append("candidate artifact missing: %s" % cp)
+            continue
+        try:
+            brec = _load_comparable(bp)
+            crec = _load_comparable(cp)
+        except (OSError, ValueError) as exc:
+            errors.append("comparison input invalid: %s" % exc)
+            continue
+        expected_scenario, expected_mode = name[:-5].rsplit("-", 1)
+        if brec.get("scenario") != expected_scenario or brec.get("mode") != expected_mode:
+            errors.append("%s: baseline scenario/mode mismatch" % name)
+            continue
+        if crec.get("scenario") != expected_scenario or crec.get("mode") != expected_mode:
+            errors.append("%s: candidate scenario/mode mismatch" % name)
+            continue
+        bstats = brec["statistics"]
+        cstats = crec["statistics"]
+        base_ms = float(bstats["medianMs"])
+        cand_ms = float(cstats["medianMs"])
+        base_mem = int(bstats["medianPeakMemoryBytes"])
+        cand_mem = int(cstats["medianPeakMemoryBytes"])
+        time_limit = base_ms * REGRESSION_RATIO
+        mem_limit = base_mem * REGRESSION_RATIO
+        diffs = _context_diff(brec.get("context", {}), crec.get("context", {}))
+        summary = (
+            "%s: time %.3f -> %.3f ms (limit %.3f), peak %d -> %d bytes (limit %d)"
+            % (name, base_ms, cand_ms, time_limit, base_mem, cand_mem, mem_limit)
+        )
+        if diffs:
+            lines.append(
+                "REPORT %s [advisory: context mismatch: %s; no gate]"
+                % (summary, ", ".join(diffs))
+            )
+            continue
+        regressions = []
+        if cand_ms > time_limit:
+            regressions.append("median time %.3f ms > %.3f ms" % (cand_ms, time_limit))
+        if cand_mem > mem_limit:
+            regressions.append("median peak %d bytes > %d bytes" % (cand_mem, mem_limit))
+        if regressions:
+            errors.append("%s: %s" % (name, "; ".join(regressions)))
+        else:
+            lines.append("REPORT %s [ok]" % summary)
+    return errors, lines
 
 
 def verify_baseline(dir_path):
@@ -406,11 +489,51 @@ def self_test():
         if verify_baseline(bdir):
             print("harness self-test FAIL: valid baseline rejected: %s" % verify_baseline(bdir)[:2])
             return 1
+        cdir = t / "candidate"
+        cdir.mkdir()
+        for name in BASELINE_FILES:
+            shutil.copy(bdir / name, cdir / name)
+        errs, lines = compare_baseline(bdir, cdir)
+        if errs or len(lines) != len(BASELINE_FILES):
+            print("harness self-test FAIL: matching candidate rejected: %s" % (errs[:2],))
+            return 1
+        target = cdir / BASELINE_FILES[0]
+        saved = target.read_text(encoding="utf-8")
+        rec0 = json.loads(saved)
+        rec0["statistics"]["medianMs"] = float(rec0["statistics"]["medianMs"]) * 1.5 + 0.001
+        target.write_text(json.dumps(rec0), encoding="utf-8")
+        errs, _ = compare_baseline(bdir, cdir)
+        if not any("median time" in e for e in errs):
+            print("harness self-test FAIL: >1.5x time regression accepted")
+            return 1
+        target.write_text(saved, encoding="utf-8")
+        rec0 = json.loads(saved)
+        rec0["statistics"]["medianPeakMemoryBytes"] = (
+            int(rec0["statistics"]["medianPeakMemoryBytes"] * 1.5) + 1
+        )
+        target.write_text(json.dumps(rec0), encoding="utf-8")
+        errs, _ = compare_baseline(bdir, cdir)
+        if not any("median peak" in e for e in errs):
+            print("harness self-test FAIL: >1.5x memory regression accepted")
+            return 1
+        target.write_text(saved, encoding="utf-8")
+        rec0 = json.loads(saved)
+        rec0["context"]["runner"]["label"] = "other-runner"
+        target.write_text(json.dumps(rec0), encoding="utf-8")
+        errs, lines = compare_baseline(bdir, cdir)
+        if errs or not any("context mismatch" in line for line in lines):
+            print("harness self-test FAIL: context mismatch did not stay advisory")
+            return 1
+        target.unlink()
+        errs, _ = compare_baseline(bdir, cdir)
+        if not any("candidate artifact missing" in e for e in errs):
+            print("harness self-test FAIL: missing candidate accepted")
+            return 1
         (bdir / BASELINE_FILES[0]).write_text("{}", encoding="utf-8")
         if not verify_baseline(bdir):
             print("harness self-test FAIL: tampered/malformed baseline accepted")
             return 1
-    print("harness self-test ok: placeholder/synthetic/repeats/baseline checksum red, valid green")
+    print("harness self-test ok: placeholder/synthetic/repeats/baseline/regression/context red, valid green")
     return 0
 
 
@@ -451,6 +574,8 @@ def main(argv):
     ap.add_argument("--out")
     ap.add_argument("--write-baseline")
     ap.add_argument("--verify-baseline")
+    ap.add_argument("--compare-baseline")
+    ap.add_argument("--candidate")
     ap.add_argument("--runner-kind", choices=["local", "ci"], default="local")
     ap.add_argument("--runner-label")
     ap.add_argument("--runner-image")
@@ -459,7 +584,8 @@ def main(argv):
     except SystemExit:
         print("usage: harness.py [--self-test | --placeholder | --validate FILE | "
               "--scenario S --mode M --repeats N --binary B --out FILE | "
-              "--write-baseline DIR | --verify-baseline DIR]", file=sys.stderr)
+              "--write-baseline DIR | --verify-baseline DIR | "
+              "--compare-baseline DIR --candidate DIR]", file=sys.stderr)
         return 2
     if args.verify_baseline:
         bad = verify_baseline(args.verify_baseline)
@@ -467,6 +593,22 @@ def main(argv):
             print("harness: baseline invalid:\n  " + "\n  ".join(bad), file=sys.stderr)
             return 1
         print("harness: baseline valid (schema, checksums, invariants)")
+        return 0
+    if args.compare_baseline:
+        if not args.candidate:
+            print("harness: --compare-baseline requires --candidate DIR", file=sys.stderr)
+            return 2
+        try:
+            errs, lines = compare_baseline(args.compare_baseline, args.candidate)
+        except (OSError, ValueError) as exc:
+            print("harness: comparison failed: %s" % exc, file=sys.stderr)
+            return 1
+        for line in lines:
+            print(line)
+        if errs:
+            print("harness: benchmark comparison failed:\n  " + "\n  ".join(errs), file=sys.stderr)
+            return 1
+        print("harness: benchmark comparison passed (threshold x1.5; mismatched contexts advisory)")
         return 0
     if args.write_baseline:
         if not pathlib.Path(args.binary).is_file():
@@ -496,7 +638,8 @@ def main(argv):
             return 1
     print("usage: harness.py [--self-test | --placeholder | --validate FILE | "
           "--scenario S --mode M --repeats N --binary B --out FILE | "
-          "--write-baseline DIR | --verify-baseline DIR]", file=sys.stderr)
+          "--write-baseline DIR | --verify-baseline DIR | "
+          "--compare-baseline DIR --candidate DIR]", file=sys.stderr)
     return 2
 
 

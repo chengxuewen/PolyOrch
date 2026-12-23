@@ -98,3 +98,12 @@ must show repeated cache-eligible keys (`command`, `taskId`, non-null unchanged
 `inputsDigest`) across >=2 runs at a meaningful wall-time share before a threshold and
 new ruling can be considered. T3-9 still awaits a numeric threshold ruling and, if
 applied to current code, a fresh baseline at the current commit.
+
+
+## Addendum (2026-12-23): T3-9 ruled and landed
+
+User adjudicated T3-9 one-by-one as ruling A: same-context median time or peak memory
+regression over 1.5x baseline fails, context mismatch is advisory only, and baseline
+refreshes on environment/toolchain/harness/scenario changes. Implementation and negative
+proofs are recorded in [`t3-9-evidence.md`](./t3-9-evidence.md). T3-1..8 still have no
+trigger met; G3 remains pending for them.

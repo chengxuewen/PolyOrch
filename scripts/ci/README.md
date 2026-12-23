@@ -16,7 +16,7 @@ manifest fails closed. The manifests are invoked directly by `.github/workflows/
 | integration | vertical fixture, contract/negative fixtures, CLI/query/event golden | T1A-11/T0B-4 |
 | security | QuickJS ASan/UBSan/fuzz regression, fs/archive adversarial, redaction, plugin negative | T0A-4/T1A-5/T2A1-1 |
 | system | bootstrap smoke, release/wrapper, old-glibc smoke, fresh-CI setup-pixi | T0A-3/T1B-1/T1B-2/T1B-4 |
-| perf | benchmark harness placeholder -> baseline 100/1k/10k | T0B-4/T1B-3 |
+| perf | benchmark harness placeholder -> baseline 100/1k/10k -> T3-9 same-context 1.5x regression comparison | T0B-4/T1B-3/T3-9 |
 
 Lane prerequisites: Rust toolchain (rustup + pinned channel/MSRV), Python 3.8+, C compiler,
 `timeout`, and (for `system` clean smoke) `bwrap` plus network access to the pinned
@@ -55,7 +55,9 @@ workflows keep least-privilege `permissions: contents: read`.
 - `scripts/ci/check-protocol-fixtures.py`: four-face JSON-RPC skeleton fixture harness
   (pre-freeze; final protocol freeze at G2a1).
 - `scripts/ci/validate-workspace-fixtures.py`: minimal workspace fixture, negative config
-  corpus, and benchmark protocol schema/fixtures/placeholder validation.
+  corpus, benchmark protocol schema/fixtures/placeholder validation, and T3-0 metrics
+  formula fixtures; `tools/bench/harness.py --self-test` covers baseline checksums and
+  T3-9 regression/context comparison negative proofs.
 - `scripts/ci/check-licenses.py`: dual license files + workspace license metadata
   (dependency license inventory is T1B-1).
 

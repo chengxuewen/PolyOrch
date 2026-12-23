@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Tracked implementation plan for the replacement line (phases 0a-2b passed locally; Phase 2c local scope/IDE, D78/D80, T3-0 basis (formula v2) and T3 trigger assessment landed; G2c/G3 pending; no public release/remote CI claim) |
+| Status | Tracked implementation plan for the replacement line (phases 0a-2b passed locally; Phase 2c local scope/IDE, D78/D80, T3-0 basis (formula v2), T3 trigger assessment and T3-9 threshold ruling landed; G2c/G3 pending; no public release/remote CI claim) |
 | Date | 2026-12-18 (D65 revision 2026-12-21; long-range plan merged 2026-12-21; D78/D80 TUI landed 2026-12-23) |
 | Decision basis | D56-D66: D56 (ten adjudications), D57 (ecosystem integration model), D58 (script/runtime policy; script-runtime parts superseded by D62/S1), D59 and D63 (documentation baseline revisions), D60 (expert-panel review adjudications), D61 (remaining open-item adjudications), D62 (second-round adjudications), D64 (third-round expert-panel adjudications), D65 (contributor bootstrap/onboarding), D66 (AgentsKit governance baseline), LR1-LR9 (§2.6 long-range plan adjudications, 2026-12-21) |
 | Companion docs | [ARCHITECTURE.md](./ARCHITECTURE.md), [DESIGN.md](./DESIGN.md), [WHITEPAPER.md](./WHITEPAPER.md) |
@@ -274,7 +274,7 @@ Each candidate requires evidence from opt-in exported events/provenance (no sile
 - D65 bootstrap: LR8 resolved exact pinned `rustup-init` version+SHA-256 with named update owner/procedure, clean-container per-distro package-manager matrix, mirror endpoint revalidation, optional Dev Container docs, and no private Zig compiler without demand plus ruling; exact values/commands are recorded in T0A-3/T1B-4.
 - Phase 0a closure ledger: §12.1a must be filled with owner, resolved value/DESIGN section and verification evidence for every G0a item before G0a; §12.1b later-gate items need only a recorded owner/disposition at G0a.
 - D78 examples/TUI/language rulings (2026-12-22): dual-track dogfood config + public multi-language example workspace; executable thin TUI reusing the CLI engine; core five stacks first, with Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, and Colcon/ROS 2 public examples deferred; implementation landed on branch `next` under the D78 plans with local verification (G2c/G3 still pending; no public release/remote CI claim). D80 (2026-12-23) ruled and landed the full-screen interactive TUI under `docs/plans/d80-fullscreen-tui/PLAN.md` (A1-A13 evidence in `docs/governance/d80-tui-evidence.md`); D81 (2026-12-23) added mouse/scrollbar interactions, responsive layouts, unified Workspace Outline Targets+Tasks with Needs/Used by, log wrap/follow, details scroll, and Action Palette under `docs/plans/d81-tui-usability/PLAN.md` (evidence `docs/governance/d81-tui-evidence.md`).
-- Phase 3 items remain evidence-gated with defined measurement formulas but thresholds/implementation require new ruling (cache/affected/remote/WASM/offline mirrors/Bundle+CAS/SBOM/Starlark/Bazel evaluation); 2026-12-23 trigger assessment found no T3-1..8 trigger met with current local evidence and T3-9 baseline valid pending threshold ruling (see [`docs/governance/t3-trigger-assessment.md`](../../governance/t3-trigger-assessment.md)); formula v2 now landed so T3-1 needs real declared-input run evidence.
+- Phase 3 items remain evidence-gated with defined measurement formulas but thresholds/implementation require new ruling (cache/affected/remote/WASM/offline mirrors/Bundle+CAS/SBOM/Starlark/Bazel evaluation); 2026-12-23 trigger assessment found no T3-1..8 trigger met with current local evidence; formula v2 landed so T3-1 needs real declared-input evidence; T3-9 ruled A and landed (same-context 1.5x regression gate, advisory mismatch; see [`docs/governance/t3-9-evidence.md`](../../governance/t3-9-evidence.md)); G3 stays pending for T3-1..8.
 - Historical current-line open items (T-H7 legacy knob removal, python face beta, Rust deferred register, O2/O5 whitepaper claim cleanup) remain on old line; O4 closed in history archive.
 - Resolved by D64 (closed): lock portability/multi-platform/QuickJS placeholder; frozen/hermetic/probe purity; artifact handoff/provider composition; config schema closure/matrix/metadata/native/process fields; v1 adapter/provider contracts + capability fields; QuickJS source/version/security/notices; JS host API/module/determinism/limits; fs/archive security; scheduler/jobserver/determinism/output conflicts/timeouts/cancel/exit matrix/workspace lock/backpressure; provenance/artifact digest/redaction/release guard; CLI/schema/diagnostics/version table; plugin config/trust/JSON-RPC protocol; phase split/init/doctor/dependents/cache-key readiness/measurement/governance.
 - Resolved by D65 (closed): contributor/end-user bootstrap split; single root `bootstrap.sh` for v1 Linux x64; `-h`/flags/exit codes; A+ system compiler detection/prompt/install/noninteractive flag/no-mutation flag; existing virtual env reuse; no default Zig/Pixi/Nix; optional Dev Container; pinned rustup-init/toolchain/Cargo.lock/MSRV; opt-in invocation-scoped China mirror; bootstrap separate from runtime `--frozen`.
@@ -516,19 +516,21 @@ claim support beyond CI evidence; Web remains deferred.
 | **T3-6** Bundle/CAS + CacheBackend/BundleStore | W2 | Separate Bundle/CAS manifest/trust/attestation/platform/licensing/GC design; never in lock; no default toolchain bundling | T3-0 + measured trigger + new ruling | Trigger/ruling + Bundle/CAS schema/GC/trust/negative tests; preserve D62/S2 |
 | **T3-7** Starlark/Pkl/CUE evaluation | W2 | Evaluation only when >=2 real repos duplicate non-expressible TOML macros and JS is insufficient | T3-0 + measured trigger + new ruling | Trigger/ruling + evaluation report/fixtures; default TOML-only preserved |
 | **T3-8** Selective Bazel/Buck2 evaluation | W2 | Evaluation only when measured graph/scheduler bottleneck proves core limits; never wholesale replacement | T3-0 + measured trigger + new ruling | Trigger/ruling + benchmark/limits report; no wholesale replacement |
-| **T3-9** Performance SLO/regression thresholds | W6 | Numeric SLO/regression thresholds and daemon/cache/remote decisions only after baseline evidence and new ruling | T3-0 + baseline artifact + new ruling | Baseline evidence + ruling; threshold tests/benchmark policy; no invented numeric SLO before |
+| **T3-9** Performance SLO/regression thresholds | W6 | Numeric SLO/regression thresholds and daemon/cache/remote decisions only after baseline evidence and new ruling | T3-0 + baseline artifact + new ruling | Baseline evidence + ruling; threshold tests/benchmark policy; no invented numeric SLO before. Ruled A (2026-12-23): same-context 1.5x median time/memory regression gate, mismatch advisory; evidence `docs/governance/t3-9-evidence.md` |
 
 **G3 acceptance:** every candidate has documented formula evidence, measured trigger
 record, new user ruling and candidate-specific tests; no candidate code lands before its
 ruling.
 
-**2026-12-23 trigger assessment:** [`docs/governance/t3-trigger-assessment.md`](../../governance/t3-trigger-assessment.md)
+**2026-12-23 trigger assessment and T3-9 ruling:** [`docs/governance/t3-trigger-assessment.md`](../../governance/t3-trigger-assessment.md)
 reviewed archived tutorial/root metrics and the verified benchmark baseline. T3-1..8
-have no trigger met with current local evidence; T3-9 baseline evidence is valid but a
-numeric threshold ruling is pending and a fresh re-baseline at the current commit is
-advised before fixing thresholds. T3-1 needed a formula extension (verb/command identity
-and non-null `inputsDigest`); formula v2 now landed, and real declared-input evidence is
-still required. G3 stays pending; no candidate code landed.
+have no trigger met with current local evidence; T3-1 needed a formula extension
+(verb/command identity and non-null `inputsDigest`), formula v2 now landed, and real
+declared-input evidence is still required. T3-9 baseline was refreshed and the user ruled
+A: same-context 1.5x median time/memory regression gate with context mismatch advisory
+(`docs/governance/t3-9-evidence.md`); it landed in `tools/bench/harness.py`, baseline
+policy docs, and the perf lane. G3 stays pending for T3-1..8; no other candidate code
+landed.
 
 ### 12.10 Task status ledger
 
@@ -586,7 +588,7 @@ Status is updated only at verified completion/gate boundaries; initial state is 
 - [ ] T2C-2 macOS (deferred pending named runner owner/cost)
 - [ ] T2C-3 Windows x64 (deferred pending named runner owner/cost)
 - [x] T2C-4 IDE thin CLI/JSON adapter
-- [x] T3-0 measurement/export basis (`docs/derived/metrics.md` formula version 2 (2026-12-23): action key includes `run.command` and cache-repeat F2-F5 require non-null `inputsDigest`; `tools/metrics/export.py`, `tests/fixtures/metrics/`, `scripts/ci/validate-workspace-fixtures.py`; no silent telemetry; T3-1..9 remain pending trigger+ruling)
+- [x] T3-0 measurement/export basis (`docs/derived/metrics.md` formula version 2 (2026-12-23): action key includes `run.command` and cache-repeat F2-F5 require non-null `inputsDigest`; `tools/metrics/export.py`, `tests/fixtures/metrics/`, `scripts/ci/validate-workspace-fixtures.py`; no silent telemetry; T3-1..8 remain pending trigger+ruling, T3-9 ruled/landed)
 - [ ] T3-1 task result cache
 - [ ] T3-2 affected analysis
 - [ ] T3-3 remote execution/remote cache
@@ -595,7 +597,7 @@ Status is updated only at verified completion/gate boundaries; initial state is 
 - [ ] T3-6 Bundle/CAS + CacheBackend/BundleStore
 - [ ] T3-7 Starlark/Pkl/CUE evaluation
 - [ ] T3-8 selective Bazel/Buck2 evaluation
-- [ ] T3-9 performance SLO/regression thresholds
+- [x] T3-9 performance SLO/regression thresholds (D85 user ruling A: same-context 1.5x median time/memory regression gate, context mismatch advisory; `docs/governance/t3-9-evidence.md`)
 
 ## 13. Automated Test Architecture and CI Lanes
 

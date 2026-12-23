@@ -4,8 +4,8 @@
 > implementation plan is [`../plans/next-gen-orchestrator/PLAN.md`](../plans/next-gen-orchestrator/PLAN.md).
 > Phases 0a-2b passed locally on branch `next` (G2b 2026-12-22); Phase 2c local
 > prerequisite/ELF and IDE scope landed, while named platform CI runners remain
-> deferred pending owner/cost; T3-0 opt-in metrics basis landed while T3-1..9 remain
-> trigger/ruling-gated. D78 adds the tracked public five-stack example workspace, repo-root
+> deferred pending owner/cost; T3-0 opt-in metrics basis landed and T3-9 threshold policy
+> ruled, while T3-1..8 remain trigger/ruling-gated. D78 adds the tracked public five-stack example workspace, repo-root
 > dogfood configuration, and executable TUI target view/execution; D80 upgraded the
 > default interactive TTY path to a full-screen thin TUI (ratatui/crossterm;
 > `--plain`/disabled line fallback) with terminal/signal lifecycle and automated PTY/unit
@@ -45,7 +45,8 @@
    Web/editor plugins, extra languages/platforms, other config languages start only with
    real fixtures/CI runners/measured triggers + new ruling (D80 supplied the ruling for the
    full-screen Workspace Outline thin TUI frontend); Phase 3 measurement formulas use
-   opt-in exported events/provenance (no silent telemetry) and fixed benchmark protocol.
+   opt-in exported events/provenance (no silent telemetry) and an updated benchmark
+   protocol with T3-9 same-context 1.5x regression policy (mismatch advisory).
 
 ## Non-Goals
 
@@ -91,7 +92,7 @@
 | Phase 2a-2 | vcpkg/Conan; Docker/Podman; narrow managed store pixi/optional uv; parallel `--jobs` jobserver/bounded adapter/exclusive/resource locks; Immutable Releases + Artifact Attestations; conda provider; additive SARIF/JUnit exporters; MCP server adapter after contract stability; demand-backed channels are Phase 2b | G2a2 passed locally 2026-12-22 (D74): all T2A2-1..9 landed with fresh-context review closure, 37 test binaries, six local lanes; public tag/publish and remote CI not performed |
 | Phase 2b | Adapters by real fixture order Python(PEP 517/uv) -> Node/pnpm -> dotnet/NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2; LuaRocks real rockspec; Xrepo only on recorded real demand; thin TUI frontend after MCP/contract stability; demand-backed release channels one at a time on recorded demand | G2b local scope: T2B-1..7 language adapters + T2B-9 TUI landed with real fixtures/contract tests; D78 upgraded the TUI to an executable thin frontend with target count/tree/detail view and safe execution gating; D80 landed the default full-screen interactive UI (ratatui 0.29/crossterm 0.28.1, panes/navigation/help/cancel/restore, `--plain` line fallback, automated PTY/unit acceptance matrix); D81 landed mouse/scrollbar drag, responsive layouts, unified Workspace Outline Targets+Tasks with Needs/Used by, log wrap/follow, details scroll, and Action Palette; D82 landed `--env` override, clean provider activation delivery, doctor bound-env tool/compiler metadata, Node explicit package_manager, pixi-backed root/tutorial locks, bundled release pixi, and TUI Environments/Dependencies/Execution nodes; T2B-8 LuaRocks/Xrepo and T2B-10 release channels explicitly deferred by user LR7 ruling (no demand records; see [`lr7-deferrals.md`](../governance/lr7-deferrals.md)) |
 | Phase 2c | Linux arm64 -> macOS -> Windows x64 with named CI runner ownership/evidence; structured prerequisite probe/ELF validation; IDE thin CLI/JSON adapter after MCP/TUI; Web deferred | Local foundation + IDE landed: structured target/task prerequisites, host probe, ELF64 validation (pre-execution and produced-artifact import), pre-execution exit 2/3 matrix and `polyorch ide` thin CLI/JSON adapter; platform CI runner tasks Linux arm64/macOS/Windows deferred by user ruling pending named owner/cost |
-| Phase 3 | Opt-in exported metrics meeting documented trigger formulas + new ruling: task cache, affected analysis, remote execution/cache, WASM plugins, offline mirrors/SBOM, Bundle/CAS + future CacheBackend/BundleStore, Starlark/Pkl/CUE, selective Bazel/Buck2 evaluation; benchmark baseline protocol fixed, thresholds after data | T3-0 measurement/export basis landed (formula version 2 over archived events/provenance ledgers with command and non-null inputsDigest cache-repeat semantics plus validation fixtures; see [`metrics.md`](./metrics.md)); 2026-12-23 trigger assessment (see [`t3-trigger-assessment.md`](../governance/t3-trigger-assessment.md)) found no T3-1..8 trigger met with current local evidence and T3-9 baseline valid awaiting threshold ruling; T3-1 still needs real declared-input evidence; T3-1..9 not started and require measured trigger + new ruling |
+| Phase 3 | Opt-in exported metrics meeting documented trigger formulas + new ruling: task cache, affected analysis, remote execution/cache, WASM plugins, offline mirrors/SBOM, Bundle/CAS + future CacheBackend/BundleStore, Starlark/Pkl/CUE, selective Bazel/Buck2 evaluation; benchmark baseline protocol fixed, thresholds after data | T3-0 measurement/export basis landed (formula version 2; see [`metrics.md`](./metrics.md)); 2026-12-23 trigger assessment (see [`t3-trigger-assessment.md`](../governance/t3-trigger-assessment.md)) found no T3-1..8 trigger met; T3-1 still needs real declared-input evidence; T3-9 ruled A and landed (same-context 1.5x median time/memory gate, context mismatch advisory; see [`t3-9-evidence.md`](../governance/t3-9-evidence.md)); T3-1..8 require measured trigger + new ruling |
 
 ## Doc Map
 

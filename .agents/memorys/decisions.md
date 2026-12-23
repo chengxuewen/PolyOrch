@@ -1168,3 +1168,22 @@ Formula v2 updates `tools/metrics/export.py`, `docs/derived/metrics.md`,
   (`run-c`), and self-test mutations for command-identity and null-input exclusion.
 - T3-1 still requires real archived declared-input evidence and a ruling; T3-9 still
   requires a numeric threshold ruling; no candidate code landed.
+
+
+## D85: T3-9 performance regression threshold ruling (2026-12-23, user-adjudicated one by one)
+
+Adjudication 1/1 walked via the one-at-a-time protocol and ruled A: on a matching
+benchmark context (hardware, OS, runner, toolchain, scenario/mode; `commit` and
+`polyorchVersion` informational), fail when candidate 5-repeat `medianMs` or
+`medianPeakMemoryBytes` is strictly greater than 1.5x baseline; context mismatch prints
+an advisory report and exits 0; baseline refreshes on environment/toolchain/harness/
+scenario changes. This is the only numeric threshold ruled; daemon/cache/remote
+decisions remain untriggered Phase 3 candidates.
+
+Landed in `tools/bench/harness.py` (`--compare-baseline DIR --candidate DIR`,
+`REGRESSION_RATIO = 1.5`, compare/context helpers, self-test time/memory/mismatch/
+missing negative proofs), `scripts/ci/lanes/perf.manifest`, refreshed
+`benchmarks/baseline/` (measured commit `7db1452` from source `0a1a257`), and
+`docs/plans/next-gen-orchestrator/BENCHMARK.md`, `scripts/ci/README.md`, PLAN/outline/
+status plus evidence `docs/governance/t3-9-evidence.md`. T3-1..8 remain pending measured
+trigger + ruling; G3 pending overall; no push/public release/remote CI claim.

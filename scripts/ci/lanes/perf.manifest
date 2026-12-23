@@ -4,3 +4,4 @@ python3 tools/bench/harness.py --placeholder
 python3 tools/bench/harness.py --verify-baseline benchmarks/baseline
 bash -c 'if [ ! -x target/release/polyorch ]; then cargo build --release --locked --bin polyorch; fi; python3 tools/bench/harness.py --write-baseline target/bench-baseline --binary target/release/polyorch --repeats 5 --runner-kind ci --runner-label ubuntu-24.04 --runner-image ubuntu-24.04'
 python3 tools/bench/harness.py --verify-baseline target/bench-baseline
+python3 tools/bench/harness.py --compare-baseline benchmarks/baseline --candidate target/bench-baseline

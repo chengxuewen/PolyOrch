@@ -10,6 +10,8 @@ checksummed in `SHA256SUMS`; `--verify-baseline benchmarks/baseline` validates
 schema, checksums, and record invariants.
 
 Re-baseline invalidation rule: re-run and update these artifacts whenever the
-measured commit, runner/image, toolchain, harness measurement code, or synthetic
-scenario changes. Numeric SLO/regression thresholds are not set here; they require
-the T3-9 ruling with this baseline as evidence.
+runner/hardware, OS/image, toolchain, harness measurement code, or synthetic
+scenario changes. The recorded `commit` identifies the measured source; a new
+commit is compared against this baseline and does not by itself require a refresh.
+T3-9 ruling: same-context median time or peak-memory regression over 1.5x fails;
+context mismatch is advisory only (see docs/plans/next-gen-orchestrator/BENCHMARK.md).
