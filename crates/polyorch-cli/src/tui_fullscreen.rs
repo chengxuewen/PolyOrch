@@ -14,7 +14,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ratatui::backend::CrosstermBackend;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+    MouseEventKind,
+};
 use ratatui::crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -813,47 +816,313 @@ fn detail_lines_for_node(
 const MAX_LOG_LINES: usize = 5000;
 const MAX_LOG_BYTES: usize = 8 * 1024 * 1024;
 
+fn render_wrapped_row(slice: &str) -> String {
+    slice
+        .chars()
+        .map(|ch| if ch == '\t' { ' ' } else { ch })
+        .collect()
+}
+
+fn for_each_wrapped_row(
+    text: &str,
+    width: usize,
+    wrap: bool,
+    mut emit: impl FnMut(usize, usize, usize) -> bool,
+) -> usize {
+    if !wrap || text.is_empty() {
+        emit(0, 0, text.len());
+        return 1;
+    }
+    let width = width.max(1);
+    let mut row_index = 0usize;
+    let mut started = false;
+    let mut chunk_start = 0usize;
+    let mut chunk_width = 0usize;
+    let mut iter = text.char_indices().peekable();
+    while let Some((idx, ch)) = iter.next() {
+        let next_idx = iter.peek().map(|(offset, _)| *offset).unwrap_or(text.len());
+        let glyph_width = char_display_width(ch);
+        if glyph_width == 0 {
+            if !started {
+                started = true;
+                chunk_start = idx;
+                chunk_width = 0;
+            }
+            continue;
+        }
+        if glyph_width > width {
+            if started {
+                if !emit(row_index, chunk_start, idx) {
+                    return row_index + 1;
+                }
+                row_index += 1;
+                started = false;
+                chunk_width = 0;
+            }
+            if !emit(row_index, idx, next_idx) {
+                return row_index + 1;
+            }
+            row_index += 1;
+            continue;
+        }
+        if started && chunk_width > 0 && chunk_width + glyph_width > width {
+            if !emit(row_index, chunk_start, idx) {
+                return row_index + 1;
+            }
+            row_index += 1;
+            started = false;
+            chunk_width = 0;
+        }
+        if !started {
+            started = true;
+            chunk_start = idx;
+            chunk_width = 0;
+        }
+        chunk_width += glyph_width;
+    }
+    if started {
+        if !emit(row_index, chunk_start, text.len()) {
+            return row_index + 1;
+        }
+        row_index += 1;
+    }
+    row_index.max(1)
+}
+
+fn wrap_line_display(text: &str, width: usize, wrap: bool) -> Vec<String> {
+    if !wrap {
+        return vec![render_wrapped_row(text)];
+    }
+    if text.is_empty() {
+        return vec![String::new()];
+    }
+    let mut rows = Vec::new();
+    for_each_wrapped_row(text, width, true, |_, start, end| {
+        rows.push(render_wrapped_row(&text[start..end]));
+        true
+    });
+    rows
+}
+
+fn wrap_line_row_count(text: &str, width: usize, wrap: bool) -> usize {
+    if !wrap {
+        return 1;
+    }
+    if text.is_empty() {
+        return 1;
+    }
+    for_each_wrapped_row(text, width, true, |_, _, _| true)
+}
+
+fn render_wrapped_slice(
+    text: &str,
+    width: usize,
+    wrap: bool,
+    start_row: usize,
+    limit: usize,
+) -> Vec<String> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    if !wrap {
+        return if start_row == 0 {
+            vec![render_wrapped_row(text)]
+        } else {
+            Vec::new()
+        };
+    }
+    if text.is_empty() {
+        return if start_row == 0 {
+            vec![String::new()]
+        } else {
+            Vec::new()
+        };
+    }
+    let end_row = start_row.saturating_add(limit);
+    let mut rows = Vec::new();
+    for_each_wrapped_row(text, width, true, |row_index, start, end| {
+        if row_index >= start_row && row_index < end_row {
+            rows.push(render_wrapped_row(&text[start..end]));
+        }
+        row_index + 1 < end_row
+    });
+    rows
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LogAnchor {
+    line_id: u64,
+    row_in_line: usize,
+}
+
+#[derive(Clone, Debug)]
+struct LogEntry {
+    id: u64,
+    text: String,
+    kind: LogKind,
+}
+
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+struct LogRow {
+    line_id: u64,
+    row_in_line: usize,
+    text: String,
+    kind: LogKind,
+}
+
+#[derive(Clone, Debug, Default)]
+struct LogLayout {
+    generation: u64,
+    width: usize,
+    wrap: bool,
+    line_rows: VecDeque<usize>,
+    total_rows: usize,
+}
+
 #[derive(Debug, Default)]
 struct LogBuffer {
-    lines: VecDeque<String>,
+    entries: VecDeque<LogEntry>,
     bytes: usize,
+    next_id: u64,
+    layout: LogLayout,
+    wrap_counter: usize,
 }
 
 impl LogBuffer {
     fn push(&mut self, line: String) {
+        self.next_id += 1;
+        let id = self.next_id;
+        let kind = classify_log_kind(&line);
         self.bytes = self.bytes.saturating_add(line.len());
-        self.lines.push_back(line);
-        while self.lines.len() > MAX_LOG_LINES || self.bytes > MAX_LOG_BYTES {
-            let Some(removed) = self.lines.pop_front() else {
+        if self.layout.width > 0 {
+            let count = wrap_line_row_count(&line, self.layout.width, self.layout.wrap);
+            self.layout.line_rows.push_back(count);
+            self.layout.total_rows += count;
+        }
+        self.entries.push_back(LogEntry {
+            id,
+            text: line,
+            kind,
+        });
+        while self.entries.len() > MAX_LOG_LINES || self.bytes > MAX_LOG_BYTES {
+            let Some(removed) = self.entries.pop_front() else {
                 break;
             };
-            self.bytes = self.bytes.saturating_sub(removed.len());
+            self.bytes = self.bytes.saturating_sub(removed.text.len());
+            if self.layout.width > 0 {
+                if let Some(count) = self.layout.line_rows.pop_front() {
+                    self.layout.total_rows = self.layout.total_rows.saturating_sub(count);
+                }
+            }
         }
     }
 
     fn len(&self) -> usize {
-        self.lines.len()
+        self.entries.len()
     }
 
     fn is_empty(&self) -> bool {
-        self.lines.is_empty()
+        self.entries.is_empty()
     }
 
-    fn visible(&self, scroll: usize, height: usize) -> Vec<String> {
-        if self.lines.is_empty() || height == 0 {
+    fn ensure_layout(&mut self, width: usize, wrap: bool) {
+        let width = width.max(1);
+        if self.layout.width == width
+            && self.layout.wrap == wrap
+            && self.layout.line_rows.len() == self.entries.len()
+        {
+            return;
+        }
+        self.layout.width = width;
+        self.layout.wrap = wrap;
+        self.layout.line_rows.clear();
+        self.layout.total_rows = 0;
+        for entry in &self.entries {
+            let count = wrap_line_row_count(&entry.text, width, wrap);
+            self.layout.line_rows.push_back(count);
+            self.layout.total_rows += count;
+        }
+        self.layout.generation = self.layout.generation.saturating_add(1);
+        self.wrap_counter += 1;
+    }
+
+    fn total_rows(&self) -> usize {
+        self.layout.total_rows
+    }
+
+    fn anchor_at_row(&self, row_index: usize) -> Option<LogAnchor> {
+        if self.entries.is_empty() || self.layout.width == 0 {
+            return None;
+        }
+        let mut remaining = row_index.min(self.layout.total_rows.saturating_sub(1));
+        for (entry, count) in self.entries.iter().zip(self.layout.line_rows.iter()) {
+            if remaining < *count {
+                return Some(LogAnchor {
+                    line_id: entry.id,
+                    row_in_line: remaining,
+                });
+            }
+            remaining -= *count;
+        }
+        None
+    }
+
+    fn row_index_for_anchor(&self, anchor: LogAnchor) -> usize {
+        if self.entries.is_empty() || self.layout.width == 0 {
+            return 0;
+        }
+        let mut offset = 0usize;
+        for (entry, count) in self.entries.iter().zip(self.layout.line_rows.iter()) {
+            if entry.id == anchor.line_id {
+                return offset + anchor.row_in_line.min(count.saturating_sub(1));
+            }
+            if entry.id > anchor.line_id {
+                return 0;
+            }
+            offset += *count;
+        }
+        0
+    }
+
+    fn visible_rows(&self, start_row: usize, height: usize) -> Vec<LogRow> {
+        if height == 0 || self.entries.is_empty() || self.layout.width == 0 {
             return Vec::new();
         }
-        let len = self.lines.len();
-        let max_scroll = len.saturating_sub(height);
-        let scroll = scroll.min(max_scroll);
-        let end = len - scroll;
-        let start = end.saturating_sub(height);
-        self.lines
-            .iter()
-            .skip(start)
-            .take(end - start)
-            .cloned()
-            .collect()
+        let total = self.layout.total_rows;
+        if total == 0 {
+            return Vec::new();
+        }
+        let mut skip = start_row.min(total.saturating_sub(1));
+        let mut rows = Vec::new();
+        for (entry, count) in self.entries.iter().zip(self.layout.line_rows.iter()) {
+            if skip >= *count {
+                skip -= *count;
+                continue;
+            }
+            let local_start = skip;
+            skip = 0;
+            let take = height.saturating_sub(rows.len()).min(count - local_start);
+            let texts = render_wrapped_slice(
+                &entry.text,
+                self.layout.width,
+                self.layout.wrap,
+                local_start,
+                take,
+            );
+            for (offset, text) in texts.into_iter().enumerate() {
+                rows.push(LogRow {
+                    line_id: entry.id,
+                    row_in_line: local_start + offset,
+                    text,
+                    kind: entry.kind,
+                });
+                if rows.len() >= height {
+                    return rows;
+                }
+            }
+        }
+        rows
     }
 }
 
@@ -1069,46 +1338,6 @@ fn display_width(text: &str) -> usize {
     text.chars().map(char_display_width).sum()
 }
 
-fn wrap_line_display(text: &str, width: usize, wrap: bool) -> Vec<String> {
-    let width = width.max(1);
-    let rendered = |ch: char| if ch == '\t' { ' ' } else { ch };
-    if !wrap {
-        return vec![text.chars().map(rendered).collect()];
-    }
-    if text.is_empty() {
-        return vec![String::new()];
-    }
-    let mut rows = Vec::new();
-    let mut current = String::new();
-    let mut current_width = 0usize;
-    for ch in text.chars() {
-        let glyph = rendered(ch);
-        let glyph_width = char_display_width(ch);
-        if glyph_width == 0 {
-            current.push(glyph);
-            continue;
-        }
-        if glyph_width > width {
-            if !current.is_empty() {
-                rows.push(std::mem::take(&mut current));
-                current_width = 0;
-            }
-            rows.push(glyph.to_string());
-            continue;
-        }
-        if current_width > 0 && current_width + glyph_width > width {
-            rows.push(std::mem::take(&mut current));
-            current_width = 0;
-        }
-        current.push(glyph);
-        current_width += glyph_width;
-    }
-    if !current.is_empty() || rows.is_empty() {
-        rows.push(current);
-    }
-    rows
-}
-
 fn pane_inner(outer: Rect) -> Rect {
     if outer.width < 2 || outer.height < 2 {
         Rect::ZERO
@@ -1246,6 +1475,66 @@ fn popup_geometry(area: Rect) -> Option<PopupGeom> {
         outer_h.saturating_sub(2),
     );
     Some(PopupGeom { outer, inner })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ScrollbarGeom {
+    track: Rect,
+    thumb: Rect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ScrollDrag {
+    pane: usize,
+    grab_offset: usize,
+}
+
+fn round_half_up(num: u128, den: u128) -> u128 {
+    num.saturating_add(den / 2).checked_div(den).unwrap_or(0)
+}
+
+fn scrollbar_geom(
+    inner: Rect,
+    total_rows: usize,
+    viewport_rows: usize,
+    offset: usize,
+) -> Option<ScrollbarGeom> {
+    if viewport_rows == 0 || inner.width < 2 || inner.height == 0 || total_rows <= viewport_rows {
+        return None;
+    }
+    let track_h = viewport_rows.min(inner.height as usize);
+    let thumb_h = (track_h.saturating_mul(viewport_rows) / total_rows).clamp(1, track_h);
+    let max_offset = total_rows.saturating_sub(viewport_rows);
+    let denom = track_h.saturating_sub(thumb_h);
+    let thumb_top = if max_offset == 0 || denom == 0 {
+        0
+    } else {
+        round_half_up(
+            (offset.min(max_offset) as u128).saturating_mul(denom as u128),
+            max_offset as u128,
+        ) as usize
+    };
+    let track = Rect::new(inner.x + inner.width - 1, inner.y, 1, track_h as u16);
+    let thumb = Rect::new(track.x, track.y + thumb_top as u16, 1, thumb_h as u16);
+    Some(ScrollbarGeom { track, thumb })
+}
+
+fn scrollbar_offset_from_top(
+    thumb_top: usize,
+    track_h: usize,
+    thumb_h: usize,
+    max_offset: usize,
+) -> usize {
+    let denom = track_h.saturating_sub(thumb_h);
+    if denom == 0 || max_offset == 0 {
+        0
+    } else {
+        round_half_up(
+            (thumb_top.min(denom) as u128).saturating_mul(max_offset as u128),
+            denom as u128,
+        )
+        .min(max_offset as u128) as usize
+    }
 }
 
 fn footer_mouse_label(width: u16, requested: bool, failed: bool) -> Option<&'static str> {
@@ -1489,7 +1778,13 @@ struct App {
     outline_scroll: usize,
     detail_scroll: usize,
     logs: LogBuffer,
-    log_scroll: usize,
+    log_follow: bool,
+    log_wrap: bool,
+    log_anchor: Option<LogAnchor>,
+    log_layout_width: usize,
+    log_layout_inner_width: u16,
+    log_scrollbar_visible: bool,
+    scroll_drag: Option<ScrollDrag>,
     help_open: bool,
     help_scroll: usize,
     help_popup: Option<PopupGeom>,
@@ -1529,7 +1824,13 @@ impl App {
             outline_scroll: 0,
             detail_scroll: 0,
             logs: LogBuffer::default(),
-            log_scroll: 0,
+            log_follow: true,
+            log_wrap: true,
+            log_anchor: None,
+            log_layout_width: 40,
+            log_layout_inner_width: 0,
+            log_scrollbar_visible: false,
+            scroll_drag: None,
             help_open: false,
             help_scroll: 0,
             help_popup: None,
@@ -1800,9 +2101,7 @@ impl App {
         };
         let index = focusable[new_position];
         self.select_row_index(&rows, index, flags);
-        if index < self.outline_scroll {
-            self.outline_scroll = index;
-        }
+        self.ensure_selection_visible_layout();
     }
 
     fn select_first_visible(&mut self, flags: &Flags) {
@@ -1813,6 +2112,7 @@ impl App {
             .unwrap_or(0);
         self.select_row_index(&rows, index, flags);
         self.outline_scroll = 0;
+        self.ensure_selection_visible_layout();
     }
 
     fn select_edge(&mut self, last: bool, flags: &Flags) {
@@ -1829,6 +2129,7 @@ impl App {
             focusable.first().copied()
         } {
             self.select_row_index(&rows, index, flags);
+            self.ensure_selection_visible_layout();
         }
     }
 
@@ -1850,6 +2151,7 @@ impl App {
         let target =
             (current as isize + pages * 10).clamp(0, focusable.len() as isize - 1) as usize;
         self.select_row_index(&rows, focusable[target], flags);
+        self.ensure_selection_visible_layout();
     }
 
     fn detail_lines(&self) -> Vec<String> {
@@ -1872,17 +2174,21 @@ impl App {
     }
 
     fn jump_reference(&mut self, raw: &str, flags: &Flags) {
+        self.jump_reference_impl(raw, flags, true);
+    }
+
+    fn jump_reference_impl(&mut self, raw: &str, flags: &Flags, clear_if_hidden: bool) {
         match normalize_reference(raw, &self.model.nodes) {
             Some(key) => {
-                if !self.filter_query.is_empty() && !self.node_matches_filter(&key) {
+                if clear_if_hidden
+                    && !self.filter_query.is_empty()
+                    && !self.node_matches_filter(&key)
+                {
                     self.filter_query.clear();
                 }
                 self.set_section_expanded(key.kind, true);
                 self.set_selection(Selection::Node(key), flags);
-                let rows = self.flatten_rows();
-                if let Some(index) = self.selected_row_index(&rows) {
-                    self.outline_scroll = index;
-                }
+                self.ensure_selection_visible_layout();
                 self.cancel_drag();
             }
             None => {
@@ -1928,7 +2234,158 @@ impl App {
         }
     }
 
-    fn cancel_drag(&mut self) {}
+    fn cancel_drag(&mut self) {
+        self.scroll_drag = None;
+    }
+
+    fn on_resize(&mut self) {
+        self.cancel_drag();
+    }
+
+    fn outline_viewport_h(&self) -> usize {
+        self.last_layout
+            .as_ref()
+            .map(|layout| layout.inner[0].height as usize)
+            .unwrap_or(10)
+            .max(1)
+    }
+
+    fn ensure_selection_visible_layout(&mut self) {
+        let rows = self.flatten_rows();
+        let viewport = self.outline_viewport_h();
+        let max_scroll = rows.len().saturating_sub(viewport);
+        self.outline_scroll = self.outline_scroll.min(max_scroll);
+        if let Some(index) = self.selected_row_index(&rows) {
+            if index < self.outline_scroll {
+                self.outline_scroll = index;
+            } else if index >= self.outline_scroll + viewport {
+                self.outline_scroll = index + 1 - viewport;
+            }
+        }
+        self.outline_scroll = self.outline_scroll.min(max_scroll);
+    }
+
+    fn apply_filter_query(&mut self, query: String) {
+        self.filter_query = query;
+        self.cancel_drag();
+    }
+
+    fn log_viewport_h(&self) -> usize {
+        self.last_layout
+            .as_ref()
+            .map(|layout| layout.inner[2].height as usize)
+            .unwrap_or(10)
+            .max(1)
+    }
+
+    fn log_max_top(&self, viewport: usize) -> usize {
+        self.logs.total_rows().saturating_sub(viewport)
+    }
+
+    fn log_top_offset(&self, viewport: usize) -> usize {
+        let max_top = self.log_max_top(viewport);
+        if self.log_follow {
+            max_top
+        } else if let Some(anchor) = self.log_anchor {
+            self.logs.row_index_for_anchor(anchor).min(max_top)
+        } else {
+            max_top
+        }
+    }
+
+    fn scroll_logs_by(&mut self, delta: isize, viewport: usize) {
+        self.logs
+            .ensure_layout(self.log_layout_width, self.log_wrap);
+        let max_top = self.log_max_top(viewport);
+        let current = self.log_top_offset(viewport);
+        let next = if delta < 0 {
+            current.saturating_sub(delta.unsigned_abs())
+        } else {
+            (current + delta as usize).min(max_top)
+        };
+        if next >= max_top {
+            self.log_follow = true;
+            self.log_anchor = None;
+        } else {
+            self.log_follow = false;
+            self.log_anchor = self.logs.anchor_at_row(next);
+        }
+    }
+
+    fn log_home(&mut self) {
+        self.logs
+            .ensure_layout(self.log_layout_width, self.log_wrap);
+        let max_top = self.log_max_top(self.log_viewport_h());
+        if max_top == 0 {
+            self.log_follow = true;
+            self.log_anchor = None;
+        } else {
+            self.log_follow = false;
+            self.log_anchor = self.logs.anchor_at_row(0);
+        }
+    }
+
+    fn log_end(&mut self) {
+        self.log_follow = true;
+        self.log_anchor = None;
+    }
+
+    fn toggle_log_follow(&mut self) {
+        self.cancel_drag();
+        if self.log_follow {
+            self.logs
+                .ensure_layout(self.log_layout_width, self.log_wrap);
+            let viewport = self.log_viewport_h();
+            let max_top = self.log_max_top(viewport);
+            self.log_anchor = if self.logs.is_empty() {
+                None
+            } else {
+                self.logs.anchor_at_row(max_top)
+            };
+            self.log_follow = false;
+        } else {
+            self.log_follow = true;
+            self.log_anchor = None;
+        }
+    }
+
+    fn toggle_log_wrap(&mut self) {
+        self.cancel_drag();
+        self.log_wrap = !self.log_wrap;
+        self.log_layout_inner_width = 0;
+        self.logs
+            .ensure_layout(self.log_layout_width, self.log_wrap);
+        self.set_status_info(format!(
+            "log wrap {}",
+            if self.log_wrap { "on" } else { "off" }
+        ));
+        self.clamp_log_anchor_after_layout();
+    }
+
+    fn clamp_log_anchor_after_layout(&mut self) {
+        if self.log_follow || self.log_anchor.is_none() {
+            return;
+        }
+        let viewport = self.log_viewport_h();
+        let max_top = self.log_max_top(viewport);
+        if let Some(anchor) = self.log_anchor {
+            let row = self.logs.row_index_for_anchor(anchor).min(max_top);
+            self.log_anchor = self.logs.anchor_at_row(row);
+        }
+    }
+
+    fn scroll_details_by(&mut self, delta: isize, viewport_width: u16, viewport_height: u16) {
+        let inner = Rect::new(0, 0, viewport_width.max(1), viewport_height.max(1));
+        let (total, viewport) = details_geometry(self, inner);
+        let max_top = total.saturating_sub(viewport);
+        let next = if delta < 0 {
+            self.detail_scroll.saturating_sub(delta.unsigned_abs())
+        } else {
+            self.detail_scroll.saturating_add(delta as usize)
+        }
+        .min(max_top);
+        self.detail_scroll = next;
+    }
 
     fn exec_plan_for_selection(&self, mut verb: &'static str) -> Result<ExecPlan, String> {
         match &self.selection {
@@ -2047,6 +2504,7 @@ impl App {
     }
 
     fn apply_refresh(&mut self, list: &Value, graph: Value, flags: &Flags) {
+        self.cancel_drag();
         let (new_model, _) = WorkspaceModel::build(list, Ok(graph));
         let old_states = std::mem::take(&mut self.states);
         self.states = old_states
@@ -2303,7 +2761,63 @@ fn details_wrapped_lines(app: &App, width: u16) -> Vec<String> {
     rows
 }
 
-fn event_lines(app: &App, inner_h: usize) -> Vec<Line<'static>> {
+fn details_rows_for_inner(app: &App, inner: Rect) -> (Vec<String>, u16) {
+    if inner.width == 0 || inner.height == 0 {
+        return (Vec::new(), inner.width);
+    }
+    let mut rows = details_wrapped_lines(app, inner.width);
+    if inner.width >= 2 && rows.len() > inner.height as usize {
+        rows = details_wrapped_lines(app, inner.width - 1);
+        (rows, inner.width - 1)
+    } else {
+        (rows, inner.width)
+    }
+}
+
+fn details_geometry(app: &App, inner: Rect) -> (usize, usize) {
+    let (rows, _) = details_rows_for_inner(app, inner);
+    (rows.len(), inner.height as usize)
+}
+
+fn prepare_log_view(app: &mut App, inner: Rect) -> (usize, usize, usize, Option<ScrollbarGeom>) {
+    let viewport = inner.height as usize;
+    if viewport == 0 || inner.width == 0 {
+        return (0, viewport, 0, None);
+    }
+    let inner_w = inner.width;
+    let recompute = app.log_layout_inner_width != inner_w
+        || app.logs.layout.width == 0
+        || app.logs.layout.wrap != app.log_wrap;
+    if recompute {
+        app.logs.ensure_layout(inner_w as usize, app.log_wrap);
+        if inner_w >= 2 && app.logs.total_rows() > viewport {
+            app.logs.ensure_layout((inner_w - 1) as usize, app.log_wrap);
+            app.log_scrollbar_visible = true;
+        } else {
+            app.log_scrollbar_visible = false;
+        }
+        app.log_layout_inner_width = inner_w;
+    } else if !app.log_scrollbar_visible {
+        app.logs.ensure_layout(inner_w as usize, app.log_wrap);
+        if inner_w >= 2 && app.logs.total_rows() > viewport {
+            app.logs.ensure_layout((inner_w - 1) as usize, app.log_wrap);
+            app.log_scrollbar_visible = true;
+        }
+    } else if inner_w >= 2 && app.logs.total_rows() <= viewport {
+        app.logs.ensure_layout(inner_w as usize, app.log_wrap);
+        if app.logs.total_rows() <= viewport {
+            app.log_scrollbar_visible = false;
+        } else {
+            app.logs.ensure_layout((inner_w - 1) as usize, app.log_wrap);
+        }
+    }
+    app.log_layout_width = app.logs.layout.width;
+    let top = app.log_top_offset(viewport);
+    let geom = scrollbar_geom(inner, app.logs.total_rows(), viewport, top);
+    (app.log_layout_width, viewport, top, geom)
+}
+
+fn event_lines(app: &App, rows: Vec<LogRow>, inner_h: usize) -> Vec<Line<'static>> {
     if app.logs.is_empty() {
         if inner_h == 0 {
             return Vec::new();
@@ -2314,13 +2828,8 @@ fn event_lines(app: &App, inner_h: usize) -> Vec<Line<'static>> {
         }
         return lines;
     }
-    app.logs
-        .visible(app.log_scroll, inner_h)
-        .into_iter()
-        .map(|text| {
-            let kind = classify_log_kind(&text);
-            Line::styled(text, log_style(kind, app.color))
-        })
+    rows.into_iter()
+        .map(|row| Line::styled(row.text, log_style(row.kind, app.color)))
         .collect()
 }
 
@@ -2331,13 +2840,6 @@ fn clamp_outline_scroll(app: &mut App, rows: &[Row], inner_h: usize) {
     }
     let max_scroll = rows.len().saturating_sub(inner_h);
     app.outline_scroll = app.outline_scroll.min(max_scroll);
-    if let Some(index) = app.selected_row_index(rows) {
-        if index < app.outline_scroll {
-            app.outline_scroll = index;
-        } else if index >= app.outline_scroll + inner_h {
-            app.outline_scroll = index + 1 - inner_h;
-        }
-    }
 }
 
 fn pane_title(app: &App, layout: &LayoutAreas, index: usize) -> (String, Style) {
@@ -2351,7 +2853,12 @@ fn pane_title(app: &App, layout: &LayoutAreas, index: usize) -> (String, Style) 
     let title = match index {
         0 => format!("{prefix}Workspace Outline{single}"),
         1 => format!("{prefix}Details{single}"),
-        _ => format!("{prefix}Events ({} lines){single}", app.logs.len()),
+        _ => format!(
+            "{prefix}Events ({} lines) [{}] [{}]{single}",
+            app.logs.len(),
+            if app.log_follow { "follow" } else { "paused" },
+            if app.log_wrap { "wrap" } else { "nowrap" }
+        ),
     };
     let style = if focus {
         if app.color {
@@ -2387,6 +2894,354 @@ fn frame_pane(
     frame.render_widget(paragraph, rect);
 }
 
+fn render_scrollbar(frame: &mut Frame, geom: &ScrollbarGeom, color: bool) {
+    let thumb_style = set_fg(Style::default(), color, Color::Cyan);
+    for row in 0..geom.track.height {
+        let y = geom.track.y + row;
+        let in_thumb = y >= geom.thumb.y && y < geom.thumb.y + geom.thumb.height;
+        let symbol = if in_thumb { "█" } else { "│" };
+        let style = if in_thumb {
+            thumb_style
+        } else {
+            Style::default()
+        };
+        frame.render_widget(
+            Paragraph::new(Line::styled(symbol.to_string(), style)),
+            Rect::new(geom.track.x, y, 1, 1),
+        );
+    }
+}
+
+#[allow(dead_code)]
+fn prepare_details_for_mouse(app: &mut App, inner: Rect) -> Option<(usize, usize, ScrollbarGeom)> {
+    if inner.width == 0 || inner.height == 0 {
+        return None;
+    }
+    let (rows, _) = details_rows_for_inner(app, inner);
+    let total = rows.len();
+    let viewport = inner.height as usize;
+    let max_top = total.saturating_sub(viewport);
+    app.detail_scroll = app.detail_scroll.min(max_top);
+    let geom = scrollbar_geom(inner, total, viewport, app.detail_scroll)?;
+    Some((total, viewport, geom))
+}
+
+fn pane_scrollbar_geom(app: &mut App, layout: &LayoutAreas, pane: usize) -> Option<ScrollbarGeom> {
+    let inner = layout.inner[pane];
+    if inner.width == 0 || inner.height == 0 {
+        return None;
+    }
+    match pane {
+        0 => {
+            let total = app.flatten_rows().len();
+            let viewport = inner.height as usize;
+            scrollbar_geom(inner, total, viewport, app.outline_scroll)
+        }
+        1 => {
+            let (rows, _) = details_rows_for_inner(app, inner);
+            let total = rows.len();
+            let viewport = inner.height as usize;
+            let offset = app.detail_scroll.min(total.saturating_sub(viewport));
+            scrollbar_geom(inner, total, viewport, offset)
+        }
+        2 => {
+            let (_width, viewport, top, _) = prepare_log_view(app, inner);
+            scrollbar_geom(inner, app.logs.total_rows(), viewport, top)
+        }
+        _ => None,
+    }
+}
+
+fn apply_scrollbar_top(app: &mut App, layout: &LayoutAreas, pane: usize, desired_top: usize) {
+    let inner = layout.inner[pane];
+    let viewport = inner.height as usize;
+    if viewport == 0 || inner.width < 2 {
+        return;
+    }
+    match pane {
+        0 => {
+            let total = app.flatten_rows().len();
+            let Some(base) = scrollbar_geom(inner, total, viewport, 0) else {
+                return;
+            };
+            let max_offset = total.saturating_sub(viewport);
+            let offset = scrollbar_offset_from_top(
+                desired_top,
+                viewport,
+                base.thumb.height as usize,
+                max_offset,
+            );
+            app.outline_scroll = offset.min(max_offset);
+        }
+        1 => {
+            let (rows, _) = details_rows_for_inner(app, inner);
+            let total = rows.len();
+            let Some(base) = scrollbar_geom(inner, total, viewport, 0) else {
+                return;
+            };
+            let max_offset = total.saturating_sub(viewport);
+            let offset = scrollbar_offset_from_top(
+                desired_top,
+                viewport,
+                base.thumb.height as usize,
+                max_offset,
+            );
+            app.detail_scroll = offset.min(max_offset);
+        }
+        2 => {
+            let (_width, _viewport, _top, _) = prepare_log_view(app, inner);
+            let total = app.logs.total_rows();
+            let Some(base) = scrollbar_geom(inner, total, viewport, 0) else {
+                return;
+            };
+            let max_offset = total.saturating_sub(viewport);
+            let offset = scrollbar_offset_from_top(
+                desired_top,
+                viewport,
+                base.thumb.height as usize,
+                max_offset,
+            );
+            if offset >= max_offset {
+                app.log_follow = true;
+                app.log_anchor = None;
+            } else {
+                app.log_follow = false;
+                app.log_anchor = app.logs.anchor_at_row(offset);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn point_in(rect: Rect, x: u16, y: u16) -> bool {
+    rect.width > 0
+        && rect.height > 0
+        && x >= rect.x
+        && x < rect.x.saturating_add(rect.width)
+        && y >= rect.y
+        && y < rect.y.saturating_add(rect.height)
+}
+
+fn outline_click(
+    app: &mut App,
+    layout: &LayoutAreas,
+    column: u16,
+    row: u16,
+    flags: &Flags,
+    keep_filter: bool,
+) {
+    let inner = layout.inner[0];
+    if !point_in(inner, column, row) {
+        app.focus = Focus::Targets;
+        return;
+    }
+    let rows = app.flatten_rows();
+    let row_index = app.outline_scroll + (row - inner.y) as usize;
+    let Some(row_data) = rows.get(row_index).cloned() else {
+        return;
+    };
+    let col_in = column - inner.x;
+    let expander_hit = col_in < 2;
+    let expandable = match &row_data {
+        Row::Section { .. } => true,
+        Row::Node(key) => app.has_children(key),
+        _ => false,
+    };
+    if expander_hit && expandable {
+        app.focus = Focus::Targets;
+        match row_data {
+            Row::Section { kind, .. } => {
+                app.set_selection(Selection::Section(kind), flags);
+                let expanded = app.section_expanded(kind);
+                app.set_section_expanded(kind, !expanded);
+                app.ensure_selection_visible_layout();
+            }
+            Row::Node(key) => {
+                app.set_selection(Selection::Node(key.clone()), flags);
+                let expanded = app.node_expanded(&key);
+                app.expanded.insert(key, !expanded);
+                app.cancel_drag();
+                app.ensure_selection_visible_layout();
+            }
+            _ => {}
+        }
+        return;
+    }
+    match row_data {
+        Row::Section { kind, .. } => {
+            app.focus = Focus::Targets;
+            app.set_selection(Selection::Section(kind), flags);
+            app.ensure_selection_visible_layout();
+        }
+        Row::Node(key) => {
+            app.focus = Focus::Targets;
+            app.set_selection(Selection::Node(key), flags);
+            app.ensure_selection_visible_layout();
+        }
+        Row::Reference { raw, .. } => {
+            app.focus = Focus::Targets;
+            app.jump_reference_impl(&raw, flags, !keep_filter);
+        }
+        Row::ReferenceGroup { .. } | Row::Inert(_) => {}
+    }
+}
+
+fn handle_mouse(app: &mut App, mouse: MouseEvent, flags: &Flags) {
+    let column = mouse.column;
+    let row = mouse.row;
+    if app.help_open {
+        if let Some(geom) = app.help_popup {
+            match mouse.kind {
+                MouseEventKind::ScrollUp if point_in(geom.outer, column, row) => {
+                    app.help_scroll = app.help_scroll.saturating_sub(1);
+                }
+                MouseEventKind::ScrollDown if point_in(geom.outer, column, row) => {
+                    app.help_scroll = app.help_scroll.saturating_add(1);
+                    app.clamp_help_scroll();
+                }
+                MouseEventKind::Down(MouseButton::Left) if !point_in(geom.outer, column, row) => {
+                    app.help_open = false;
+                    app.help_scroll = 0;
+                    app.cancel_drag();
+                }
+                _ => {}
+            }
+        }
+        return;
+    }
+    if app.filter_active {
+        let Some(layout) = app.last_layout.clone() else {
+            return;
+        };
+        match mouse.kind {
+            MouseEventKind::ScrollUp if point_in(layout.panes[0], column, row) => {
+                app.move_selection(-1, flags);
+            }
+            MouseEventKind::ScrollDown if point_in(layout.panes[0], column, row) => {
+                app.move_selection(1, flags);
+            }
+            MouseEventKind::Down(MouseButton::Left) if point_in(layout.panes[0], column, row) => {
+                outline_click(app, &layout, column, row, flags, true);
+                app.focus = Focus::Targets;
+                app.filter_active = false;
+                app.cancel_drag();
+            }
+            _ => {}
+        }
+        return;
+    }
+    if !app.mouse_requested || app.mouse_failed {
+        return;
+    }
+    if let Some(drag) = app.scroll_drag {
+        match mouse.kind {
+            MouseEventKind::Drag(MouseButton::Left) => {
+                if let Some(layout) = app.last_layout.clone() {
+                    if point_in(layout.body, column, row) {
+                        let inner = layout.inner[drag.pane];
+                        if inner.height > 0 && inner.width > 0 {
+                            let thumb_h = pane_scrollbar_geom(app, &layout, drag.pane)
+                                .map(|geom| geom.thumb.height as usize)
+                                .unwrap_or(1);
+                            let track_h = inner.height as usize;
+                            let max_top = track_h.saturating_sub(thumb_h);
+                            let mouse_top = (row.saturating_sub(inner.y) as usize)
+                                .saturating_sub(drag.grab_offset)
+                                .min(max_top);
+                            apply_scrollbar_top(app, &layout, drag.pane, mouse_top);
+                        }
+                    } else {
+                        app.scroll_drag = None;
+                    }
+                }
+            }
+            MouseEventKind::Up(_) => {
+                app.scroll_drag = None;
+            }
+            _ => {}
+        }
+        return;
+    }
+    if matches!(mouse.kind, MouseEventKind::Up(_)) {
+        return;
+    }
+    let Some(layout) = app.last_layout.clone() else {
+        return;
+    };
+    if !point_in(layout.body, column, row) {
+        return;
+    }
+    let Some(pane) = layout
+        .panes
+        .iter()
+        .position(|rect| point_in(*rect, column, row))
+    else {
+        return;
+    };
+    match mouse.kind {
+        MouseEventKind::ScrollUp => {
+            match pane {
+                0 => app.move_selection(-1, flags),
+                1 => {
+                    let inner = layout.inner[1];
+                    app.scroll_details_by(-3, inner.width, inner.height);
+                }
+                _ => app.scroll_logs_by(-3, layout.inner[2].height as usize),
+            }
+            return;
+        }
+        MouseEventKind::ScrollDown => {
+            match pane {
+                0 => app.move_selection(1, flags),
+                1 => {
+                    let inner = layout.inner[1];
+                    app.scroll_details_by(3, inner.width, inner.height);
+                }
+                _ => app.scroll_logs_by(3, layout.inner[2].height as usize),
+            }
+            return;
+        }
+        MouseEventKind::Down(MouseButton::Left) => {}
+        _ => return,
+    }
+    let inner = layout.inner[pane];
+    if inner.width > 0
+        && inner.height > 0
+        && column == inner.x + inner.width - 1
+        && row >= inner.y
+        && row < inner.y + inner.height
+    {
+        if let Some(geom) = pane_scrollbar_geom(app, &layout, pane) {
+            let track_row = (row - geom.track.y) as usize;
+            let thumb_top = (geom.thumb.y - geom.track.y) as usize;
+            let thumb_h = geom.thumb.height as usize;
+            if track_row >= thumb_top && track_row < thumb_top + thumb_h {
+                app.scroll_drag = Some(ScrollDrag {
+                    pane,
+                    grab_offset: track_row - thumb_top,
+                });
+            } else {
+                let max_top = geom.track.height as usize - thumb_h;
+                let desired_top = (track_row as isize - (thumb_h as isize) / 2)
+                    .clamp(0, max_top as isize) as usize;
+                apply_scrollbar_top(app, &layout, pane, desired_top);
+            }
+            return;
+        }
+    }
+    match pane {
+        0 => outline_click(app, &layout, column, row, flags, false),
+        1 => {
+            app.focus = Focus::Details;
+            app.cancel_drag();
+        }
+        _ => {
+            app.focus = Focus::Logs;
+            app.cancel_drag();
+        }
+    }
+}
+
 fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     app.last_area = area;
@@ -2420,42 +3275,44 @@ fn draw(frame: &mut Frame, app: &mut App) {
     };
     frame.render_widget(Paragraph::new(header_lines), layout.header);
 
-    for index in 0..3 {
-        let rect = layout.panes[index];
-        if rect.width == 0 || rect.height == 0 {
-            continue;
+    if layout.panes[0].width > 0 && layout.panes[0].height > 0 {
+        let rows = app.flatten_rows();
+        let inner = layout.inner[0];
+        let inner_h = inner.height as usize;
+        clamp_outline_scroll(app, &rows, inner_h);
+        let geom = scrollbar_geom(inner, rows.len(), inner_h, app.outline_scroll);
+        let lines = outline_lines(app);
+        frame_pane(frame, app, &layout, 0, lines);
+        if let Some(geom) = geom {
+            render_scrollbar(frame, &geom, app.color);
         }
-        match index {
-            0 => {
-                let rows = app.flatten_rows();
-                let inner_h = layout.inner[0].height as usize;
-                clamp_outline_scroll(app, &rows, inner_h);
-                let lines = outline_lines(app);
-                frame_pane(frame, app, &layout, 0, lines);
-            }
-            1 => {
-                let inner_w = layout.inner[1].width;
-                let inner_h = layout.inner[1].height as usize;
-                let rows = details_wrapped_lines(app, inner_w);
-                let max_top = rows.len().saturating_sub(inner_h);
-                app.detail_scroll = app.detail_scroll.min(max_top);
-                let lines: Vec<Line> = rows
-                    .into_iter()
-                    .skip(app.detail_scroll)
-                    .take(inner_h)
-                    .map(Line::from)
-                    .collect();
-                frame_pane(frame, app, &layout, 1, lines);
-            }
-            _ => {
-                let inner_h = layout.inner[2].height as usize;
-                if inner_h > 0 {
-                    let max_scroll = app.logs.len().saturating_sub(inner_h);
-                    app.log_scroll = app.log_scroll.min(max_scroll);
-                }
-                let lines = event_lines(app, inner_h);
-                frame_pane(frame, app, &layout, 2, lines);
-            }
+    }
+    if layout.panes[1].width > 0 && layout.panes[1].height > 0 {
+        let inner = layout.inner[1];
+        let (rows, _content_width) = details_rows_for_inner(app, inner);
+        let viewport = inner.height as usize;
+        let max_top = rows.len().saturating_sub(viewport);
+        app.detail_scroll = app.detail_scroll.min(max_top);
+        let geom = scrollbar_geom(inner, rows.len(), viewport, app.detail_scroll);
+        let lines: Vec<Line> = rows
+            .into_iter()
+            .skip(app.detail_scroll)
+            .take(viewport)
+            .map(Line::from)
+            .collect();
+        frame_pane(frame, app, &layout, 1, lines);
+        if let Some(geom) = geom {
+            render_scrollbar(frame, &geom, app.color);
+        }
+    }
+    if layout.panes[2].width > 0 && layout.panes[2].height > 0 {
+        let inner = layout.inner[2];
+        let (_width, viewport, top, geom) = prepare_log_view(app, inner);
+        let rows = app.logs.visible_rows(top, viewport);
+        let lines = event_lines(app, rows, viewport);
+        frame_pane(frame, app, &layout, 2, lines);
+        if let Some(geom) = geom {
+            render_scrollbar(frame, &geom, app.color);
         }
     }
 
@@ -2546,11 +3403,12 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         if app.help_open {
             app.help_open = false;
             app.help_scroll = 0;
+            app.cancel_drag();
             return KeyOutcome::Continue;
         }
         if app.filter_active {
             app.filter_active = false;
-            app.filter_query.clear();
+            app.apply_filter_query(String::new());
             app.select_first_visible(flags);
             return KeyOutcome::Continue;
         }
@@ -2561,6 +3419,7 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             KeyCode::Char('?') | KeyCode::Esc => {
                 app.help_open = false;
                 app.help_scroll = 0;
+                app.cancel_drag();
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 app.help_scroll = app.help_scroll.saturating_add(1);
@@ -2587,17 +3446,21 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
     }
     if app.filter_active {
         if ctrl && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
-            app.filter_query.clear();
+            app.apply_filter_query(String::new());
             app.select_first_visible(flags);
             return KeyOutcome::Continue;
         }
         match key.code {
             KeyCode::Char(ch) if !ctrl && !ch.is_control() => {
-                app.filter_query.push(ch);
+                let mut query = app.filter_query.clone();
+                query.push(ch);
+                app.apply_filter_query(query);
                 app.select_first_visible(flags);
             }
             KeyCode::Backspace => {
-                app.filter_query.pop();
+                let mut query = app.filter_query.clone();
+                query.pop();
+                app.apply_filter_query(query);
                 app.select_first_visible(flags);
             }
             KeyCode::Up => app.move_selection(-1, flags),
@@ -2606,7 +3469,7 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
                 app.filter_active = false;
             }
             KeyCode::Esc => {
-                app.filter_query.clear();
+                app.apply_filter_query(String::new());
                 app.filter_active = false;
                 app.select_first_visible(flags);
             }
@@ -2624,11 +3487,12 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
     if key.code == KeyCode::Char('?') {
         app.help_open = true;
         app.help_scroll = 0;
+        app.cancel_drag();
         return KeyOutcome::Continue;
     }
     if key.code == KeyCode::Esc {
         if !app.filter_query.is_empty() {
-            app.filter_query.clear();
+            app.apply_filter_query(String::new());
             app.select_first_visible(flags);
         } else {
             app.status.clear();
@@ -2651,45 +3515,87 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         KeyCode::Up | KeyCode::Char('k') => match app.focus {
             Focus::Targets => app.move_selection(-1, flags),
             Focus::Details => {
-                app.detail_scroll = app.detail_scroll.saturating_sub(1);
+                let inner = app
+                    .last_layout
+                    .as_ref()
+                    .map(|layout| layout.inner[1])
+                    .unwrap_or(Rect::new(0, 0, 30, 10));
+                app.scroll_details_by(-1, inner.width, inner.height);
             }
             Focus::Logs => {
-                app.log_scroll = (app.log_scroll + 1).min(app.logs.len());
+                let viewport = app.log_viewport_h();
+                app.scroll_logs_by(-1, viewport);
             }
         },
         KeyCode::Down | KeyCode::Char('j') => match app.focus {
             Focus::Targets => app.move_selection(1, flags),
             Focus::Details => {
-                app.detail_scroll = app.detail_scroll.saturating_add(1);
+                let inner = app
+                    .last_layout
+                    .as_ref()
+                    .map(|layout| layout.inner[1])
+                    .unwrap_or(Rect::new(0, 0, 30, 10));
+                app.scroll_details_by(1, inner.width, inner.height);
             }
             Focus::Logs => {
-                app.log_scroll = app.log_scroll.saturating_sub(1);
+                let viewport = app.log_viewport_h();
+                app.scroll_logs_by(1, viewport);
             }
         },
         KeyCode::PageUp => match app.focus {
             Focus::Targets => app.page_selection(-1, flags),
             Focus::Details => {
-                app.detail_scroll = app.detail_scroll.saturating_sub(10);
+                let inner = app
+                    .last_layout
+                    .as_ref()
+                    .map(|layout| layout.inner[1])
+                    .unwrap_or(Rect::new(0, 0, 30, 10));
+                app.scroll_details_by(-(inner.height.max(1) as isize), inner.width, inner.height);
             }
-            Focus::Logs => app.log_scroll = (app.log_scroll + 10).min(app.logs.len()),
+            Focus::Logs => {
+                let viewport = app.log_viewport_h();
+                app.scroll_logs_by(-(viewport as isize), viewport);
+            }
         },
         KeyCode::PageDown => match app.focus {
             Focus::Targets => app.page_selection(1, flags),
             Focus::Details => {
-                app.detail_scroll = app.detail_scroll.saturating_add(10);
+                let inner = app
+                    .last_layout
+                    .as_ref()
+                    .map(|layout| layout.inner[1])
+                    .unwrap_or(Rect::new(0, 0, 30, 10));
+                app.scroll_details_by(inner.height.max(1) as isize, inner.width, inner.height);
             }
-            Focus::Logs => app.log_scroll = app.log_scroll.saturating_sub(10),
+            Focus::Logs => {
+                let viewport = app.log_viewport_h();
+                app.scroll_logs_by(viewport as isize, viewport);
+            }
         },
         KeyCode::Home => match app.focus {
             Focus::Targets => app.select_edge(false, flags),
             Focus::Details => app.detail_scroll = 0,
-            Focus::Logs => app.log_scroll = app.logs.len(),
+            Focus::Logs => app.log_home(),
         },
         KeyCode::End => match app.focus {
             Focus::Targets => app.select_edge(true, flags),
-            Focus::Details => app.detail_scroll = usize::MAX / 2,
-            Focus::Logs => app.log_scroll = 0,
+            Focus::Details => {
+                let inner = app
+                    .last_layout
+                    .as_ref()
+                    .map(|layout| layout.inner[1])
+                    .unwrap_or(Rect::new(0, 0, 30, 10));
+                let (total, viewport) = details_geometry(app, inner);
+                app.detail_scroll = total.saturating_sub(viewport);
+            }
+            Focus::Logs => app.log_end(),
         },
+        KeyCode::Char('f') if app.focus == Focus::Logs => {
+            app.toggle_log_follow();
+        }
+        KeyCode::Char('w') if app.focus == Focus::Logs => {
+            app.toggle_log_wrap();
+        }
         KeyCode::Enter | KeyCode::Char(' ') => match app.focus {
             Focus::Targets => app.toggle_expand_selected(flags),
             Focus::Details | Focus::Logs => {}
@@ -2704,6 +3610,7 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         },
         KeyCode::Char('/') => {
             app.filter_active = true;
+            app.cancel_drag();
         }
         KeyCode::Char('x') => {
             if app.running.is_some() {
@@ -2897,6 +3804,7 @@ fn event_loop(
         let mut event_seen = false;
         let external = TERMINATE_REQUESTED.swap(0, Ordering::SeqCst);
         if external != 0 {
+            app.cancel_drag();
             if app.running.is_some() {
                 app.external_exit = true;
                 app.request_cancel(now_ms, true);
@@ -2923,7 +3831,12 @@ fn event_loop(
                         KeyOutcome::Continue => {}
                     }
                 }
-                Event::Resize(_, _) => {}
+                Event::Resize(_, _) => {
+                    app.on_resize();
+                }
+                Event::Mouse(mouse) => {
+                    handle_mouse(app, mouse, flags);
+                }
                 _ => {}
             }
         }
@@ -2934,6 +3847,7 @@ fn event_loop(
             run_started_ms = None;
         }
         if suspend {
+            app.cancel_drag();
             if app.running.is_some() {
                 app.set_status_error("cannot suspend while execution is running; cancel first");
             } else {
@@ -3749,9 +4663,13 @@ manifest = "beta.toml"
         assert!(matches!(app.details.get(&ghost), Some(Err(_))));
         assert_eq!(app.logs.len(), 1);
         assert!(
-            app.logs.lines[0].starts_with("error describe:"),
+            app.logs.entries[0].text.starts_with("error describe:"),
             "{:?}",
-            app.logs.lines
+            app.logs
+                .entries
+                .iter()
+                .map(|entry| entry.text.as_str())
+                .collect::<Vec<_>>()
         );
         app.ensure_describe(&ghost, &flags);
         assert_eq!(app.logs.len(), 1, "cached error must not retry");
@@ -3771,8 +4689,8 @@ manifest = "beta.toml"
         assert_eq!(app.target_count(), 1);
         assert_eq!(app.task_count(), 1);
         assert_eq!(app.logs.len(), 1);
-        assert!(!app.logs.lines[0].contains('\x1b'));
-        assert!(app.logs.lines[0].contains("\\x1b[31m"));
+        assert!(!app.logs.entries[0].text.contains('\x1b'));
+        assert!(app.logs.entries[0].text.contains("\\x1b[31m"));
         assert!(app.status.contains("error graph:"));
         assert!(app
             .model
@@ -3966,7 +4884,7 @@ exec_binding = "host"
         assert_eq!(app.selection, Selection::Node(beta.clone()));
         assert_eq!(app.states.get(&alpha), Some(&NodeState::Ok));
         assert_eq!(app.states.get(&beta), Some(&NodeState::Failed));
-        assert!(app.logs.lines.contains(&"old log".to_string()));
+        assert!(app.logs.entries.iter().any(|entry| entry.text == "old log"));
         assert_eq!(app.filter_query, "beta");
         assert!(app.node_expanded(&beta));
         assert!(app
@@ -4027,7 +4945,7 @@ exec_binding = "host"
         assert!(app.status.contains("error graph:"));
         assert!(!app.status.contains('\x1b'));
         assert_eq!(app.logs.len(), 1);
-        assert!(app.logs.lines[0].contains("error graph:"));
+        assert!(app.logs.entries[0].text.contains("error graph:"));
     }
 
     #[test]
@@ -4105,45 +5023,70 @@ exec_binding = "host"
     }
 
     #[test]
-    fn log_buffer_visible_clamps_for_empty_short_and_long_logs() {
-        let empty = LogBuffer::default();
-        assert!(empty.visible(0, 5).is_empty());
-        assert!(empty.visible(99, 5).is_empty());
-
+    fn log_layout_cache_incremental_append_evict_and_zero_rewrap_per_draw() {
         let mut buffer = LogBuffer::default();
-        for line in ["one", "two", "three"] {
-            buffer.push(line.to_string());
+        buffer.ensure_layout(10, true);
+        assert_eq!(buffer.wrap_counter, 1);
+        buffer.push("0123456789abc".into());
+        assert_eq!(buffer.layout.line_rows.back(), Some(&2));
+        assert_eq!(buffer.total_rows(), 2);
+        let rewraps = buffer.wrap_counter;
+        buffer.ensure_layout(10, true);
+        buffer.ensure_layout(10, true);
+        assert_eq!(
+            buffer.wrap_counter, rewraps,
+            "same geometry must not rewrap"
+        );
+        buffer.push("short".into());
+        assert_eq!(buffer.layout.line_rows.len(), 2);
+        assert_eq!(buffer.total_rows(), 3);
+        assert_eq!(buffer.wrap_counter, rewraps);
+        buffer.ensure_layout(5, true);
+        assert_eq!(buffer.wrap_counter, rewraps + 1);
+        buffer.ensure_layout(5, false);
+        assert_eq!(buffer.wrap_counter, rewraps + 2);
+        assert_eq!(buffer.layout.total_rows, buffer.entries.len());
+        for i in 0..(MAX_LOG_LINES + 10) {
+            buffer.push(format!("line-{i}"));
         }
-        assert_eq!(buffer.visible(0, 5), vec!["one", "two", "three"]);
-        assert_eq!(buffer.visible(0, 2), vec!["two", "three"]);
-        assert_eq!(buffer.visible(1, 2), vec!["one", "two"]);
-        assert_eq!(buffer.visible(99, 2), vec!["one", "two"]);
-        assert!(buffer.visible(0, 0).is_empty());
-
-        let mut long = LogBuffer::default();
-        for i in 0..20 {
-            long.push(format!("line-{i}"));
-        }
-        assert_eq!(long.visible(0, 3), vec!["line-17", "line-18", "line-19"]);
-        assert_eq!(long.visible(19, 3), vec!["line-0", "line-1", "line-2"]);
+        assert_eq!(buffer.len(), MAX_LOG_LINES);
+        assert_eq!(buffer.layout.line_rows.len(), buffer.len());
+        assert!(buffer
+            .entries
+            .iter()
+            .next()
+            .unwrap()
+            .text
+            .starts_with("line-10"));
     }
 
     #[test]
     fn log_buffer_retains_bounded_lines_and_bytes() {
         let mut buffer = LogBuffer::default();
+        buffer.ensure_layout(40, true);
         for i in 0..(MAX_LOG_LINES + 10) {
             buffer.push(format!("line-{i}"));
         }
         assert_eq!(buffer.len(), MAX_LOG_LINES);
-        assert!(buffer.lines.iter().next().unwrap().starts_with("line-10"));
+        assert!(buffer
+            .entries
+            .iter()
+            .next()
+            .unwrap()
+            .text
+            .starts_with("line-10"));
+        assert_eq!(buffer.layout.line_rows.len(), MAX_LOG_LINES);
+        buffer.ensure_layout(40, true);
 
         let mut bytes = LogBuffer::default();
+        bytes.ensure_layout(40, true);
         let big = "x".repeat(1024 * 1024);
         for _ in 0..10 {
             bytes.push(big.clone());
         }
         assert!(bytes.len() <= MAX_LOG_BYTES / big.len());
         assert_eq!(bytes.len(), 8);
+        assert_eq!(bytes.layout.line_rows.len(), 8);
     }
 
     #[test]
@@ -4195,13 +5138,19 @@ exec_binding = "host"
         assert_eq!(app.focus, Focus::Details);
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.focus, Focus::Logs);
-        app.log_scroll = 100;
+        for i in 0..30 {
+            app.logs.push(format!("line-{i}"));
+        }
+        app.logs.ensure_layout(40, true);
         press(&mut app, KeyCode::End);
-        assert_eq!(app.log_scroll, 0);
+        assert!(app.log_follow);
+        press(&mut app, KeyCode::Char('k'));
+        assert!(!app.log_follow);
         press(&mut app, KeyCode::Home);
-        assert_eq!(app.log_scroll, app.logs.len());
-        press(&mut app, KeyCode::PageDown);
-        assert_eq!(app.log_scroll, 0);
+        assert!(!app.log_follow);
+        assert_eq!(app.log_anchor, app.logs.anchor_at_row(0));
+        press(&mut app, KeyCode::End);
+        assert!(app.log_follow);
         press(&mut app, KeyCode::Char('?'));
         assert!(app.help_open);
         press(&mut app, KeyCode::Char('?'));
@@ -4704,6 +5653,690 @@ exec_binding = "host"
         assert!(buffer_text(&terminal).contains("force killing build target:beta"));
     }
 
+    fn mouse_event(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
+        MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    fn many_targets_app(count: usize) -> App {
+        let ids: Vec<String> = (0..count).map(|i| format!("t{i:02}")).collect();
+        let list = serde_json::json!({"targets": ids, "tasks": [], "envs": ["dev"]});
+        let nodes: Vec<Value> = ids
+            .iter()
+            .map(|id| serde_json::json!({"kind": "target", "id": id, "needs": []}))
+            .collect();
+        let graph = serde_json::json!({"nodes": nodes, "edges": []});
+        app_for(list, graph)
+    }
+
+    fn outline_expand_app(count: usize) -> App {
+        let ids: Vec<String> = (0..count).map(|i| format!("t{i:02}")).collect();
+        let list = serde_json::json!({"targets": ids, "tasks": [], "envs": ["dev"]});
+        let mut nodes = Vec::new();
+        let mut edges = Vec::new();
+        for (index, id) in ids.iter().enumerate() {
+            let needs: Vec<&str> = if index == 0 {
+                Vec::new()
+            } else {
+                vec!["target:t00"]
+            };
+            nodes.push(serde_json::json!({"kind": "target", "id": id, "needs": needs}));
+            if index > 0 {
+                edges.push(serde_json::json!({"from": format!("target:{id}"), "to": "target:t00"}));
+            }
+        }
+        app_for(list, serde_json::json!({"nodes": nodes, "edges": edges}))
+    }
+
+    fn many_needs_app() -> App {
+        let mut ids = vec!["aaa".to_string()];
+        for i in 0..80 {
+            ids.push(format!("t{i:03}"));
+        }
+        let list = serde_json::json!({"targets": ids, "tasks": [], "envs": ["dev"]});
+        let needs: Vec<String> = ids[1..].iter().map(|id| format!("target:{id}")).collect();
+        let mut nodes = Vec::new();
+        let mut edges = Vec::new();
+        nodes.push(serde_json::json!({"kind": "target", "id": "aaa", "needs": needs}));
+        for id in &ids[1..] {
+            nodes.push(serde_json::json!({"kind": "target", "id": id, "needs": []}));
+            edges.push(serde_json::json!({"from": "target:aaa", "to": format!("target:{id}")}));
+        }
+        app_for(list, serde_json::json!({"nodes": nodes, "edges": edges}))
+    }
+
+    #[test]
+    fn wrap_line_display_width_cjk_emoji_combining_and_edge_cases() {
+        assert_eq!(wrap_line_display("", 4, true), vec![""]);
+        assert_eq!(wrap_line_display("abcdef", 4, true), vec!["abcd", "ef"]);
+        assert_eq!(wrap_line_display("abcdef", 4, false), vec!["abcdef"]);
+        let cjk = wrap_line_display("你好世界", 4, true);
+        assert_eq!(cjk, vec!["你好", "世界"]);
+        assert!(cjk.iter().all(|row| display_width(row) <= 4));
+        let emoji = wrap_line_display("a😀b", 3, true);
+        assert_eq!(emoji, vec!["a😀", "b"]);
+        assert!(emoji.iter().all(|row| display_width(row) <= 3));
+        assert_eq!(wrap_line_display("e\u{0301}x", 2, true), vec!["e\u{0301}x"]);
+        let leading = wrap_line_display("\u{200b}ab", 1, true);
+        assert_eq!(leading, vec!["\u{200b}a", "b"]);
+        assert_eq!(wrap_line_display("a你", 2, true), vec!["a", "你"]);
+        assert_eq!(wrap_line_display("你", 1, true), vec!["你"]);
+        assert_eq!(wrap_line_display("a\tb", 2, true), vec!["a ", "b"]);
+        assert_eq!(wrap_line_display("a\tb", 4, false), vec!["a b"]);
+        for row in wrap_line_display("a你b😀c", 2, true) {
+            assert!(
+                display_width(&row) <= 2 || row.chars().count() == 1,
+                "{row:?}"
+            );
+        }
+        let backend = ratatui::backend::TestBackend::new(4, 1);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| frame.render_widget(Paragraph::new("你好"), Rect::new(0, 0, 4, 1)))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer.cell((0, 0)).unwrap().symbol(), "你");
+        assert_eq!(buffer.cell((2, 0)).unwrap().symbol(), "好");
+    }
+
+    #[test]
+    fn log_follow_paused_anchor_survives_append_eviction_and_resize() {
+        let mut app = sample_app();
+        for i in 0..50 {
+            app.logs.push(format!("line-{i}"));
+        }
+        app.logs.ensure_layout(20, true);
+        let anchor = app.logs.anchor_at_row(21).unwrap();
+        assert_eq!(anchor.line_id, app.logs.entries[21].id);
+        assert_eq!(anchor.row_in_line, 0);
+        app.log_follow = false;
+        app.log_anchor = Some(anchor);
+        assert_eq!(app.log_top_offset(24), 21);
+        for i in 0..5 {
+            app.logs.push(format!("new-{i}"));
+        }
+        assert_eq!(app.log_top_offset(24), 21);
+        let rows = app.logs.visible_rows(21, 3);
+        assert_eq!(rows[0].text, "line-21");
+        for i in 0..MAX_LOG_LINES {
+            app.logs.push(format!("evict-{i}"));
+        }
+        assert!(app
+            .logs
+            .entries
+            .iter()
+            .all(|entry| entry.id != anchor.line_id));
+        assert_eq!(app.logs.row_index_for_anchor(anchor), 0);
+        assert_eq!(app.log_top_offset(24), 0);
+        let rows = app.logs.visible_rows(0, 1);
+        assert!(rows[0].text.starts_with("evict-"));
+
+        let mut buffer = LogBuffer::default();
+        buffer.ensure_layout(10, true);
+        buffer.push("0123456789ABCDEF".into());
+        let anchor = buffer.anchor_at_row(1).unwrap();
+        assert_eq!(anchor.row_in_line, 1);
+        assert_eq!(buffer.row_index_for_anchor(anchor), 1);
+        buffer.ensure_layout(5, true);
+        assert_eq!(buffer.row_index_for_anchor(anchor), 1);
+        let clamped = LogAnchor {
+            line_id: anchor.line_id,
+            row_in_line: 5,
+        };
+        assert_eq!(buffer.row_index_for_anchor(clamped), 3);
+    }
+
+    #[test]
+    fn log_wrap_toggle_clamps_anchor_and_indicators() {
+        let mut app = sample_app();
+        for i in 0..30 {
+            app.logs.push(format!("line-{i}"));
+        }
+        let _ = draw_at(&mut app, 100, 30);
+        app.focus = Focus::Logs;
+        press(&mut app, KeyCode::Char('k'));
+        assert!(!app.log_follow);
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("[paused]"), "{text}");
+        assert!(text.contains("[wrap]"), "{text}");
+        press(&mut app, KeyCode::Char('w'));
+        assert_eq!(app.status, "log wrap off");
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("[nowrap]"), "{text}");
+        press(&mut app, KeyCode::Char('w'));
+        assert_eq!(app.status, "log wrap on");
+        let terminal = draw_at(&mut app, 100, 30);
+        assert!(buffer_text(&terminal).contains("[wrap]"));
+
+        let mut clamp_app = sample_app();
+        clamp_app.logs.ensure_layout(10, true);
+        clamp_app.logs.push("0123456789ABCDEF".into());
+        let anchor = clamp_app.logs.anchor_at_row(1).unwrap();
+        clamp_app.log_follow = false;
+        clamp_app.log_anchor = Some(anchor);
+        clamp_app.log_layout_width = 10;
+        clamp_app.log_wrap = true;
+        clamp_app.toggle_log_wrap();
+        assert!(!clamp_app.log_wrap);
+        assert_eq!(clamp_app.log_anchor.unwrap().row_in_line, 0);
+    }
+
+    #[test]
+    fn details_scroll_wraps_clamps_and_resets_on_selection() {
+        let mut app = many_needs_app();
+        app.focus = Focus::Details;
+        let _ = draw_at(&mut app, 100, 30);
+        let inner = app.last_layout.as_ref().unwrap().inner[1];
+        let (total, viewport) = details_geometry(&app, inner);
+        let max_top = total.saturating_sub(viewport);
+        assert!(
+            max_top > 0,
+            "fixture details must overflow: {total}/{viewport}"
+        );
+        press(&mut app, KeyCode::End);
+        assert_eq!(app.detail_scroll, max_top);
+        press(&mut app, KeyCode::PageDown);
+        assert_eq!(app.detail_scroll, max_top);
+        press(&mut app, KeyCode::Home);
+        assert_eq!(app.detail_scroll, 0);
+        press(&mut app, KeyCode::Char('j'));
+        assert_eq!(app.detail_scroll, 1);
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.focus, Focus::Targets);
+        press(&mut app, KeyCode::Char('j'));
+        assert_eq!(
+            app.detail_scroll, 0,
+            "selection change resets details scroll"
+        );
+
+        app.focus = Focus::Details;
+        let _ = draw_at(&mut app, 40, 10);
+        press(&mut app, KeyCode::End);
+        let big_scroll = app.detail_scroll;
+        let _ = draw_at(&mut app, 100, 30);
+        assert!(app.detail_scroll <= big_scroll);
+        let inner = app.last_layout.as_ref().unwrap().inner[1];
+        let (total, viewport) = details_geometry(&app, inner);
+        assert!(app.detail_scroll <= total.saturating_sub(viewport));
+    }
+
+    #[test]
+    fn large_log_5000_lines_responsive_below_budget() {
+        let mut buffer = LogBuffer::default();
+        let text = "x".repeat(120);
+        let started = std::time::Instant::now();
+        buffer.ensure_layout(1, true);
+        for i in 0..5000 {
+            buffer.push(format!("{i:04}{text}"));
+        }
+        assert_eq!(buffer.layout.line_rows.len(), 5000);
+        assert!(buffer.total_rows() > 500_000);
+        let rows = buffer.visible_rows(590_000, 10);
+        assert_eq!(rows.len(), 10);
+        assert!(rows.iter().all(|row| display_width(&row.text) <= 1));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(3),
+            "width=1 cache too slow: {:?}",
+            started.elapsed()
+        );
+
+        let mut app = sample_app();
+        for i in 0..5000 {
+            app.logs.push(format!("line-{i:04} {}", "y".repeat(80)));
+        }
+        app.focus = Focus::Logs;
+        let draw_started = std::time::Instant::now();
+        let _ = draw_at(&mut app, 100, 30);
+        let first_draw = draw_started.elapsed();
+        let rewraps = app.logs.wrap_counter;
+        let second_started = std::time::Instant::now();
+        let _ = draw_at(&mut app, 100, 30);
+        let second_draw = second_started.elapsed();
+        assert_eq!(
+            rewraps, app.logs.wrap_counter,
+            "draw rewrapped unchanged log"
+        );
+        assert!(app.logs.layout.line_rows.len() <= 5000);
+        assert!(
+            first_draw < std::time::Duration::from_secs(3),
+            "large log first draw too slow: {first_draw:?}"
+        );
+        assert!(
+            second_draw < std::time::Duration::from_secs(1),
+            "large log redraw too slow: {second_draw:?}"
+        );
+    }
+
+    #[test]
+    fn outline_hit_test_respects_scroll_offset_and_expansion_and_expander() {
+        let mut app = outline_expand_app(30);
+        let _ = draw_at(&mut app, 100, 30);
+        let inner = app.last_layout.as_ref().unwrap().inner[0];
+        app.outline_scroll = 5;
+        let _ = draw_at(&mut app, 100, 30);
+        assert_eq!(app.outline_scroll, 5);
+        let rows = app.flatten_rows();
+        let first_visible = rows[5].clone();
+        assert!(matches!(first_visible, Row::Node(_)));
+        handle_mouse(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), inner.x, inner.y),
+            &Flags::default(),
+        );
+        let t04 = NodeKey::new(NodeKind::Target, "t04");
+        assert_eq!(app.selection, Selection::Node(t04.clone()));
+        assert!(app.node_expanded(&t04));
+        let rows = app.flatten_rows();
+        let node_row_index = rows
+            .iter()
+            .enumerate()
+            .skip(app.outline_scroll)
+            .find(|(_, row)| matches!(row, Row::Node(_)))
+            .map(|(index, _)| index)
+            .unwrap();
+        let row_y = inner.y + (node_row_index - app.outline_scroll) as u16;
+        let node_key = match &rows[node_row_index] {
+            Row::Node(key) => key.clone(),
+            _ => unreachable!(),
+        };
+        handle_mouse(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), inner.x + 5, row_y),
+            &Flags::default(),
+        );
+        assert_eq!(app.selection, Selection::Node(node_key));
+        let rows = app.flatten_rows();
+        let group_index = rows
+            .iter()
+            .enumerate()
+            .find(|(index, row)| {
+                *index >= app.outline_scroll && matches!(row, Row::ReferenceGroup { .. })
+            })
+            .map(|(index, _)| index);
+        if let Some(group_index) = group_index {
+            let before = app.selection.clone();
+            let group_y = inner.y + (group_index - app.outline_scroll) as u16;
+            handle_mouse(
+                &mut app,
+                mouse_event(
+                    MouseEventKind::Down(MouseButton::Left),
+                    inner.x + 6,
+                    group_y,
+                ),
+                &Flags::default(),
+            );
+            assert_eq!(
+                app.selection, before,
+                "display-only group changed selection"
+            );
+        }
+        let rows = app.flatten_rows();
+        let reference_index = rows
+            .iter()
+            .enumerate()
+            .find(|(index, row)| {
+                *index >= app.outline_scroll && matches!(row, Row::Reference { .. })
+            })
+            .map(|(index, _)| index);
+        if let Some(reference_index) = reference_index {
+            let reference_y = inner.y + (reference_index - app.outline_scroll) as u16;
+            handle_mouse(
+                &mut app,
+                mouse_event(
+                    MouseEventKind::Down(MouseButton::Left),
+                    inner.x + 8,
+                    reference_y,
+                ),
+                &Flags::default(),
+            );
+            assert_eq!(
+                app.selection,
+                Selection::Node(NodeKey::new(NodeKind::Target, "t00"))
+            );
+        }
+    }
+
+    #[test]
+    fn scrollbar_geometry_thumb_track_drag_and_track_click() {
+        assert_eq!(round_half_up(45, 10), 5);
+        assert_eq!(round_half_up(44, 10), 4);
+        let inner = Rect::new(1, 4, 22, 10);
+        assert!(scrollbar_geom(inner, 10, 10, 0).is_none());
+        assert!(scrollbar_geom(inner, 100, 0, 0).is_none());
+        assert!(scrollbar_geom(Rect::new(1, 4, 1, 10), 100, 10, 0).is_none());
+        let geom = scrollbar_geom(inner, 100, 10, 45).unwrap();
+        assert_eq!(geom.track, Rect::new(22, 4, 1, 10));
+        assert_eq!(geom.thumb.height, 1);
+        assert_eq!(geom.thumb.y, 9);
+        let max_offset = 90usize;
+        let mut offsets = Vec::new();
+        for offset in [0usize, 1, 5, 45, 89, 90, 200] {
+            let g = scrollbar_geom(inner, 100, 10, offset).unwrap();
+            let top = (g.thumb.y - g.track.y) as usize;
+            let back = scrollbar_offset_from_top(top, 10, 1, max_offset);
+            let g2 = scrollbar_geom(inner, 100, 10, back).unwrap();
+            let top2 = (g2.thumb.y - g2.track.y) as usize;
+            assert!(top.abs_diff(top2) <= 1, "top {top} -> {back} -> {top2}");
+            let quantization = max_offset.div_ceil(10);
+            assert!(
+                back.abs_diff(offset.min(max_offset)) <= quantization,
+                "offset {offset} -> top {top} -> {back} exceeds quantization"
+            );
+            offsets.push(top);
+        }
+        assert_eq!(offsets[0], 0);
+        assert_eq!(offsets[5], 9);
+        let single = scrollbar_geom(Rect::new(1, 4, 5, 1), 5, 1, 0).unwrap();
+        assert_eq!(single.thumb.height, 1);
+        assert_eq!(single.thumb.y, 4);
+        assert_eq!(scrollbar_offset_from_top(0, 1, 1, 4), 0);
+
+        let mut app = many_targets_app(31);
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner[0];
+        let total = app.flatten_rows().len();
+        let geom = scrollbar_geom(inner, total, inner.height as usize, 0).unwrap();
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.track.x,
+                geom.track.y + 2,
+            ),
+            &Flags::default(),
+        );
+        assert_eq!(
+            app.scroll_drag,
+            Some(ScrollDrag {
+                pane: 0,
+                grab_offset: 2
+            })
+        );
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Drag(MouseButton::Left),
+                geom.track.x,
+                geom.track.y + 8,
+            ),
+            &Flags::default(),
+        );
+        let expected = scrollbar_offset_from_top(
+            6,
+            inner.height as usize,
+            geom.thumb.height as usize,
+            total.saturating_sub(inner.height as usize),
+        );
+        assert_eq!(app.outline_scroll, expected);
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Up(MouseButton::Left),
+                geom.track.x,
+                geom.track.y + 8,
+            ),
+            &Flags::default(),
+        );
+        assert!(app.scroll_drag.is_none());
+        let current =
+            scrollbar_geom(inner, total, inner.height as usize, app.outline_scroll).unwrap();
+        let track_bottom = geom.track.y + geom.track.height - 1;
+        assert!(track_bottom >= current.thumb.y + current.thumb.height);
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.track.x,
+                track_bottom,
+            ),
+            &Flags::default(),
+        );
+        assert_eq!(app.outline_scroll, total - inner.height as usize);
+    }
+
+    #[test]
+    fn scrollbar_hit_priority_blocks_row_selection() {
+        let mut app = many_targets_app(31);
+        let _ = draw_at(&mut app, 100, 30);
+        app.focus = Focus::Details;
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner[0];
+        let total = app.flatten_rows().len();
+        let geom = scrollbar_geom(inner, total, inner.height as usize, 0).unwrap();
+        let before_selection = app.selection.clone();
+        let before_focus = app.focus;
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.track.x,
+                geom.track.y + 2,
+            ),
+            &Flags::default(),
+        );
+        assert_eq!(app.selection, before_selection);
+        assert_eq!(app.focus, before_focus);
+        assert!(app.scroll_drag.is_some());
+    }
+
+    #[test]
+    fn scrollbar_drag_cancel_on_geometry_changes() {
+        let flags = workspace_flags("drag-cancel", "");
+        let mut app = sample_app();
+        let seed = || {
+            Some(ScrollDrag {
+                pane: 0,
+                grab_offset: 1,
+            })
+        };
+        app.scroll_drag = seed();
+        app.set_section_expanded(NodeKind::Target, false);
+        assert!(app.scroll_drag.is_none());
+        app.scroll_drag = seed();
+        app.apply_filter_query("beta".into());
+        assert!(app.scroll_drag.is_none());
+        app.scroll_drag = seed();
+        app.toggle_log_wrap();
+        assert!(app.scroll_drag.is_none());
+        app.scroll_drag = seed();
+        app.toggle_log_follow();
+        assert!(app.scroll_drag.is_none());
+        app.scroll_drag = seed();
+        app.on_resize();
+        assert!(app.scroll_drag.is_none());
+        app.apply_filter_query(String::new());
+        app.scroll_drag = seed();
+        press_with(&mut app, KeyCode::Char('?'), &flags);
+        assert!(app.scroll_drag.is_none());
+        app.scroll_drag = seed();
+        press_with(&mut app, KeyCode::Esc, &flags);
+        assert!(app.scroll_drag.is_none());
+        app.scroll_drag = seed();
+        press_with(&mut app, KeyCode::Char('/'), &flags);
+        assert!(app.scroll_drag.is_none());
+        press_with(&mut app, KeyCode::Esc, &flags);
+        app.scroll_drag = seed();
+        app.refresh_from_queries(
+            Ok(list_json(&["alpha", "beta"], &[])),
+            Ok(sample_graph()),
+            &flags,
+        );
+        assert!(app.scroll_drag.is_none());
+
+        let mut expand = sample_app();
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        expand.selection = Selection::Node(beta);
+        expand.scroll_drag = seed();
+        expand.toggle_expand_selected(&Flags::default());
+        assert!(expand.scroll_drag.is_none());
+    }
+
+    #[test]
+    fn wheel_scrolls_hovered_pane_without_focus_change() {
+        let mut app = many_needs_app();
+        for i in 0..60 {
+            app.logs.push(format!("line-{i}"));
+        }
+        let _ = draw_at(&mut app, 100, 30);
+        assert_eq!(app.focus, Focus::Targets);
+        let layout = app.last_layout.clone().unwrap();
+        let events = layout.inner[2];
+        handle_mouse(
+            &mut app,
+            mouse_event(MouseEventKind::ScrollUp, events.x + 2, events.y + 2),
+            &Flags::default(),
+        );
+        assert!(!app.log_follow);
+        assert!(app.log_anchor.is_some());
+        assert_eq!(app.focus, Focus::Targets);
+        let details = layout.inner[1];
+        handle_mouse(
+            &mut app,
+            mouse_event(MouseEventKind::ScrollDown, details.x + 2, details.y + 2),
+            &Flags::default(),
+        );
+        assert!(app.detail_scroll > 0);
+        assert_eq!(app.focus, Focus::Targets);
+        let outline = layout.inner[0];
+        let before_selection = app.selection.clone();
+        handle_mouse(
+            &mut app,
+            mouse_event(MouseEventKind::ScrollDown, outline.x + 4, outline.y + 2),
+            &Flags::default(),
+        );
+        assert_ne!(app.selection, before_selection);
+        assert_eq!(app.focus, Focus::Targets);
+    }
+
+    #[test]
+    fn log_scrollbar_drag_sets_paused_anchor() {
+        let mut app = sample_app();
+        for i in 0..80 {
+            app.logs.push(format!("line-{i}"));
+        }
+        let _ = draw_at(&mut app, 100, 30);
+        assert!(app.log_follow);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner[2];
+        let viewport = inner.height as usize;
+        let total = app.logs.total_rows();
+        let top = app.log_top_offset(viewport);
+        let geom = scrollbar_geom(inner, total, viewport, top).unwrap();
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.track.x,
+                geom.thumb.y,
+            ),
+            &Flags::default(),
+        );
+        assert!(app.scroll_drag.is_some());
+        let target_row = geom.track.y + 2;
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Drag(MouseButton::Left),
+                geom.track.x,
+                target_row,
+            ),
+            &Flags::default(),
+        );
+        assert!(!app.log_follow);
+        assert!(app.log_anchor.is_some());
+        let click_top = (target_row - geom.track.y) as usize;
+        let expected_offset = scrollbar_offset_from_top(
+            click_top,
+            inner.height as usize,
+            geom.thumb.height as usize,
+            total.saturating_sub(viewport),
+        );
+        let anchor = app.log_anchor.unwrap();
+        assert_eq!(app.logs.row_index_for_anchor(anchor), expected_offset);
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Up(MouseButton::Left),
+                geom.track.x,
+                target_row,
+            ),
+            &Flags::default(),
+        );
+        assert!(app.scroll_drag.is_none());
+    }
+
+    #[test]
+    fn out_of_range_and_non_left_mouse_ignored() {
+        let mut app = sample_app();
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner[0];
+        let before_selection = app.selection.clone();
+        let before_focus = app.focus;
+        for event in [
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Right),
+                inner.x + 4,
+                inner.y + 1,
+            ),
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Middle),
+                inner.x + 4,
+                inner.y + 1,
+            ),
+            mouse_event(
+                MouseEventKind::Drag(MouseButton::Right),
+                inner.x + 4,
+                inner.y + 1,
+            ),
+            mouse_event(MouseEventKind::Moved, inner.x + 4, inner.y + 1),
+            mouse_event(
+                MouseEventKind::Up(MouseButton::Left),
+                inner.x + 4,
+                inner.y + 1,
+            ),
+            mouse_event(MouseEventKind::Down(MouseButton::Left), 999, 999),
+        ] {
+            handle_mouse(&mut app, event, &Flags::default());
+        }
+        assert_eq!(app.selection, before_selection);
+        assert_eq!(app.focus, before_focus);
+        assert!(app.scroll_drag.is_none());
+        app.mouse_requested = false;
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                inner.x + 4,
+                inner.y + 1,
+            ),
+            &Flags::default(),
+        );
+        assert_eq!(app.selection, before_selection);
+    }
+
+    #[test]
+    fn palette_popup_geometry_hit_rects() {
+        assert!(popup_geometry(Rect::new(0, 0, 0, 0)).is_none());
+        assert!(popup_geometry(Rect::new(0, 0, 1, 1)).is_none());
+        assert!(popup_geometry(Rect::new(0, 0, 6, 5)).is_none());
+        let geom = popup_geometry(Rect::new(0, 0, 100, 30)).unwrap();
+        assert_eq!(geom.outer, Rect::new(11, 5, 78, 20));
+        assert_eq!(geom.inner, Rect::new(12, 6, 76, 18));
+        let small = popup_geometry(Rect::new(0, 0, 8, 8)).unwrap();
+        assert_eq!(small.outer, Rect::new(2, 1, 4, 6));
+        assert_eq!(small.inner, Rect::new(3, 2, 2, 4));
+    }
+
     #[test]
     fn event_writer_splits_lines_and_flushes_partial_on_drop() {
         let (tx, rx) = mpsc::sync_channel::<UiEvent>(8);
@@ -4829,7 +6462,7 @@ exec_binding = "host"
         assert_eq!(app.logs.len(), 301);
         assert_eq!(app.states.get(&alpha), Some(&NodeState::Ok));
         assert_eq!(app.status, "build target:alpha exited 0");
-        assert_eq!(app.logs.lines.back().unwrap(), &app.status);
+        assert_eq!(&app.logs.entries.back().unwrap().text, &app.status);
     }
 
     #[test]

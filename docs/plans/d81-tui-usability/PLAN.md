@@ -970,7 +970,7 @@ rects; mouse/wheel dispatch with modal/scrollbar priority; `--no-mouse` indicato
 display with drag/click ignored; cancel drag on resize/help/palette/filter/suspend/
 signal; out-of-range/non-left ignored; PTY coordinate helper constants for 100x30.
 
-- [ ] **Step 1:** Add failing unit tests `wrap_line_display_width_cjk_emoji_combining_and_edge_cases`,
+- [x] **Step 1:** Add failing unit tests `wrap_line_display_width_cjk_emoji_combining_and_edge_cases`,
   `log_layout_cache_incremental_append_evict_and_zero_rewrap_per_draw`,
   `log_follow_paused_anchor_survives_append_eviction_and_resize`,
   `log_wrap_toggle_clamps_anchor_and_indicators`,
@@ -989,10 +989,10 @@ signal; out-of-range/non-left ignored; PTY coordinate helper constants for 100x3
   `tty_fullscreen_no_mouse_scrollbar_indicator_and_drag_ignored`,
   `tty_fullscreen_log_follow_wrap_and_details_scroll`,
   update `tty_fullscreen_continuous_output_stays_responsive`.
-- [ ] **Step 2:** Implement log model/wrap/cache/anchor, details scroll, scrollbars/hit
+- [x] **Step 2:** Implement log model/wrap/cache/anchor, details scroll, scrollbars/hit
   tests/drag/mouse dispatch; add direct unicode-width dep only if necessary (verify
   license manifest/self-tests); update existing log/layout unit tests.
-- [ ] **Step 3:** Run targeted tests + fmt/clippy; commit
+- [x] **Step 3:** Run targeted tests + fmt/clippy; commit
   `feat(tui): add wrappable logs, details scroll and mouse scrollbars`.
 
 ### Task 5: Modal precedence, filter/help integration, Action Palette

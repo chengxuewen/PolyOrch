@@ -927,6 +927,103 @@ exec_binding = "host"
         .unwrap();
     }
 
+    fn write_many_workspace(ws: &Path, count: usize) {
+        fs::write(ws.join("t.toml"), "[build]\ncommand = [\"/bin/true\"]\n").unwrap();
+        let mut config = String::from(
+            r#"[workspace]
+name = "many-targets"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+"#,
+        );
+        for i in 0..count {
+            config.push_str(&format!(
+                "\n[targets.t{i:02}]\nadapter = \"process\"\nmanifest = \"t.toml\"\n"
+            ));
+        }
+        fs::write(ws.join("polyorch.toml"), config).unwrap();
+    }
+
+    fn many_workspace(tag: &str, count: usize) -> PathBuf {
+        let ws = temp_ws(tag);
+        write_many_workspace(&ws, count);
+        ws
+    }
+
+    fn write_many_needs_workspace(ws: &Path, count: usize) {
+        fs::write(ws.join("t.toml"), "[build]\ncommand = [\"/bin/true\"]\n").unwrap();
+        let ids: Vec<String> = (0..count).map(|i| format!("t{i:03}")).collect();
+        let needs = ids
+            .iter()
+            .map(|id| format!("\"target:{id}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut config = format!(
+            r#"[workspace]
+name = "many-needs"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.aaa]
+adapter = "process"
+manifest = "t.toml"
+needs = [{needs}]
+"#
+        );
+        for id in &ids {
+            config.push_str(&format!(
+                "\n[targets.{id}]\nadapter = \"process\"\nmanifest = \"t.toml\"\n"
+            ));
+        }
+        fs::write(ws.join("polyorch.toml"), config).unwrap();
+    }
+
+    fn sgr_mouse(button: u8, col: u16, row: u16, release: bool) -> String {
+        format!(
+            "\x1b[<{};{};{}{}",
+            button,
+            col + 1,
+            row + 1,
+            if release { 'm' } else { 'M' }
+        )
+    }
+
+    fn mouse_down(col: u16, row: u16) -> String {
+        sgr_mouse(0, col, row, false)
+    }
+    fn mouse_drag(col: u16, row: u16) -> String {
+        sgr_mouse(32, col, row, false)
+    }
+    fn mouse_up(col: u16, row: u16) -> String {
+        sgr_mouse(0, col, row, true)
+    }
+    fn wheel_up(col: u16, row: u16) -> String {
+        sgr_mouse(64, col, row, false)
+    }
+    fn wheel_down(col: u16, row: u16) -> String {
+        sgr_mouse(65, col, row, false)
+    }
+
     fn outline_workspace(tag: &str) -> PathBuf {
         let ws = temp_ws(tag);
         write_outline_workspace(&ws);
@@ -2309,6 +2406,151 @@ exec_binding = "host"
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
         assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_outline_mouse_select_expand_reference() {
+        let ws = outline_workspace("outline-mouse");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (3)", Duration::from_secs(5));
+        // Outline inner starts at x=1,y=4; rows: 0 Targets,1 app,2 core,3 tool,4 Tasks,5 prep.
+        session.send(&mouse_down(8, 7));
+        session.send(&mouse_up(8, 7));
+        session.expect_screen_for("selector: target:tool", Duration::from_secs(5));
+        session.send("\t");
+        session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.send(&mouse_down(8, 5));
+        session.send(&mouse_up(8, 5));
+        session.expect_screen_for("selector: target:app", Duration::from_secs(5));
+        session.expect_screen_for("▸ Workspace Outline", Duration::from_secs(5));
+        // Expander glyph at inner.x = 1 on app row y=5.
+        session.send(&mouse_down(1, 5));
+        session.send(&mouse_up(1, 5));
+        session.expect_screen_for("Needs", Duration::from_secs(5));
+        // Reference row target:core at row 3 -> y=7.
+        session.send(&mouse_down(10, 7));
+        session.send(&mouse_up(10, 7));
+        session.expect_screen_for("selector: target:core", Duration::from_secs(5));
+        // Display-only group at row 2 -> y=6 is a no-op.
+        session.send(&mouse_down(10, 6));
+        session.send(&mouse_up(10, 6));
+        session.expect_screen_for("selector: target:core", Duration::from_secs(5));
+        // Core node row 5 -> y=9; expander toggles Used by.
+        session.send(&mouse_down(1, 9));
+        session.send(&mouse_up(1, 9));
+        session.expect_screen_for("Used by", Duration::from_secs(5));
+        // Reference row target:tool at row 8 -> y=12 jumps to tool.
+        session.send(&mouse_down(10, 12));
+        session.send(&mouse_up(10, 12));
+        session.expect_screen_for("selector: target:tool", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_mouse_wheel_and_scrollbar_drag_track_click() {
+        let ws = many_workspace("mouse-scroll", 31);
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (31)", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:t00", Duration::from_secs(5));
+        // Wide 100x30 layout: outline inner x=1,y=4,h=24; scrollbar column x=22.
+        // Thumb starts at track row 0 (y=4), height 16. Press at y=6, drag to y=12.
+        session.send(&mouse_down(22, 6));
+        session.send(&mouse_drag(22, 12));
+        session.expect_screen_for("t07", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:t00", Duration::from_secs(5));
+        session.send(&mouse_up(22, 12));
+        // Track click at bottom track row 23 (y=27) scrolls to bottom.
+        session.send(&mouse_down(22, 27));
+        session.send(&mouse_up(22, 27));
+        session.expect_screen_for("t09", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:t00", Duration::from_secs(5));
+        // Wheel over outline moves selection without changing focus.
+        session.send("\t");
+        session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.send(&wheel_down(10, 10));
+        session.expect_screen_for("selector: target:t01", Duration::from_secs(5));
+        session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.send(&wheel_up(10, 10));
+        session.expect_screen_for("selector: target:t00", Duration::from_secs(5));
+        session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_no_mouse_scrollbar_indicator_and_drag_ignored() {
+        let ws = many_workspace("no-mouse-scroll", 31);
+        let mut session = spawn_tui(&ws, &["tui", "--no-mouse"], &[]);
+        session.expect_screen_for("Targets (31)", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:t00", Duration::from_secs(5));
+        session.expect_screen_for("█", Duration::from_secs(5));
+        session.expect_screen_for("mouse:off (--no-mouse)", Duration::from_secs(5));
+        session.send(&mouse_down(22, 6));
+        session.send(&mouse_drag(22, 27));
+        session.send(&mouse_up(22, 27));
+        session.send(&mouse_down(22, 27));
+        session.send(&mouse_up(22, 27));
+        session.expect_screen_for("selector: target:t00", Duration::from_secs(5));
+        session.send("j");
+        session.expect_screen_for("selector: target:t01", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_log_follow_wrap_and_details_scroll() {
+        let ws = process_workspace(
+            "log-ui",
+            "log",
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"i=0; while [ $i -lt 100 ]; do echo log-line-$i; i=$((i+1)); done; echo last-marker; printf ok > log.txt\"]\n",
+            "",
+            "",
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("build target:log exited 0", Duration::from_secs(15));
+        session.send("\t\t");
+        session.expect_screen_for("▸ Events (", Duration::from_secs(5));
+        session.expect_screen_for("[follow] [wrap]", Duration::from_secs(5));
+        session.send("w");
+        session.expect_screen_for("log wrap off", Duration::from_secs(5));
+        session.expect_screen_for("[nowrap]", Duration::from_secs(5));
+        session.send("w");
+        session.expect_screen_for("log wrap on", Duration::from_secs(5));
+        session.expect_screen_for("[wrap]", Duration::from_secs(5));
+        session.send("\x1b[5~");
+        session.expect_screen_for("[paused]", Duration::from_secs(5));
+        session.send("\x1b[F");
+        session.expect_screen_for("[follow]", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+
+        let ws = temp_ws("details-scroll");
+        write_many_needs_workspace(&ws, 80);
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("selector: target:aaa", Duration::from_secs(5));
+        session.send("\t");
+        session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.send("j");
+        session.expect_screen_not_for("selector: target:aaa", Duration::from_secs(5));
+        session.send("\x1b[H");
+        session.expect_screen_for("selector: target:aaa", Duration::from_secs(5));
+        session.send("\x1b[F");
+        session.expect_screen_not_for("selector: target:aaa", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
         let _ = fs::remove_dir_all(&ws);
     }
 
