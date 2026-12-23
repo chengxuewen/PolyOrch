@@ -704,6 +704,38 @@ mod pty {
                 && last.c_cc == self.baseline.c_cc
         }
 
+        fn termios_currently_restored(&self) -> bool {
+            let Some(slave) = self.slave.as_ref() else {
+                return false;
+            };
+            let mut term: libc::termios = unsafe { std::mem::zeroed() };
+            if unsafe { libc::tcgetattr(slave.as_raw_fd(), &mut term) } != 0 {
+                return false;
+            }
+            term.c_iflag == self.baseline.c_iflag
+                && term.c_oflag == self.baseline.c_oflag
+                && term.c_cflag == self.baseline.c_cflag
+                && term.c_lflag == self.baseline.c_lflag
+                && term.c_cc == self.baseline.c_cc
+        }
+
+        fn raw_count(&self, needle: &str) -> usize {
+            self.snapshot().matches(needle).count()
+        }
+
+        fn wait_raw_count(&self, needle: &str, count: usize, timeout: Duration) -> bool {
+            let deadline = Instant::now() + timeout;
+            loop {
+                if self.raw_count(needle) >= count {
+                    return true;
+                }
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+
         fn terminate(&mut self) {
             unsafe {
                 libc::kill(-(self.pid as i32), libc::SIGKILL);
@@ -748,6 +780,52 @@ mod pty {
             std::thread::sleep(Duration::from_millis(20));
         }
         false
+    }
+
+    fn wait_stopped(session: &PtySession, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let mut status = 0;
+            let rc = unsafe {
+                libc::waitpid(
+                    session.pid as i32,
+                    &mut status,
+                    libc::WUNTRACED | libc::WNOHANG,
+                )
+            };
+            if rc == session.pid as i32 {
+                return libc::WIFSTOPPED(status);
+            }
+            if rc < 0 {
+                return false;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn assert_restore_order(raw: &str, label: &str) {
+        let tokens = [
+            "\x1b[?1006l",
+            "\x1b[?1015l",
+            "\x1b[?1002l",
+            "\x1b[?1000l",
+            "\x1b[?25h",
+            "\x1b[?1049l",
+        ];
+        let mut positions = Vec::new();
+        for token in tokens {
+            let Some(position) = raw.rfind(token) else {
+                panic!("{label}: missing restore token {token:?} in raw:\n{raw:?}");
+            };
+            positions.push(position);
+        }
+        assert!(
+            positions.windows(2).all(|pair| pair[0] < pair[1]),
+            "{label}: restore order wrong {positions:?} raw:\n{raw:?}"
+        );
     }
 
     fn pty_workspace(tag: &str) -> PathBuf {
@@ -1866,6 +1944,230 @@ exec_binding = "host"
         let raw = session.snapshot();
         assert!(raw.contains("\x1b[?1049h"), "missing alt enter");
         assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_no_mouse_fallback() {
+        let ws = fs_workspace("no-mouse");
+        let mut session = spawn_tui(&ws, &["tui", "--no-mouse"], &[]);
+        session.expect_screen_for("mouse:off (--no-mouse)", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+        session.send("j");
+        session.expect_screen_for("selector: target:beta", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        for token in [
+            "?1000h", "?1002h", "?1015h", "?1006h", "?1006l", "?1015l", "?1002l", "?1000l",
+        ] {
+            assert!(!raw.contains(token), "no-mouse emitted {token}: {raw:?}");
+        }
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_no_mouse_panic_has_no_mouse_bytes() {
+        let ws = fs_workspace("no-mouse-panic");
+        let mut session = spawn_tui(
+            &ws,
+            &["tui", "--no-mouse"],
+            &[("POLYORCH_TUI_TEST_PANIC", "1")],
+        );
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_ne!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        for token in [
+            "?1000h", "?1002h", "?1015h", "?1006h", "?1006l", "?1015l", "?1002l", "?1000l",
+        ] {
+            assert!(
+                !raw.contains(token),
+                "no-mouse panic emitted {token}: {raw:?}"
+            );
+        }
+        assert!(raw.contains("\x1b[?25h"), "missing cursor restore");
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_mouse_capture_failure_falls_back() {
+        let ws = fs_workspace("mouse-fail");
+        let mut session = spawn_tui(&ws, &["tui"], &[("POLYORCH_TUI_TEST_MOUSE_FAIL", "1")]);
+        session.expect_screen_for("mouse unavailable; keyboard only", Duration::from_secs(5));
+        session.expect_screen_for("mouse:unavailable (keys)", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+        let raw = session.snapshot();
+        let first = raw.find("\x1b[?1000h").expect("first partial enable");
+        let mut last = first;
+        for token in ["\x1b[?1006l", "\x1b[?1015l", "\x1b[?1002l", "\x1b[?1000l"] {
+            let position = raw
+                .find(token)
+                .unwrap_or_else(|| panic!("missing {token:?}"));
+            assert!(last < position, "cleanup order wrong: {raw:?}");
+            last = position;
+        }
+        session.send("j");
+        session.expect_screen_for("selector: target:beta", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_restore_disables_all_mouse_modes() {
+        let ws = fs_workspace("restore-normal");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("q");
+        assert_eq!(session.wait_exit(Duration::from_secs(10)).code(), Some(0));
+        assert_restore_order(&session.snapshot(), "normal");
+        assert!(session.termios_restored(), "normal termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+
+        let ws = fs_workspace("restore-panic");
+        let mut session = spawn_tui(&ws, &["tui"], &[("POLYORCH_TUI_TEST_PANIC", "1")]);
+        assert_ne!(session.wait_exit(Duration::from_secs(10)).code(), Some(0));
+        assert_restore_order(&session.snapshot(), "panic");
+        assert!(session.termios_restored(), "panic termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+
+        let ws = fs_workspace("restore-draw");
+        let mut session = spawn_tui(&ws, &["tui"], &[("POLYORCH_TUI_TEST_DRAW_ERROR", "1")]);
+        assert_eq!(session.wait_exit(Duration::from_secs(10)).code(), Some(1));
+        assert_restore_order(&session.snapshot(), "draw-error");
+        assert!(
+            session.termios_restored(),
+            "draw-error termios not restored"
+        );
+        let _ = fs::remove_dir_all(&ws);
+
+        for (tag, signal) in [
+            ("sigint", libc::SIGINT),
+            ("sigterm", libc::SIGTERM),
+            ("sighup", libc::SIGHUP),
+        ] {
+            let ws = fs_workspace(&format!("restore-signal-{tag}"));
+            let mut session = spawn_tui(&ws, &["tui"], &[]);
+            session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+            assert_eq!(unsafe { libc::kill(session.pid as i32, signal) }, 0);
+            assert_eq!(
+                session.wait_exit(Duration::from_secs(10)).code(),
+                Some(1),
+                "signal {signal}"
+            );
+            assert_restore_order(&session.snapshot(), tag);
+            assert!(
+                session.termios_restored(),
+                "signal {tag} termios not restored"
+            );
+            let _ = fs::remove_dir_all(&ws);
+        }
+    }
+
+    #[test]
+    fn tty_fullscreen_suspend_resume_ctrl_z_and_sigtstp() {
+        let ws = fs_workspace("suspend-resume");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("\x1a");
+        assert!(
+            wait_stopped(&session, Duration::from_secs(5)),
+            "Ctrl-Z did not stop process; raw:\n{}",
+            session.snapshot()
+        );
+        assert!(
+            session.termios_currently_restored(),
+            "termios not restored while stopped"
+        );
+        assert_restore_order(&session.snapshot(), "ctrl-z stop");
+        assert_eq!(unsafe { libc::kill(session.pid as i32, libc::SIGCONT) }, 0);
+        assert!(
+            session.wait_raw_count("\x1b[?1049h", 2, Duration::from_secs(5)),
+            "Ctrl-Z resume did not re-enter alt screen; raw:\n{}",
+            session.snapshot()
+        );
+        session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        session.send("k");
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+
+        assert_eq!(unsafe { libc::kill(session.pid as i32, libc::SIGTSTP) }, 0);
+        assert!(
+            wait_stopped(&session, Duration::from_secs(5)),
+            "SIGTSTP did not stop process"
+        );
+        assert!(session.termios_currently_restored());
+        assert_eq!(unsafe { libc::kill(session.pid as i32, libc::SIGCONT) }, 0);
+        assert!(
+            session.wait_raw_count("\x1b[?1049h", 3, Duration::from_secs(5)),
+            "SIGTSTP resume did not re-enter alt screen; raw:\n{}",
+            session.snapshot()
+        );
+        session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_suspend_resume_sigterm_while_stopped() {
+        let ws = fs_workspace("suspend-term");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("\x1a");
+        assert!(wait_stopped(&session, Duration::from_secs(5)));
+        assert_eq!(unsafe { libc::kill(session.pid as i32, libc::SIGTERM) }, 0);
+        assert_eq!(unsafe { libc::kill(session.pid as i32, libc::SIGCONT) }, 0);
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(1), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_suspend_running_refused() {
+        let (ws, _) = python_workspace("suspend-running", "");
+        let body = basic_uv_script(&ws);
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(10));
+        session.send("\x1a");
+        session.expect_screen_for(
+            "cannot suspend while execution is running; cancel first",
+            Duration::from_secs(5),
+        );
+        let mut stop_status = 0;
+        let rc = unsafe {
+            libc::waitpid(
+                session.pid as i32,
+                &mut stop_status,
+                libc::WUNTRACED | libc::WNOHANG,
+            )
+        };
+        assert_eq!(rc, 0, "TUI stopped while execution was running");
+        session.send("x");
+        session.expect_screen_for("cancelled", Duration::from_secs(10));
+        assert!(wait_pid_gone(pid, Duration::from_secs(5)));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
         assert!(session.termios_restored(), "termios not restored");
         let _ = fs::remove_dir_all(&ws);
     }

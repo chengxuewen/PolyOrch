@@ -1007,6 +1007,22 @@ mod tests {
     }
 
     #[test]
+    fn child_args_never_forward_plain_mouse_or_color() {
+        let flags = Flags {
+            plain: true,
+            no_mouse: true,
+            no_color: true,
+            ..Flags::default()
+        };
+        let request = parse_exec_request("build", Some("target:demo")).unwrap();
+        let args = child_args(&request, &flags).unwrap();
+        for forbidden in ["--plain", "--no-mouse", "--no-color"] {
+            assert!(args.iter().all(|arg| arg != forbidden), "{args:?}");
+        }
+        assert_eq!(args, vec!["build", "target:demo", "--json"]);
+    }
+
+    #[test]
     fn exec_verb_matrix_and_parser_errors() {
         for verb in ["build", "test", "pack", "run", "clean"] {
             assert!(is_exec_verb(verb));

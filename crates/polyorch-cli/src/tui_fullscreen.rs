@@ -4,6 +4,7 @@
 
 use std::cell::Cell;
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::io::{self, IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -33,8 +34,10 @@ static TERMINATE_REQUESTED: AtomicI32 = AtomicI32::new(0);
 static PANIC_ACTIVE: AtomicBool = AtomicBool::new(false);
 static PANIC_RAW: AtomicBool = AtomicBool::new(false);
 static PANIC_ALT: AtomicBool = AtomicBool::new(false);
+static PANIC_MOUSE: AtomicBool = AtomicBool::new(false);
 static PANIC_HOOK: Once = Once::new();
 static ORIGINAL_TERMIOS: OnceLock<libc::termios> = OnceLock::new();
+static SUSPEND_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static IS_UI_THREAD: Cell<bool> = const { Cell::new(false) };
@@ -44,6 +47,16 @@ static TERM_ENTER_ALT: &[u8] = b"\x1b[?1049h";
 static TERM_LEAVE_ALT: &[u8] = b"\x1b[?1049l";
 static TERM_HIDE_CURSOR: &[u8] = b"\x1b[?25l";
 static TERM_SHOW_CURSOR: &[u8] = b"\x1b[?25h";
+static MOUSE_ENABLE: &[u8] = b"\x1b[?1000h\x1b[?1002h\x1b[?1015h\x1b[?1006h";
+static MOUSE_DISABLE: &[u8] = b"\x1b[?1006l\x1b[?1015l\x1b[?1002l\x1b[?1000l";
+static MOUSE_FIRST_ENABLE: &[u8] = b"\x1b[?1000h";
+
+pub(crate) fn color_enabled(flag_no_color: bool, no_color_val: Option<&OsStr>) -> bool {
+    if flag_no_color {
+        return false;
+    }
+    !matches!(no_color_val, Some(value) if !value.is_empty())
+}
 
 trait TerminalOps {
     fn enable_raw(&mut self) -> io::Result<()>;
@@ -52,6 +65,8 @@ trait TerminalOps {
     fn leave_alt(&mut self) -> io::Result<()>;
     fn hide_cursor(&mut self) -> io::Result<()>;
     fn show_cursor(&mut self) -> io::Result<()>;
+    fn enable_mouse(&mut self) -> io::Result<()>;
+    fn disable_mouse(&mut self) -> io::Result<()>;
     fn disarm_panic(&mut self) {}
 }
 
@@ -109,10 +124,32 @@ impl TerminalOps for RealOps {
         write_stdout(TERM_SHOW_CURSOR)
     }
 
+    fn enable_mouse(&mut self) -> io::Result<()> {
+        if cfg!(debug_assertions)
+            && std::env::var("POLYORCH_TUI_TEST_MOUSE_FAIL")
+                .ok()
+                .as_deref()
+                == Some("1")
+        {
+            write_stdout(MOUSE_FIRST_ENABLE)?;
+            return Err(io::Error::other("simulated mouse capture failure"));
+        }
+        write_stdout(MOUSE_ENABLE)?;
+        PANIC_MOUSE.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn disable_mouse(&mut self) -> io::Result<()> {
+        let result = write_stdout(MOUSE_DISABLE);
+        PANIC_MOUSE.store(false, Ordering::SeqCst);
+        result
+    }
+
     fn disarm_panic(&mut self) {
         PANIC_ACTIVE.store(false, Ordering::SeqCst);
         PANIC_RAW.store(false, Ordering::SeqCst);
         PANIC_ALT.store(false, Ordering::SeqCst);
+        PANIC_MOUSE.store(false, Ordering::SeqCst);
     }
 }
 
@@ -121,22 +158,20 @@ struct TerminalSession<O: TerminalOps = RealOps> {
     raw: bool,
     alt: bool,
     cursor_hidden: bool,
+    mouse: bool,
+    mouse_failed: bool,
     restored: bool,
 }
 
-impl TerminalSession<RealOps> {
-    fn enter() -> io::Result<Self> {
-        Self::enter_with(RealOps)
-    }
-}
-
 impl<O: TerminalOps> TerminalSession<O> {
-    fn enter_with(ops: O) -> io::Result<Self> {
+    fn enter_with(ops: O, mouse_requested: bool) -> io::Result<Self> {
         let mut session = Self {
             ops,
             raw: false,
             alt: false,
             cursor_hidden: false,
+            mouse: false,
+            mouse_failed: false,
             restored: false,
         };
         if let Err(error) = session.ops.enable_raw() {
@@ -154,7 +189,23 @@ impl<O: TerminalOps> TerminalSession<O> {
             return Err(error);
         }
         session.cursor_hidden = true;
+        if mouse_requested {
+            if session.ops.enable_mouse().is_ok() {
+                session.mouse = true;
+            } else {
+                let _ = session.ops.disable_mouse();
+                session.mouse_failed = true;
+            }
+        }
         Ok(session)
+    }
+
+    fn mouse_enabled(&self) -> bool {
+        self.mouse
+    }
+
+    fn mouse_failed(&self) -> bool {
+        self.mouse_failed
     }
 
     fn restore(&mut self) {
@@ -162,17 +213,21 @@ impl<O: TerminalOps> TerminalSession<O> {
             return;
         }
         self.restored = true;
+        if self.mouse {
+            let _ = self.ops.disable_mouse();
+            self.mouse = false;
+        }
         if self.raw {
             let _ = self.ops.disable_raw();
             self.raw = false;
         }
-        if self.alt {
-            let _ = self.ops.leave_alt();
-            self.alt = false;
-        }
         if self.cursor_hidden {
             let _ = self.ops.show_cursor();
             self.cursor_hidden = false;
+        }
+        if self.alt {
+            let _ = self.ops.leave_alt();
+            self.alt = false;
         }
         self.ops.disarm_panic();
     }
@@ -187,6 +242,15 @@ impl<O: TerminalOps> Drop for TerminalSession<O> {
 fn emergency_restore() {
     if !PANIC_ACTIVE.swap(false, Ordering::SeqCst) {
         return;
+    }
+    if PANIC_MOUSE.swap(false, Ordering::SeqCst) {
+        unsafe {
+            libc::write(
+                libc::STDOUT_FILENO,
+                MOUSE_DISABLE.as_ptr() as *const libc::c_void,
+                MOUSE_DISABLE.len(),
+            );
+        }
     }
     let bytes: &[u8] = b"\x1b[?25h\x1b[?1049l";
     unsafe {
@@ -227,13 +291,20 @@ extern "C" fn request_terminate(signal: i32) {
 }
 
 #[cfg(unix)]
+extern "C" fn request_suspend(_signal: i32) {
+    SUSPEND_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+#[cfg(unix)]
 struct SignalGuard {
     old_int: libc::sigaction,
     old_term: libc::sigaction,
     old_hup: libc::sigaction,
+    old_tstp: libc::sigaction,
     installed_int: bool,
     installed_term: bool,
     installed_hup: bool,
+    installed_tstp: bool,
     restored: bool,
 }
 
@@ -241,13 +312,16 @@ struct SignalGuard {
 impl SignalGuard {
     fn install() -> Self {
         TERMINATE_REQUESTED.store(0, Ordering::SeqCst);
+        SUSPEND_REQUESTED.store(false, Ordering::SeqCst);
         let mut guard = Self {
             old_int: unsafe { std::mem::zeroed() },
             old_term: unsafe { std::mem::zeroed() },
             old_hup: unsafe { std::mem::zeroed() },
+            old_tstp: unsafe { std::mem::zeroed() },
             installed_int: false,
             installed_term: false,
             installed_hup: false,
+            installed_tstp: false,
             restored: false,
         };
         unsafe {
@@ -263,6 +337,13 @@ impl SignalGuard {
             }
             if libc::sigaction(libc::SIGHUP, &action, &mut guard.old_hup) == 0 {
                 guard.installed_hup = true;
+            }
+            let mut suspend_action: libc::sigaction = std::mem::zeroed();
+            suspend_action.sa_sigaction = request_suspend as *const () as usize;
+            suspend_action.sa_flags = libc::SA_RESTART;
+            libc::sigemptyset(&mut suspend_action.sa_mask);
+            if libc::sigaction(libc::SIGTSTP, &suspend_action, &mut guard.old_tstp) == 0 {
+                guard.installed_tstp = true;
             }
         }
         guard
@@ -282,6 +363,9 @@ impl SignalGuard {
             }
             if self.installed_hup {
                 libc::sigaction(libc::SIGHUP, &self.old_hup, std::ptr::null_mut());
+            }
+            if self.installed_tstp {
+                libc::sigaction(libc::SIGTSTP, &self.old_tstp, std::ptr::null_mut());
             }
         }
     }
@@ -641,6 +725,9 @@ struct App {
     status: String,
     running: Option<RunningJob>,
     external_exit: bool,
+    mouse_requested: bool,
+    mouse_failed: bool,
+    color: bool,
 }
 
 impl App {
@@ -691,6 +778,19 @@ impl App {
             status: String::new(),
             running: None,
             external_exit: false,
+            mouse_requested: !flags.no_mouse,
+            mouse_failed: false,
+            color: color_enabled(flags.no_color, std::env::var_os("NO_COLOR").as_deref()),
+        }
+    }
+
+    fn mouse_label(&self) -> &'static str {
+        if !self.mouse_requested {
+            "mouse:off (--no-mouse)"
+        } else if self.mouse_failed {
+            "mouse:unavailable (keys)"
+        } else {
+            "mouse:on"
         }
     }
 
@@ -858,6 +958,7 @@ fn draw_layout(area: Rect) -> Option<(Rect, Rect, Rect, [Rect; 3])> {
 }
 
 fn draw(frame: &mut Frame, app: &App) {
+    let _color_enabled = app.color;
     let area = frame.area();
     let Some((header_area, _body_area, footer_area, body)) = draw_layout(area) else {
         return;
@@ -922,11 +1023,12 @@ fn draw(frame: &mut Frame, app: &App) {
     );
     frame.render_widget(events_pane, body[2]);
 
-    let footer_text = if app.status.is_empty() {
+    let footer_base = if app.status.is_empty() {
         "q quit  ? help  Tab focus  b/t/p/r/c execute  x cancel".to_string()
     } else {
         sanitize_terminal_text(&app.status)
     };
+    let footer_text = format!("{footer_base}  {}", app.mouse_label());
     let footer = Paragraph::new(Line::from(footer_text));
     frame.render_widget(footer, footer_area);
 
@@ -935,25 +1037,35 @@ fn draw(frame: &mut Frame, app: &App) {
     }
 }
 
-fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyOutcome {
+    Continue,
+    Quit,
+    Suspend,
+}
+
+fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOutcome {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    if ctrl && matches!(key.code, KeyCode::Char('z') | KeyCode::Char('Z')) {
+        return KeyOutcome::Suspend;
+    }
     if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
         if app.running.is_some() {
             app.request_cancel(now_ms, false);
-            return false;
+            return KeyOutcome::Continue;
         }
-        return true;
+        return KeyOutcome::Quit;
     }
     if key.code == KeyCode::Char('q') {
         if app.running.is_some() {
             app.request_cancel(now_ms, true);
-            return false;
+            return KeyOutcome::Continue;
         }
-        return true;
+        return KeyOutcome::Quit;
     }
     if key.code == KeyCode::Char('?') {
         app.help_open = !app.help_open;
-        return false;
+        return KeyOutcome::Continue;
     }
     if key.code == KeyCode::Esc {
         if app.help_open {
@@ -961,10 +1073,10 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> bool 
         } else {
             app.status.clear();
         }
-        return false;
+        return KeyOutcome::Continue;
     }
     if app.help_open {
-        return false;
+        return KeyOutcome::Continue;
     }
     match key.code {
         KeyCode::Tab | KeyCode::BackTab => {
@@ -1037,7 +1149,7 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> bool 
         }
         _ => {}
     }
-    false
+    KeyOutcome::Continue
 }
 
 fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
@@ -1151,10 +1263,42 @@ fn poll_event(timeout: Duration) -> io::Result<Option<Event>> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SuspendOutcome {
+    Reentered,
+    Terminate,
+}
+
+fn perform_suspend<O: TerminalOps>(
+    session: &mut TerminalSession<O>,
+    mouse_requested: bool,
+    new_ops: impl FnOnce() -> io::Result<O>,
+    raise_stop: impl FnOnce(),
+) -> Result<SuspendOutcome, String> {
+    session.restore();
+    raise_stop();
+    if TERMINATE_REQUESTED.load(Ordering::SeqCst) != 0 {
+        return Ok(SuspendOutcome::Terminate);
+    }
+    let ops = new_ops()
+        .map_err(|error| format!("error tui: {}", sanitize_terminal_text(&error.to_string())))?;
+    let fresh = TerminalSession::enter_with(ops, mouse_requested)
+        .map_err(|error| format!("error tui: {}", sanitize_terminal_text(&error.to_string())))?;
+    *session = fresh;
+    Ok(SuspendOutcome::Reentered)
+}
+
+fn report_suspend_error(error: &str) -> i32 {
+    eprintln!("{error}");
+    1
+}
+
 fn event_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
     flags: &Flags,
+    session: &mut TerminalSession<RealOps>,
+    mouse_requested: bool,
 ) -> io::Result<i32> {
     let clock_start = Instant::now();
     let mut first_draw = true;
@@ -1169,6 +1313,7 @@ fn event_loop(
                 return Ok(1);
             }
         }
+        let mut suspend = SUSPEND_REQUESTED.swap(false, Ordering::SeqCst);
         let timeout = if app.running.is_some() {
             Duration::from_millis(20)
         } else {
@@ -1179,12 +1324,43 @@ fn event_loop(
                 Event::Key(key)
                     if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
                 {
-                    if handle_key(app, key, flags, now_ms) {
-                        return Ok(0);
+                    match handle_key(app, key, flags, now_ms) {
+                        KeyOutcome::Quit => return Ok(0),
+                        KeyOutcome::Suspend => suspend = true,
+                        KeyOutcome::Continue => {}
                     }
                 }
                 Event::Resize(_, _) => {}
                 _ => {}
+            }
+        }
+        if suspend {
+            if app.running.is_some() {
+                app.status = "cannot suspend while execution is running; cancel first".to_string();
+            } else {
+                let outcome = perform_suspend(
+                    session,
+                    mouse_requested,
+                    || Ok(RealOps),
+                    || {
+                        #[cfg(unix)]
+                        unsafe {
+                            libc::raise(libc::SIGSTOP);
+                        }
+                    },
+                );
+                match outcome {
+                    Ok(SuspendOutcome::Terminate) => return Ok(1),
+                    Ok(SuspendOutcome::Reentered) => {
+                        app.mouse_failed =
+                            session.mouse_failed() || (mouse_requested && !session.mouse_enabled());
+                        if app.mouse_failed {
+                            app.status = "mouse unavailable; keyboard only".to_string();
+                        }
+                        let _ = terminal.clear();
+                    }
+                    Err(error) => return Ok(report_suspend_error(&error)),
+                }
             }
         }
         if let Some(code) = service_running(app, now_ms) {
@@ -1220,10 +1396,11 @@ pub(crate) fn run(flags: &Flags) -> i32 {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return 1;
     }
+    let mouse_requested = !flags.no_mouse;
     let mut app = App::load(flags, &list);
     install_panic_hook();
     let mut signal_guard = SignalGuard::install();
-    let mut session = match TerminalSession::enter() {
+    let mut session = match TerminalSession::enter_with(RealOps, mouse_requested) {
         Ok(session) => session,
         Err(error) => {
             signal_guard.restore();
@@ -1231,6 +1408,10 @@ pub(crate) fn run(flags: &Flags) -> i32 {
             return 1;
         }
     };
+    app.mouse_failed = session.mouse_failed() || (mouse_requested && !session.mouse_enabled());
+    if app.mouse_failed {
+        app.status = "mouse unavailable; keyboard only".to_string();
+    }
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = match Terminal::new(backend) {
         Ok(terminal) => terminal,
@@ -1243,7 +1424,13 @@ pub(crate) fn run(flags: &Flags) -> i32 {
     };
     IS_UI_THREAD.with(|flag| flag.set(true));
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-        event_loop(&mut terminal, &mut app, flags)
+        event_loop(
+            &mut terminal,
+            &mut app,
+            flags,
+            &mut session,
+            mouse_requested,
+        )
     }));
     IS_UI_THREAD.with(|flag| flag.set(false));
     drop(terminal);
@@ -1315,6 +1502,12 @@ mod tests {
         fn show_cursor(&mut self) -> io::Result<()> {
             self.record("cursor_off")
         }
+        fn enable_mouse(&mut self) -> io::Result<()> {
+            self.record("mouse_on")
+        }
+        fn disable_mouse(&mut self) -> io::Result<()> {
+            self.record("mouse_off")
+        }
         fn disarm_panic(&mut self) {
             self.calls.borrow_mut().push("disarm");
         }
@@ -1323,8 +1516,13 @@ mod tests {
     #[test]
     fn terminal_session_restore_is_idempotent() {
         let (ops, calls) = FakeOps::new(None);
-        let mut session = TerminalSession::enter_with(ops).unwrap();
-        assert_eq!(*calls.borrow(), vec!["raw_on", "alt_on", "cursor_on"]);
+        let mut session = TerminalSession::enter_with(ops, true).unwrap();
+        assert_eq!(
+            *calls.borrow(),
+            vec!["raw_on", "alt_on", "cursor_on", "mouse_on"]
+        );
+        assert!(session.mouse_enabled());
+        assert!(!session.mouse_failed());
         session.restore();
         assert_eq!(
             *calls.borrow(),
@@ -1332,28 +1530,76 @@ mod tests {
                 "raw_on",
                 "alt_on",
                 "cursor_on",
+                "mouse_on",
+                "mouse_off",
                 "raw_off",
-                "alt_off",
                 "cursor_off",
+                "alt_off",
                 "disarm"
             ]
         );
         session.restore();
         drop(session);
-        assert_eq!(calls.borrow().len(), 7);
+        assert_eq!(calls.borrow().len(), 9);
     }
 
     #[test]
     fn terminal_session_partial_init_rolls_back() {
-        let (ops, calls) = FakeOps::new(Some("alt_on"));
-        assert!(TerminalSession::enter_with(ops).is_err());
+        for (fail_at, expected) in [
+            ("alt_on", vec!["raw_on", "alt_on", "raw_off", "disarm"]),
+            (
+                "cursor_on",
+                vec![
+                    "raw_on",
+                    "alt_on",
+                    "cursor_on",
+                    "raw_off",
+                    "alt_off",
+                    "disarm",
+                ],
+            ),
+            ("raw_on", vec!["raw_on", "disarm"]),
+        ] {
+            let (ops, calls) = FakeOps::new(Some(fail_at));
+            assert!(TerminalSession::enter_with(ops, true).is_err());
+            assert_eq!(*calls.borrow(), expected, "fail_at={fail_at}");
+        }
+    }
+
+    #[test]
+    fn terminal_session_mouse_failure_degrades_and_cleans_up() {
+        let (ops, calls) = FakeOps::new(Some("mouse_on"));
+        let session = TerminalSession::enter_with(ops, true).unwrap();
+        assert!(!session.mouse_enabled());
+        assert!(session.mouse_failed());
         assert_eq!(
             *calls.borrow(),
-            vec!["raw_on", "alt_on", "raw_off", "disarm"]
+            vec!["raw_on", "alt_on", "cursor_on", "mouse_on", "mouse_off"]
         );
+        drop(session);
+        assert_eq!(
+            *calls.borrow(),
+            vec![
+                "raw_on",
+                "alt_on",
+                "cursor_on",
+                "mouse_on",
+                "mouse_off",
+                "raw_off",
+                "cursor_off",
+                "alt_off",
+                "disarm"
+            ]
+        );
+    }
 
-        let (ops, calls) = FakeOps::new(Some("cursor_on"));
-        assert!(TerminalSession::enter_with(ops).is_err());
+    #[test]
+    fn terminal_session_no_mouse_never_enables_capture() {
+        let (ops, calls) = FakeOps::new(None);
+        let mut session = TerminalSession::enter_with(ops, false).unwrap();
+        assert!(!session.mouse_enabled());
+        assert!(!session.mouse_failed());
+        session.restore();
         assert_eq!(
             *calls.borrow(),
             vec![
@@ -1361,14 +1607,81 @@ mod tests {
                 "alt_on",
                 "cursor_on",
                 "raw_off",
+                "cursor_off",
                 "alt_off",
                 "disarm"
             ]
         );
+        assert!(calls
+            .borrow()
+            .iter()
+            .all(|call| !call.starts_with("mouse_")));
+    }
 
-        let (ops, calls) = FakeOps::new(Some("raw_on"));
-        assert!(TerminalSession::enter_with(ops).is_err());
-        assert_eq!(*calls.borrow(), vec!["raw_on", "disarm"]);
+    #[test]
+    fn terminal_session_restore_failure_continues_cleanup() {
+        for fail_at in ["mouse_off", "raw_off", "cursor_off", "alt_off"] {
+            let (ops, calls) = FakeOps::new(Some(fail_at));
+            let mut session = TerminalSession::enter_with(ops, true).unwrap();
+            session.restore();
+            let recorded = calls.borrow();
+            assert_eq!(
+                recorded.last().copied(),
+                Some("disarm"),
+                "fail_at={fail_at} calls={recorded:?}"
+            );
+            for expected in ["mouse_off", "raw_off", "cursor_off", "alt_off", "disarm"] {
+                assert!(
+                    recorded.contains(&expected),
+                    "fail_at={fail_at} missing {expected}: {recorded:?}"
+                );
+            }
+            let positions: Vec<usize> = ["mouse_off", "raw_off", "cursor_off", "alt_off", "disarm"]
+                .iter()
+                .map(|name| recorded.iter().position(|call| call == name).unwrap())
+                .collect();
+            assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+        }
+    }
+
+    #[test]
+    fn color_enabled_precedence() {
+        use std::ffi::OsString;
+        assert!(color_enabled(false, None));
+        assert!(color_enabled(false, Some(OsStr::new(""))));
+        assert!(!color_enabled(false, Some(OsStr::new("1"))));
+        assert!(!color_enabled(true, None));
+        assert!(!color_enabled(true, Some(OsStr::new(""))));
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let non_utf8 = OsString::from_vec(vec![0xff, 0xfe]);
+            assert!(!color_enabled(false, Some(non_utf8.as_os_str())));
+        }
+    }
+
+    #[test]
+    fn suspend_reenter_failure_reports_error_and_exits_one() {
+        TERMINATE_REQUESTED.store(0, Ordering::SeqCst);
+        let (ops, calls) = FakeOps::new(None);
+        let mut session = TerminalSession::enter_with(ops, true).unwrap();
+        let result = perform_suspend(
+            &mut session,
+            true,
+            || Err(io::Error::other("reenter boom \x1b[31m")),
+            || {},
+        );
+        let error = result.expect_err("reenter failure must error");
+        assert!(error.starts_with("error tui:"), "{error}");
+        assert!(!error.contains('\x1b'), "raw escape leaked: {error:?}");
+        assert!(error.contains("\\x1b[31m"), "{error}");
+        assert_eq!(report_suspend_error(&error), 1);
+        let recorded = calls.borrow();
+        let positions: Vec<usize> = ["mouse_off", "raw_off", "cursor_off", "alt_off", "disarm"]
+            .iter()
+            .map(|name| recorded.iter().position(|call| call == name).unwrap())
+            .collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
     #[test]
@@ -1428,6 +1741,9 @@ mod tests {
             status: String::new(),
             running: None,
             external_exit: false,
+            mouse_requested: true,
+            mouse_failed: false,
+            color: true,
         }
     }
 
@@ -1461,7 +1777,7 @@ mod tests {
         KeyEvent::new(code, KeyModifiers::NONE)
     }
 
-    fn press(app: &mut App, code: KeyCode) -> bool {
+    fn press(app: &mut App, code: KeyCode) -> KeyOutcome {
         handle_key(app, key(code), &Flags::default(), 0)
     }
 

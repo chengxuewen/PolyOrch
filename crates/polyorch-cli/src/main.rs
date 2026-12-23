@@ -40,6 +40,8 @@ pub(crate) struct Flags {
     pub(crate) frozen: bool,
     pub(crate) dry_run: bool,
     pub(crate) plain: bool,
+    pub(crate) no_mouse: bool,
+    pub(crate) no_color: bool,
     pub(crate) verbose: bool,
     pub(crate) platform: Option<String>,
     pub(crate) manifest: Option<String>,
@@ -54,7 +56,7 @@ pub(crate) struct Flags {
 }
 
 fn usage() -> &'static str {
-    "usage: polyorch <command> [args] [--json --locked --frozen --platform <id> --manifest <path> --dry-run --plain --verbose --source <path>]"
+    "usage: polyorch <command> [args] [--json --locked --frozen --platform <id> --manifest <path> --dry-run --plain --no-mouse --no-color --verbose --source <path>]"
 }
 
 fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
@@ -68,8 +70,9 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
             "--frozen" => f.frozen = true,
             "--dry-run" => f.dry_run = true,
             "--plain" => f.plain = true,
+            "--no-mouse" => f.no_mouse = true,
+            "--no-color" => f.no_color = true,
             "--verbose" => f.verbose = true,
-            "--no-color" => {}
             "--keep-going" => f.keep_going = true,
             "--platform"
             | "--manifest"

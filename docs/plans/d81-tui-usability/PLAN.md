@@ -869,7 +869,7 @@ suspend while running with status; expose test-only session re-enter closure/sea
 `suspend_reenter_failure_reports_error_and_exits_one` verifies sanitized error + exit 1;
 keep D80 signal owner/failpoints and existing tests for panic/draw failpoints.
 
-- [ ] **Step 1:** Add failing unit tests (FakeOps mouse records/fail/partial/restore
+- [x] **Step 1:** Add failing unit tests (FakeOps mouse records/fail/partial/restore
   failure/no-mouse/order, color precedence with `OsStr`/non-UTF8, flag parsing/usage/
   child_args no-forward) and PTY tests (`tty_fullscreen_no_mouse_fallback`,
   `tty_fullscreen_no_mouse_panic_has_no_mouse_bytes`,
@@ -880,9 +880,9 @@ keep D80 signal owner/failpoints and existing tests for panic/draw failpoints.
   `tty_fullscreen_suspend_running_refused`,
   `suspend_reenter_failure_reports_error_and_exits_one`); update existing session tests/FakeOps
   expectations to harmonized order. Expect compile/assertion red.
-- [ ] **Step 2:** Implement flags/usage/color helper, TerminalOps/RealOps sequences,
+- [x] **Step 2:** Implement flags/usage/color helper, TerminalOps/RealOps sequences,
   session enter/restore/fallback, panic bytes, suspend/resume path, child_args coverage.
-- [ ] **Step 3:** Run `cargo fmt --all -- --check`,
+- [x] **Step 3:** Run `cargo fmt --all -- --check`,
   `cargo clippy -p polyorch-cli --all-targets --locked -- -D warnings`,
   `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests`,
   `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1`; commit
