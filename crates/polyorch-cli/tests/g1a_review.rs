@@ -61,7 +61,7 @@ fn auto_fake_pixi_path(dir: &Path) -> String {
     if !pixi.is_file() {
         write_executable(
             &pixi,
-            "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default\nfi\nexit 0\n",
+            "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default\nfi\nif [ \"$1\" = \"shell-hook\" ]; then\n  printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'\nfi\nexit 0\n",
         );
     }
     let host_path = std::env::var("PATH").unwrap_or_default();
@@ -122,7 +122,7 @@ fn path_with_fake_pixi(root: &Path) -> (String, PathBuf) {
     write_executable(
         &bin.join("pixi"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default\nfi\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default\nfi\nif [ \"$1\" = \"shell-hook\" ]; then\n  printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'\nfi\nexit 0\n",
             trace.display()
         ),
     );

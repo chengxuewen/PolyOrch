@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    absolute_workspace_root, command_env, lexical_normalize, mode_env_keys, resolve_workspace_rel,
-    validate_workspace_rel, workspace_relative_path, AdapterArtifact, AdapterError, AdapterGraph,
-    AdapterPlan, BuildAdapter, CapabilityCard, CommandSpec, ContributionKind, Face, GraphNode,
-    Mode, ProbeReport, RunContext, RunOutcome, Verb, BUILTIN_CONTRACT,
+    absolute_workspace_root, command_env, lexical_normalize, mode_env_keys, resolve_program,
+    resolve_workspace_rel, validate_workspace_rel, workspace_relative_path, AdapterArtifact,
+    AdapterError, AdapterGraph, AdapterPlan, BuildAdapter, CapabilityCard, CommandSpec,
+    ContributionKind, Face, GraphNode, Mode, ProbeReport, RunContext, RunOutcome, Verb,
+    BUILTIN_CONTRACT,
 };
 
 const ADAPTER_ID: &str = "cmake";
@@ -276,7 +277,8 @@ impl CmakeAdapter {
             "POLYORCH_CONFIG_INVALID_PATH",
         )?;
         let env = command_env(ctx);
-        let mut command = Command::new(&spec.program);
+        let program = resolve_program(&spec.program, &env, &cwd, failure_code)?;
+        let mut command = Command::new(&program);
         command
             .args(&spec.args)
             .current_dir(&cwd)

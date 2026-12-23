@@ -266,6 +266,10 @@ pub(crate) fn child_args(request: &TuiExecRequest, flags: &Flags) -> Result<Vec<
         args.push("--platform".to_string());
         args.push(platform.clone());
     }
+    if let Some(env_id) = &flags.env {
+        args.push("--env".to_string());
+        args.push(env_id.clone());
+    }
     if let Some(source) = &flags.source {
         args.push("--source".to_string());
         args.push(source.clone());
@@ -1026,6 +1030,27 @@ mod tests {
             assert!(args.iter().all(|arg| arg != forbidden), "{args:?}");
         }
         assert_eq!(args, vec!["build", "target:demo", "--json"]);
+    }
+
+    #[test]
+    fn child_args_forwards_env_override() {
+        let aliases = ["--plain", "--no-mouse", "--no-color"];
+        let flags = Flags {
+            env: Some("clang".into()),
+            plain: true,
+            no_mouse: true,
+            no_color: true,
+            ..Flags::default()
+        };
+        let request = parse_exec_request("build", Some("target:demo")).unwrap();
+        let args = child_args(&request, &flags).unwrap();
+        assert_eq!(
+            args,
+            vec!["build", "target:demo", "--json", "--env", "clang"]
+        );
+        for forbidden in aliases {
+            assert!(args.iter().all(|arg| arg != forbidden), "{args:?}");
+        }
     }
 
     #[test]

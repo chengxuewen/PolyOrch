@@ -181,7 +181,7 @@ fn frozen_never_invokes_pixi_and_verifies_existing_environment() {
     write_executable(
         &fake,
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"shell-hook\" ]; then\n  printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'\nfi\nexit 0\n",
             trace.display()
         ),
     );
@@ -219,7 +219,7 @@ fn locked_materialize_calls_pixi_install_locked_without_rewriting() {
     write_executable(
         &fake,
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"shell-hook\" ]; then\n  printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'\nfi\nexit 0\n",
             trace.display()
         ),
     );
@@ -258,8 +258,12 @@ fn locked_materialize_calls_pixi_install_locked_without_rewriting() {
         .lines()
         .map(str::to_string)
         .collect();
-    assert_eq!(trace_lines.len(), 2);
-    assert!(trace_lines
+    let install_lines: Vec<&String> = trace_lines
+        .iter()
+        .filter(|line| line.starts_with("install"))
+        .collect();
+    assert_eq!(install_lines.len(), 2);
+    assert!(install_lines
         .iter()
         .all(|line| line.contains("install --locked")));
     assert!(trace_lines.iter().all(|line| !line.contains("--frozen")));
@@ -283,4 +287,179 @@ fn materialize_failure_maps_diagnostic() {
         error.diagnostic.detail.unwrap()["exit_code"].as_i64(),
         Some(3)
     );
+}
+
+#[test]
+fn activation_shell_hook_filters_env_writes_cache_and_frozen_never_invokes() {
+    use std::os::unix::fs::PermissionsExt;
+    let workspace = fixture_workspace("pixi-activation");
+    let trace_dir = TempDir::new("pixi-activation-bin");
+    let trace = trace_dir.path.join("trace.log");
+    let fake = trace_dir.path.join("pixi");
+    write_executable(
+        &fake,
+        &format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> '{trace}'
+if [ "$1" = "install" ]; then mkdir -p .pixi/envs/default; exit 0; fi
+if [ "$1" = "shell-hook" ]; then
+  printf '{{"environment_variables":{{"CC":"my-cc","CXX":"my-cxx","CMAKE_ARGS":"-DFOO=1","PATH":"/host/bin","PIXI_EXE":"/x","SECRET_HOST":"no"}},"activation_scripts":[]}}\n'
+  exit 0
+fi
+exit 0
+"#,
+            trace = trace.display()
+        ),
+    );
+    let provider = PixiProvider::from_binding(None, None, None)
+        .unwrap()
+        .with_program(fake.to_string_lossy().into_owned());
+
+    // Probe is read-only and never invokes shell-hook.
+    let probe = provider
+        .probe_readonly(&context(&workspace, Mode::Default))
+        .expect("probe");
+    assert!(!trace.exists(), "probe must not invoke pixi");
+    let probe_env = probe
+        .contributions
+        .iter()
+        .find_map(|c| match c {
+            ProviderContribution::EnvDelta { env, .. } => Some(env.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        probe_env.get("PATH").map(String::as_str),
+        Some(
+            workspace
+                .path
+                .canonicalize()
+                .unwrap()
+                .join(".pixi/envs/default/bin")
+                .to_string_lossy()
+                .as_ref()
+        )
+    );
+    assert!(!probe_env.contains_key("CC"));
+
+    let locked_ctx = context(&workspace, Mode::Locked);
+    let outcome = provider
+        .materialize_locked(&locked_ctx)
+        .expect("materialize");
+    let env = outcome
+        .contributions
+        .iter()
+        .find_map(|c| match c {
+            ProviderContribution::EnvDelta { env, .. } => Some(env.clone()),
+            _ => None,
+        })
+        .expect("env delta");
+    assert_eq!(env.get("CC").map(String::as_str), Some("my-cc"));
+    assert_eq!(env.get("CXX").map(String::as_str), Some("my-cxx"));
+    assert_eq!(env.get("CMAKE_ARGS").map(String::as_str), Some("-DFOO=1"));
+    let path = env.get("PATH").unwrap();
+    assert!(path.ends_with(".pixi/envs/default/bin"), "{path}");
+    assert!(!path.contains("/host/bin"), "{path}");
+    assert!(!env.contains_key("PIXI_EXE"));
+    assert!(!env.contains_key("SECRET_HOST"));
+    let trace_text = fs::read_to_string(&trace).unwrap();
+    assert!(
+        trace_text
+            .contains("shell-hook --locked --manifest-path pixi.toml --environment default --json"),
+        "{trace_text}"
+    );
+    let cache_dir = workspace.path.join(".polyorch/env-activation");
+    assert_eq!(
+        fs::metadata(&cache_dir).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    let cache_file = fs::read_dir(&cache_dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("pixi-"))
+        })
+        .expect("pixi cache file");
+    assert_eq!(
+        fs::metadata(&cache_file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let cache: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&cache_file).unwrap()).unwrap();
+    assert_eq!(cache["environmentVariables"]["CC"], "my-cc");
+    assert!(cache["environmentVariables"].get("SECRET_HOST").is_none());
+    assert!(cache["environmentVariables"].get("PATH").is_none());
+
+    // Frozen verify reads the cache and never invokes the tool.
+    let trace_before = fs::read_to_string(&trace).unwrap();
+    let verified = provider
+        .verify_locked(&context(&workspace, Mode::Frozen))
+        .expect("frozen verify");
+    let frozen_env = verified
+        .contributions
+        .iter()
+        .find_map(|c| match c {
+            ProviderContribution::EnvDelta { env, .. } => Some(env.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(frozen_env.get("CC").map(String::as_str), Some("my-cc"));
+    assert_eq!(fs::read_to_string(&trace).unwrap(), trace_before);
+
+    // Absent cache falls back to static delta without invoking the tool.
+    fs::remove_dir_all(&cache_dir).unwrap();
+    let verified = provider
+        .verify_locked(&context(&workspace, Mode::Frozen))
+        .expect("frozen static verify");
+    let static_env = verified
+        .contributions
+        .iter()
+        .find_map(|c| match c {
+            ProviderContribution::EnvDelta { env, .. } => Some(env.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(!static_env.contains_key("CC"));
+    assert_eq!(fs::read_to_string(&trace).unwrap(), trace_before);
+
+    // Corrupt/stale cache fails verification with the provider verify code.
+    fs::create_dir_all(&cache_dir).unwrap();
+    fs::set_permissions(&cache_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut tampered = cache;
+    tampered["manifestDigest"] = serde_json::json!("sha256:stale");
+    fs::write(&cache_file, serde_json::to_string(&tampered).unwrap()).unwrap();
+    fs::set_permissions(&cache_file, fs::Permissions::from_mode(0o600)).unwrap();
+    let error = provider
+        .verify_locked(&context(&workspace, Mode::Frozen))
+        .expect_err("stale cache");
+    assert_eq!(error.code(), "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED");
+    assert!(error.diagnostic.help.is_some());
+}
+
+#[test]
+fn shell_hook_lock_mutation_is_rejected() {
+    let workspace = fixture_workspace("pixi-shell-hook-mutate");
+    let bin = TempDir::new("pixi-shell-hook-mutate-bin");
+    let fake = bin.path.join("pixi");
+    write_executable(
+        &fake,
+        r#"#!/bin/sh
+if [ "$1" = "install" ]; then mkdir -p .pixi/envs/default; exit 0; fi
+if [ "$1" = "shell-hook" ]; then
+  printf '#mutated\n' >> pixi.lock
+  printf '{"environment_variables":{},"activation_scripts":[]}\n'
+  exit 0
+fi
+exit 0
+"#,
+    );
+    let provider = PixiProvider::from_binding(None, None, None)
+        .unwrap()
+        .with_program(fake.to_string_lossy().into_owned());
+    let error = provider
+        .materialize_locked(&context(&workspace, Mode::Locked))
+        .expect_err("lock mutation must fail");
+    assert_eq!(error.code(), "POLYORCH_PROVIDER_PIXI_LOCK_INVALID");
 }

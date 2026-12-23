@@ -559,11 +559,12 @@ pub(crate) fn workspace_relative_path(
     }
 }
 
-/// Child command environment: resolved delta plus non-secret host defaults
-/// required to find and run native toolchains.
+/// Child command environment: resolved provider delta plus only host path
+/// location defaults (HOME/TMPDIR). Host PATH/CARGO_HOME/RUSTUP_HOME are never
+/// injected; the `system` provider contributes them explicitly.
 pub(crate) fn command_env(ctx: &RunContext) -> BTreeMap<String, String> {
     let mut env = ctx.env.clone();
-    for key in ["PATH", "HOME", "TMPDIR", "CARGO_HOME", "RUSTUP_HOME"] {
+    for key in ["HOME", "TMPDIR"] {
         if !env.contains_key(key) {
             if let Ok(value) = std::env::var(key) {
                 env.insert(key.to_string(), value);
@@ -571,6 +572,60 @@ pub(crate) fn command_env(ctx: &RunContext) -> BTreeMap<String, String> {
         }
     }
     env
+}
+
+/// Resolve a program name against the clean child environment PATH (never the
+/// parent process PATH). Explicit paths are returned unchanged.
+pub(crate) fn resolve_program(
+    program: &str,
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+    failure_code: &str,
+) -> Result<PathBuf, AdapterError> {
+    if program.contains('/') {
+        return Ok(PathBuf::from(program));
+    }
+    let path_var = env.get("PATH").ok_or_else(|| {
+        AdapterError::new(
+            failure_code,
+            format!("cannot resolve `{program}`: PATH is not present in the command environment"),
+        )
+    })?;
+    for dir in path_var.split(':') {
+        if dir.is_empty() {
+            continue;
+        }
+        let candidate = Path::new(dir).join(program);
+        let candidate = if candidate.is_absolute() {
+            candidate
+        } else {
+            lexical_normalize(&cwd.join(&candidate))
+        };
+        if is_executable_file(&candidate) {
+            return Ok(candidate);
+        }
+    }
+    Err(AdapterError::new(
+        failure_code,
+        format!("`{program}` was not found on PATH"),
+    ))
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                meta.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            {
+                true
+            }
+        }
+        _ => false,
+    }
 }
 
 pub(crate) fn mode_env_keys(env: &BTreeMap<String, String>) -> Vec<String> {

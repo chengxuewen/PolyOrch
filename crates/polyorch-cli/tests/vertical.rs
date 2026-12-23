@@ -140,7 +140,7 @@ fn vertical_fixture_end_to_end() {
     write_executable(
         &ws.join("fakebin/pixi"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default\nfi\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default/bin\n  for t in cmake ctest make gcc cc g++ c++ as ld ar nm objcopy objdump ranlib strip cargo rustc rustdoc; do\n    p=$(command -v \"$t\" 2>/dev/null) && [ -n \"$p\" ] && ln -sf \"$p\" \".pixi/envs/default/bin/$t\"\n  done\nfi\nif [ \"$1\" = \"shell-hook\" ]; then\n  printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'\nfi\nexit 0\n",
             trace.display()
         ),
     );

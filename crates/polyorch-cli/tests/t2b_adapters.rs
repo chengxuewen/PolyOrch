@@ -229,7 +229,7 @@ provider = "host"
     }
     write_executable(
         &fakebin.join("pixi"),
-        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nexit 0\n",
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default/bin\n  d=${0%/*}\n  for f in \"$d\"/*; do ln -sf \"$f\" \".pixi/envs/default/bin/$(basename \"$f\")\"; done\n  for t in mkdir sleep; do p=$(command -v \"$t\" 2>/dev/null) && [ -n \"$p\" ] && ln -sf \"$p\" \".pixi/envs/default/bin/$t\"; done\nfi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
     );
     (ws, fakebin)
 }
@@ -434,6 +434,7 @@ fn language_adapters_cli_end_to_end_locked_frozen_artifacts_and_doctor() {
             }
             fs::copy(entry.path(), no_uv.join(entry.file_name())).unwrap();
         }
+        let _ = fs::remove_file(ws.join(".pixi/envs/default/bin/uv"));
         let path = format!("{}:/usr/bin:/bin", no_uv.display());
         let out = Command::new(binary())
             .current_dir(&ws)

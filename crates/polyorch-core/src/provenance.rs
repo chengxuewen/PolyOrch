@@ -161,6 +161,7 @@ pub struct ProvenanceBuilder {
     tasks: Vec<Value>,
     artifacts: Vec<Value>,
     secrets: Vec<String>,
+    env_bindings: Vec<String>,
     determinism: Option<DeterminismInfo>,
     gate_results: Vec<Value>,
 }
@@ -199,6 +200,7 @@ impl ProvenanceBuilder {
             tasks: Vec::new(),
             artifacts: Vec::new(),
             secrets: Vec::new(),
+            env_bindings: Vec::new(),
             determinism: None,
             gate_results: Vec::new(),
         }
@@ -279,6 +281,22 @@ impl ProvenanceBuilder {
         self
     }
 
+    pub fn env_bindings<I, S>(mut self, names: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let mut set: std::collections::BTreeSet<String> = self.env_bindings.into_iter().collect();
+        for name in names {
+            let name = name.into();
+            if !name.is_empty() {
+                set.insert(name);
+            }
+        }
+        self.env_bindings = set.into_iter().collect();
+        self
+    }
+
     pub fn determinism(mut self, clock: Option<&str>, seed: Option<&str>) -> Self {
         self.determinism = Some(DeterminismInfo {
             clock: clock.map(str::to_string),
@@ -325,6 +343,9 @@ impl ProvenanceBuilder {
         }
         if let Some(finished_at) = self.run.finished_at {
             run["finishedAt"] = json!(finished_at);
+        }
+        if !self.env_bindings.is_empty() {
+            run["envBindings"] = json!(self.env_bindings);
         }
         let mut document = json!({
             "schemaVersion": self.schema_version,

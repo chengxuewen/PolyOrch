@@ -37,6 +37,11 @@
       "meaning": "select one canonical platform slice"
     },
     {
+      "flag": "--env",
+      "phase": "v1",
+      "meaning": "override declared env binding for the invocation; unknown ids or env install positional conflict exit 2"
+    },
+    {
       "flag": "--manifest",
       "phase": "v1",
       "meaning": "explicit polyorch.toml path"

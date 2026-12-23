@@ -143,3 +143,122 @@ fn conda_materialize_clean_env_mutation_and_frozen() {
         .expect_err("mutated");
     assert_eq!(error.code(), NATIVE_FILE_MUTATED);
 }
+
+#[test]
+fn conda_activation_capture_cache_and_frozen_no_tool_invocation() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = ws("conda-activation");
+    let bin = TempDir::new("conda-activation-bin");
+    let trace = bin.path.join("trace.log");
+    let fake = bin.path.join("conda");
+    write_executable(
+        &fake,
+        &format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> '{trace}'
+if [ "$1" = "env" ]; then
+  mkdir -p .polyorch/envs/conda/ci/conda-meta
+  exit 0
+fi
+if [ "$1" = "run" ]; then
+  printf 'CC=conda-cc\000CXX=conda-cxx\000CMAKE_ARGS=-DCONDA=1\000PATH=/host/bin\000SECRET_HOST=no\000'
+  exit 0
+fi
+exit 0
+"#,
+            trace = trace.display()
+        ),
+    );
+    let provider =
+        CondaProvider::from_binding(Some("environment.yml"), Some("conda.lock"), Some("ci"))
+            .unwrap()
+            .with_program(fake.to_string_lossy().into_owned());
+    let path = format!("{}:/usr/bin:/bin", bin.path.display());
+    let locked_ctx = ctx(&w, Mode::Locked).with_env("PATH", &path);
+    let outcome = provider
+        .materialize_locked(&locked_ctx)
+        .expect("materialize");
+    let env = outcome
+        .contributions
+        .iter()
+        .find_map(|c| match c {
+            polyorch_providers::ProviderContribution::EnvDelta { env, .. } => Some(env.clone()),
+            _ => None,
+        })
+        .expect("env delta");
+    assert_eq!(env.get("CC").map(String::as_str), Some("conda-cc"));
+    assert_eq!(env.get("CXX").map(String::as_str), Some("conda-cxx"));
+    assert_eq!(env.get("CMAKE_ARGS").map(String::as_str), Some("-DCONDA=1"));
+    let env_path = env.get("PATH").unwrap();
+    assert!(
+        env_path.ends_with(".polyorch/envs/conda/ci/bin"),
+        "{env_path}"
+    );
+    assert!(!env_path.contains("/host/bin"), "{env_path}");
+    assert!(!env.contains_key("SECRET_HOST"));
+    let trace_text = fs::read_to_string(&trace).unwrap();
+    assert!(
+        trace_text.contains("--no-capture-output /usr/bin/env -0"),
+        "{trace_text}"
+    );
+    let cache_dir = w.path.join(".polyorch/env-activation");
+    assert_eq!(
+        fs::metadata(&cache_dir).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    let cache_file = fs::read_dir(&cache_dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("conda-"))
+        })
+        .expect("conda cache file");
+    assert_eq!(
+        fs::metadata(&cache_file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let cache: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&cache_file).unwrap()).unwrap();
+    assert_eq!(cache["environmentVariables"]["CC"], "conda-cc");
+    assert!(cache["environmentVariables"].get("SECRET_HOST").is_none());
+    assert!(cache["environmentVariables"].get("PATH").is_none());
+
+    let trace_before = fs::read_to_string(&trace).unwrap();
+    let frozen = ctx(&w, Mode::Frozen);
+    let verified = provider.verify_locked(&frozen).expect("frozen verify");
+    let frozen_env = verified
+        .contributions
+        .iter()
+        .find_map(|c| match c {
+            polyorch_providers::ProviderContribution::EnvDelta { env, .. } => Some(env.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(frozen_env.get("CC").map(String::as_str), Some("conda-cc"));
+    assert_eq!(fs::read_to_string(&trace).unwrap(), trace_before);
+
+    fs::remove_dir_all(&cache_dir).unwrap();
+    let verified = provider.verify_locked(&frozen).expect("static verify");
+    let static_env = verified
+        .contributions
+        .iter()
+        .find_map(|c| match c {
+            polyorch_providers::ProviderContribution::EnvDelta { env, .. } => Some(env.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(!static_env.contains_key("CC"));
+    assert_eq!(fs::read_to_string(&trace).unwrap(), trace_before);
+
+    fs::create_dir_all(&cache_dir).unwrap();
+    fs::set_permissions(&cache_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut tampered = cache;
+    tampered["lockDigest"] = serde_json::json!("sha256:stale");
+    fs::write(&cache_file, serde_json::to_string(&tampered).unwrap()).unwrap();
+    fs::set_permissions(&cache_file, fs::Permissions::from_mode(0o600)).unwrap();
+    let error = provider.verify_locked(&frozen).expect_err("stale cache");
+    assert_eq!(error.code(), "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED");
+    assert!(error.diagnostic.help.is_some());
+}

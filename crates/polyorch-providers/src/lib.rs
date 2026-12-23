@@ -5,7 +5,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::fs;
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Output, Stdio};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -640,13 +644,297 @@ pub(crate) fn command_env(ctx: &RunContext) -> BTreeMap<String, String> {
     env
 }
 
-fn is_env_name(value: &str) -> bool {
+pub(crate) fn is_env_name(value: &str) -> bool {
     let mut chars = value.chars();
     match chars.next() {
         Some(first) if first == '_' || first.is_ascii_alphabetic() => {}
         _ => return false,
     }
     chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
+}
+
+/// Bounded command execution with ETXTBSY retry; kills the child on timeout.
+pub(crate) fn output_bounded(
+    command: &mut std::process::Command,
+    timeout: Duration,
+) -> Result<Output, std::io::Error> {
+    use std::io::Read;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut attempt = 0;
+    let mut child = loop {
+        match command.spawn() {
+            Err(error) if error.raw_os_error() == Some(26) && attempt < 5 => {
+                attempt += 1;
+                std::thread::sleep(Duration::from_millis(10 * attempt));
+            }
+            other => break other?,
+        }
+    };
+    let mut stdout_pipe = child.stdout.take().expect("piped stdout");
+    let mut stderr_pipe = child.stderr.take().expect("piped stderr");
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout_pipe.read_to_end(&mut buf);
+        buf
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr_pipe.read_to_end(&mut buf);
+        buf
+    });
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = out_handle.join();
+                let _ = err_handle.join();
+                return Err(error);
+            }
+        }
+    };
+    let stdout = out_handle.join().unwrap_or_default();
+    let stderr = err_handle.join().unwrap_or_default();
+    match status {
+        Some(status) => Ok(Output {
+            status,
+            stdout,
+            stderr,
+        }),
+        None => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "command timed out",
+        )),
+    }
+}
+
+/// Safe activation environment keys propagated from pixi/conda into the clean
+/// target/task environment. PATH is always the provider prefix/bin.
+pub(crate) fn activation_allowed_key(key: &str) -> bool {
+    matches!(
+        key,
+        "PIXI_ENVIRONMENT_NAME"
+            | "CC"
+            | "CXX"
+            | "AR"
+            | "AS"
+            | "LD"
+            | "NM"
+            | "OBJCOPY"
+            | "OBJDUMP"
+            | "RANLIB"
+            | "STRIP"
+            | "CFLAGS"
+            | "CXXFLAGS"
+            | "CPPFLAGS"
+            | "LDFLAGS"
+            | "CMAKE_ARGS"
+            | "CMAKE_PREFIX_PATH"
+            | "PKG_CONFIG_PATH"
+            | "SDKROOT"
+    ) || key.starts_with("CONDA_")
+}
+
+pub(crate) fn filter_activation_env(raw: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    raw.iter()
+        .filter(|(key, _)| activation_allowed_key(key))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}
+
+pub(crate) struct ActivationCacheKey<'a> {
+    pub provider: &'a str,
+    pub manifest: &'a str,
+    pub lockfile: Option<&'a str>,
+    pub environment: &'a str,
+    pub manifest_digest: &'a str,
+    pub lock_digest: Option<&'a str>,
+}
+
+pub(crate) fn activation_cache_path(root: &Path, key: &ActivationCacheKey<'_>) -> PathBuf {
+    let joined = format!(
+        "{}\n{}\n{}\n{}\n{}\n{}\n",
+        key.provider,
+        key.manifest,
+        key.lockfile.unwrap_or(""),
+        key.environment,
+        key.manifest_digest,
+        key.lock_digest.unwrap_or(""),
+    );
+    let digest = polyorch_core::digest::digest_bytes(joined.as_bytes());
+    let hex: String = digest
+        .strip_prefix("sha256:")
+        .unwrap_or(&digest)
+        .chars()
+        .filter(|ch| ch.is_ascii_hexdigit())
+        .collect();
+    root.join(".polyorch")
+        .join("env-activation")
+        .join(format!("{}-{hex}.json", key.provider))
+}
+
+pub(crate) fn write_activation_cache(
+    root: &Path,
+    key: &ActivationCacheKey<'_>,
+    vars: &BTreeMap<String, String>,
+    err_code: &str,
+) -> Result<(), ProviderError> {
+    let path = activation_cache_path(root, key);
+    let dir = path.parent().expect("cache path has parent");
+    fs::create_dir_all(dir).map_err(|error| {
+        ProviderError::new(
+            err_code,
+            format!("cannot create activation cache directory: {error}"),
+        )
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|error| {
+            ProviderError::new(
+                err_code,
+                format!("cannot restrict activation cache directory: {error}"),
+            )
+        })?;
+    }
+    let value = json!({
+        "schemaVersion": 1,
+        "provider": key.provider,
+        "manifest": key.manifest,
+        "lockfile": key.lockfile,
+        "environment": key.environment,
+        "manifestDigest": key.manifest_digest,
+        "lockDigest": key.lock_digest,
+        "environmentVariables": vars,
+    });
+    let data = serde_json::to_vec_pretty(&value).map_err(|error| {
+        ProviderError::new(
+            err_code,
+            format!("cannot serialize activation cache: {error}"),
+        )
+    })?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("activation.json");
+    let temp = dir.join(format!(".{file_name}.tmp.{}", std::process::id()));
+    let _ = fs::remove_file(&temp);
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&temp).map_err(|error| {
+        ProviderError::new(
+            err_code,
+            format!("cannot create activation cache file: {error}"),
+        )
+    })?;
+    let write_result = file.write_all(&data).and_then(|()| file.sync_all());
+    drop(file);
+    if let Err(error) = write_result {
+        let _ = fs::remove_file(&temp);
+        return Err(ProviderError::new(
+            err_code,
+            format!("cannot write activation cache file: {error}"),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&temp, fs::Permissions::from_mode(0o600));
+    }
+    fs::rename(&temp, &path).map_err(|error| {
+        let _ = fs::remove_file(&temp);
+        ProviderError::new(
+            err_code,
+            format!("cannot install activation cache file: {error}"),
+        )
+    })?;
+    Ok(())
+}
+
+pub(crate) fn read_activation_cache(
+    root: &Path,
+    key: &ActivationCacheKey<'_>,
+    err_code: &str,
+) -> Result<Option<BTreeMap<String, String>>, ProviderError> {
+    let path = activation_cache_path(root, key);
+    let data = match fs::read(&path) {
+        Ok(data) => data,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(ProviderError::new(
+                err_code,
+                format!("cannot read activation cache: {error}"),
+            )
+            .with_help("Re-materialize the environment in default/`--locked` mode."))
+        }
+    };
+    let corrupted = |message: &str| {
+        ProviderError::new(err_code, format!("activation cache is invalid: {message}"))
+            .with_help("Re-materialize the environment in default/`--locked` mode.")
+    };
+    let value: serde_json::Value =
+        serde_json::from_slice(&data).map_err(|error| corrupted(&error.to_string()))?;
+    if value
+        .get("schemaVersion")
+        .and_then(serde_json::Value::as_u64)
+        != Some(1)
+    {
+        return Err(corrupted("unsupported schemaVersion"));
+    }
+    let string_field = |name: &str| value.get(name).and_then(serde_json::Value::as_str);
+    if string_field("provider") != Some(key.provider)
+        || string_field("manifest") != Some(key.manifest)
+        || string_field("environment") != Some(key.environment)
+        || string_field("manifestDigest") != Some(key.manifest_digest)
+    {
+        return Err(corrupted(
+            "cache identity does not match manifest/lock digest",
+        ));
+    }
+    let lockfile_value = value.get("lockfile").and_then(serde_json::Value::as_str);
+    if lockfile_value != key.lockfile {
+        return Err(corrupted("cache lockfile does not match"));
+    }
+    let lock_digest_value = value.get("lockDigest").and_then(serde_json::Value::as_str);
+    if lock_digest_value != key.lock_digest {
+        return Err(corrupted("cache lock digest does not match"));
+    }
+    let vars = value
+        .get("environmentVariables")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| corrupted("missing environmentVariables object"))?;
+    let mut out = BTreeMap::new();
+    for (name, value) in vars {
+        if !is_env_name(name) {
+            return Err(corrupted("invalid environment variable name"));
+        }
+        let text = value
+            .as_str()
+            .ok_or_else(|| corrupted("environment variable value is not a string"))?;
+        if text.contains('\0') {
+            return Err(corrupted("environment variable value contains NUL"));
+        }
+        out.insert(name.clone(), text.to_string());
+    }
+    Ok(Some(out))
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@
 #![allow(clippy::result_large_err)]
 //! PolyOrch CLI vertical slice (Phase 1a).
 
+mod env_select;
 mod exporters;
 mod ide;
 mod lockfile;
@@ -18,7 +19,7 @@ use lockfile::{
     adapter_to_validation, build_plan_with_native_deps, core_platform_prerequisites, make_adapter,
     validate_platform,
 };
-use polyorch_adapters::{Mode as AdapterMode, RunContext as AdapterContext};
+use polyorch_adapters::Mode as AdapterMode;
 use polyorch_config::{Config, ConfigError, SelectorKind};
 use polyorch_core::diag::{Diagnostic, PolyError};
 use polyorch_core::fs::{CopyOptions, FsRoot, LinkMode, LinkOptions};
@@ -44,6 +45,7 @@ pub(crate) struct Flags {
     pub(crate) no_color: bool,
     pub(crate) verbose: bool,
     pub(crate) platform: Option<String>,
+    pub(crate) env: Option<String>,
     pub(crate) manifest: Option<String>,
     pub(crate) source: Option<String>,
     pub(crate) jobs: Option<u32>,
@@ -56,7 +58,7 @@ pub(crate) struct Flags {
 }
 
 fn usage() -> &'static str {
-    "usage: polyorch <command> [args] [--json --locked --frozen --platform <id> --manifest <path> --dry-run --plain --no-mouse --no-color --verbose --source <path>]"
+    "usage: polyorch <command> [args] [--json --locked --frozen --platform <id> --env <binding-id> --manifest <path> --dry-run --plain --no-mouse --no-color --verbose --source <path>]"
 }
 
 fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
@@ -75,6 +77,7 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
             "--verbose" => f.verbose = true,
             "--keep-going" => f.keep_going = true,
             "--platform"
+            | "--env"
             | "--manifest"
             | "--source"
             | "--jobs"
@@ -91,6 +94,7 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
                     .ok_or_else(|| usage_err(format!("{a} requires a value")))?;
                 match a.as_str() {
                     "--platform" => f.platform = Some(v.clone()),
+                    "--env" => f.env = Some(v.clone()),
                     "--manifest" => f.manifest = Some(v.clone()),
                     "--source" => f.source = Some(v.clone()),
                     "--jobs" => {
@@ -150,7 +154,7 @@ pub(crate) fn usage_err(msg: impl Into<String>) -> PolyError {
     PolyError::validation(Diagnostic::error("POLYORCH_USAGE_INVALID_ARGUMENT", msg))
 }
 
-fn config_err(e: ConfigError) -> PolyError {
+pub(crate) fn config_err(e: ConfigError) -> PolyError {
     PolyError::validation(Diagnostic::error(e.code, e.message))
 }
 
@@ -212,6 +216,7 @@ pub(crate) fn load_config(flags: &Flags) -> Result<(PathBuf, PathBuf, Config), P
     let root = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
     let config = Config::load(&manifest).map_err(config_err)?;
     config.validate_semantics().map_err(config_err)?;
+    env_select::validate_env_override(&config, flags.env.as_deref())?;
     let cli_version = env!("CARGO_PKG_VERSION");
     if !polyorch_config::version_satisfies(cli_version, &config.workspace.polyorch) {
         return Err(PolyError::validation(Diagnostic::error(
@@ -300,6 +305,7 @@ fn query_command_intent(argv: &[String]) -> Option<String> {
         let a = &argv[i];
         match a.as_str() {
             "--platform"
+            | "--env"
             | "--manifest"
             | "--source"
             | "--jobs"
@@ -503,7 +509,7 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                     target_ids.insert(target.clone());
                 }
             }
-            let ctx = AdapterContext::new(&root, &platform, adapter_mode(lock_mode(flags)));
+            let ctx = lockfile::host_adapter_context(&root, &platform, lock_mode(flags));
             for target_id in target_ids {
                 let adapter = make_adapter(&target_id, &cfg)?;
                 let report = adapter
@@ -933,12 +939,20 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                 let (_root, _m, cfg) = load_config(flags)?;
                 let target_id = flags.args.get(2).cloned().unwrap_or_default();
                 let id = if cfg.env.contains_key(&target_id) {
+                    if let Some(override_id) = flags.env.as_deref() {
+                        if override_id != target_id {
+                            return Err(usage_err(format!(
+                                "--env `{override_id}` conflicts with env show `{target_id}`"
+                            )));
+                        }
+                    }
                     target_id
                 } else {
-                    cfg.targets
+                    let target = cfg
+                        .targets
                         .get(&target_id)
-                        .and_then(|t| t.env.clone().or_else(|| cfg.defaults.env.clone()))
-                        .ok_or_else(|| usage_err("env show requires env id or target"))?
+                        .ok_or_else(|| usage_err("env show requires env id or target"))?;
+                    env_select::resolve_target_env(&cfg, target, flags.env.as_deref())?
                 };
                 let e = cfg
                     .env

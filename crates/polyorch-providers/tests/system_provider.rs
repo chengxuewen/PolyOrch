@@ -97,7 +97,15 @@ fn explicit_locked_mode_allows_non_hermetic_metadata_without_install() {
         .materialize_locked(&ctx)
         .expect("no-op materialize");
     assert!(outcome.success);
-    assert!(outcome.contributions.is_empty());
+    let env = outcome
+        .contributions
+        .iter()
+        .find_map(|c| match c {
+            polyorch_providers::ProviderContribution::EnvDelta { env, .. } => Some(env),
+            _ => None,
+        })
+        .expect("system env delta");
+    assert_eq!(env.get("PATH").map(String::as_str), Some(path.as_str()));
     let verified = provider.verify_locked(&ctx).expect("verify");
     assert!(verified.verified);
     assert!(!verified.locked);

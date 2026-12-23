@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    absolute_workspace_root, command_env, mode_env_keys, resolve_workspace_rel,
+    absolute_workspace_root, command_env, mode_env_keys, resolve_program, resolve_workspace_rel,
     validate_workspace_rel, workspace_relative_path, AdapterArtifact, AdapterError, AdapterGraph,
     AdapterPlan, BuildAdapter, CapabilityCard, CommandSpec, ContributionKind, Diagnostic, Face,
     GraphNode, Mode, NativeDiagnostic, ProbeReport, RunContext, RunOutcome, Verb, BUILTIN_CONTRACT,
@@ -220,12 +220,14 @@ impl CargoAdapter {
             "cwd",
             "POLYORCH_CONFIG_INVALID_PATH",
         )?;
-        let mut command = Command::new(&spec.program);
+        let env = command_env(ctx);
+        let program = resolve_program(&spec.program, &env, &cwd, failure_code)?;
+        let mut command = Command::new(&program);
         command
             .args(&spec.args)
             .current_dir(&cwd)
             .env_clear()
-            .envs(command_env(ctx));
+            .envs(&env);
         let output = crate::output_with_retry(&mut command).map_err(|error| {
             AdapterError::new(
                 failure_code,

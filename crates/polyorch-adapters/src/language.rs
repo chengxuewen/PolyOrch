@@ -16,10 +16,11 @@ use polyorch_core::digest::digest_bytes;
 use polyorch_core::scheduler::{run_command, RunCommandSpec};
 
 use crate::{
-    absolute_workspace_root, command_env, mode_env_keys, redact_secrets, resolve_workspace_rel,
-    validate_workspace_rel, workspace_relative_path, AdapterArtifact, AdapterError, AdapterGraph,
-    AdapterPlan, BuildAdapter, CapabilityCard, CommandSpec, ContributionKind, Diagnostic, Face,
-    GraphNode, ProbeReport, RunContext, RunOutcome, Verb, BUILTIN_CONTRACT,
+    absolute_workspace_root, command_env, mode_env_keys, redact_secrets, resolve_program,
+    resolve_workspace_rel, validate_workspace_rel, workspace_relative_path, AdapterArtifact,
+    AdapterError, AdapterGraph, AdapterPlan, BuildAdapter, CapabilityCard, CommandSpec,
+    ContributionKind, Diagnostic, Face, GraphNode, ProbeReport, RunContext, RunOutcome, Verb,
+    BUILTIN_CONTRACT,
 };
 
 const PROBE_CODE: &str = "POLYORCH_ADAPTER_NATIVE_PROBE_FAILED";
@@ -747,8 +748,11 @@ impl LanguageAdapter {
                 let cwd =
                     resolve_workspace_rel(&root, &spec.cwd, "cwd", "POLYORCH_CONFIG_INVALID_PATH")?;
                 let env = command_env(ctx);
+                let program = resolve_program(&spec.program, &env, &cwd, RUN_CODE)?
+                    .to_string_lossy()
+                    .into_owned();
                 let run_spec = RunCommandSpec {
-                    program: spec.program.clone(),
+                    program,
                     args: spec.args.clone(),
                     cwd,
                     env: env.into_iter().collect(),

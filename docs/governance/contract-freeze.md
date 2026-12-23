@@ -36,6 +36,7 @@ query: graph | list | describe | plan | doctor | env-show | artifacts | explain 
 | `--locked` | v1 | assert portable lock; may materialize locked env |
 | `--frozen` | v1 | locked + no PolyOrch network/download/install/lock-env writes |
 | `--platform` | v1 | select one canonical platform slice |
+| `--env` | v1 | override declared env binding for the invocation; unknown ids or env install positional conflict exit 2 |
 | `--manifest` | v1 | explicit polyorch.toml path |
 | `--dry-run` | v1 | read-only plan alias |
 | `--no-color` | v1 | disable ANSI color |

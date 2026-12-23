@@ -8,11 +8,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    absolute_workspace_root, command_env, resolve_workspace_rel, validate_workspace_rel,
+    absolute_workspace_root, activation_allowed_key as activation_allowed_key_local, command_env,
+    filter_activation_env, is_env_name, output_bounded, read_activation_cache,
+    resolve_workspace_rel, validate_workspace_rel, write_activation_cache, ActivationCacheKey,
     CapabilityCard, ContributionKind, EnvironmentProvider, Face, LockIdentity, MaterializeOutcome,
     MergedContributions, ProviderContribution, ProviderError, ProviderMetadata, ProviderProbe,
     ResolvedEnvironment, ResolvedTool, RunContext, VerifyOutcome, BUILTIN_CONTRACT,
 };
+use polyorch_core::digest::digest_bytes;
+use std::time::Duration;
 
 const PROVIDER_ID: &str = "pixi";
 const MANIFEST_CODE: &str = "POLYORCH_PROVIDER_PIXI_MANIFEST_INVALID";
@@ -178,6 +182,16 @@ impl PixiProvider {
         manifest: &ParsedPixiManifest,
         lock: &ParsedPixiLock,
     ) -> Vec<ProviderContribution> {
+        self.contributions_with_activation(ctx, manifest, lock, None)
+    }
+
+    fn contributions_with_activation(
+        &self,
+        ctx: &RunContext,
+        manifest: &ParsedPixiManifest,
+        lock: &ParsedPixiLock,
+        activation: Option<&BTreeMap<String, String>>,
+    ) -> Vec<ProviderContribution> {
         let prefix_rel = self.prefix_rel();
         let prefix_abs = self.prefix_abs(ctx);
         let mut env = BTreeMap::new();
@@ -186,6 +200,14 @@ impl PixiProvider {
             "PIXI_ENVIRONMENT_NAME".to_string(),
             self.environment.clone(),
         );
+        if let Some(vars) = activation {
+            for (key, value) in vars {
+                if activation_allowed_key_local(key) {
+                    env.insert(key.clone(), value.clone());
+                }
+            }
+            env.insert("PATH".to_string(), format!("{}/bin", prefix_abs.display()));
+        }
         let identity = self.identity_value(manifest, lock);
         vec![
             ProviderContribution::EnvDelta {
@@ -201,6 +223,166 @@ impl PixiProvider {
                 identity,
             },
         ]
+    }
+
+    fn raw_state(&self, ctx: &RunContext) -> Result<(Vec<u8>, Vec<u8>), ProviderError> {
+        let root = absolute_workspace_root(&ctx.workspace_root);
+        let manifest_path = resolve_workspace_rel(&root, &self.manifest, "manifest")?;
+        let manifest = fs::read(&manifest_path).map_err(|error| {
+            ProviderError::new(
+                MANIFEST_CODE,
+                format!("cannot read Pixi manifest `{}`: {error}", self.manifest),
+            )
+        })?;
+        let lock_path = resolve_workspace_rel(&root, &self.lockfile, "lockfile")?;
+        let lock = fs::read(&lock_path).map_err(|error| {
+            ProviderError::new(
+                LOCK_CODE,
+                format!("cannot read Pixi lockfile `{}`: {error}", self.lockfile),
+            )
+        })?;
+        Ok((manifest, lock))
+    }
+
+    fn activation_key<'a>(
+        &'a self,
+        manifest_digest: &'a str,
+        lock_digest: &'a str,
+    ) -> ActivationCacheKey<'a> {
+        ActivationCacheKey {
+            provider: PROVIDER_ID,
+            manifest: &self.manifest,
+            lockfile: Some(&self.lockfile),
+            environment: &self.environment,
+            manifest_digest,
+            lock_digest: Some(lock_digest),
+        }
+    }
+
+    fn check_state_unchanged(
+        &self,
+        ctx: &RunContext,
+        manifest_before: &[u8],
+        lock_before: &[u8],
+    ) -> Result<(), ProviderError> {
+        let (manifest_after, lock_after) = self.raw_state(ctx)?;
+        if manifest_after != manifest_before || lock_after != lock_before {
+            return Err(ProviderError::new(
+                LOCK_CODE,
+                format!(
+                    "Pixi manifest or lockfile changed during materialization for `{}`",
+                    self.manifest
+                ),
+            )
+            .with_help(
+                "Restore the committed pixi.toml/pixi.lock and materialize with --locked.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn capture_activation(
+        &self,
+        ctx: &RunContext,
+        manifest_digest: &str,
+        lock_digest: &str,
+    ) -> Result<BTreeMap<String, String>, ProviderError> {
+        let cwd = absolute_workspace_root(&ctx.workspace_root);
+        let args = vec![
+            "shell-hook".to_string(),
+            "--locked".to_string(),
+            "--manifest-path".to_string(),
+            self.manifest.clone(),
+            "--environment".to_string(),
+            self.environment.clone(),
+            "--json".to_string(),
+        ];
+        let mut command = Command::new(&self.program);
+        command
+            .args(&args)
+            .current_dir(&cwd)
+            .env_clear()
+            .envs(command_env(ctx));
+        let output = output_bounded(&mut command, Duration::from_secs(30)).map_err(|error| {
+            ProviderError::new(
+                INSTALL_CODE,
+                format!("failed to execute pixi shell-hook: {error}"),
+            )
+            .with_detail(json!({"args": args}))
+        })?;
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        if !output.status.success() {
+            return Err(ProviderError::new(
+                INSTALL_CODE,
+                format!("pixi shell-hook --locked failed for `{}`", self.manifest),
+            )
+            .with_detail(json!({
+                "exit_code": output.status.code(),
+                "args": args,
+                "logs": combine(&stdout, &stderr),
+            })));
+        }
+        let value: Value = serde_json::from_slice(&output.stdout).map_err(|error| {
+            ProviderError::new(
+                INSTALL_CODE,
+                format!("pixi shell-hook returned invalid JSON: {error}"),
+            )
+            .with_detail(json!({"args": args, "logs": combine(&stdout, &stderr)}))
+        })?;
+        let obj = value.as_object().ok_or_else(|| {
+            ProviderError::new(INSTALL_CODE, "pixi shell-hook output must be a JSON object")
+        })?;
+        let env_obj = obj
+            .get("environment_variables")
+            .and_then(Value::as_object)
+            .ok_or_else(|| {
+                ProviderError::new(
+                    INSTALL_CODE,
+                    "pixi shell-hook output is missing environment_variables object",
+                )
+            })?;
+        if obj
+            .get("activation_scripts")
+            .and_then(Value::as_array)
+            .is_none()
+        {
+            return Err(ProviderError::new(
+                INSTALL_CODE,
+                "pixi shell-hook output is missing activation_scripts array",
+            ));
+        }
+        let mut raw = BTreeMap::new();
+        for (name, value) in env_obj {
+            if !is_env_name(name) {
+                return Err(ProviderError::new(
+                    INSTALL_CODE,
+                    format!("pixi shell-hook returned invalid environment variable name `{name}`"),
+                ));
+            }
+            let text = value.as_str().ok_or_else(|| {
+                ProviderError::new(
+                    INSTALL_CODE,
+                    format!("pixi shell-hook environment variable `{name}` is not a string"),
+                )
+            })?;
+            if text.contains('\0') {
+                return Err(ProviderError::new(
+                    INSTALL_CODE,
+                    format!("pixi shell-hook environment variable `{name}` contains NUL"),
+                ));
+            }
+            raw.insert(name.clone(), text.to_string());
+        }
+        let filtered = filter_activation_env(&raw);
+        let key = self.activation_key(manifest_digest, lock_digest);
+        write_activation_cache(
+            &absolute_workspace_root(&ctx.workspace_root),
+            &key,
+            &filtered,
+            INSTALL_CODE,
+        )?;
+        Ok(filtered)
     }
 
     fn identity_value(&self, manifest: &ParsedPixiManifest, lock: &ParsedPixiLock) -> Value {
@@ -220,7 +402,9 @@ impl PixiProvider {
 
     fn run_install(&self, ctx: &RunContext) -> Result<MaterializeOutcome, ProviderError> {
         let (manifest, lock) = self.load_state(ctx)?;
-        let contributions = self.contributions(ctx, &manifest, &lock);
+        let (manifest_before, lock_before) = self.raw_state(ctx)?;
+        let manifest_digest = digest_bytes(&manifest_before);
+        let lock_digest = digest_bytes(&lock_before);
         let cwd = absolute_workspace_root(&ctx.workspace_root);
         let args = vec![
             "install".to_string(),
@@ -257,6 +441,11 @@ impl PixiProvider {
                 "logs": logs,
             })));
         }
+        self.check_state_unchanged(ctx, &manifest_before, &lock_before)?;
+        let activation = self.capture_activation(ctx, &manifest_digest, &lock_digest)?;
+        self.check_state_unchanged(ctx, &manifest_before, &lock_before)?;
+        let contributions =
+            self.contributions_with_activation(ctx, &manifest, &lock, Some(&activation));
         Ok(MaterializeOutcome {
             provider: PROVIDER_ID.into(),
             success: true,
@@ -361,11 +550,25 @@ impl EnvironmentProvider for PixiProvider {
                 "prefix": self.prefix_rel(),
             })));
         }
+        let (manifest_bytes, lock_bytes) = self.raw_state(ctx)?;
+        let manifest_digest = digest_bytes(&manifest_bytes);
+        let lock_digest = digest_bytes(&lock_bytes);
+        let key = self.activation_key(&manifest_digest, &lock_digest);
+        let activation = read_activation_cache(
+            &absolute_workspace_root(&ctx.workspace_root),
+            &key,
+            VERIFY_CODE,
+        )?;
         Ok(VerifyOutcome {
             provider: PROVIDER_ID.into(),
             verified: true,
             locked: true,
-            contributions: self.contributions(ctx, &manifest, &lock),
+            contributions: self.contributions_with_activation(
+                ctx,
+                &manifest,
+                &lock,
+                activation.as_ref(),
+            ),
             diagnostics: Vec::new(),
         })
     }

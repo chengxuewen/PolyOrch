@@ -82,10 +82,22 @@ impl SystemProvider {
                 version,
             });
         }
-        let mut contributions = Vec::new();
+        let mut env = BTreeMap::new();
         if !path_value.is_empty() {
-            let mut env = BTreeMap::new();
             env.insert("PATH".to_string(), path_value);
+        }
+        for key in ["CARGO_HOME", "RUSTUP_HOME"] {
+            if let Some(value) = ctx
+                .env
+                .get(key)
+                .cloned()
+                .or_else(|| std::env::var(key).ok())
+            {
+                env.insert(key.to_string(), value);
+            }
+        }
+        let mut contributions = Vec::new();
+        if !env.is_empty() {
             contributions.push(ProviderContribution::EnvDelta {
                 provider: PROVIDER_ID.into(),
                 env,
@@ -165,13 +177,14 @@ impl EnvironmentProvider for SystemProvider {
 
     fn materialize_locked(&self, ctx: &RunContext) -> Result<MaterializeOutcome, ProviderError> {
         self.reject_frozen(ctx)?;
+        let (_tools, contributions) = self.discover(ctx)?;
         Ok(MaterializeOutcome {
             provider: PROVIDER_ID.into(),
             success: true,
             exit_code: Some(0),
             logs: "system provider requires no materialization".into(),
             diagnostics: Vec::new(),
-            contributions: Vec::new(),
+            contributions,
         })
     }
 

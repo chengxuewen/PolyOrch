@@ -117,6 +117,7 @@ impl EventSink {
         platform: &str,
         run_id: &str,
         digest: &str,
+        env_bindings: &[String],
     ) {
         let mut fields = Map::new();
         fields.insert("command".into(), json!(command));
@@ -124,6 +125,7 @@ impl EventSink {
         fields.insert("platform".into(), json!(platform));
         fields.insert("runId".into(), json!(run_id));
         fields.insert("planDigest".into(), json!(digest));
+        fields.insert("envBindings".into(), json!(env_bindings));
         self.emit("runStarted", fields);
     }
 
@@ -496,24 +498,60 @@ fn execute_target_adapter(
     root: &Path,
     config: &Config,
     adapter_ctx: &AdapterContext,
+    provider_results: &[ProviderRunResult],
     dependency_results: &[ProviderRunResult],
     extra_env: &BTreeMap<String, String>,
+    env_override: Option<&str>,
     target_id: &str,
     verb: &str,
     meta: NodeMeta,
     redactor: SecretRedactor,
 ) -> NodeExecResult {
-    let mut dep_env = config
-        .resolve_target_bindings(&config.targets[target_id])
-        .ok()
-        .and_then(|(_, _, deps_id)| deps_id)
-        .and_then(|deps_id| {
-            dependency_results
-                .iter()
-                .find(|result| result.id == deps_id)
-        })
+    let target = match config.targets.get(target_id) {
+        Some(target) => target,
+        None => {
+            let error = usage_err(format!("unknown target {target_id}"));
+            let result = NodeExecResult {
+                status: TaskStatus::Failed,
+                exit_code: error.exit_code,
+                error: None,
+                diagnostics: Vec::new(),
+                stdout: String::new(),
+                stderr: String::new(),
+                artifacts: Vec::new(),
+                meta,
+                redactor,
+            };
+            return result.failed(TaskStatus::Failed, error);
+        }
+    };
+    let env_binding = match crate::env_select::resolve_target_env(config, target, env_override) {
+        Ok(id) => id,
+        Err(error) => {
+            let result = NodeExecResult {
+                status: TaskStatus::Failed,
+                exit_code: error.exit_code,
+                error: None,
+                diagnostics: Vec::new(),
+                stdout: String::new(),
+                stderr: String::new(),
+                artifacts: Vec::new(),
+                meta,
+                redactor,
+            };
+            return result.failed(TaskStatus::Failed, error);
+        }
+    };
+    let mut dep_env = provider_results
+        .iter()
+        .find(|result| result.id == env_binding)
         .map(|result| result.env_delta.clone())
         .unwrap_or_default();
+    if let Ok((_, _, Some(deps_id))) = config.resolve_target_bindings(target) {
+        if let Some(result) = dependency_results.iter().find(|r| r.id == deps_id) {
+            dep_env.extend(result.env_delta.clone());
+        }
+    }
     for (key, value) in extra_env {
         dep_env.entry(key.clone()).or_insert_with(|| value.clone());
     }
@@ -644,8 +682,10 @@ fn build_task_env(
     provider_results: &[ProviderRunResult],
     dependency_results: &[ProviderRunResult],
     extra_env: &BTreeMap<String, String>,
+    env_override: Option<&str>,
 ) -> Result<(BTreeMap<String, String>, SecretRedactor), PolyError> {
-    let (env_binding, _exec, deps_binding) =
+    let env_binding = crate::env_select::resolve_task_env(config, task, env_override)?;
+    let (_env_binding_cfg, _exec, deps_binding) =
         config.resolve_task_bindings(task).map_err(config_err)?;
     let mut base = provider_results
         .iter()
@@ -1240,6 +1280,7 @@ fn dispatch_plan_node(
     dependency_results: &[ProviderRunResult],
     extra_env: &BTreeMap<String, String>,
     provider_results: &[ProviderRunResult],
+    env_override: Option<&str>,
     mode: LockMode,
     platform: &str,
     node: &polyorch_core::graph::PlanNode,
@@ -1272,8 +1313,10 @@ fn dispatch_plan_node(
             root,
             config,
             adapter_ctx,
+            provider_results,
             dependency_results,
             extra_env,
+            env_override,
             &target_id,
             &verb,
             meta,
@@ -1297,6 +1340,7 @@ fn dispatch_plan_node(
             provider_results,
             dependency_results,
             extra_env,
+            env_override,
             mode,
             platform,
         )
@@ -1375,6 +1419,7 @@ fn execute_plan_parallel(
     adapter_ctx: &AdapterContext,
     dependency_results: &[ProviderRunResult],
     provider_results: &[ProviderRunResult],
+    env_override: Option<String>,
     mode: LockMode,
     platform: &str,
     plan: &polyorch_core::graph::Plan,
@@ -1415,6 +1460,7 @@ fn execute_plan_parallel(
     let adapter_ctx = adapter_ctx.clone();
     let dependency_results = Arc::new(dependency_results.to_vec());
     let provider_results = Arc::new(provider_results.to_vec());
+    let env_override = Arc::new(env_override.clone());
     let platform = platform.to_string();
     let cancel = Arc::new(AtomicBool::new(false));
     let fifo_path = run_dir.join("jobserver.fifo");
@@ -1450,6 +1496,7 @@ fn execute_plan_parallel(
             &dependency_results,
             &extra_for_worker,
             &provider_results,
+            env_override.as_deref(),
             mode,
             &platform,
             node,
@@ -1531,6 +1578,7 @@ fn execute_task_node(
     provider_results: &[ProviderRunResult],
     dependency_results: &[ProviderRunResult],
     extra_env: &BTreeMap<String, String>,
+    env_override: Option<&str>,
     mode: LockMode,
     platform: &str,
 ) -> NodeExecResult {
@@ -1545,6 +1593,7 @@ fn execute_task_node(
         provider_results,
         dependency_results,
         extra_env,
+        env_override,
     ) {
         Ok(v) => v,
         Err(e) => {
@@ -1914,10 +1963,12 @@ fn write_provenance(
     tasks: Vec<Value>,
     artifacts: Vec<Value>,
     secret_names: Vec<String>,
+    env_bindings: Vec<String>,
 ) {
     let builder = ProvenanceBuilder::new(run_id, command, run_mode(mode), platform)
         .source(origin, dirty, commit)
         .secrets(secret_names)
+        .env_bindings(env_bindings)
         .determinism(Some("0"), Some("0"));
     let builder = match builder.run_result(status, exit_code, Some(started_at), Some(finished_at)) {
         Ok(b) => b,
@@ -2070,6 +2121,13 @@ pub(crate) fn execute(
     if let Err(e) = check_platform_prerequisites(&config, &plan, &platform) {
         pre_run_error(flags, command, &e);
     }
+    let active_env_ids =
+        match crate::env_select::active_env_ids(&config, &plan, flags.env.as_deref()) {
+            Ok(v) => v,
+            Err(e) => pre_run_error(flags, command, &e),
+        };
+    let env_bindings: Vec<String> = active_env_ids.iter().cloned().collect();
+    let active_env_slice = env_bindings.clone();
     let plan_digest = plan
         .plan_digest
         .clone()
@@ -2096,7 +2154,16 @@ pub(crate) fn execute(
         Err(e) => pre_run_error(flags, command, &e),
     };
     let adapter_ctx = AdapterContext::new(&root, &platform, crate::adapter_mode(mode));
-    let expected = match expected_lock(&root, &manifest, &config, &platform, &adapter_ctx, mode) {
+    let probe_ctx = crate::lockfile::host_adapter_context(&root, &platform, mode);
+    let expected = match expected_lock(
+        &root,
+        &manifest,
+        &config,
+        &platform,
+        &probe_ctx,
+        mode,
+        Some(&active_env_ids),
+    ) {
         Ok(l) => l,
         Err(e) => pre_run_error(flags, command, &e),
     };
@@ -2112,7 +2179,13 @@ pub(crate) fn execute(
             Err(e) => pre_run_error(flags, command, &e),
         }
     };
-    let provider_results = match process_providers(&root, &config, &platform, mode, None) {
+    let provider_results = match process_providers(
+        &root,
+        &config,
+        &platform,
+        mode,
+        Some(active_env_slice.as_slice()),
+    ) {
         Ok(r) => r,
         Err(e) => pre_run_error(flags, command, &e),
     };
@@ -2155,7 +2228,14 @@ pub(crate) fn execute(
             Err(e) => pre_run_error(flags, command, &e),
         };
         let mut events = EventSink::new(flags.json);
-        events.run_started(command, mode, &platform, &run_id, &plan_digest);
+        events.run_started(
+            command,
+            mode,
+            &platform,
+            &run_id,
+            &plan_digest,
+            &env_bindings,
+        );
         let mut diags = Vec::new();
         let mut prov_tasks = Vec::new();
         let mut task_records: Vec<TaskRecord> = Vec::new();
@@ -2208,6 +2288,7 @@ pub(crate) fn execute(
             prov_tasks,
             Vec::new(),
             Vec::new(),
+            env_bindings.clone(),
         );
         events.run_finished(RunStatus::Skipped, 3, counts, &diags, &run_id);
         events.write_events(&run_dir);
@@ -2237,7 +2318,14 @@ pub(crate) fn execute(
         Err(e) => pre_run_error(flags, command, &e),
     };
     let mut events = EventSink::new(flags.json);
-    events.run_started(command, mode, &platform, &run_id, &plan_digest);
+    events.run_started(
+        command,
+        mode,
+        &platform,
+        &run_id,
+        &plan_digest,
+        &env_bindings,
+    );
 
     let mut succeeded = 0u32;
     let mut failed = 0u32;
@@ -2262,6 +2350,7 @@ pub(crate) fn execute(
             &adapter_ctx,
             &dependency_results,
             &provider_results,
+            flags.env.clone(),
             mode,
             &platform,
             &plan,
@@ -2330,6 +2419,7 @@ pub(crate) fn execute(
                 &dependency_results,
                 &no_extra_env,
                 &provider_results,
+                flags.env.as_deref(),
                 mode,
                 &platform,
                 node,
@@ -2613,6 +2703,7 @@ pub(crate) fn execute(
         provenance_tasks,
         prov_artifact_values,
         secret_names,
+        env_bindings,
     );
     let counts = json!({
         "tasks": succeeded + failed + skipped + cancelled_count + timed_out_count,
@@ -2660,8 +2751,19 @@ pub(crate) fn cmd_env_install(flags: &Flags) -> i32 {
     if let Err(e) = validate_platform(&platform) {
         pre_run_error(flags, "env install", &e);
     }
-    let ids: Vec<String> = if flags.args.len() > 2 {
+    let positional_ids: Vec<String> = if flags.args.len() > 2 {
         flags.args[2..].to_vec()
+    } else {
+        Vec::new()
+    };
+    if flags.env.is_some() && !positional_ids.is_empty() {
+        let e = usage_err("--env cannot be combined with env install positional ids");
+        pre_run_error(flags, "env install", &e);
+    }
+    let ids: Vec<String> = if let Some(id) = &flags.env {
+        vec![id.clone()]
+    } else if !positional_ids.is_empty() {
+        positional_ids
     } else {
         config.env.keys().cloned().collect()
     };
@@ -2671,12 +2773,24 @@ pub(crate) fn cmd_env_install(flags: &Flags) -> i32 {
             pre_run_error(flags, "env install", &e);
         }
     }
+    let active_env_set: BTreeSet<String> = ids.iter().cloned().collect();
+    let env_bindings: Vec<String> = active_env_set.iter().cloned().collect();
     let _lock_guard = match WorkspaceLock::acquire(&root) {
         Ok(g) => g,
         Err(e) => pre_run_error(flags, "env install", &e),
     };
     let adapter_ctx = AdapterContext::new(&root, &platform, crate::adapter_mode(mode));
-    let expected = match expected_lock(&root, &manifest, &config, &platform, &adapter_ctx, mode) {
+    let _ = &adapter_ctx;
+    let probe_ctx = crate::lockfile::host_adapter_context(&root, &platform, mode);
+    let expected = match expected_lock(
+        &root,
+        &manifest,
+        &config,
+        &platform,
+        &probe_ctx,
+        mode,
+        Some(&active_env_set),
+    ) {
         Ok(l) => l,
         Err(e) => pre_run_error(flags, "env install", &e),
     };
@@ -2711,7 +2825,14 @@ pub(crate) fn cmd_env_install(flags: &Flags) -> i32 {
         .unwrap_or_else(|| digest_bytes(run_id.as_bytes()));
     let started_at = now_rfc3339();
     let mut events = EventSink::new(flags.json);
-    events.run_started("env-install", mode, &platform, &run_id, &plan_digest);
+    events.run_started(
+        "env-install",
+        mode,
+        &platform,
+        &run_id,
+        &plan_digest,
+        &env_bindings,
+    );
     let mut results: Vec<ProviderRunResult> = Vec::new();
     let mut prov_tasks = Vec::new();
     let mut succeeded = 0u32;
@@ -2826,6 +2947,7 @@ pub(crate) fn cmd_env_install(flags: &Flags) -> i32 {
         prov_tasks,
         Vec::new(),
         Vec::new(),
+        env_bindings,
     );
     let counts = json!({
         "tasks": succeeded + failed,

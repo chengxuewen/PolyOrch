@@ -2,15 +2,20 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
 
 use serde_json::json;
 
-use crate::dependency::{read_workspace_file, resolve_tool, run_native_tool, snapshot_unchanged};
+use crate::dependency::{
+    provider_command_env, read_workspace_file, resolve_tool, run_native_tool, snapshot_unchanged,
+};
 use crate::{
-    absolute_workspace_root, validate_workspace_rel, CapabilityCard, ContributionKind,
-    EnvironmentProvider, Face, LockIdentity, MaterializeOutcome, Mode, ProviderContribution,
-    ProviderError, ProviderMetadata, ProviderProbe, ResolvedEnvironment, ResolvedTool, RunContext,
-    VerifyOutcome, BUILTIN_CONTRACT,
+    absolute_workspace_root, activation_allowed_key, filter_activation_env, is_env_name,
+    output_bounded, read_activation_cache, validate_workspace_rel, write_activation_cache,
+    ActivationCacheKey, CapabilityCard, ContributionKind, EnvironmentProvider, Face, LockIdentity,
+    MaterializeOutcome, Mode, ProviderContribution, ProviderError, ProviderMetadata, ProviderProbe,
+    ResolvedEnvironment, ResolvedTool, RunContext, VerifyOutcome, BUILTIN_CONTRACT,
 };
 use polyorch_core::digest::digest_bytes;
 
@@ -179,9 +184,25 @@ impl CondaProvider {
     }
 
     fn contributions(&self, ctx: &RunContext, state: &CondaState) -> Vec<ProviderContribution> {
+        self.contributions_with_activation(ctx, state, None)
+    }
+
+    fn contributions_with_activation(
+        &self,
+        ctx: &RunContext,
+        state: &CondaState,
+        activation: Option<&BTreeMap<String, String>>,
+    ) -> Vec<ProviderContribution> {
         let prefix_rel = self.prefix_rel();
         let prefix_abs = self.prefix_abs(ctx);
         let mut env = BTreeMap::new();
+        if let Some(vars) = activation {
+            for (key, value) in vars {
+                if activation_allowed_key(key) {
+                    env.insert(key.clone(), value.clone());
+                }
+            }
+        }
         env.insert("PATH".to_string(), format!("{}/bin", prefix_abs.display()));
         env.insert(
             "CONDA_PREFIX".to_string(),
@@ -202,6 +223,90 @@ impl CondaProvider {
                 identity: self.identity_value(state),
             },
         ]
+    }
+
+    fn activation_key<'a>(&'a self, state: &'a CondaState) -> ActivationCacheKey<'a> {
+        ActivationCacheKey {
+            provider: PROVIDER_ID,
+            manifest: &self.manifest,
+            lockfile: self.lockfile.as_deref(),
+            environment: &self.environment,
+            manifest_digest: &state.manifest_digest,
+            lock_digest: state.lockfile_digest.as_deref(),
+        }
+    }
+
+    fn capture_activation(
+        &self,
+        ctx: &RunContext,
+        program: &std::path::Path,
+        state: &CondaState,
+    ) -> Result<BTreeMap<String, String>, ProviderError> {
+        let root = absolute_workspace_root(&ctx.workspace_root);
+        let prefix_abs = self.prefix_abs(ctx);
+        let args = vec![
+            "run".to_string(),
+            "--prefix".to_string(),
+            prefix_abs.to_string_lossy().into_owned(),
+            "--no-capture-output".to_string(),
+            "/usr/bin/env".to_string(),
+            "-0".to_string(),
+        ];
+        let mut command = Command::new(program);
+        command
+            .args(&args)
+            .current_dir(&root)
+            .env_clear()
+            .envs(provider_command_env(ctx));
+        let output = output_bounded(&mut command, Duration::from_secs(30)).map_err(|error| {
+            ProviderError::new(
+                INSTALL_FAILED,
+                format!("failed to capture conda activation environment: {error}"),
+            )
+            .with_detail(json!({"args": args}))
+        })?;
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        if !output.status.success() {
+            return Err(ProviderError::new(
+                INSTALL_FAILED,
+                format!(
+                    "conda run activation capture failed for `{}`",
+                    self.manifest
+                ),
+            )
+            .with_detail(json!({
+                "exit_code": output.status.code(),
+                "args": args,
+                "logs": format!("{stdout}{stderr}"),
+            })));
+        }
+        let mut raw = BTreeMap::new();
+        for segment in output.stdout.split(|byte| *byte == 0) {
+            if segment.is_empty() {
+                continue;
+            }
+            let text = std::str::from_utf8(segment).map_err(|_| {
+                ProviderError::new(
+                    INSTALL_FAILED,
+                    "conda activation capture returned non-UTF-8 environment entry",
+                )
+            })?;
+            let Some((name, value)) = text.split_once('=') else {
+                continue;
+            };
+            if !is_env_name(name) {
+                return Err(ProviderError::new(
+                    INSTALL_FAILED,
+                    format!("conda activation returned invalid environment variable name `{name}`"),
+                ));
+            }
+            raw.insert(name.to_string(), value.to_string());
+        }
+        let filtered = filter_activation_env(&raw);
+        let key = self.activation_key(state);
+        write_activation_cache(&root, &key, &filtered, INSTALL_FAILED)?;
+        Ok(filtered)
     }
 
     fn materialize(&self, ctx: &RunContext) -> Result<MaterializeOutcome, ProviderError> {
@@ -233,6 +338,16 @@ impl CondaProvider {
         if let (Some(path), Some(bytes)) = (&state.lockfile_path, &state.lockfile_bytes) {
             snapshot_unchanged(&root, path, bytes, PROVIDER_ID)?;
         }
+        let activation = self.capture_activation(ctx, &program, &state)?;
+        if let (Some(path), Some(bytes)) = (&state.lockfile_path, &state.lockfile_bytes) {
+            snapshot_unchanged(&root, path, bytes, PROVIDER_ID)?;
+        }
+        snapshot_unchanged(
+            &root,
+            &state.manifest_path,
+            &state.manifest_bytes,
+            PROVIDER_ID,
+        )?;
         let logs = format!(
             "{}{}",
             String::from_utf8_lossy(&output.stdout),
@@ -244,7 +359,7 @@ impl CondaProvider {
             exit_code: output.status.code(),
             logs,
             diagnostics: Vec::new(),
-            contributions: self.contributions(ctx, &state),
+            contributions: self.contributions_with_activation(ctx, &state, Some(&activation)),
         })
     }
 }
@@ -336,11 +451,17 @@ impl EnvironmentProvider for CondaProvider {
             )
             .with_detail(json!({"provider": PROVIDER_ID, "prefix": self.prefix_rel()})));
         }
+        let key = self.activation_key(&state);
+        let activation = read_activation_cache(
+            &absolute_workspace_root(&ctx.workspace_root),
+            &key,
+            VERIFY_FAILED,
+        )?;
         Ok(VerifyOutcome {
             provider: PROVIDER_ID.into(),
             verified: true,
             locked: true,
-            contributions: self.contributions(ctx, &state),
+            contributions: self.contributions_with_activation(ctx, &state, activation.as_ref()),
             diagnostics: Vec::new(),
         })
     }

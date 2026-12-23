@@ -36,6 +36,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// Host environment context used only by read-only adapter metadata probes
+/// (lock identity and `plan`); target/task execution uses the clean provider env.
+pub(crate) fn host_adapter_context(root: &Path, platform: &str, mode: LockMode) -> AdapterContext {
+    let mut ctx = AdapterContext::new(root, platform, crate::adapter_mode(mode));
+    for key in ["PATH", "HOME", "TMPDIR", "CARGO_HOME", "RUSTUP_HOME"] {
+        if let Ok(value) = env::var(key) {
+            ctx = ctx.with_env(key, value);
+        }
+    }
+    ctx
+}
+
 pub(crate) fn config_err(e: ConfigError) -> PolyError {
     PolyError::validation(Diagnostic::error(e.code, e.message))
 }
@@ -572,15 +584,25 @@ fn validate_providers_readonly(
     config: &Config,
     platform: &str,
     mode: LockMode,
+    active_env_ids: Option<&BTreeSet<String>>,
 ) -> Result<(), PolyError> {
-    if mode.is_frozen() && config.env.values().any(|e| e.provider == "system") {
+    if mode.is_frozen()
+        && config.env.iter().any(|(id, e)| {
+            e.provider == "system" && active_env_ids.is_none_or(|active| active.contains(id))
+        })
+    {
         return Err(PolyError::validation(Diagnostic::error(
             "POLYORCH_FROZEN_PROVIDER_NOT_VERIFIABLE",
             "system provider is non-hermetic and rejected under --frozen",
         )));
     }
     let ctx = provider_context(root, platform, mode);
-    for binding in config.env.values() {
+    for (id, binding) in &config.env {
+        if let Some(active) = active_env_ids {
+            if !active.contains(id) {
+                continue;
+            }
+        }
         if binding.provider != "pixi" && binding.provider != "conda" {
             continue;
         }
@@ -976,6 +998,7 @@ pub(crate) fn expected_lock(
     requested_platform: &str,
     adapter_ctx: &AdapterContext,
     mode: LockMode,
+    active_env_ids: Option<&BTreeSet<String>>,
 ) -> Result<Lockfile, PolyError> {
     let config_text = fs::read_to_string(manifest).unwrap_or_default();
     let config_digest = config_digest(&config_text)?;
@@ -1002,7 +1025,7 @@ pub(crate) fn expected_lock(
             )));
         }
     }
-    validate_providers_readonly(root, config, requested_platform, mode)?;
+    validate_providers_readonly(root, config, requested_platform, mode, active_env_ids)?;
     let plugins = plugin_resolution(
         root,
         config,
@@ -1129,8 +1152,7 @@ pub(crate) fn process_providers(
         }
         let provider = make_provider(binding)?;
         let ctx = provider_context(root, platform, mode);
-        let probe = provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
-        let env_delta = collect_env_delta(&probe.contributions);
+        provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
         let mut logs = String::new();
         let mut prefix = None;
         if provider.id() == "pixi" {
@@ -1151,7 +1173,7 @@ pub(crate) fn process_providers(
                     .join(env_name),
             );
         }
-        match mode {
+        let env_delta = match mode {
             LockMode::Frozen => {
                 let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
                 if !verified.verified {
@@ -1165,6 +1187,7 @@ pub(crate) fn process_providers(
                         format!("environment {id} failed verification under --frozen"),
                     )));
                 }
+                collect_env_delta(&verified.contributions)
             }
             LockMode::Default | LockMode::Locked => {
                 let outcome = provider
@@ -1182,6 +1205,7 @@ pub(crate) fn process_providers(
                         format!("provider {id} materialization failed"),
                     )));
                 }
+                let mut delta = collect_env_delta(&outcome.contributions);
                 if provider.id() == "pixi" || provider.id() == "conda" {
                     let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
                     if !verified.verified {
@@ -1195,9 +1219,11 @@ pub(crate) fn process_providers(
                             format!("environment {id} failed verification after materialization"),
                         )));
                     }
+                    delta = collect_env_delta(&verified.contributions);
                 }
+                delta
             }
-        }
+        };
         results.push(ProviderRunResult {
             id: id.clone(),
             logs,

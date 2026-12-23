@@ -381,7 +381,7 @@ fn check_provider_mode(lock: &Lockfile, mode: Mode, status: &ProviderStatus) -> 
                     "operation requires network access under --frozen",
                 ));
             }
-            check_frozen_providers(platform_id, platform)?;
+            check_frozen_providers(platform_id, platform, status)?;
             check_frozen_tools(platform_id, platform, status)?;
             check_frozen_environments(platform_id, platform, status)?;
         }
@@ -440,13 +440,20 @@ fn check_selections(
     Ok(())
 }
 
-fn check_frozen_providers(platform_id: &str, platform: &PlatformLock) -> Result<()> {
+fn check_frozen_providers(
+    platform_id: &str,
+    platform: &PlatformLock,
+    status: &ProviderStatus,
+) -> Result<()> {
     for (kind, providers) in [
         ("env", &platform.providers.env),
         ("deps", &platform.providers.deps),
         ("exec", &platform.providers.exec),
     ] {
         for provider in providers {
+            if kind == "env" && !env_selected(status, &provider.id) {
+                continue;
+            }
             if provider.id == "system" || !provider.locked {
                 return Err(lock_error(
                     codes::FROZEN_PROVIDER_NOT_VERIFIABLE,
@@ -459,6 +466,13 @@ fn check_frozen_providers(platform_id: &str, platform: &PlatformLock) -> Result<
         }
     }
     Ok(())
+}
+
+fn env_selected(status: &ProviderStatus, id: &str) -> bool {
+    status
+        .selections
+        .iter()
+        .any(|selection| selection.kind == ProviderKind::Env && selection.id == id)
 }
 
 fn check_frozen_tools(
@@ -510,6 +524,9 @@ fn check_frozen_environments(
         ("deps", &platform.providers.deps),
     ] {
         for provider in providers {
+            if kind == "env" && !env_selected(status, &provider.id) {
+                continue;
+            }
             if !provider.locked {
                 continue;
             }

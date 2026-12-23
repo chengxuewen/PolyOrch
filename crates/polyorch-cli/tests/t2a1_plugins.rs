@@ -93,7 +93,7 @@ command = ["{plugin_command}"]
     let fakebin = ws.join("fakebin");
     write_executable(
         &fakebin.join("pixi"),
-        "#!/bin/sh\nmkdir -p .pixi/envs/default\nexit 0\n",
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
     );
     let trace = ws.join("pixi.trace");
     let _ = trace;

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
-    absolute_workspace_root, lexical_normalize, redact_secrets, resolve_workspace_rel,
+    absolute_workspace_root, command_env, redact_secrets, resolve_program, resolve_workspace_rel,
     validate_workspace_rel, AdapterArtifact, AdapterError, AdapterGraph, AdapterPlan, BuildAdapter,
     CapabilityCard, CommandSpec, ContributionKind, Diagnostic, Face, GraphNode, ProbeReport,
     RunContext, RunOutcome, Verb, BUILTIN_CONTRACT,
@@ -345,7 +345,7 @@ impl BuildAdapter for ProcessAdapter {
             resolved.command.first().cloned().ok_or_else(|| {
                 AdapterError::new(VALUE_CODE, "process command must not be empty")
             })?;
-        let program = resolve_program(&program, &env, &cwd)?;
+        let program = resolve_program(&program, &env, &cwd, EXEC_CODE)?;
         let mut command = Command::new(&program);
         command
             .args(&resolved.command[1..])
@@ -355,7 +355,10 @@ impl BuildAdapter for ProcessAdapter {
         let output = crate::output_with_retry(&mut command).map_err(|error| {
             AdapterError::new(
                 EXEC_CODE,
-                format!("failed to execute process command `{program}`: {error}"),
+                format!(
+                    "failed to execute process command `{}`: {error}",
+                    program.display()
+                ),
             )
         })?;
         let exit_code = output.status.code();
@@ -575,7 +578,7 @@ fn resolve_verb_env(
     spec: &ProcessVerb,
     ctx: &RunContext,
 ) -> Result<BTreeMap<String, String>, AdapterError> {
-    let mut env = ctx.env.clone();
+    let mut env = command_env(ctx);
     for name in &spec.pass_env {
         let value = std::env::var(name).map_err(|_| {
             AdapterError::new(
@@ -618,58 +621,6 @@ fn secret_map(spec: &ProcessVerb, ctx: &RunContext) -> BTreeMap<String, String> 
         }
     }
     secrets
-}
-
-fn resolve_program(
-    program: &str,
-    env: &BTreeMap<String, String>,
-    cwd: &Path,
-) -> Result<String, AdapterError> {
-    if program.contains('/') {
-        return Ok(program.to_string());
-    }
-    let path_var = env.get("PATH").ok_or_else(|| {
-        AdapterError::new(
-            EXEC_CODE,
-            format!("cannot resolve `{program}`: PATH is not present in the command environment"),
-        )
-    })?;
-    for dir in path_var.split(':') {
-        if dir.is_empty() {
-            continue;
-        }
-        let candidate = Path::new(dir).join(program);
-        if is_executable(&candidate) {
-            return Ok(candidate.to_string_lossy().into_owned());
-        }
-        let relative = lexical_normalize(&cwd.join(&candidate));
-        if is_executable(&relative) {
-            return Ok(relative.to_string_lossy().into_owned());
-        }
-    }
-    Err(AdapterError::new(
-        EXEC_CODE,
-        format!("process command `{program}` was not found on PATH"),
-    ))
-}
-
-fn is_executable(path: &Path) -> bool {
-    let metadata = match fs::metadata(path) {
-        Ok(metadata) => metadata,
-        Err(_) => return false,
-    };
-    if !metadata.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
 }
 
 fn verb_name(verb: Verb) -> &'static str {

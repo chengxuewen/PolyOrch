@@ -1,0 +1,76 @@
+//! D82 `--env <binding-id>` override, active environment selection, and binding resolution.
+
+use std::collections::BTreeSet;
+
+use polyorch_config::{Config, Target, Task};
+use polyorch_core::diag::PolyError;
+use polyorch_core::graph::Plan;
+
+use crate::{config_err, usage_err};
+
+pub(crate) fn validate_env_override(
+    config: &Config,
+    override_id: Option<&str>,
+) -> Result<Option<String>, PolyError> {
+    let Some(id) = override_id else {
+        return Ok(None);
+    };
+    if !config.env.contains_key(id) {
+        return Err(usage_err(format!(
+            "--env references unknown env binding `{id}`"
+        )));
+    }
+    Ok(Some(id.to_string()))
+}
+
+pub(crate) fn resolve_target_env(
+    config: &Config,
+    target: &Target,
+    override_id: Option<&str>,
+) -> Result<String, PolyError> {
+    if let Some(id) = validate_env_override(config, override_id)? {
+        return Ok(id);
+    }
+    config
+        .resolve_target_bindings(target)
+        .map(|(env, _, _)| env)
+        .map_err(config_err)
+}
+
+pub(crate) fn resolve_task_env(
+    config: &Config,
+    task: &Task,
+    override_id: Option<&str>,
+) -> Result<String, PolyError> {
+    if let Some(id) = validate_env_override(config, override_id)? {
+        return Ok(id);
+    }
+    config
+        .resolve_task_bindings(task)
+        .map(|(env, _, _)| env)
+        .map_err(config_err)
+}
+
+pub(crate) fn active_env_ids(
+    config: &Config,
+    plan: &Plan,
+    override_id: Option<&str>,
+) -> Result<BTreeSet<String>, PolyError> {
+    if let Some(id) = validate_env_override(config, override_id)? {
+        return Ok(BTreeSet::from([id]));
+    }
+    let mut ids = BTreeSet::new();
+    for node in &plan.nodes {
+        if let Some(target_id) = &node.target {
+            if let Some(target) = config.targets.get(target_id) {
+                ids.insert(resolve_target_env(config, target, None)?);
+            }
+        }
+        if let Some(task_id) = &node.task {
+            if let Some(task) = config.tasks.get(task_id) {
+                ids.insert(resolve_task_env(config, task, None)?);
+            }
+        }
+    }
+    Ok(ids)
+}

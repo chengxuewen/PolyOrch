@@ -107,7 +107,7 @@ outputs = ["deps-env.txt"]
     write_executable(
         &fakebin.join("pixi"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/pixi.trace'\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/pixi.trace'\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'; fi\nexit 0\n",
             ws.display()
         ),
     );
@@ -333,7 +333,7 @@ outputs = ["conan-env.txt"]
     let trace = ws.join("conan.trace");
     write_executable(
         &fakebin.join("pixi"),
-        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nexit 0\n",
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
     );
     write_executable(
         &fakebin.join("conan"),
