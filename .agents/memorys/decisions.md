@@ -1252,3 +1252,17 @@ updated (7 tasks incl. core FsRoot Task 0); implementation not started pending a
 Also fixed plan commands to bin-only `--bin polyorch`/`--test` targets, FsRoot ownership
 accessor, canonical workspace root helper, preview cache, cursor wrapping, docs/evidence
 and test migration lists. No code changed.
+
+
+D87 round-2 review addendum (2026-12-23): Four-role round-2 panel found 0 Blocking
+and 9 High; plan/design revised to close them: protected dirs check ancestors/recursive
+descendants and EditSession save; EditSession adds `mode` (0o644 new) and first-save
+state transition; FileTree `create_file` removed (draft-only new file); named privacy
+canary and preview/edit/filename sanitizer tests; complete Files/Edit/Logs/Normal key
+tables, repeat policy, Ide-only layout keys, same-region sibling maximize rule;
+wrapper/polyorch.sh and check-entry.sh help included; FsRoot `read_file_bounded`
+prefix+truncated/escaped non-UTF8 names/no replace flag/forced fallback tests; split/join
+line model removes had_final_newline ambiguity; `workspace_root(flags)` helper; modal
+Ctrl-C/mouse/tiny-row/footer tables; test migration list, bin-only commands, exact
+negative-proof commands; updated plan index. No code changed; implementation still
+awaits approval and a focused re-review.
