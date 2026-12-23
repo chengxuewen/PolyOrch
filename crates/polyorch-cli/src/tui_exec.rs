@@ -952,6 +952,14 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+    static TEST_RUN_SERIAL: Mutex<()> = Mutex::new(());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        TEST_RUN_SERIAL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn request(verb: &'static str, selector: &str) -> TuiExecRequest {
         TuiExecRequest {
             verb,
@@ -1332,6 +1340,7 @@ mod tests {
 
     #[test]
     fn run_stream_reports_spawn_and_missing_run_finished_fallbacks() {
+        let _serial = serial();
         let mut out = Vec::new();
         let code = run_stream(
             Path::new("/definitely/missing/polyorch-child"),
@@ -1385,6 +1394,7 @@ mod tests {
 
     #[test]
     fn run_stream_streams_large_stderr_truncates_long_lines_and_renders_finished() {
+        let _serial = serial();
         let (code, text, elapsed) = run_script(
             "stderr",
             r#"i=0; while [ $i -lt 2500 ]; do echo "err-line-$i" >&2; i=$((i+1)); done; exit 0"#,
@@ -1433,6 +1443,7 @@ mod tests {
 
     #[test]
     fn run_stream_handles_broken_pipe_without_hanging() {
+        let _serial = serial();
         let path = temp_script(
             "broken-pipe",
             r#"i=0; while [ $i -lt 5000 ]; do echo "line-$i"; i=$((i+1)); done; exit 0"#,
@@ -1450,6 +1461,7 @@ mod tests {
 
     #[test]
     fn run_stream_write_failure_kills_group_within_bounds() {
+        let _serial = serial();
         let path = temp_script(
             "write-fail-external",
             "i=0; while [ $i -lt 2000 ]; do echo line-$i; i=$((i+1)); done; sleep 30",
@@ -1468,6 +1480,7 @@ mod tests {
 
     #[test]
     fn run_stream_external_mode_does_not_install_signal_handlers() {
+        let _serial = serial();
         let path = temp_script(
             "external-ok",
             r#"printf '{"type":"runFinished","status":"success","exitCode":0,"counts":{"tasks":1},"runDir":"r","provenancePath":"p","diagnostics":[]}
