@@ -443,7 +443,8 @@ impl LogBuffer {
             return Vec::new();
         }
         let len = self.lines.len();
-        let scroll = scroll.min(len);
+        let max_scroll = len.saturating_sub(height);
+        let scroll = scroll.min(max_scroll);
         let end = len - scroll;
         let start = end.saturating_sub(height);
         self.lines
@@ -583,10 +584,9 @@ fn draw_help(frame: &mut Frame, area: Rect) {
     frame.render_widget(help, popup);
 }
 
-fn draw(frame: &mut Frame, app: &App) {
-    let area = frame.area();
+fn draw_layout(area: Rect) -> Option<(Rect, Rect, Rect, [Rect; 3])> {
     if area.width == 0 || area.height == 0 {
-        return;
+        return None;
     }
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -597,18 +597,8 @@ fn draw(frame: &mut Frame, app: &App) {
         ])
         .split(area);
     if chunks.len() < 3 {
-        return;
+        return None;
     }
-    let header = Paragraph::new(vec![
-        Line::from("PolyOrch TUI"),
-        Line::from(format!(
-            "targets: {}  tasks: {}  envs: {}",
-            app.target_count, app.task_count, app.env_count
-        )),
-        Line::from(app.execution_status()),
-    ]);
-    frame.render_widget(header, chunks[0]);
-
     let body = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
@@ -617,6 +607,26 @@ fn draw(frame: &mut Frame, app: &App) {
             Constraint::Percentage(34),
         ])
         .split(chunks[1]);
+    if body.len() < 3 {
+        return None;
+    }
+    Some((chunks[0], chunks[1], chunks[2], [body[0], body[1], body[2]]))
+}
+
+fn draw(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    let Some((header_area, _body_area, footer_area, body)) = draw_layout(area) else {
+        return;
+    };
+    let header = Paragraph::new(vec![
+        Line::from("PolyOrch TUI"),
+        Line::from(format!(
+            "targets: {}  tasks: {}  envs: {}",
+            app.target_count, app.task_count, app.env_count
+        )),
+        Line::from(app.execution_status()),
+    ]);
+    frame.render_widget(header, header_area);
 
     let mut target_lines: Vec<Line> = Vec::new();
     if app.targets.is_empty() {
@@ -673,7 +683,7 @@ fn draw(frame: &mut Frame, app: &App) {
         sanitize_terminal_text(&app.status)
     };
     let footer = Paragraph::new(Line::from(footer_text));
-    frame.render_widget(footer, chunks[2]);
+    frame.render_widget(footer, footer_area);
 
     if app.help_open {
         draw_help(frame, area);
@@ -991,5 +1001,201 @@ mod tests {
         assert_eq!(lines[2], "needs: task:secret, target:alpha");
         assert_eq!(lines[3], "platforms: -");
         assert_eq!(lines[4], "platformSet: -");
+    }
+
+    fn test_app(targets: Vec<TargetInfo>, logs: &[&str]) -> App {
+        let mut buffer = LogBuffer::default();
+        for line in logs {
+            buffer.push((*line).to_string());
+        }
+        App {
+            target_count: targets.len(),
+            task_count: 0,
+            env_count: 1,
+            disabled: None,
+            targets,
+            selected: 0,
+            focus: Focus::Targets,
+            logs: buffer,
+            log_scroll: 0,
+            help_open: false,
+            status: String::new(),
+        }
+    }
+
+    fn app_with_targets() -> App {
+        test_app(
+            vec![
+                TargetInfo {
+                    id: "alpha".into(),
+                    selector: "target:alpha".into(),
+                    adapter: "process".into(),
+                    needs: Vec::new(),
+                    platforms: Vec::new(),
+                    platform_set: None,
+                },
+                TargetInfo {
+                    id: "beta".into(),
+                    selector: "target:beta".into(),
+                    adapter: "process".into(),
+                    needs: vec!["target:alpha".into()],
+                    platforms: vec!["linux-x64".into()],
+                    platform_set: Some("linux".into()),
+                },
+            ],
+            &[],
+        )
+    }
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn buffer_text(terminal: &Terminal<ratatui::backend::TestBackend>) -> String {
+        let buffer = terminal.backend().buffer();
+        let area = buffer.area;
+        let mut out = String::new();
+        for y in 0..area.height {
+            for x in 0..area.width {
+                if let Some(cell) = buffer.cell((x, y)) {
+                    out.push_str(cell.symbol());
+                }
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn log_buffer_visible_clamps_for_empty_short_and_long_logs() {
+        let empty = LogBuffer::default();
+        assert!(empty.visible(0, 5).is_empty());
+        assert!(empty.visible(99, 5).is_empty());
+
+        let mut buffer = LogBuffer::default();
+        for line in ["one", "two", "three"] {
+            buffer.push(line.to_string());
+        }
+        assert_eq!(buffer.visible(0, 5), vec!["one", "two", "three"]);
+        assert_eq!(buffer.visible(0, 2), vec!["two", "three"]);
+        assert_eq!(buffer.visible(1, 2), vec!["one", "two"]);
+        assert_eq!(buffer.visible(99, 2), vec!["one", "two"]);
+        assert!(buffer.visible(0, 0).is_empty());
+
+        let mut long = LogBuffer::default();
+        for i in 0..20 {
+            long.push(format!("line-{i}"));
+        }
+        assert_eq!(long.visible(0, 3), vec!["line-17", "line-18", "line-19"]);
+        assert_eq!(long.visible(19, 3), vec!["line-0", "line-1", "line-2"]);
+    }
+
+    #[test]
+    fn log_buffer_retains_bounded_lines_and_bytes() {
+        let mut buffer = LogBuffer::default();
+        for i in 0..(MAX_LOG_LINES + 10) {
+            buffer.push(format!("line-{i}"));
+        }
+        assert_eq!(buffer.len(), MAX_LOG_LINES);
+        assert!(buffer.lines.iter().next().unwrap().starts_with("line-10"));
+
+        let mut bytes = LogBuffer::default();
+        let big = "x".repeat(1024 * 1024);
+        for _ in 0..10 {
+            bytes.push(big.clone());
+        }
+        assert!(bytes.len() <= MAX_LOG_BYTES / big.len());
+        assert_eq!(bytes.len(), 8);
+    }
+
+    #[test]
+    fn layout_helpers_are_safe_for_tiny_and_zero_areas() {
+        assert!(draw_layout(Rect::new(0, 0, 0, 0)).is_none());
+        assert!(draw_layout(Rect::new(0, 0, 1, 1)).is_some());
+        let (header, body, footer, panes) = draw_layout(Rect::new(0, 0, 40, 10)).unwrap();
+        assert_eq!(header.height, 3);
+        assert_eq!(footer.height, 1);
+        assert_eq!(body.height, 6);
+        assert!(panes.iter().all(|pane| pane.height == 6));
+    }
+
+    #[test]
+    fn navigation_focus_scroll_and_help_transitions() {
+        let mut app = app_with_targets();
+        assert_eq!(app.selected, 0);
+        handle_key(&mut app, key(KeyCode::Char('j')));
+        assert_eq!(app.selected, 1);
+        handle_key(&mut app, key(KeyCode::Down));
+        assert_eq!(app.selected, 1);
+        handle_key(&mut app, key(KeyCode::Char('k')));
+        assert_eq!(app.selected, 0);
+        handle_key(&mut app, key(KeyCode::Up));
+        assert_eq!(app.selected, 0);
+        assert_eq!(app.focus, Focus::Targets);
+        handle_key(&mut app, key(KeyCode::Tab));
+        assert_eq!(app.focus, Focus::Logs);
+        handle_key(&mut app, key(KeyCode::BackTab));
+        assert_eq!(app.focus, Focus::Targets);
+        app.log_scroll = 100;
+        handle_key(&mut app, key(KeyCode::End));
+        assert_eq!(app.log_scroll, 0);
+        handle_key(&mut app, key(KeyCode::Home));
+        assert_eq!(app.log_scroll, app.logs.len());
+        handle_key(&mut app, key(KeyCode::PageDown));
+        assert_eq!(app.log_scroll, 0);
+        handle_key(&mut app, key(KeyCode::Char('?')));
+        assert!(app.help_open);
+        handle_key(&mut app, key(KeyCode::Char('?')));
+        assert!(!app.help_open);
+        handle_key(&mut app, key(KeyCode::Char('?')));
+        handle_key(&mut app, key(KeyCode::Esc));
+        assert!(!app.help_open);
+        app.status = "x".into();
+        handle_key(&mut app, key(KeyCode::Esc));
+        assert!(app.status.is_empty());
+    }
+
+    #[test]
+    fn empty_targets_navigation_and_execute_keys_are_safe() {
+        let mut app = test_app(Vec::new(), &[]);
+        handle_key(&mut app, key(KeyCode::Char('j')));
+        handle_key(&mut app, key(KeyCode::Char('k')));
+        handle_key(&mut app, key(KeyCode::Char('b')));
+        assert_eq!(app.selected, 0);
+        assert!(app.current_target().is_none());
+    }
+
+    #[test]
+    fn draw_renders_shell_and_help_without_panicking_at_small_sizes() {
+        for (width, height) in [(40, 10), (1, 1)] {
+            let app = app_with_targets();
+            let backend = ratatui::backend::TestBackend::new(width, height);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal.draw(|frame| draw(frame, &app)).unwrap();
+            if width >= 40 {
+                let text = buffer_text(&terminal);
+                assert!(text.contains("PolyOrch TUI"), "{text}");
+                assert!(text.contains("targets: 2"), "{text}");
+            }
+        }
+        let mut app = app_with_targets();
+        app.help_open = true;
+        let backend = ratatui::backend::TestBackend::new(40, 10);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let text = buffer_text(&terminal);
+        assert!(text.contains("Keybindings"), "{text}");
+    }
+
+    #[test]
+    fn draw_renders_empty_targets_and_events_state() {
+        let app = test_app(Vec::new(), &[]);
+        let backend = ratatui::backend::TestBackend::new(80, 20);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let text = buffer_text(&terminal);
+        assert!(text.contains("Targets (0)"), "{text}");
+        assert!(text.contains("no events yet"), "{text}");
+        assert!(text.contains("no target selected"), "{text}");
     }
 }

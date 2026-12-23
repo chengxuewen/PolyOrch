@@ -572,6 +572,42 @@ mod pty {
             }
         }
 
+        fn wait_screen_not_for(&self, needle: &str, timeout: Duration) -> bool {
+            let deadline = Instant::now() + timeout;
+            loop {
+                if !self.screen().contains(needle) {
+                    return true;
+                }
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+
+        fn expect_screen_not_for(&self, needle: &str, timeout: Duration) {
+            if !self.wait_screen_not_for(needle, timeout) {
+                panic!(
+                    "screen still contains {needle:?}; screen:\n{}",
+                    self.screen()
+                );
+            }
+        }
+
+        fn resize(&self, cols: u16, rows: u16) {
+            let winsize = libc::winsize {
+                ws_row: rows,
+                ws_col: cols,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            };
+            let master = self.master.as_ref().expect("master open");
+            let rc = unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as _, &winsize) };
+            assert_eq!(rc, 0, "TIOCSWINSZ failed");
+            let rc = unsafe { libc::kill(self.pid as i32, libc::SIGWINCH) };
+            assert_eq!(rc, 0, "kill SIGWINCH failed");
+        }
+
         fn wait_for(&self, needle: &str, timeout: Duration) -> bool {
             let deadline = Instant::now() + timeout;
             let mut guard = self.state.0.lock().unwrap();
@@ -1145,6 +1181,32 @@ provider = "host"
         assert!(!raw.contains("\x1b[?1049"), "alt screen entered:\n{raw:?}");
         assert!(raw.contains("bye"), "{raw}");
         assert!(session.termios_restored(), "termios changed");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_navigates_help_and_resizes() {
+        let ws = fs_workspace("fullscreen-nav");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+        session.send("j");
+        session.expect_screen_for("selector: target:beta", Duration::from_secs(5));
+        session.expect_screen_for("needs: target:alpha", Duration::from_secs(5));
+        session.send("?");
+        session.expect_screen_for("Keybindings", Duration::from_secs(5));
+        session.send("?");
+        session.expect_screen_not_for("Keybindings", Duration::from_secs(5));
+        session.resize(60, 18);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.expect_screen_for("Details", Duration::from_secs(5));
+        session.resize(100, 30);
+        session.expect_screen_for("selector: target:beta", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
         let _ = fs::remove_dir_all(&ws);
     }
 }
