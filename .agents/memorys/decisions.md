@@ -1187,3 +1187,35 @@ missing negative proofs), `scripts/ci/lanes/perf.manifest`, refreshed
 `docs/plans/next-gen-orchestrator/BENCHMARK.md`, `scripts/ci/README.md`, PLAN/outline/
 status plus evidence `docs/governance/t3-9-evidence.md`. T3-1..8 remain pending measured
 trigger + ruling; G3 pending overall; no push/public release/remote CI claim.
+
+
+## D86: TUI IDE layout adjudications (2026-12-23, user-adjudicated one by one)
+
+Eight points were walked one by one via the adjudication-walkthrough protocol with
+decision-lenses (community practice, long-term, recommendation). Plan and design:
+`docs/plans/tui-ide-layout/DESIGN.md` + `PLAN.md`; implementation not started pending
+explicit approval.
+
+1. **Left sidebar lower pane (A):** Workspace on top, Files below; Details stays in
+   context-driven Main (no duplicate).
+2. **Details vs file text (A):** single Main reading board, Workspace selection shows
+   Details, Files selection shows preview; no tabs.
+3. **Logs placement (A):** under Main in the right region only; sidebar full height.
+4. **Files scope/safety (A + additions):** lazy FsRoot-confined workspace tree; optional
+   Show all toggle (default off; includes hidden/state dirs; symlinks inert/caps kept)
+   and optional Edit toggle (default off).
+4a. **Editable scope (B):** built-in basic UTF-8 text editor plus full file management
+   (new file/folder, rename, confirmed delete); basic undo/redo; no copy/move/paste,
+   trash/delete undo, tabs, syntax highlight, or external `$EDITOR`; conflict-checked
+   atomic save via FsRoot, unsaved-change guards.
+5. **Keymap (A):** contextual keys; no digit pane jumps; Action Palette/footer mirror
+   actions; existing Normal keys preserved; Edit mode owns text keys.
+6. **Breakpoints/ratios (A):** Ide at w>=100 && body_h>=18; width 30/70 (sidebar clamp
+   28..48), sidebar 55/45, right 60/40; fallback hides Files.
+6a. **Collapse/expand (B):** Ctrl-B toggles sidebar, Ctrl-J toggles Logs, `+` maximizes
+   focused pane, `_` restores normal Ide; toggles only in Ide; in-memory state only; no
+   drag resize or persisted layout.
+
+No adjudication skipped. Deferred: copy/move/paste, trash/delete undo, tabs/syntax/
+formatter/search-replace, external editor, digit jumps, drag resize/persisted layout.
+Plan status and index updated; no source code changed.

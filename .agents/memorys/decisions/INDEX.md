@@ -103,3 +103,4 @@
 | D83 | Phase 3 trigger assessment (2026-12-23) | [active](../decisions.md) |
 | D84 | T3-0 metrics formula v2 (2026-12-23) | [active](../decisions.md) |
 | D85 | T3-9 performance regression threshold ruling (2026-12-23, user-adjudicated one by one) | [active](../decisions.md) |
+| D86 | TUI IDE layout adjudications (2026-12-23, user-adjudicated one by one) | [active](../decisions.md) |
