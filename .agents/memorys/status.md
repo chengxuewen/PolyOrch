@@ -13,7 +13,7 @@
 | Brand / CLI | `PolyOrch` / `polyorch` |
 | Official acronym | **PBOS** (Polyglot Build Orchestration System) |
 | Target stack | Rust workspace CLI + closed static TOML (`polyorch.toml`), embedded Bellard QuickJS `2026-06-04` + `polyorch.fs`, single Rust `copy`/`link` registry + fd-relative fs layer, four extension faces + protocol v1.0, portable per-platform lock, core-computed provenance/artifacts, four versioned contracts; Linux x64 + Pixi v1; phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
-| Current source tree | Branch `next`: workspace crates (`config/core/lock/script/adapters/providers/cli`), `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/`, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local scope + T3-0 metrics + D78 examples/self-host/executable TUI; old CMake line only on old line |
+| Current source tree | Branch `next`: workspace crates (`config/core/lock/script/adapters/providers/cli`), `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/`, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local + T3-0 metrics + D78 examples/self-host/TUI + D79 front door + D80 full-screen TUI; old CMake line only on old line |
 | Vendored deps | QuickJS `2026-06-04` (`vendor/quickjs/`, SHA-256 `b376e839...`, MIT); 58 Xmake agent skills retired under `docs/reference/xmake-skills/` (D31, C5-verified) |
 | Language policy | English for all artifacts; Chinese only AI chat, `.omo/` plan docs, `README_zh.md` — C4 |
 | Git | `main`; `feat/agent-governance-port`; replacement line branch `next` |
@@ -22,36 +22,35 @@
 
 ## Phase
 
-**G2b passed locally 2026-12-22 (D75); Phase 2c local foundation/IDE landed (D76), platform runners deferred; D78 examples/self-host/executable TUI landed 2026-12-22.**
-G0a/G0b/G1a/G1b/G2a1/G2a2/G2b passed locally: 46 test binaries pass,
-`check.sh --strict` 38 legs, six lanes PASS; protocol v1.0 frozen (23 cases),
-schemas 6/85 fixtures/7 JSON, diagnostics 122 codes; v0.1.0 not pushed/published.
-T2B-1..7 language adapters (python/node/dotnet/gradle/flutter/swiftpm/colcon) and
-T2B-9 TUI (upgraded by D78 to executable line-oriented thin frontend) landed with
-real fixtures/contract tests; T2B-8 LuaRocks/Xrepo and T2B-10 release channels
-explicitly deferred by LR7 user ruling (no demand records;
-`docs/governance/lr7-deferrals.md`). Phase 2c local scope: target/task prerequisites,
-host probe, ELF64 checks, exit 2/3 matrix, doctor diagnostics, artifact ELF
-prerequisites/import validation, and T2C-4 read-only `polyorch ide <query>`; T2C-1
-Linux arm64 and T2C-2/3 macOS/Windows runners deferred pending owner/cost (G2c
+**G2b passed locally 2026-12-22 (D75); Phase 2c local foundation/IDE landed (D76), platform
+runners deferred; D78 examples/self-host/TUI, D79 front door, and D80 full-screen
+interactive TUI landed 2026-12-22/23.** G0a/G0b/G1a/G1b/G2a1/G2a2/G2b passed locally:
+`cargo test --workspace --locked` rc=0 (46 result groups, 313 tests, 40 test targets);
+`check.sh --strict` 38 legs, six lanes PASS; protocol v1.0 frozen (23 cases), schemas
+6/85 fixtures/7 JSON, diagnostics 122 codes; v0.1.0 not pushed/published.
+T2B-1..7 adapters (python/node/dotnet/gradle/flutter/swiftpm/colcon) and T2B-9 TUI landed
+with real fixtures/contract tests; T2B-8 LuaRocks/Xrepo and T2B-10 release channels
+deferred by LR7 ruling (`docs/governance/lr7-deferrals.md`). Phase 2c local scope:
+prerequisites/host probe/ELF64/exit 2/3 matrix/doctor/artifact import/T2C-4 read-only
+`polyorch ide`; T2C-1 Linux arm64 and T2C-2/3 macOS/Windows runners deferred (G2c
 pending; `docs/governance/t2c-local-evidence.md`). T3-0 metrics basis landed (D77):
-formula-version-1 opt-in export over archived events/provenance
-(`tools/metrics/export.py`, `docs/derived/metrics.md`, `tests/fixtures/metrics/`);
-no silent telemetry; T3-1..9 pending measured trigger + ruling
+formula v1 opt-in export (`tools/metrics/export.py`, `docs/derived/metrics.md`,
+`tests/fixtures/metrics/`); no silent telemetry; T3-1..9 pending trigger/ruling
 (`docs/governance/t3-0-evidence.md`). D78 added root dogfood `polyorch.toml`,
-`examples/tutorial/` five-stack workspace (C/C++ CMake, Rust Cargo, C# dotnet,
-Python uv, JS/TS pnpm), tutorial/docs, and `polyorch tui` target count/tree/describe
-views plus gated streaming execution (`tui_exec.rs`) with sanitization, signal
-reaping, secret-redaction and PTY tests; `./polyorch.sh cli|tui` front door with
-static `-h` help and fail-fast binary lookup added (D79); D80 ruled full-screen
-TUI; panel-hardened plan `docs/plans/d80-fullscreen-tui/PLAN.md` pending; further examples deferred.
+`examples/tutorial/` five-stack workspace, tutorial/docs, and line/streaming TUI;
+D79 added `./polyorch.sh cli|tui` with static `-h` help and binary lookup; D80 upgraded
+TTY+enabled default to full-screen `ratatui 0.29`/`crossterm 0.28.1` targets UI
+(`--plain`/disabled line fallback, panes/nav/help/resize/cancel/restore, bounded
+channel/logs, single signal owner, A1-A13 PTY/unit evidence in
+`docs/governance/d80-tui-evidence.md`; plan `docs/plans/README.md` index). Further
+examples deferred.
 
 ## Modules (Target vs Current)
 
 | Area | What |
 |---|---|
 | Target core modules | `polyorch-config` closed TOML schema v1; `polyorch-core` graph/planner/scheduler/fs/provenance/platform/ELF; `polyorch-script` embedded QuickJS runner/host API; `polyorch-adapters` CMake/Cargo/process + Phase 2b language adapters; `polyorch-providers` Pixi/conda/vcpkg/Conan/Docker-Podman/system; `polyorch-cli`/`polyorch-lock`; see `docs/modules/00-overview.md`, DESIGN §1/§12 |
-| Current `next` tree | Workspace crates, `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/`, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local + D78 root `polyorch.toml`/`examples/tutorial/` |
+| Current `next` tree | Workspace crates, `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/`, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local + D78 root `polyorch.toml`/`examples/tutorial/` + D80 full-screen TUI (`tui_fullscreen.rs`) |
 | Old line | `cmake/PolyOrch*.cmake`, old `tests/`/`examples/` — old line only, maintenance-only 90 days after v0.1.0 (LR2); history in git/`history-archive.md` |
 | Governance | `.agents/` rules/memory/skills/roles/teams, `scripts/agents/` (AgentsKit submodule + PolyOrch extension), `scripts/check.sh` 38-leg census |
 
@@ -59,9 +58,9 @@ TUI; panel-hardened plan `docs/plans/d80-fullscreen-tui/PLAN.md` pending; furthe
 
 | Check | Command | Result |
 |---|---|---|
-| Workspace tests | `cargo test --workspace --locked` | 46 test binaries ok (2026-12-22; D78 implementation) |
-| Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 optional_skip=0 fail=0 (2026-12-22) |
-| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-22 |
+| Workspace tests | `cargo test --workspace --locked` | rc=0; 46 result groups ok, 313 passed, 40 Running targets (2026-12-23; D80) |
+| Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 optional_skip=0 fail=0 (2026-12-23) |
+| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-23 |
 | Schema/diagnostics/docs | `validate-schemas.py`; `check-schema-golden.py`; `check-diagnostics.py`; `check-doc-examples.py`; `check-conventions.py` | 6 schemas/85 fixtures/7 JSON; 122 codes; doc examples/conventions PASS |
 | QuickJS security | `bash scripts/ci/run-lane.sh security` | PASS (QuickJS/protocol/attestation checks; pinned clean-container system lane PASS) |
 | Old-line baseline | `bash tests/run.sh` (old line only) | pass=84 fail=15 skip=50 (2026-12-18 host baseline; not `next` evidence) |
@@ -82,15 +81,12 @@ TUI; panel-hardened plan `docs/plans/d80-fullscreen-tui/PLAN.md` pending; furthe
 - [x] **T3-0 metrics basis (D77)**: formula v1 over archived events/provenance with
   schema-validated fixtures; no silent telemetry; evidence
   `docs/governance/t3-0-evidence.md`; G3 pending.
-- [x] **Examples/TUI/self-hosting (D78, 2026-12-22)**: root dogfood `polyorch.toml`
-  (`target:self`, non-hermetic system env), `examples/tutorial/` five-stack workspace
-  with contract tests, tutorial/README updates, executable line-oriented TUI target
-  view + gated streaming execution (`dry-run/CI/TERM/non-TTY`, 64 KiB line cap,
-  sanitizer, signal/reap/fallback, PTY/secret tests); D80 ruled full-screen interactive
-  TUI now (ratatui/crossterm, `--plain`/disabled fallback; plan pending);
-  Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild,
-  Colcon/ROS 2 public examples deferred; real native language toolchains absent
-  (fake-tool boundary).
+- [x] **Examples/TUI/self-hosting (D78, 2026-12-22; D79/D80 2026-12-23)**: root dogfood
+  config, five-stack `examples/tutorial/`, line/streaming TUI, `./polyorch.sh cli|tui`;
+  D80 landed full-screen interactive targets TUI (ratatui/crossterm, `--plain`/disabled
+  line fallback, signal/terminal lifecycle, bounded execution/cancel, A1-A13 evidence);
+  Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, Colcon/ROS 2 public examples
+  deferred; real native language toolchains absent (fake-tool boundary).
 - [ ] **Deferred platform runners**: named CI runner ownership/cost for Linux arm64,
   macOS x64/arm64, Windows x64; T2C-1 runner evidence and T2C-2/T2C-3 pending.
 - [ ] **Phase 3 candidates T3-1..9**: measured-trigger evidence + new rulings; not

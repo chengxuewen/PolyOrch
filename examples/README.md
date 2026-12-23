@@ -26,8 +26,11 @@ From the repository root after `./bootstrap.sh`:
 ./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
 ```
 
-With a released/standalone binary, use `polyorch --manifest examples/tutorial/polyorch.toml ...`
-directly; `./polyorch.sh cli -h` and `./polyorch.sh tui -h` show the wrapper help.
+On an interactive TTY with execution gates passing, `./polyorch.sh tui` opens the
+full-screen targets UI (use `?` for `Keybindings`; `--plain` keeps the line-oriented
+snapshot/REPL). With a released/standalone binary, use
+`polyorch --manifest examples/tutorial/polyorch.toml ...` directly;
+`./polyorch.sh cli -h` and `./polyorch.sh tui -h` show the static wrapper help.
 
 Per-stack build/test commands and prerequisites are documented in
 [the tutorial](../docs/tutorials.md) and `examples/tutorial/README.md`.

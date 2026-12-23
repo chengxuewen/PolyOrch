@@ -35,8 +35,9 @@ separate action). `why` is not a v1 command (removed, no alias; unknown command 
 Workspace discovery searches upward for `polyorch.toml` unless `--manifest <path>` (the
 path to `polyorch.toml`) is given. Flags: `--json`, `--locked`, `--frozen` (mutually
 exclusive; frozen implies locked), `--platform <canonical-id>` (single slice; default
-host), `--dry-run`, `--no-color`, `--verbose` (log level/path documented), dev override
-`--source <path>` / `POLYORCH_DEV_SOURCE`. Phase 2a-2 parallel scheduler flags:
+host), `--dry-run`, `--plain` (TUI line-mode fallback), `--no-color`, `--verbose` (log level/path
+documented), dev override `--source <path>` / `POLYORCH_DEV_SOURCE`. Phase 2a-2 parallel
+scheduler flags:
 `--jobs N` (default 1, bounded 1..=256) enables up to N concurrent conflict-free tasks
 with deterministic per-task event blocks; `--keep-going` continues independent tasks
 after a failure while skipping failed/skipped dependents (fail-fast default cancels/
@@ -89,42 +90,66 @@ rejects batches/malformed requests with standard JSON-RPC errors, and never spaw
 subprocesses or reads credentials. It is not a duplicate execution engine and does not
 expose build/test execution in this phase.
 
-Phase 2b adds the line-oriented TUI `polyorch tui` (D78): it renders a dashboard with
-`schema`, target/task/env counts (`targets: N  tasks: M  envs: K`), a `Targets (N)`
+Phase 2b adds the TUI `polyorch tui` (D78, extended by D80 to a full-screen interactive
+thin frontend over the existing query and CLI execution engine). On an interactive TTY
+when execution gates pass, `polyorch tui` (and `./polyorch.sh tui`, whose static `-h` help
+remains side-effect-free) starts a full-screen `ratatui 0.29`/`crossterm 0.28.1`
+alternate-screen UI: header counts (`targets: N  tasks: M  envs: K`) and
+`execution: enabled`, a `Targets (N)` selection pane, `Details` panes
+(`selector`, `adapter`, `needs`, `platforms`, `platformSet`; absent optional fields `-`),
+a live `Events (N lines)` pane (bounded 5000 lines/8 MiB), and a status/footer key
+hint. Keybindings: `↑↓`/`k j` select targets (or scroll logs when Logs is focused),
+`Tab`/`BackTab` toggle focus, `PgUp`/`PgDn`/`Home`/`End` scroll logs, `b`/`t`/`p`/`r`/`c`
+build/test/pack/run/clean the selected target, `x` or raw Ctrl-C cancels a running
+execution (idle Ctrl-C exits 0), `?` toggles the `Keybindings` help overlay, `Esc` closes
+help/clears status, `q` quits (cancelling and reaping an active child). The first version
+is targets-only (`target:<id>`); task selectors stay in the CLI/line mode. The UI is thin:
+it renders cached `query_data` results, spawns the current `polyorch` executable through
+the existing engine/scheduler with `--json` and forwarded mode flags (never `--plain` or
+`--dry-run`), reads no credentials, and never duplicates scheduler/redaction logic.
+Execution runs in a background worker over a bounded 256-item channel; `EventWriter`
+flushes lines before `Done`, logs are capped, and cancellation uses a pending latch
+(`0s SIGINT -> 1s SIGTERM -> 2s SIGKILL -> 5s force restore+exit 1`) with a post-exit
+group sweep so same-group SIGINT-ignoring children cannot orphan. Full-screen owns
+SIGINT/SIGTERM/SIGHUP as the single handler and forwards to the active child group via the
+async-signal-safe `StreamSignalMode::External` seam; external idle signals restore and
+exit 1, active signals cancel/reap/restore and exit 1. Terminal raw/alternate/cursor
+state is an explicit RAII `TerminalSession` with partial-init rollback, thread-aware panic
+hook restore, and cleanup on draw errors/every exit; the child resets default signal
+handling and sets Linux parent-death cleanup, and readers use bounded `poll`/stop-flag
+drain (with a documented `shortcut:` for setsid-escaped descendants). Secret redaction
+remains owned by the child CLI engine; the TUI displays the redacted event stream.
+
+Without a TTY, or when execution is disabled, or with `--plain`, `polyorch tui` keeps the
+line-oriented snapshot/REPL: it renders `schema`, target/task/env counts, a `Targets (N)`
 dependency tree (roots are targets without resolvable target `needs`; dependents nest
 with `├─`/`└─`/`│  ` prefixes and unresolved/non-target needs stay visible as
 `needs=...`), and `targets (N): ...`/`tasks (M): ...`/`envs (K): ...` list lines; absent
-list values render `-`. It accepts `schema`, `list`, `graph`, `plan <selector>`,
-`describe <selector>` (adding `needs`, `platforms`, `platformSet` fields, absent optional
-fields `-`), `doctor`, `artifacts`, `explain <selector>`, `dependents <selector>`, `help`,
-and `quit`/`q`/`exit`, delegating each read-only view to the same stable JSON query
-contracts as the CLI/MCP (`query_data`) and disabling doctor subprocess probes.
+list values render `-`. Line mode accepts `schema`, `list`, `graph`, `plan <selector>`,
+`describe <selector>`, `doctor`, `artifacts`, `explain <selector>`,
+`dependents <selector>`, `help`, and `quit`/`q`/`exit`, delegating each read-only view to
+the same stable JSON query contracts as the CLI/MCP (`query_data`) and disabling doctor
+subprocess probes. Line execution commands are `build|test|pack|clean
+<target-selector>` and `run <target-or-task-selector>` (selectors must be non-empty, start
+without `-`, contain no whitespace/extra token and no control characters).
 
-D78 also makes the TUI an executable thin frontend over the existing CLI
-execution engine/scheduler (EX2), with no duplicate engine and no credential ownership:
-execution commands are `build|test|pack|clean <target-selector>` and
-`run <target-or-task-selector>` (selectors must be non-empty, start without `-`, contain
-no whitespace/extra token and no control characters). The TUI spawns the current executable
-with argv plus `--json`, null stdin, and forwards `--locked`/`--frozen`, `--manifest`,
-`--platform`, `--source`, `--jobs`, and `--keep-going`; it never forwards `--dry-run` and
-never reads credentials or task secrets. Execution is disabled with precedence
-`dry-run` -> `CI` -> `TERM unavailable or dumb` -> `non-TTY`: dashboard/help prints
-`execution: enabled` or `execution: disabled (<reason>)`, and disabled commands print
-`error <verb>: execution disabled (<reason>)` with no task execution or workspace writes.
-The streaming runner drains child stdout/stderr concurrently through bounded readers and
-a bounded channel with a 64 KiB raw-line cap (`<truncated>` marker), renders canonical
-NDJSON events line-by-line (`run start ...`, `task ...`, `log ...`, `diagnostic ...`,
-`artifact ...`, `run ...`), and prefixes child stderr lines with `stderr:`. All rendered
-strings pass one terminal sanitizer (CR, ESC, C0/C1 controls, bidi overrides; tabs
-preserved); unknown/malformed/wrong-typed events fall back to sanitized `event: <raw>`.
-While a child runs, temporary SIGINT/SIGTERM handlers forward signals to the child process
-group; the child resets default signal handling and sets Linux parent-death cleanup; the
-parent drains and reaps without orphans, reports stable `cannot start polyorch child`,
-`wait failed`, or missing-`runFinished` fallback errors, and keeps the TUI usable with
-`quit` exiting 0 even after failed or cancelled execution. Secret redaction remains owned
-by the child CLI engine; the TUI displays the redacted event stream. The first-phase
-target view is a line-oriented snapshot; a full-screen interactive CMake-style TUI is
-deferred to a later plan/ruling.
+Execution gating precedence is `dry-run` -> `CI` -> `TERM unavailable or dumb` ->
+`non-TTY`: dashboard/help prints `execution: enabled` or `execution: disabled (<reason>)`,
+and disabled commands print `error <verb>: execution disabled (<reason>)` with no task
+execution or workspace writes. The streaming runner drains child stdout/stderr
+concurrently through bounded `poll` readers and a bounded channel with a 64 KiB raw-line
+cap (`<truncated>` marker), renders canonical NDJSON events line-by-line (`run start ...`,
+`task ...`, `log ...`, `diagnostic ...`, `artifact ...`, `run ...`), and prefixes child
+stderr lines with `stderr:`. All rendered strings pass one terminal sanitizer (CR, ESC,
+C0/C1 controls, bidi/format controls including U+061C/U+200B..U+200F/U+2028/U+2029/
+U+FEFF/Unicode tags; tabs preserved); unknown/malformed/wrong-typed events fall back to
+sanitized `event: <raw>`. The parent drains and reaps without orphans, reports stable
+`cannot start polyorch child`, `wait failed`, or missing-`runFinished` fallback errors,
+and keeps the TUI usable with `q`/`quit` exiting 0 even after failed or cancelled
+execution. Full-screen tests cover navigation/help/resize, execution success/failure,
+cancellation/escalation, secret canaries, unsafe bytes, external signals, worker/UI
+panics, draw failures, and terminal/termios restoration; `--plain` and disabled paths
+never enter the alternate screen and never write workspace state.
 
 Phase 2c adds the IDE thin CLI/JSON adapter `polyorch ide <query> [selector]` over the
 same read-only query commands (`schema/list/graph/plan/describe/doctor/artifacts/explain/

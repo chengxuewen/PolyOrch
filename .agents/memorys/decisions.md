@@ -1005,3 +1005,16 @@ PLAN.md, governance history). Marked D78 executable TUI as historical/superseded
 interaction by D80; D80 now carries a Related Plans and Supersession section and is the
 single active implementation plan; D79 is indexed as its front-door prerequisite. No
 plans were deleted or merged and no product code changed.
+
+D80 landed addendum (2026-12-23): user authorized implementing the TUI plan until no
+remaining tasks. Executed Tasks 1-4 (15/15 steps) in commits `b341b6f` (dependency
+ratatui 0.29/crossterm 0.28.1, instability 0.3.10 MSRV pin, SPDX WITH-aware license
+grammar, `--plain`, TerminalSession/PTY shell), `3f135fd` (navigation/help/layout/resize),
+`6082d79` (background execution, bounded channel/logs, External signal mode,
+CancelState escalation/group sweep, safety/panic tests), and the Task 4 docs/evidence
+commit. `polyorch tui` defaults to the full-screen targets UI on TTY+enabled and keeps
+`--plain`/non-TTY/CI/TERM/dry-run line fallback; `./polyorch.sh tui` remains a thin exec
+wrapper. All A1-A13 automated evidence, six lanes, negative proofs, and known limits
+(Linux x64; setsid-escape shortcut; no push/public release/remote CI claim) are recorded
+in `docs/governance/d80-tui-evidence.md`. D78/D79/D80 plans are completed and
+`docs/plans/README.md` has no active implementation plan.

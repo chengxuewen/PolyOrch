@@ -1,6 +1,6 @@
 # PROJECT KNOWLEDGE BASE
 
-**Updated:** 2026-12-21
+**Updated:** 2026-12-23
 
 ## OVERVIEW
 
@@ -16,9 +16,10 @@ frozen/probe-purity tiers, core-computed provenance/artifacts, versioned machine
 diagnostics, plugin protocol/pinning, and phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 are
 first-class.
 
-Next-generation implementation **starts on branch `next`** as a direct replacement with
-no compatibility layer (D61/R1, LR1). The old CMake product tree lives only on the old
-line (maintenance-only until the v0.1.0 cutover plus the ruled 90-day window, LR2);
+Next-generation implementation **lives on `next`** as a direct replacement with no
+compatibility layer (D61/R1, LR1); phases 0a-2b passed locally and D78/D79/D80 landed
+examples/self-host and the full-screen TUI frontend. The old CMake tree lives only on the
+old line (maintenance-only until v0.1.0 cutover plus the ruled 90-day window, LR2);
 Xmake is reference corpus + package source only.
 
 ## STRUCTURE
@@ -46,7 +47,7 @@ PolyOrch/
 │   ├── modules/   # internals (contract/workflow/errors/tests/surfaces)
 │   ├── reference/ # externally sourced profiles + xmake-skills/ vendored corpus
 │   ├── governance/# generated CONTEXT-BUDGET + reuse-first projection
-│   └── plans/     # governance + next-gen-orchestrator docs
+│   └── plans/     # plan index + next-gen docs
 ├── examples/      # public example workspaces
 ├── scripts/       # gate/CI + scripts/agents governance + lib/ + hooks/
 ├── tools/         # tool submodules
@@ -116,7 +117,7 @@ Runnable checks live in `.agents/memorys/conventions.md`.
   domain-neutral; 58 vendored `xmake-*`/`xrepo-*` skills live outside scanned surface under
   `docs/reference/xmake-skills/` (D31, provenance `XMAKE-ATTRIBUTION.md`).
 - **Do not write forbidden literals into a directory a gate scans** (PIT-1).
-- **Do not treat roadmap summaries as shipped.** New-line implementation has not started;
+- **Do not treat roadmap summaries as shipped.** Check evidence/gates first;
   old CMake line maintenance-only.
 - **Do not add forbidden v1 architecture:** no external orchestration interpreter/Boa, no
   duplicate copy/link implementations, no inferred cross-target edges, no TOML condition/
@@ -133,7 +134,7 @@ Runnable checks live in `.agents/memorys/conventions.md`.
 ```bash
 ./polyorch.sh -h                 # repo front door: cli/tui/agents/mcp/check/ci
 ./polyorch.sh cli list --json    # self-host dogfood CLI (root polyorch.toml)
-./polyorch.sh tui                # self-host executable TUI (interactive TTY)
+./polyorch.sh tui                # self-host full-screen TUI (--plain fallback)
 bash scripts/check.sh --strict   # governance gates (single census: bash scripts/check.sh --list)
 ./bootstrap.sh                   # contributor bootstrap (new line, D65)
 cargo test --workspace --locked  # Rust workspace tests
@@ -141,8 +142,7 @@ python3 scripts/agents/agents-cli.py check   # generated-layer drift (repair: sy
 ```
 
 Executable C0-C10 checks live verbatim in `.agents/memorys/conventions.md`; do not
-duplicate them here. `bash scripts/check.sh --list` is the single leg census. Next-generation
-Rust workspace commands (cargo fmt/clippy/test, schema/diagnostic gates) arrive with Phase 0/1.
+duplicate them here. `bash scripts/check.sh --list` is the single leg census.
 
 ## NOTES
 

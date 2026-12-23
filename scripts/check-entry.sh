@@ -35,7 +35,12 @@ fi
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/polyorch-entry.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 "$ENTRY" cli -h >/dev/null 2>&1; chk "cli-help" 0 $?
-"$ENTRY" tui -h >/dev/null 2>&1; chk "tui-help" 0 $?
+tui_help="$("$ENTRY" tui -h 2>&1)"; chk "tui-help" 0 $?
+if printf '%s\n' "$tui_help" | grep -q 'full-screen' && printf '%s\n' "$tui_help" | grep -q -- '--plain'; then
+  echo "check-entry: ok tui-help-content"
+else
+  echo "check-entry: FAIL tui-help-content (must mention full-screen and --plain)"; rc=1
+fi
 POLYORCH_BIN="$tmp/missing" "$ENTRY" cli -h >/dev/null 2>&1; chk "cli-help-no-binary" 0 $?
 POLYORCH_BIN="$tmp/missing" "$ENTRY" tui --help >/dev/null 2>&1; chk "tui-help-no-binary" 0 $?
 args="$tmp/product.args"

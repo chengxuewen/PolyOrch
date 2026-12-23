@@ -53,7 +53,9 @@ Historical commits are exempt and are not rewritten. CI runs
 
 - No external orchestration interpreter, no duplicate `copy`/`link` implementations,
   no inferred cross-target edges, no TOML condition/interpolation language, no v1 task
-  cache/CAS/Bundle/TUI/Web/IDE, no host hermetic claim.
+  cache/CAS/Bundle/Web/IDE plugin, no host hermetic claim. The TUI stays a thin frontend
+  over the CLI engine (D78 line/streaming + D80 full-screen targets UI with `--plain`
+  fallback; no duplicate scheduler or credential ownership).
 - Keep `polyorch.toml` closed and static; native tools/manifests stay authoritative.
 - Report security issues per [SECURITY.md](SECURITY.md), never in public issue details
   containing secret values.

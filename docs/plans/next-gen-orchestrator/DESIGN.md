@@ -1022,7 +1022,8 @@ golden/unknown-tolerance/config-strict tests gate Phase 0b freeze.
 - **Phase 2b:** adapters by real fixture order Python(PEP 517/uv) -> Node/pnpm -> dotnet/
   NuGet -> Gradle/Android -> Flutter/Dart -> SwiftPM/xcodebuild -> Colcon/ROS 2; LuaRocks
   real rockspec; Xrepo only on recorded real demand (single ownership in 2b); TUI thin
-  client after MCP/contract stability; demand-backed release channels one at a time with
+  frontend after MCP/contract stability (D78 line/streaming; D80 full-screen targets UI
+  with `--plain` fallback); demand-backed release channels one at a time with
   recorded demand/owner/credentials/rollback (LR7).
 - **Phase 2c:** platforms Linux arm64 -> macOS -> Windows (CI runner ownership/cost) +
   structured prerequisite probe/ELF validation; IDE thin CLI/JSON adapter after MCP/TUI;

@@ -23,9 +23,9 @@
 | [Whitepaper](./whitepaper.md) | **Frozen v1.0 record** -- historical snapshot for brand naming, historical decisions, system architecture, and technical positioning. Not the working authority |
 | [This index](./README.md) | Documentation index, navigation table, and reading paths for three audience types |
 | [Architecture Design](./architecture.md) | **Target design baseline (D56-D65)**: invariants, system overview, core/embedded QuickJS/operation registry, four extension faces, config authority, platforms/Linux compatibility, lock/frozen/provenance, contributor bootstrap, security, phases, superseded whitepaper statements |
-| [Tutorials](./tutorials.md) | Workflow learning path: v1 CLI/config/tasks/JS scripts/lock/frozen/platform prerequisites, public five-stack example workspace, self-hosting dogfood config, and executable TUI (G1a passed; Phase 1b pending) |
+| [Tutorials](./tutorials.md) | Workflow learning path: v1 CLI/config/tasks/JS scripts/lock/frozen/platform prerequisites, public five-stack example workspace, self-hosting dogfood config, and executable TUI (full-screen targets UI with `--plain` line fallback; G1a passed; Phase 1b pending) |
 | [Examples](../examples/README.md) | Tracked public example workspaces for the five core stacks and deferred-language scope |
-| [Plans Index](./plans/README.md) | Index of tracked implementation plans: active D80 full-screen TUI, completed D78/D79 workstreams, governance history, and the master roadmap |
+| [Plans Index](./plans/README.md) | Index of tracked implementation plans: completed D80 full-screen TUI and D78/D79 workstreams, governance history, and the master roadmap |
 | [Module Reference](./modules/00-overview.md) | Target module/crate internals reference: contracts, dependency workflow, error model, testing strategy, planned surface inventory, external providers/third-party face |
 | [Adapters and Providers](./derived/adapters.md) | Working product surface: four extension faces, v1/Phase 2 adapters/providers, built-in ops vs native packaging |
 | [Environment, Platforms, Dependencies](./derived/environment.md) | Embedded QuickJS script stack, Pixi/host-first tool discovery, narrow managed store, contributor bootstrap/onboarding, platform IDs + structured prerequisites, Linux binary compatibility, DependencyProvider |

@@ -1,5 +1,9 @@
 # D80 Full-Screen Interactive TUI Implementation Plan
 
+> **Status: completed 2026-12-23 (15/15 steps).** Implemented locally on branch `next` in
+> commits `b341b6f`, `3f135fd`, `6082d79`, and the Task 4 docs/evidence commit; acceptance
+> evidence is in [`../../governance/d80-tui-evidence.md`](../../governance/d80-tui-evidence.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use parallel-subagent-delivery (recommended, for multi-task dispatch) or executing-plans (inline) to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Upgrade `polyorch tui` from the line-oriented snapshot/REPL into a real full-screen interactive terminal UI (panes, keyboard navigation, help, live event log, cancellation, resize, terminal restore), while preserving the line mode as `--plain`/disabled fallback.
@@ -106,11 +110,11 @@ Every requirement below maps to an automated check owned by a task; no requireme
   - Existing enabled-TTY line tests spawn `["--plain", "tui"]` and assert no alt-screen sequence; gating-matrix tests stay without `--plain` and assert disabled line output.
   - Add tests: `tty_fullscreen_renders_workspace_and_restores` (process target demo; alt enter/leave; exit 0); `tty_fullscreen_idle_ctrl_c_exits_zero` (raw `\x03`); `tty_fullscreen_missing_manifest_fails_before_terminal` (no alt-screen sequences, stderr error, exit 1); `tty_fullscreen_empty_workspace_usable` (`Targets (0)`, navigation/execute keys are safe no-ops with `no target selected`, q exit 0); `tty_fullscreen_panic_restores_terminal` (debug failpoint; nonzero exit + alt leave + termios restored); `tty_wrapper_tui_enters_fullscreen` (spawn repo `polyorch.sh tui --manifest <abs ws>/polyorch.toml` with `POLYORCH_BIN=env!("CARGO_BIN_EXE_polyorch")` in PTY; wait full-screen, q exit 0); `tty_line_fallback_never_enters_alt_screen`; unit tests for idempotent `RestoreState`/partial-init cleanup via a test-only operation seam, `describe` error -> `?` + sanitized Events line, and `child_args` never forwarding `--plain`.
 
-- [ ] **Step 1: Write failing tests for dependency/license policy, `--plain`, preflight, shell, and PTY helpers**
+- [x] **Step 1: Write failing tests for dependency/license policy, `--plain`, preflight, shell, and PTY helpers**
 
 Add `license_ok` self-test expectations (positive/negative SPDX), `Flags.plain`/`--plain` tests, PTY winsize/setsid/screen-parser unit tests, and the Task 1 PTY tests above. Expect the new tests to FAIL (missing flag/module/shell/license API; new symbol compile failure is the accepted red for new types).
 
-- [ ] **Step 2: Add dependency, pin MSRV-safe lock, update license gate/manifest**
+- [x] **Step 2: Add dependency, pin MSRV-safe lock, update license gate/manifest**
 
 Add `ratatui` with `default-features = false, features = ["crossterm"]`; run `cargo check -p polyorch-cli` then `cargo update -p instability --precise 0.3.10`; verify lock shows ratatui 0.29/crossterm 0.28.1/instability 0.3.10. Implement SPDX-aware `license_ok` + self-test; regenerate manifest. Run:
 ```bash
@@ -123,11 +127,11 @@ bash scripts/ci/run-lane.sh msrv
 ```
 Expected: one crossterm 0.28.1; license self-tests/both license scripts PASS; MSRV 1.85 lane PASS with locked graph.
 
-- [ ] **Step 3: Implement `--plain`, preflight, `TerminalSession`, minimal full-screen shell, sanitizer extension**
+- [x] **Step 3: Implement `--plain`, preflight, `TerminalSession`, minimal full-screen shell, sanitizer extension**
 
 Implement dispatch, manual terminal session/RAII restore/thread-aware panic hook/idle signal guard, workspace preflight/error behavior, minimal panes/footer, debug panic failpoint, sanitizer extension. Keep line fallback unchanged.
 
-- [ ] **Step 4: Run targeted tests and commit**
+- [x] **Step 4: Run targeted tests and commit**
 
 Run:
 ```bash
@@ -166,15 +170,15 @@ git commit -s -m "feat(tui): add full-screen session shell and plain flag"
   - Unit tests in `tui_fullscreen.rs`: empty targets, absent fields (`-`), scroll clamp (empty/short/long), focus/key transitions, `draw_layout`/`detail_lines` with `TestBackend` 40x10, 1x1, and `Rect::new(0,0,0,0)` no panic/underflow.
   - PTY `tty_fullscreen_navigates_help_and_resizes`: two process targets alpha/beta (`needs=["target:alpha"]`); screen parser waits initial; `j` updates `Details` to beta (assert stable literal tokens from `detail_lines`); `?` shows `Keybindings`; second `?` closes it (assert screen no longer contains `Keybindings`); resize `TIOCSWINSZ` to 60x18 then back 100x30 + `SIGWINCH`/poll redraw, assert layout still contains panes; `q` exits 0 + alt leave. Empty workspace behavior is owned by Task 1 (no duplicate test).
 
-- [ ] **Step 1: Write failing navigation/help/layout/resize tests**
+- [x] **Step 1: Write failing navigation/help/layout/resize tests**
 
 Add unit and PTY tests above. Expected red: compile failure for new state symbols, then assertion failures before implementation.
 
-- [ ] **Step 2: Implement navigation/focus/scroll/help/resize-safe rendering**
+- [x] **Step 2: Implement navigation/focus/scroll/help/resize-safe rendering**
 
 Use ratatui `List`/`Paragraph`/`Clear`/`Block`; sanitize all rendered strings; ensure exact details lines are generated by `detail_lines` and tested directly. No execution wiring yet.
 
-- [ ] **Step 3: Run targeted tests and commit**
+- [x] **Step 3: Run targeted tests and commit**
 
 Run:
 ```bash
@@ -217,15 +221,15 @@ git commit -s -m "feat(tui): add full-screen navigation and help"
   - Unit/draw failure tests: `TerminalSession` partial-init/draw error restores; per-target describe error renders `?` + sanitized Events line; continuous-output drain cap test ensures input/redraw remains responsive (PTY noisy process target emitting thousands of lines + `q` within deadline; unit drain cap with synthetic channel); channel write-failure/pipe-holding descendant seam verifies bounded stop/join and group kill.
   - Keep existing line-mode `--plain` execution/secret/signal tests green. PTY tests use unique temp workspaces/PTYs and must be safe when the full `cargo test` suite runs in parallel; `--test-threads=1` is only for debugging targeted PTY tests.
 
-- [ ] **Step 1: Write failing execution/signal/cancel/safety tests**
+- [x] **Step 1: Write failing execution/signal/cancel/safety tests**
 
 Add unit + PTY tests above; expect compile failure for new signal-mode/cancel API, then assertion failures.
 
-- [ ] **Step 2: Implement `tui_exec` seams and full-screen execution**
+- [x] **Step 2: Implement `tui_exec` seams and full-screen execution**
 
 Implement `StreamSignalMode`/`run_with_mode`/`signal_active_child`/write-failure group kill; full-screen EventWriter/worker/drain/bounds/CancelState/escalation/signal ownership/status; preserve line `run` behavior.
 
-- [ ] **Step 3: Run targeted + full CLI tests and commit**
+- [x] **Step 3: Run targeted + full CLI tests and commit**
 
 Run:
 ```bash
@@ -260,11 +264,11 @@ git commit -s -m "feat(tui): stream and cancel full-screen execution"
 - Consumes: implemented full-screen behavior/tests.
 - Produces: accurate product/help/tutorial/outline/modules/plan/status docs; budgets green; all gates/lanes green.
 
-- [ ] **Step 1: Add failing doc/help contract assertions, then update docs**
+- [x] **Step 1: Add failing doc/help contract assertions, then update docs**
 
 Add markers above and `check-entry` static help assertions; run doc tests and expect FAIL before docs update. Update docs to state: TTY+enabled default full-screen; non-TTY/CI/TERM/dry-run/`--plain` line fallback; panes/header/status/keymap/help/resize/cancel/quit/restore; single signal owner/background bounded channel/child-owned secret redaction/cleanup; targets-only first version; no engine duplication; preserve `execution: enabled`, `execution: disabled (<reason>)`, `targets (`, `Targets (`, `--dry-run`, `stderr:`, `Client ordering` MCP->TUI->IDE markers. Update `polyorch.sh tui_usage`, root README/README_zh, docs README, outline non-goals/roadmap, modules inventory, architecture baseline/CONTRIBUTING/non-goals, examples READMEs, next-gen PLAN D80/T2B-9; change onboarding only if actual stale TUI statement exists.
 
-- [ ] **Step 2: Synchronize generated layers/status within budgets**
+- [x] **Step 2: Synchronize generated layers/status within budgets**
 
 Edit D80 decision status (landed, verification), update status.md and compress existing condensed sentences first so final `status.md` < 8,000 B and `AGENTS.md` <= 16 KiB (current baseline 7992/8000 and 16369/16384; trim hand-maintained AGENTS source prose, never generated regions). Run:
 ```bash
@@ -276,7 +280,7 @@ python3 scripts/context-budget-check.py
 ```
 Expected: PASS; no cap weakened.
 
-- [ ] **Step 3: Run full verification**
+- [x] **Step 3: Run full verification**
 
 Run:
 ```bash
@@ -302,11 +306,11 @@ bash scripts/ci/run-lane.sh perf
 ```
 Expected: all PASS; MSRV 1.85 locked graph PASS; full-screen PTY tests prove layout/navigation/exec/resize/cancel/signal/panic/termios/secret/safety; line mode `--plain` green; license manifest includes ratatui/crossterm/LLVM-exception; check.sh 38 legs.
 
-- [ ] **Step 3b: Record acceptance evidence and negative proofs**
+- [x] **Step 3b: Record acceptance evidence and negative proofs**
 
 Run the planted-mutation negative proofs from the Test determinism matrix (dispatch/--plain, alt-screen/termios restore, secret redaction, license grammar, instability/MSRV pin, status/AGENTS budget), observe each red, revert, and confirm green. Write `docs/governance/d80-tui-evidence.md` with date/commit, exact commands, test binary/count summary, six-lane results, independent review closure, negative-proof observations, and explicit limitations (Linux x64; setsid-escape shortcut; no remote CI/public release claim). No unrun command may be claimed.
 
-- [ ] **Step 4: Commit only changed paths**
+- [x] **Step 4: Commit only changed paths**
 
 Inspect `git status --short`; stage only files changed by this plan (exclude files already committed in Task 1-3 and unrelated dirty files; include plan checkboxes):
 ```bash

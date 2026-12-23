@@ -88,8 +88,13 @@ fn tui_contract_docs_match_implemented_markers() {
         "targets (",
         "Targets (",
         "--dry-run",
+        "--plain",
         "stderr:",
         "Client ordering",
+        "ratatui",
+        "alternate screen",
+        "Keybindings",
+        "./polyorch.sh tui",
     ] {
         assert!(cli.contains(marker), "cli.md missing marker {marker:?}");
     }
@@ -104,6 +109,10 @@ fn tui_contract_docs_match_implemented_markers() {
         "./polyorch.sh tui -h",
         "./polyorch.sh cli plan target:self --json",
         "./polyorch.sh tui",
+        "--plain",
+        "ratatui",
+        "alternate screen",
+        "Keybindings",
     ] {
         assert!(
             tutorials.contains(marker),

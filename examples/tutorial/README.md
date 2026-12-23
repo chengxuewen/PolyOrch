@@ -23,9 +23,11 @@ From the repository root:
 ./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
 ```
 
-`./polyorch.sh cli -h` and `./polyorch.sh tui -h` show static wrapper help; released
-binary users can replace `./polyorch.sh cli` with `polyorch` and pass the same
-`--manifest` arguments.
+On an interactive TTY with execution gates passing, `./polyorch.sh tui` opens the
+full-screen targets UI (`?` shows `Keybindings`; `--plain` or non-TTY/CI/TERM/dry-run
+keeps the line-oriented snapshot/REPL). `./polyorch.sh cli -h` and
+`./polyorch.sh tui -h` show static wrapper help; released binary users can replace
+`./polyorch.sh cli` with `polyorch` and pass the same `--manifest` arguments.
 
 ## Build and Test
 

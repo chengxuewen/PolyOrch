@@ -18,7 +18,8 @@ bounded execution, lock/frozen behavior, diagnostics, and provenance.
 **Next-generation implementation on branch `next`: Phases 0a-2b passed locally;
 Phase 2c local prerequisite/ELF and IDE scope landed with platform runners deferred;
 T3-0 metrics basis landed; D78 adds the public five-stack example workspace, repo-root
-dogfood configuration, and executable line-oriented TUI.** The replacement is a Rust
+dogfood configuration, and executable thin TUI; D80 adds the full-screen interactive
+targets TUI with `--plain`/disabled line fallback.** The replacement is a Rust
 workspace CLI (`polyorch`) driven by static TOML (`polyorch.toml`), delivered as a direct
 replacement with no compatibility layer (D61/R1, LR1). Public v0.1.0 tag/release and
 GitHub-hosted CI are not claimed. The old CMake helper surface remains on the old line, **maintenance-only** for the
@@ -27,7 +28,7 @@ ruled 90-day post-v0.1.0 window (LR2); old-line details remain in git history.
 | | |
 |---|---|
 | Target stack (v0.1.0) | Rust CLI + closed static TOML schema; Linux x64 + Pixi; built-in CMake/Cargo/process adapters with capability cards; embedded official Bellard QuickJS `2026-06-04` with minimal JS host API; portable per-platform lock + local-state/provenance; fd-relative fs safety; four orthogonal extension faces + Phase 2a-1 four-face plugin protocol; core-computed provenance/artifacts/diagnostics; phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
-| Decisions | D56-D79 in `.agents/memorys/decisions.md`; architecture baseline in `docs/architecture.md`; detailed contracts in `docs/plans/next-gen-orchestrator/DESIGN.md` |
+| Decisions | D56-D80 in `.agents/memorys/decisions.md`; architecture baseline in `docs/architecture.md`; detailed contracts in `docs/plans/next-gen-orchestrator/DESIGN.md` |
 | Documentation | Start at [`docs/README.md`](./docs/README.md) |
 | Repository entry | `./polyorch.sh` (self-host `cli`/`tui`; governance `agents sync|check|status`, `mcp status|pins|setup|sync|index`, `check [--strict]`, `ci`) |
 | Gates | `bash scripts/check.sh --strict` (single leg census: `bash scripts/check.sh --list`); CI lanes `scripts/ci/run-lane.sh <lane>` in `.agents/memorys/status.md` |
@@ -70,7 +71,10 @@ Key target decisions:
   four versioned machine contracts; `init`/`doctor`/`dependents`/`clean`; Phase 0 split into
   0a decisions/basis -> 0b freeze gate, Phase 1 into 1a core -> 1b release/adoption, Phase 2
   into 2a-1 protocol/fixtures -> 2a-2 providers/store/parallel/attestations/SARIF+JUnit
-  exporters; deliberate v1 boundaries keep cache/CAS/Bundle/Web out of v1 while D78 adds the executable thin TUI frontend (line-oriented target view; no duplicate engine or credentials) and tracked public examples.
+  exporters; deliberate v1 boundaries keep cache/CAS/Bundle/Web out of v1 while D78 adds
+  the executable thin TUI frontend and tracked public examples and D80 adds the
+  full-screen interactive targets UI (ratatui 0.29/crossterm 0.28.1; `--plain` line
+  fallback; no duplicate engine or credentials).
 - **Contributor bootstrap (D65).** Single repo-root `bootstrap.sh` for v1 Linux x64:
   side-effect-free `-h`/`--help`, A+ C compiler probe + consent-based distro-package
   auto-install (`--install-compiler`/`--no-install-compiler`), invocation-scoped

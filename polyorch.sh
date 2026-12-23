@@ -3,7 +3,7 @@
 # Product CLI is the Rust `polyorch` binary built from the workspace.
 #
 #   ./polyorch.sh cli [args...]  self-host/example product CLI from repo root
-#   ./polyorch.sh tui [args...]  self-host/example executable TUI from repo root
+#   ./polyorch.sh tui [args...]  self-host/example full-screen TUI from repo root
 #   ./polyorch.sh agents <sub>   agent layer generator: sync | check | status
 #   ./polyorch.sh mcp <sub>      MCP registry: status | pins | setup | sync | index
 #   ./polyorch.sh check [legs]   local gate (single census: scripts/check.sh)
@@ -22,7 +22,7 @@ usage: ./polyorch.sh <command> [args...]
 commands:
   -h, --help          this help
   cli [args...]       run product CLI against repo-root dogfood config
-  tui [args...]       run executable TUI against repo-root dogfood config
+  tui [args...]       run full-screen TUI (or --plain line mode) on repo-root config
   agents <sub>        agent layer generator: sync | check [--staged] | status
   mcp <sub>           MCP registry: status | pins | setup [--force] | sync | index
   check [legs...]     local governance/CI gate (single census: scripts/check.sh)
@@ -57,16 +57,22 @@ tui_usage() {
   cat <<'TUI_EOF'
 usage: ./polyorch.sh tui [polyorch args...]
 
-Run the executable line-oriented `polyorch tui` from the repository root
-against the repo-root dogfood polyorch.toml (or an explicit --manifest).
+Run the thin `polyorch tui` frontend from the repository root against the
+repo-root dogfood polyorch.toml (or an explicit --manifest). On an interactive
+TTY with execution gates passing it opens the full-screen interactive targets
+UI (panes, keyboard navigation, help overlay, live events, cancel, resize);
+`?` shows Keybindings. Use --plain, or non-TTY/CI/TERM unavailable/dumb/
+--dry-run, for the line-oriented snapshot/REPL fallback.
 
 examples:
   ./polyorch.sh tui
   ./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
+  ./polyorch.sh tui --plain --manifest examples/tutorial/polyorch.toml
   ./polyorch.sh tui -h
 
-Requires an interactive terminal for execution; dry-run, CI, TERM, and
-non-TTY execution gates still apply in the product binary.
+The product binary owns execution gates and terminal restore; Ctrl-C cancels
+an active run (idle Ctrl-C exits 0), q quits after reaping, and external
+signals/panics restore the terminal. --plain is never forwarded to children.
 Binary lookup: POLYORCH_BIN, target/debug/polyorch, target/release/polyorch.
 TUI_EOF
 }

@@ -13,15 +13,16 @@ PolyOrch 面向多语言 monorepo：多种语言、多套构建系统、一张�
 
 ## 状态
 
-**目标架构已确定（D56-D65）；下一代实现尚未开始。** 替代方案是静态 TOML（`polyorch.toml`）驱动的
-Rust workspace CLI（`polyorch`），在同一仓库的长期分支（工作名 `next`）上直接替换，不做兼容层。
-当前分支源码树仍包含旧的 CMake 辅助面，按 D61/R1 处于**仅维护**状态，直到 v0.1.0 切换/归档；
-旧线实现细节保留在 git 历史与决策记录中。
+**下一代实现在 `next` 分支推进：Phase 0a-2b 已本地通过，Phase 2c 本地前提/IDE 范围已落地（平台 runner 待定），
+T3-0 指标基础已落地；D78 增加五栈公共示例、仓库根 dogfood 配置与可执行 TUI，D80 将交互 TTY 默认路径升级为
+全屏目标视图 TUI（`--plain`/禁用时保留行式回退）。** 替代方案是静态 TOML（`polyorch.toml`）驱动的
+Rust workspace CLI（`polyorch`），在分支 `next` 上直接替换，不做兼容层；公开 v0.1.0 tag/release 与
+GitHub 托管 CI 尚未声明。旧 CMake 辅助面仅保留在旧线，按 D61/R1 处于**仅维护**状态。
 
 | | |
 |---|---|
 | 目标技术栈（v0.1.0） | Rust CLI + 闭合静态 TOML schema；Linux x64 + Pixi；内置 CMake/Cargo/process 适配器与能力卡；内嵌官方 Bellard QuickJS `2026-06-04` 与最小 JS 宿主 API；可移植 per-platform lock + 本机状态/provenance；fd 相对限制文件安全层；四个正交扩展面 + Phase 2a-1 四面插件协议；核心自算 provenance/产物/诊断；阶段门 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
-| 决策记录 | `.agents/memorys/decisions.md` 的 D56-D65；架构基线 `docs/architecture.md`；详细契约 `docs/plans/next-gen-orchestrator/DESIGN.md` |
+| 决策记录 | `.agents/memorys/decisions.md` 的 D56-D80；架构基线 `docs/architecture.md`；详细契约 `docs/plans/next-gen-orchestrator/DESIGN.md` |
 | 文档入口 | 从 [`docs/README.md`](./docs/README.md) 开始（英文为主，`README_zh.md` 为中文镜像） |
 | 日常治理入口 | `./polyorch.sh`（`version`、`init`、`agents sync|check|status`、`mcp status|pins|setup|sync|index`、`check [--strict]`、`ci`、`gate`；其余任务在 `POLYORCH_TOOLCHAIN=auto|pixi|native` 下转发到 `.agents/pixi.toml`） |
 | 门禁 | `bash scripts/check.sh --strict`（单一 census：`bash scripts/check.sh --list`）；当前旧线产品套件基线仍按环境条件记录在 `.agents/memorys/status.md` |
@@ -53,7 +54,8 @@ Rust workspace CLI（`polyorch`），在同一仓库的长期分支（工作名 
 - **闭合 schema、插件与分阶段交付。** 闭合静态 TOML v1（单 provider 绑定、`platform_sets`、受控选择
   项、无自由 metadata）；统一选择器与四份版本化机器契约；`init`/`doctor`/`dependents`/`clean`；Phase 0
   拆 0a 定稿→0b 冻结门，Phase 1 拆 1a 核心→1b 发布/可用性，Phase 2 拆 2a-1 协议/夹具→2a-2 provider/
-  托管库/并行/证明/SARIF+JUnit 导出；缓存/CAS/Bundle/TUI/Web/IDE 仍不在 v1。
+  托管库/并行/证明/SARIF+JUnit 导出；缓存/CAS/Bundle/Web/IDE 仍不在 v1；TUI 在 Phase 2 作为薄前端落地
+  （D78 行式/流式，D80 全屏目标视图与 `--plain` 回退，不复制引擎或凭据）。
 - **贡献者引导（D65，计划在 `next` 线落地）。** 仓库根单一 `bootstrap.sh`（v1 Linux
   x64）：无副作用 `-h`/`--help`、A+ C 编译器探测 + 交互确认的发行版包自动安装
   （`--install-compiler`/`--no-install-compiler`）、仅本次生效的 `--mirror cn`、

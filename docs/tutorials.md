@@ -378,27 +378,45 @@ planted mutations in its self-test.
 
 ## 11. TUI Target View and Execution
 
-`polyorch tui` is a thin line-oriented frontend over the existing query and CLI execution
-engine. The repository front door provides `./polyorch.sh tui` (and static `-h` help):
+`polyorch tui` is a thin frontend over the existing query and CLI execution engine. On an
+interactive TTY with execution gates passing, it opens a full-screen interactive UI built
+on `ratatui 0.29`/`crossterm 0.28.1` in the terminal's alternate screen; `--plain`,
+non-TTY, CI, unavailable/dumb `TERM`, and `--dry-run` keep the line-oriented
+snapshot/REPL. The repository front door provides `./polyorch.sh tui` (and static `-h`
+help):
 
 ```bash
 ./polyorch.sh tui -h
 ./polyorch.sh tui
 ./polyorch.sh tui --manifest examples/tutorial/polyorch.toml
+./polyorch.sh tui --plain --manifest examples/tutorial/polyorch.toml
 ```
 
 The underlying product form works with a released/standalone binary too:
 
 ```bash
 polyorch --manifest examples/tutorial/polyorch.toml tui
+polyorch --manifest examples/tutorial/polyorch.toml tui --plain
 ```
 
 For the public example workspace from an interactive terminal, run
 `./polyorch.sh tui --manifest examples/tutorial/polyorch.toml`.
 
-The dashboard prints `execution: enabled` (or `execution: disabled (<reason>)`) and a
-`Targets (N)` dependency tree plus counts such as `targets: 6  tasks: 0  envs: 1`.
-Representative interactive transcript lines:
+The full-screen UI shows a header with `execution: enabled` (or
+`execution: disabled (<reason>)`) and counts such as `targets: 6  tasks: 0  envs: 1`, a
+`Targets (N)` selection pane, a `Details` pane (`selector`, `adapter`, `needs`,
+`platforms`, `platformSet`), a live `Events (N lines)` pane, and a status/footer. Keys:
+`↑↓`/`j k` select targets (or scroll when Logs is focused), `Tab`/`BackTab` switch focus,
+`PgUp`/`PgDn`/`Home`/`End` scroll logs, `b`/`t`/`p`/`r`/`c` build/test/pack/run/clean the
+selected target, `x`/Ctrl-C cancel a running execution (Ctrl-C idle exits 0), `?` toggles
+the `Keybindings` help overlay, `Esc` closes help/clears status, and `q` quits after
+cancelling/reaping any active child. The first version is targets-only
+(`target:<id>`); task selectors remain available in the CLI and line mode. Resize events
+redraw panes safely down to tiny/zero terminal areas.
+
+Line mode (`--plain` or disabled fallback) prints the dashboard with `execution: enabled`
+(or `execution: disabled (<reason>)`), a `Targets (N)` dependency tree, and counts. In
+the public example workspace its representative transcript lines are:
 
 ```text
 PolyOrch TUI (thin frontend)
@@ -418,7 +436,8 @@ Read-only commands (`schema`, `list`, `graph`, `plan <selector>`, `describe <sel
 `doctor`, `artifacts`, `explain <selector>`, `dependents <selector>`) reuse the JSON query
 contracts; `describe` adds `needs`, `platforms`, and `platformSet` (absent optional fields
 render `-`). Execution commands are `build|test|pack|clean <target-selector>` and
-`run <target-or-task-selector>`; for example, in the workspace used by the TUI PTY tests:
+`run <target-or-task-selector>`; in the workspace used by the TUI PTY tests a line-mode
+run looks like:
 
 ```text
 > run task:hello
@@ -430,16 +449,19 @@ run success exitCode=0 tasks=1 runDir=.polyorch/runs/... provenance=.polyorch/ru
 bye
 ```
 
-The child is the current `polyorch` executable with `--json` and forwarded mode flags;
+Execution spawns the current `polyorch` executable with `--json` and forwarded mode flags;
 the TUI renders canonical NDJSON events line-by-line and prefixes child stderr as
 `stderr: <sanitized line>`. Execution is disabled with precedence `dry-run` -> `CI` ->
-`TERM unavailable or dumb` -> `non-TTY`; for example `polyorch --dry-run tui` prints
+`TERM unavailable or dumb` -> `non-TTY`: for example `polyorch --dry-run tui` prints
 `execution: disabled (dry-run)` and `error run: execution disabled (dry-run)` without
 running tasks or writing workspace state. Piped/CI/non-TTY use stays read-only and
-usable. Ctrl-C/SIGTERM during execution forwards to the child process group and cancels
-through the existing engine; the TUI drains/reaps and `quit` exits 0 even after a failed
-or cancelled child. Secret redaction is owned by the child CLI engine. This phase is a
-line-oriented snapshot; a full-screen interactive CMake-style TUI is deferred.
+usable. Full-screen owns SIGINT/SIGTERM/SIGHUP and forwards cancellation to the child
+process group; the child engine owns secret redaction and cleanup, and terminal
+mode/alternate-screen state is restored on normal exit, cancellation, external signals,
+and panics. `q` exits 0 after a failed or cancelled child; external signals exit 1 after
+cleanup. Worker UI output stays bounded (256-item channel, 5000-line/8 MiB log cap).
+Secret redaction is owned by the child CLI engine. Python, Node, and dotnet line/full
+screen tests use fake tool boundaries; real native toolchains remain host-dependent.
 
 ## 12. Where to Go Next
 
