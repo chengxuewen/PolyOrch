@@ -1,5 +1,11 @@
 # D78 Executable TUI Implementation Plan
 
+> **Historical record / superseded interaction model:** all steps below are implemented for
+> the D78 line-oriented executable TUI. [`D80`](../d80-fullscreen-tui/PLAN.md) supersedes
+> the "full-screen deferred" interaction decision and makes full-screen the default while
+> keeping this line mode as `--plain`/disabled fallback. Keep this file as history and
+> implement new TUI work from the D80 plan (see [`../README.md`](../README.md)).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use parallel-subagent-delivery (recommended, for multi-task dispatch) or executing-plans (inline) to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Upgrade `polyorch tui` into a thin executable frontend with a line-oriented CMake-like target view (target counts, dependency tree, target details) and safe execution of `build/test/pack/run/clean` through the existing CLI execution path.

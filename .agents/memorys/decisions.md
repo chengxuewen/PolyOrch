@@ -996,3 +996,12 @@ document `docs/governance/d80-tui-evidence.md` recording commands/results plus p
 mutation negative proofs (dispatch/--plain, alt-screen/termios restore, secret redaction,
 license grammar, instability/MSRV pin, status/AGENTS budget), with an explicit Definition
 of Done and honest known limitations. Implementation remains pending.
+
+Plan index/track-map addendum (2026-12-23): user chose option A to keep historical
+plans physical and fix discoverability instead of merging into a mega-plan. Added
+`docs/plans/README.md` as the single plan index (master roadmap, completed D78 examples,
+completed/superseded D78 line TUI, active D80 full-screen TUI, D79 front door without
+PLAN.md, governance history). Marked D78 executable TUI as historical/superseded
+interaction by D80; D80 now carries a Related Plans and Supersession section and is the
+single active implementation plan; D79 is indexed as its front-door prerequisite. No
+plans were deleted or merged and no product code changed.

@@ -10,6 +10,16 @@
 
 **Spec:** `.agents/memorys/decisions.md` D80 (2026-12-23), `docs/derived/cli.md` TUI contract, `docs/tutorials.md` TUI section, and `docs/plans/next-gen-orchestrator/PLAN.md` §2.7/§9/§12. External primary metadata (crates.io index checked 2026-12-23): ratatui 0.29.0 `rust-version = 1.74`, ratatui 0.30.2 `rust-version = 1.88`, instability 0.3.10 `rust-version = 1.64`, instability 0.3.14 `rust-version = 1.88`.
 
+
+## Related Plans and Supersession
+
+- Plan index: [`../README.md`](../README.md)
+- Master roadmap: [`../next-gen-orchestrator/PLAN.md`](../next-gen-orchestrator/PLAN.md) §2.7 (D78/D80)
+- Implemented line-mode baseline: [`../d78-executable-tui/PLAN.md`](../d78-executable-tui/PLAN.md) — D78 landed the line-oriented executable TUI; D80 supersedes its deferred-full-screen interaction decision and preserves it as the `--plain`/disabled fallback
+- Implemented examples workstream: [`../d78-examples-selfhost/PLAN.md`](../d78-examples-selfhost/PLAN.md)
+- D79 front-door prerequisite: no separate `PLAN.md`; `polyorch.sh cli|tui` thin entry with static `-h` is recorded in `.agents/memorys/decisions.md` D79 and commit `4652643`; `./polyorch.sh tui` execs into this plan's full-screen default when enabled
+- This file is the single active implementation plan for full-screen TUI; completed D78 plans remain historical evidence and must not be re-executed.
+
 ## Global Constraints
 
 - Work on branch `next`; do not push or publish; commits use `git commit -s` and C9 shape (`type(scope): lowercase imperative`, <=72 chars, body lines <=72).
