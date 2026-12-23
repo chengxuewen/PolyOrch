@@ -1,8 +1,8 @@
 # D82 Toolchain, Environment, and Package Manager Integration Plan
 
-> **Status: revised after adjudication closure and two fresh-context review passes
-> (10/10 rulings recorded 2026-12-23; all Blocking/High findings dispositioned);
-> implementation pending explicit user approval.**
+> **Status: implemented locally 2026-12-23 (Tasks 1-6; 10/10 rulings plus A1/A2
+> real-build gate approval); evidence and reviews recorded in
+> `docs/governance/d82-toolchain-evidence.md`; no push/public release/remote CI claim.**
 > No implementation task starts until the user approves this plan.
 >
 > **For agentic workers:** REQUIRED SUB-SKILL: use `executing-plans` (inline) or
@@ -749,3 +749,14 @@ the external resolution/build verification gates in Task 4 and Task 5.
 - Deferred by ruling: `pixi-unpack`/prepacked environments, fully offline `--offline`
   flag, plain `requirements.txt`/pip adapter mode, pip provider, broader package-manager
   selector beyond Node, additional platforms beyond Linux x64.
+
+
+## Implementation Addendum (2026-12-23)
+
+Task 4 real-build gate approved A1+A2: `binutils = "*"` added to root/tutorial
+`pixi.toml`; activation retains only provider-prefix PATH entries and permits `DOTNET_*`
+and `CARGO_TARGET_*_LINKER`. Additional real-build fixes: three-part `glibc_min` accepted
+by core/config/schema validators; ELF artifact libstdc++ checks use the selected provider
+environment's `libstdc++.so.6` when present; tutorial Python adds setuptools src layout
+and dev pytest dependency with regenerated `uv.lock`. Commits and acceptance evidence are
+recorded in `docs/governance/d82-toolchain-evidence.md`.

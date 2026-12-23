@@ -78,9 +78,23 @@ reads them; `--locked` may call `materializeLocked` (Pixi `pixi install --locked
   auto-select managed tool entries, so build paths keep host PATH/system behavior.
   Host-provided tool digests still recorded in provenance; `--frozen` verifies exact
   version and local digest if recorded.
-- **Fresh-CI onboarding:** v1 does not download tools; docs/`doctor` check Pixi/CMake/Cargo
-  versions with install hints; CI tutorial pins official setup-pixi action version +
-  CMake/Cargo prerequisites (C2 sources in DESIGN §11).
+- **Fresh-CI onboarding:** release archives bundle the pinned `pixi` executable beside
+  `polyorch` (sibling wins over host PATH; host PATH remains a dev-tree fallback), and
+  project environments provision tools on demand from committed `pixi.toml`/`pixi.lock`
+  into pixi's shared cache/`.pixi/envs` during default/`--locked` materialization;
+  `plan`/`--dry-run`/`--frozen` stay read-only (no download/install/writes) and
+  `polyorch env install` prewarms. Root and `examples/tutorial` default to pixi bindings;
+  `--env <binding-id>` switches between declared static bindings for an invocation
+  (lock identity still records all declared env providers). Target and task children get
+  the selected provider's clean environment delta: provider `PATH` plus only
+  provider-prefix activation PATH entries (for example dotnet `lib/dotnet`), and safe
+  activation variables (`CC`/`CXX`/compiler flags/`CMAKE_*`/`CONDA_*`/`DOTNET_*`/
+  `CARGO_TARGET_*_LINKER`), never host PATH/CARGO_HOME/RUSTUP_HOME; `system` is the
+  explicit host fallback. Activation environment is cached privately under
+  `.polyorch/env-activation` by materialization; `--frozen` verifies/uses the cache or
+  static delta without invoking pixi/conda. Docs/`doctor` report bundled/host pixi status
+  and check tools/compilers inside the bound env; CI tutorial pins official setup-pixi
+  action version + CMake/Cargo prerequisites (C2 sources in DESIGN §11).
 
 ## Repository Bootstrap and Contributor Onboarding (D65)
 

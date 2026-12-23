@@ -81,7 +81,7 @@ identity structurally.
 | Adapter | Typed selectors | Verbs | Native lock identity and locked/frozen behavior | Native command mapping |
 |---|---|---|---|---|
 | `python` (PEP 517/uv) | `package` (must match `[project].name`) | build, test, pack, clean | `uv.lock` must contain the package entry; locked/frozen require it; locked build/pack add `--locked --offline` and frozen adds `--frozen --offline`; test locked uses `--locked --offline --no-sync`, frozen uses `--frozen --offline --no-sync` (no sync/install or lock rewrite) | `uv build --wheel`/`--sdist --wheel --out-dir <build>/dist`; `uv run [--locked|--frozen] [--offline] [--no-sync] pytest`; clean removes adapter-owned build dir |
-| `node` (pnpm workspaces) | `package` (root or discovered workspace member) | build, test, pack, clean | `pnpm-lock.yaml` must carry `lockfileVersion` and its `importers` must match the root plus discovered workspace package directories; locked/frozen require it; no install command is generated | `pnpm [--filter <pkg>] run build`, `pnpm [--filter <pkg>] test`, `pnpm [--filter <pkg>] pack --pack-destination <build>`; clean removes adapter-owned build dir |
+| `node` (explicit `package_manager`, default `pnpm`) | `package` (root or discovered workspace member), `package_manager` (`pnpm`/`npm`/`yarn`; no lockfile auto-detection) | build, test, pack, clean | selected manager fixes lock discovery: pnpm `pnpm-lock.yaml` (importers match root/workspaces), npm `package-lock.json` or `npm-shrinkwrap.json` (numeric `lockfileVersion >= 1`, `packages` with root/member entries or `dependencies`; shrinkwrap precedence), yarn `yarn.lock` (classic `# yarn lockfile v1` or Berry `__metadata:` entries with workspace members); locked/frozen require selected lock and reject bad/mismatched locks; no install command generated; `pnpm-workspace.yaml` is read only for pnpm | pnpm: `pnpm [--filter <pkg>] run build`, `pnpm [--filter <pkg>] test`, `pnpm [--filter <pkg>] pack --pack-destination <build>`; npm: `npm [--workspace <pkg>] run build|test`, `npm [--workspace <pkg>] pack --pack-destination <build>`; yarn: `yarn [workspace <pkg>] run build|test`, pack `--filename <build>/<safe-name>.tgz` for classic v1 and `--out ...` for Berry; clean removes adapter-owned build dir |
 | `dotnet` (NuGet) | `profile` (`Debug`/`Release`, default `Release`), `native_target` (declared target framework) | build, test, pack, clean, run | `packages.lock.json` must be JSON with version/dependencies; locked/frozen pass `--no-restore` | `.csproj` MSBuild project manifests only (`.sln` solutions are not parsed); `dotnet build/test/pack/clean/run` with `-c <profile>`, `-f <tfm>`, map/package output under `<build>/out`/`<build>/pack` |
 | `gradle` (Gradle/Android) | `package` (included subproject) | build, test, pack, clean | `gradle.lockfile` must contain non-comment locked dependency lines and/or `empty=<configurations>` lines; locked/frozen also verify its digest through `polyorch.lock` and pass `--offline` | `./gradlew` when present else `gradle`; tasks `build`, `test`, `assemble`, `clean` (subproject prefixed); passes `-PpolyorchBuildDir=<build>` and private project cache dir |
 | `flutter` (Flutter/Dart) | `package` (matches pubspec name), `profile` (`debug`/`profile`/`release`, default `release`), `native_target` (default `web`) | build, test, clean, run | `pubspec.lock` must have a `packages:` section; locked/frozen pass `--no-pub` | `flutter build <target>` (`web`/`aar` redirect via `--output <build>/<target>`; other targets use the native project build dir), `flutter test`, `flutter clean`, `flutter run` |
@@ -95,10 +95,13 @@ adapter or channel surface is added.
 
 `Plan`/`--dry-run`/read-only probes never execute the native tool or write `.polyorch`;
 `probe_configure` is the read-only alias for these adapters. `run`/`build`/`test`/`pack`/
-`clean` execute with the resolved provider environment delta plus only the non-secret
-host defaults needed to locate the native tool; ambient credentials are not copied,
-allowlisted secrets are redacted from logs, and cancellation/timeout terminates the
-native process tree. Native lockfile changes are recorded in `polyorch.lock` input digests
+`clean` execute with the resolved provider environment delta plus only host `HOME`/
+`TMPDIR` defaults when absent; programs resolve against that clean env PATH (never host
+PATH/CARGO_HOME/RUSTUP_HOME for non-system providers; `system` supplies host PATH/
+CARGO_HOME/RUSTUP_HOME); ambient credentials are not copied, allowlisted secrets are
+redacted from logs, and cancellation/timeout terminates the native process tree. Python
+stays uv + `uv.lock` (no separate pip/requirements env provider); PyPI-style packages
+belong in project metadata or pixi pypi-dependencies. Native lockfile changes are recorded in `polyorch.lock` input digests
 and rejected under `--locked`/`--frozen` with `POLYORCH_LOCK_INPUT_DIGEST_MISMATCH`.
 Artifact locators are workspace-relative, cached by `artifacts()`, and emitted as
 core-computed provenance records.

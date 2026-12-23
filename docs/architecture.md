@@ -435,7 +435,9 @@ resolved declared platform slices stored from day one; unsupported valid slice S
   `--plain`/disabled line fallback; D81 adds mouse/SGR capture with keyboard fallback,
   responsive layout thresholds, scrollbar drag/track click, unified Workspace Outline
   Targets+Tasks with Needs/Used by references, log wrap/follow cache, details scroll,
-  controlled SIGSTOP suspend, and Action Palette; no duplicate engine/credentials); IDE thin CLI/JSON
+  controlled SIGSTOP suspend, and Action Palette; D82 adds read-only Environments/
+  Dependencies/Execution outline nodes, resolved binding/tool details, and `--env`
+  selected-binding display; no duplicate engine/credentials); IDE thin CLI/JSON
   adapter in Phase 2c (after MCP and TUI); Web deferred (loopback read-only + token for
   writes); clients never own subprocesses/credentials; no DAP/LSP/debugger/full Docker UI.
 
@@ -462,10 +464,13 @@ resolved declared platform slices stored from day one; unsupported valid slice S
   verification; trust equal to project code (no host sandbox; network/files not restricted
   in v1); core revalidates metadata/recomputes digests/owns authoritative events,
   diagnostics, exit; registry codes only; four-face fixtures gate exposure.
-- Tool provider binaries (`pixi`, `uv`, `cmake`, `cargo`, `docker`, `podman`) never
-  bundled; host-first discovery recorded; managed store narrow Phase 2a-2 (pixi/optional
-  uv only, pinned catalog, atomic locked cache, verify-only frozen); plugin binaries not
-  managed. Platform prerequisite checks (glibc tuple, GLIBCXX/CXXABI families, static/
+- Official release archives bundle the pinned `pixi` executable beside `polyorch`
+  (sibling resolution wins over host PATH; BSD-3-Clause notice/checksum/attestation
+  tracked); `uv`, `cmake`, `cargo`, `docker`, and `podman` are never bundled; project
+  tools provision on demand from committed pixi manifests/locks into pixi's cache/
+  `.pixi/envs`; host-first discovery recorded; managed store narrow Phase 2a-2
+  (pixi/optional uv only, pinned catalog, atomic locked cache, verify-only frozen);
+  plugin binaries not managed. Platform prerequisite checks (glibc tuple, GLIBCXX/CXXABI families, static/
   musl, kernel/distro, ELF class/machine) are diagnostics, not security authentication.
 - Release trust: v1 GitHub Releases archives + SHA-256 integrity-only (not publisher
   authentication); `.polyorch-version` exact version; wrapper pre-CLI parsing, atomic

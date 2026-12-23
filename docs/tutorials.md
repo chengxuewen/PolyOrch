@@ -38,10 +38,14 @@ and [`./plans/next-gen-orchestrator/PLAN.md`](./plans/next-gen-orchestrator/PLAN
 
 ## 2. Prerequisites and Minimal Workspace (Target Contract)
 
-Fresh Linux x64 machine prerequisites (v1 does not download tools): `pixi` on PATH
-(official setup-pixi action in CI, pinned version), CMake presets/Ninja, Cargo/Rust
-toolchain provided via Pixi or system; PolyOrch release binary pinned by
-`.polyorch-version`/wrapper. `polyorch doctor` checks versions and prints fix hints.
+Fresh Linux x64 machine prerequisites: a PolyOrch release binary pinned by
+`.polyorch-version`/wrapper (release archives bundle the pinned `pixi` executable beside
+`polyorch`; development trees may have `pixi` on PATH). Project environments declared in
+`polyorch.toml` provision CMake/Ninja, C/C++ compilers, Cargo/Rust, Python/uv,
+Node/pnpm, and .NET on demand from committed `pixi.toml`/`pixi.lock` into pixi's shared
+cache and `.pixi/envs` during default/`--locked` execution; `plan`/`--dry-run`/`--frozen`
+are read-only and `polyorch env install` prewarms. `polyorch doctor` checks versions and
+prints fix hints.
 
 ```text
 acme/
@@ -304,11 +308,16 @@ The tracked public example workspace lives at `examples/tutorial/` with manifest
 `examples/tutorial/polyorch.toml`. Its first-phase core five stacks are C/C++ (CMake),
 Rust (Cargo), C# (.NET), Python (uv), and JavaScript/TypeScript (pnpm); target ids are
 `cpp`, `rust`, `dotnet`, `python`, `node_js`, and `node_ts`. Native manifests/locks stay
-authoritative, and `[env.dev]` uses the explicit non-hermetic `system` provider.
+authoritative, and `[env.dev]` defaults to the committed `pixi.toml`/`pixi.lock`
+binding (`provider = "pixi"`); multiple static `[env.*]` bindings can be declared and
+selected per invocation with `--env <binding-id>` (for example `--env dev`). Target and
+task commands run in the selected provider's clean environment (provider PATH and safe
+activation variables only; `system` remains the explicit opt-in host fallback).
 
-Prerequisites are the native toolchains for the stacks you invoke: CMake with a
-generator/Ninja and a C/C++ compiler, Cargo/Rust, the .NET 8 SDK, uv, and Node.js with
-pnpm. Read-only queries work without executing native tools:
+The committed environment provisions CMake/Ninja, C/C++ compilers, Cargo/Rust,
+Python/uv, Node.js/pnpm, and the .NET 8 SDK on demand; native manifests/locks stay
+authoritative (Node defaults to pnpm, with explicit `package_manager = "npm"` or
+`"yarn"` selection available). Read-only queries work without materializing tools:
 
 ```bash
 ./polyorch.sh cli --manifest examples/tutorial/polyorch.toml list --json
@@ -410,17 +419,24 @@ For the public example workspace from an interactive terminal, run
 
 The full-screen UI shows a header with `execution: enabled` (or
 `execution: disabled (<reason>)`) and counts such as `targets: 6  tasks: 0  envs: 1`, a
-responsive `Workspace Outline` pane (`Targets (N)` and `Tasks (M)` nodes with expandable
-`Needs` and `Used by` references), a `Details` pane (`selector`, `kind`, `adapter`,
-`needs`, direct `dependents`, `platforms`, `platformSet`), a live `Events (N lines)`
-pane (`[follow|paused] [wrap|nowrap]`), and a persistent status/hints footer showing
-the mouse state (`mouse:on`, `mouse:off (--no-mouse)`, `mouse:unavailable (keys)`).
+responsive `Workspace Outline` pane (`Targets (N)`, `Tasks (M)`, `Environments (N)`,
+`Dependencies (N)`, and `Execution (N)` nodes; expanded target/task nodes show `Needs`
+and `Used by` references; active env rows show `[active]`), a `Details` pane (`selector`,
+`kind`, `adapter`, `needs`, direct `dependents`, `platforms`, `platformSet`, resolved
+`env`/`exec`/`deps`, and doctor `tool`/`tool hint`; config nodes show `status`,
+`provider`, `manifest`, `lockfile`, `environment`, `prefix`, `active`, `hint`), a live
+`Events (N lines)` pane (`[follow|paused] [wrap|nowrap]`), and a persistent status/hints
+footer showing the mouse state (`mouse:on`, `mouse:off (--no-mouse)`,
+`mouse:unavailable (keys)`). Config nodes are read-only: target actions and palette
+entries are disabled with `read-only config node selected`; `--env <binding-id>` selects
+the active binding shown by the TUI.
 
 Keys: `↑↓`/`j k` select outline rows or scroll the focused pane, `Tab`/`BackTab` cycle
 Targets/Details/Logs focus, `PgUp`/`PgDn`/`Home`/`End` navigate, `Enter`/`Space`/`Right`
 expand/collapse or jump a reference, target keys `b`/`t`/`p`/`r`/`c`
-build/test/pack/run/clean, task `r` runs the task (`b/t/p/c` on a task are disabled),
-`/` filters id/selector/kind, `F5`/`Ctrl-R` refreshes read-only, `x`/Ctrl-C cancel a
+build/test/pack/run/clean, task `r` runs the task (`b/t/p/c` on a task are disabled;
+config nodes are read-only), `/` filters id/selector/kind/provider, `F5`/`Ctrl-R`
+refreshes read-only list/graph/doctor queries atomically, `x`/Ctrl-C cancel a
 running execution (idle Ctrl-C exits 0), `Ctrl-Z` suspends when idle, `?` toggles the
 scrollable `Keybindings` help overlay, `Esc` closes modals/clears filter or status, and
 `q` quits after cancelling/reaping any active child. Resize events redraw panes safely
@@ -456,6 +472,10 @@ node_ts [node] needs=-
 python [python] needs=-
 rust [cargo] needs=-
 targets (6): cpp, dotnet, node_js, node_ts, python, rust
+tasks (0): -
+envs (1): dev
+deps (0): -
+exec (1): host
 ```
 
 Read-only commands (`schema`, `list`, `graph`, `plan <selector>`, `describe <selector>`,

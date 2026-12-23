@@ -20,8 +20,11 @@ Phase 2c local prerequisite/ELF and IDE scope landed with platform runners defer
 T3-0 metrics basis landed; D78 adds the public five-stack example workspace, repo-root
 dogfood configuration, and executable thin TUI; D80 adds the full-screen interactive
 TUI with `--plain`/disabled line fallback; D81 adds mouse/scrollbar interactions,
-responsive layouts, a unified Workspace Outline (Targets+Tasks with Needs/Used by),
-log wrap/follow, details scroll, and a lightweight Action Palette.** The replacement is a Rust
+responsive layouts, a unified Workspace Outline (Targets+Tasks plus read-only
+Environments/Dependencies/Execution nodes with Needs/Used by), log wrap/follow, details
+scroll, and a lightweight Action Palette; D82 adds `--env` binding switching, clean
+provider environments, explicit Node package-manager selection, pixi-backed root/tutorial
+defaults, and official release archives bundling pinned pixi.** The replacement is a Rust
 workspace CLI (`polyorch`) driven by static TOML (`polyorch.toml`), delivered as a direct
 replacement with no compatibility layer (D61/R1, LR1). Public v0.1.0 tag/release and
 GitHub-hosted CI are not claimed. The old CMake helper surface remains on the old line, **maintenance-only** for the
@@ -78,7 +81,10 @@ Key target decisions:
   full-screen interactive UI (ratatui 0.29/crossterm 0.28.1; `--plain` line fallback;
   no duplicate engine or credentials), and D81 adds the unified Workspace Outline
   (Targets+Tasks, Needs/Used by), mouse/scrollbar drag, log wrap/follow, details
-  scroll, and Action Palette.
+  scroll, and Action Palette. D82 (2026-12-23) landed `--env` override, clean
+  provider activation delivery, doctor bound-env metadata/tool checks, Node
+  `package_manager`, root/tutorial pixi locks, bundled release pixi, and TUI
+  Environments/Dependencies/Execution nodes.
 - **Contributor bootstrap (D65).** Single repo-root `bootstrap.sh` for v1 Linux x64:
   side-effect-free `-h`/`--help`, A+ C compiler probe + consent-based distro-package
   auto-install (`--install-compiler`/`--no-install-compiler`), invocation-scoped

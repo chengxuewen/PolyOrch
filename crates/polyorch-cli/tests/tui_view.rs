@@ -176,6 +176,12 @@ fn tui_contract_docs_match_implemented_markers() {
         "mouse:unavailable",
         "clipboard",
         "copy-paste",
+        "Environments (",
+        "Dependencies (",
+        "Execution (",
+        "--env",
+        "provider",
+        "tool hint",
     ] {
         assert!(cli.contains(marker), "cli.md missing marker {marker:?}");
     }
@@ -211,6 +217,12 @@ fn tui_contract_docs_match_implemented_markers() {
         "mouse:unavailable",
         "clipboard",
         "copy-paste",
+        "Environments (",
+        "Dependencies (",
+        "Execution (",
+        "--env",
+        "provider",
+        "tool hint",
     ] {
         assert!(
             tutorials.contains(marker),
@@ -260,6 +272,46 @@ fn docs_no_stale_targets_only_tui_wording() {
     assert!(
         findings.is_empty(),
         "stale TUI wording:\n{}",
+        findings.join("\n")
+    );
+}
+
+#[test]
+fn docs_no_forbidden_d82_claims() {
+    let files = [
+        "docs/derived/cli.md",
+        "docs/derived/environment.md",
+        "docs/derived/adapters.md",
+        "docs/derived/outline.md",
+        "docs/tutorials.md",
+        "docs/architecture.md",
+        "README.md",
+        "README_zh.md",
+        "examples/README.md",
+        "examples/tutorial/README.md",
+        "polyorch.sh",
+    ];
+    let forbidden = [
+        "polyorch --offline",
+        "provider = \"pip\"",
+        "pixi-unpack",
+        "prepacked environment",
+        "pre-packed environment",
+    ];
+    let mut findings = Vec::new();
+    for rel in files {
+        let text = fs::read_to_string(repo().join(rel))
+            .unwrap_or_else(|error| panic!("cannot read {rel}: {error}"))
+            .to_lowercase();
+        for phrase in forbidden {
+            if text.contains(phrase) {
+                findings.push(format!("{rel}: forbidden D82 claim {phrase:?}"));
+            }
+        }
+    }
+    assert!(
+        findings.is_empty(),
+        "forbidden D82 claims:\n{}",
         findings.join("\n")
     );
 }

@@ -11,7 +11,7 @@
 | Domain | Polyglot monorepo build orchestration |
 | Brand / CLI / acronym | `PolyOrch` / `polyorch` / **PBOS** |
 | Target stack | Rust workspace CLI + closed static TOML (`polyorch.toml`), embedded Bellard QuickJS `2026-06-04` + `polyorch.fs`, single Rust `copy`/`link` registry + fd-relative fs layer, four extension faces + protocol v1.0, portable per-platform lock, core-computed provenance/artifacts, four versioned contracts; Linux x64 + Pixi v1; phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
-| Current source tree | Branch `next`: workspace crates (`config/core/lock/script/adapters/providers/cli`), `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/`, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local + T3-0 metrics + D78 examples/self-host/TUI + D79 front door + D80 full-screen TUI + D81 mouse/Workspace Outline/Action Palette; old CMake line only on old line |
+| Current source tree | Branch `next`: workspace crates (`config/core/lock/script/adapters/providers/cli`), `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/`, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local + T3-0 metrics + D78 examples/self-host/TUI + D79 front door + D80 full-screen TUI + D81 mouse/Workspace Outline/Action Palette + D82 toolchain/env/TUI nodes; old CMake line only on old line |
 | Vendored deps | QuickJS `2026-06-04` (`vendor/quickjs/`, SHA-256 `b376e839...`, MIT); direct `unicode-width 0.2` for TUI display-width wrapping; 58 Xmake agent skills retired under `docs/reference/xmake-skills/` (D31, C5-verified) |
 | Language policy | English for all artifacts; Chinese only AI chat, `.omo/` plan docs, `README_zh.md` — C4 |
 | Git | `main`; `feat/agent-governance-port`; replacement line branch `next` |
@@ -20,28 +20,22 @@
 
 ## Phase
 
-**G2b passed locally 2026-12-22 (D75); Phase 2c local foundation/IDE landed (D76), platform
-runners deferred; D78 examples/self-host/TUI, D79 front door, D80 full-screen TUI, and
-D81 TUI usability landed 2026-12-22/23.** G0a/G0b/G1a/G1b/G2a1/G2a2/G2b passed locally:
-`cargo test --workspace --locked` rc=0 (46 result groups, 390 tests, 46 test targets);
-`check.sh --strict` 38 legs, six lanes PASS; protocol v1.0 frozen (23 cases), schemas
-6/85 fixtures/7 JSON, diagnostics 122 codes; v0.1.0 not pushed/published.
-T2B-1..7 adapters + T2B-9 TUI landed; T2B-8 LuaRocks/Xrepo and T2B-10 release
-channels deferred by LR7 (`docs/governance/lr7-deferrals.md`). Phase 2c local:
-prerequisites/ELF/exit matrix/artifact import/T2C-4 IDE; platform runners deferred
-(G2c pending; `docs/governance/t2c-local-evidence.md`). T3-0 metrics basis landed (D77:
-opt-in formula v1 export; no silent telemetry; evidence `docs/governance/t3-0-evidence.md`);
-T3-1..9 pending trigger/ruling. D78 added root dogfood `polyorch.toml`,
-`examples/tutorial/` five-stack workspace, tutorial/docs, and line/streaming TUI;
-D79 added `./polyorch.sh cli|tui`; D80 upgraded TTY+enabled default to full-screen
-`ratatui 0.29`/`crossterm 0.28.1` UI (`--plain` fallback, keyboard/cancel/restore,
-bounded logs, single signal owner, A1-A13 evidence in `docs/governance/d80-tui-evidence.md`);
-D81 added mouse/SGR capture + keyboard fallback, `--no-mouse`/`--no-color`/`NO_COLOR`,
-responsive layouts/styles, scrollbar drag/track click, unified Workspace Outline
-(Targets+Tasks, Needs/Used by, lazy describe, task `r`), log wrap/follow cache, details
-scroll, SIGSTOP suspend, filter/help/refresh, Action Palette (clean confirm, no quit),
-55 negative proofs, B1-B9 evidence in `docs/governance/d81-tui-evidence.md` (index
-`docs/plans/README.md`). Further examples deferred.
+**G2b passed locally 2026-12-22 (D75); Phase 2c local landed (D76), platform runners
+deferred; D78-D81 examples/front-door/TUI landed; D82 toolchain/environment/package-manager
+integration landed locally 2026-12-23.** G0a/G0b/G1a/G1b/G2a1/G2a2/G2b passed locally:
+`cargo test --workspace --locked` rc=0 (390 tests), `check.sh --strict` 38 legs, six lanes
+PASS; protocol v1.0 frozen (23 cases), schemas 6/85 fixtures/7 JSON, diagnostics 122 codes;
+v0.1.0 not pushed/published. T2B-8 LuaRocks/Xrepo and T2B-10 release channels deferred by
+LR7; T3-0 metrics basis landed (D77), T3-1..9 pending. D78 added root dogfood/tutorial
+workspace/TUI; D79 `./polyorch.sh cli|tui`; D80 full-screen `ratatui 0.29`/`crossterm
+0.28.1`; D81 Workspace Outline/mouse/scrollbar/Action Palette (55 proofs,
+`docs/governance/d81-tui-evidence.md`); D82 added `--env` binding override, clean
+provider activation delivery (in-prefix PATH + `DOTNET_*`/`CARGO_TARGET_*_LINKER`),
+pixi-backed root/tutorial defaults with committed locks, Node explicit `package_manager`
+(pnpm/npm/yarn), doctor bound-env tool/C/C++ metadata, bundled release pixi 0.87.0
+(sibling-first resolver, notices/checksums/smoke), and TUI read-only Environments/
+Dependencies/Execution outline nodes with resolved binding/tool details; evidence
+`docs/governance/d82-toolchain-evidence.md`; real root/tutorial builds verified locally.
 
 ## Modules (Target vs Current)
 
@@ -76,11 +70,10 @@ scroll, SIGSTOP suspend, filter/help/refresh, Action Palette (clean confirm, no 
   import + T2C-4 IDE adapter; evidence `docs/governance/t2c-local-evidence.md`; G2c pending.
 - [x] **T3-0 metrics basis (D77)**: formula v1 over archived events/provenance; no silent
   telemetry; evidence `docs/governance/t3-0-evidence.md`; G3 pending.
-- [x] **Examples/TUI/self-hosting (D78/D79/D80/D81)**: dogfood config, `examples/tutorial/`,
-  `./polyorch.sh cli|tui`, full-screen TUI with A1-A13, and D81 Workspace Outline/mouse/
-  scrollbar/Action Palette B1-B9 + 55 negative proofs; evidence in `docs/governance/`;
-  Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, Colcon/ROS 2 public examples deferred;
-  real native language toolchains absent (fake-tool boundary).
+- [x] **Examples/TUI/self-hosting (D78-D82)**: dogfood/tutorial pixi defaults and locks,
+  `./polyorch.sh cli|tui`, full-screen/TUI config nodes + env/deps/exec details, release
+  bundled pixi, D81/D82 negative proofs and evidence in `docs/governance/`; deferred
+  platform runners and public Gradle/Flutter/SwiftPM/Colcon examples remain deferred.
 - [ ] **Deferred platform runners**: named CI runner ownership/cost for Linux arm64,
   macOS x64/arm64, Windows x64; T2C-1 runner evidence and T2C-2/T2C-3 pending.
 - [ ] **Phase 3 candidates T3-1..9**: measured-trigger evidence + new rulings; not started.

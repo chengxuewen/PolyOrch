@@ -16,7 +16,8 @@ PolyOrch 面向多语言 monorepo：多种语言、多套构建系统、一张�
 **下一代实现在 `next` 分支推进：Phase 0a-2b 已本地通过，Phase 2c 本地前提/IDE 范围已落地（平台 runner 待定），
 T3-0 指标基础已落地；D78 增加五栈公共示例、仓库根 dogfood 配置与可执行 TUI，D80 将交互 TTY 默认路径升级为
 全屏交互 TUI（`--plain`/禁用时保留行式回退）；D81 增加鼠标与滚动条交互、响应式布局、统一 Workspace Outline
-（Targets+Tasks 与 Needs/Used by 引用）、日志换行/跟随、Details 滚动及 Action Palette。** 替代方案是静态 TOML（`polyorch.toml`）驱动的
+（Targets+Tasks 与 Needs/Used by 引用）、日志换行/跟随、Details 滚动及 Action Palette；D82 增加 `--env` 绑定切换、
+干净 provider 环境、Node 显式包管理器选择、根/教程默认 pixi 环境与发布包内置固定版 pixi。** 替代方案是静态 TOML（`polyorch.toml`）驱动的
 Rust workspace CLI（`polyorch`），在分支 `next` 上直接替换，不做兼容层；公开 v0.1.0 tag/release 与
 GitHub 托管 CI 尚未声明。旧 CMake 辅助面仅保留在旧线，按 D61/R1 处于**仅维护**状态。
 
@@ -56,7 +57,7 @@ GitHub 托管 CI 尚未声明。旧 CMake 辅助面仅保留在旧线，按 D61/
   项、无自由 metadata）；统一选择器与四份版本化机器契约；`init`/`doctor`/`dependents`/`clean`；Phase 0
   拆 0a 定稿→0b 冻结门，Phase 1 拆 1a 核心→1b 发布/可用性，Phase 2 拆 2a-1 协议/夹具→2a-2 provider/
   托管库/并行/证明/SARIF+JUnit 导出；缓存/CAS/Bundle/Web/IDE 仍不在 v1；TUI 在 Phase 2 作为薄前端落地
-  （D78 行式/流式，D80 全屏交互，D81 Workspace Outline/鼠标/滚动条/Action Palette 与 `--plain` 回退，不复制引擎或凭据）。
+  （D78 行式/流式，D80 全屏交互，D81 Workspace Outline/鼠标/滚动条/Action Palette 与 `--plain` 回退，D82 环境绑定/工具链/TUI 配置节点展示，不复制引擎或凭据）。
 - **贡献者引导（D65，计划在 `next` 线落地）。** 仓库根单一 `bootstrap.sh`（v1 Linux
   x64）：无副作用 `-h`/`--help`、A+ C 编译器探测 + 交互确认的发行版包自动安装
   （`--install-compiler`/`--no-install-compiler`）、仅本次生效的 `--mirror cn`、

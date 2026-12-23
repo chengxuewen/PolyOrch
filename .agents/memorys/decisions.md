@@ -1111,3 +1111,26 @@ Ten points were walked one by one and ruled (order 1-10); plan and open risks li
 
 No adjudication was skipped. Implementation is pending explicit user approval; no source
 code changed during adjudication.
+
+
+D82 landed addendum (2026-12-23): user authorized all six implementation tasks; at the
+Task 4 real-build gate the user approved A1+A2: add explicit `binutils = "*"` to the root
+and tutorial `pixi.toml` (`ar`/CMAKE_AR in clean env) and extend provider activation to
+retain only in-prefix activation PATH entries plus `DOTNET_*` and
+`CARGO_TARGET_*_LINKER` (host PATH still never inherited). Tasks landed locally on `next`:
+Task 1 (`79fdb5b`, review fix `0ccdb7b`) `--env` override, clean target/task env,
+pixi/conda activation cache, frozen verify-only scoping, `envBindings` provenance/events;
+Task 2 (`f6d0b51`, test follow-up `0a8ff81`) doctor metadata/active markers, bound-env
+tool/C/C++ checks, top-level pixi check, list/describe additive fields and query schema;
+Task 3 (`5c3990d`, review fix `65b452e`) Node explicit `package_manager` pnpm/npm/yarn,
+fixed lock discovery/validation, no auto-detection; Task 4 (`09a8ab3`, `da52c2f`,
+`89773d7`) A2 activation rules, pixi-backed root/tutorial manifests+locks, Ninja preset,
+uv pytest/src config, root/tutorial/workspace gates, real root self build and tutorial
+six-target build/test locally, plus three-part glibc_min and provider libstdc++ artifact
+checks; Task 5 (`ab95ff1`) pinned pixi 0.87.0 bundled release staging/download/checksum,
+license notices/manifest `bundled` entry, sibling-first resolver, doctor bundled check,
+minimal-rootfs/old-glibc smoke and release tests; Task 6 TUI Environments/Dependencies/
+Execution nodes, read-only config details/actions, atomic list+graph+doctor refresh,
+wrapper `--env`, docs/evidence. Real-build, release-smoke, negative-proof, and review
+evidence live in `docs/governance/d82-toolchain-evidence.md`; no push/public release/remote
+CI claim.

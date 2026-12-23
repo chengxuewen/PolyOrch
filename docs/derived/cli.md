@@ -35,7 +35,7 @@ separate action). `why` is not a v1 command (removed, no alias; unknown command 
 Workspace discovery searches upward for `polyorch.toml` unless `--manifest <path>` (the
 path to `polyorch.toml`) is given. Flags: `--json`, `--locked`, `--frozen` (mutually
 exclusive; frozen implies locked), `--platform <canonical-id>` (single slice; default
-host), `--dry-run`, `--plain` (TUI line-mode fallback), `--no-mouse` (TUI-only: disable mouse capture; no-op for CLI/line output), `--no-color` (TUI-only no-op for CLI/line output; also disabled by non-empty `NO_COLOR`), `--verbose` (log level/path
+host), `--env <binding-id>` (override declared `[env.*]` binding for the invocation; unknown ids exit 2; affects target/task/doctor/TUI display and active provider materialization/frozen checks while `polyorch.lock` still records all declared env providers), `--dry-run`, `--plain` (TUI line-mode fallback), `--no-mouse` (TUI-only: disable mouse capture; no-op for CLI/line output), `--no-color` (TUI-only no-op for CLI/line output; also disabled by non-empty `NO_COLOR`), `--verbose` (log level/path
 documented), dev override `--source <path>` / `POLYORCH_DEV_SOURCE`. `--no-mouse` and
 `--no-color` are never forwarded to child processes. Phase 2a-2 parallel
 scheduler flags:
@@ -99,16 +99,24 @@ static `-h` help remains side-effect-free) starts a full-screen `ratatui 0.29`/
 and `execution: enabled`, a responsive Workspace Outline, `Details`, and `Events (N
 lines)` panes with focus cycling (`Tab`/`BackTab`), status/hints footer, and a right-aligned
 mouse state label (`mouse:on`, `mouse:off (--no-mouse)`, `mouse:unavailable (keys)`).
-Workspace Outline unifies `Targets (N)` and `Tasks (M)` nodes; expanded nodes show
-`Needs` and direct `Used by` references (direct graph edges, not the CLI transitive
-`dependents` query). Keys: `j/k`/arrows select, `PgUp`/`PgDn`/`Home`/`End` navigate,
+Workspace Outline unifies `Targets (N)`, `Tasks (M)`, `Environments (N)`,
+`Dependencies (N)`, and `Execution (N)` nodes; expanded target/task nodes show `Needs`
+and direct `Used by` references (direct graph edges, not the CLI transitive `dependents`
+query); config nodes are leaf rows (active env rows carry `[active]`, empty sections show
+an inert `-` row). Keys: `j/k`/arrows select, `PgUp`/`PgDn`/`Home`/`End` navigate,
 `Enter`/`Space`/`Right`/`Left` expand/collapse or jump references, target keys
 `b`/`t`/`p`/`r`/`c` build/test/pack/run/clean and task `r` runs the task (`b/t/p/c` on a
-task are disabled), `/` filters id/selector/kind, `F5`/`Ctrl-R` atomically refresh via
-read-only queries, `x`/Ctrl-C/`q` cancel/reap, `Ctrl-Z` suspends an idle UI, `?` toggles
-the scrollable `Keybindings` help overlay, and `Esc` clears filter/status/modals.
-Details show `selector`, `kind`, `adapter`, `needs`, direct `dependents`, `platforms`,
-`platformSet` (absent optional fields `-`) with display-width wrapping and scrolling.
+task are disabled; config nodes are read-only), `/` filters id/selector/kind/provider,
+`F5`/`Ctrl-R` atomically refresh via read-only list/graph/doctor queries, `x`/Ctrl-C/`q`
+cancel/reap, `Ctrl-Z` suspends an idle UI, `?` toggles the scrollable `Keybindings` help
+overlay, and `Esc` clears filter/status/modals.
+Target/task Details show `selector`, `kind`, `adapter`, `needs`, direct `dependents`,
+`platforms`, `platformSet`, resolved `env`/`exec`/`deps`, and doctor `tool`/`tool hint`
+fields; config-node Details show `status`, `provider`, `manifest`, `lockfile`,
+`environment`, `prefix`, `active`, and `hint` from read-only doctor checks (absent
+optional fields `-`) with display-width wrapping and scrolling. The full-screen UI also
+clones safe flags with `no_subprocess_probes` so read-only queries never launch tool
+version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`.
 
 Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
 click rows/panes/expander glyphs, reference jump, wheel hovered panes, and scrollbar
@@ -407,3 +415,23 @@ See [`../architecture.md`](../architecture.md) §6/§7 and
 - QuickJS (official Bellard 2026-06-04, MIT) — https://bellard.org/quickjs/
 - Platform prerequisite practice (PEP 600 glibc tags; Pixi virtual packages) — https://peps.python.org/pep-0600/, https://pixi.prefix.dev/latest/workspace/system_requirements
 - LSP/MCP/BSP/JSON-RPC protocol precedents — https://microsoft.github.io/language-server-protocol/specifications/specification-current, https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio, https://build-server-protocol.github.io/docs/specification
+
+
+## D82 Toolchain and Environment Integration (2026-12-23)
+
+Root and `examples/tutorial` workspaces default to a pinned `pixi` environment with
+committed `pixi.toml`/`pixi.lock`; release archives bundle the pinned `pixi` executable
+beside `polyorch` (sibling resolution wins deterministically, host PATH fallback remains
+for development trees). `--env <binding-id>` selects one declared static `[env.*]`
+binding without rewriting TOML or lock identity; default/`--locked` materialize only
+active bindings, while `plan`/`--dry-run`/`--frozen` remain read-only. Target and task
+child environments use the selected provider's clean delta only (provider `PATH`,
+in-prefix activation PATH entries, compiler/flag/`DOTNET_*`/`CARGO_TARGET_*_LINKER`
+activation variables; `system` is the explicit host fallback). Node targets accept an
+explicit typed `package_manager` selector (`pnpm` default, `npm`, `yarn`); Python stays
+on `uv` + `uv.lock` with no separate pip-style env provider. `polyorch env install`
+prewarms; there is no global PolyOrch offline flag (use `--frozen` for no-network
+verify-only). Doctor target checks search the bound environment and require C and C++
+compilers for CMake; `doctor --env <id>` marks only that binding active. `polyorch tool`
+remains the explicit managed store; release archives bundle only pixi, not prepared
+environments.

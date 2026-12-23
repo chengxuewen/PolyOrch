@@ -17,11 +17,10 @@ diagnostics, plugin protocol/pinning, and phase gates 0a/0b/1a/1b/2a-1/2a-2/2b/2
 first-class.
 
 Next-generation implementation **lives on `next`** as a direct replacement with no
-compatibility layer (D61/R1, LR1); phases 0a-2b passed locally, D78/D79/D80 landed
-examples/self-host and full-screen TUI, and D81 added Workspace Outline/mouse/palette.
-The old CMake tree lives only on the old line (maintenance-only until v0.1.0 cutover
-plus the ruled 90-day window, LR2);
-Xmake is reference corpus + package source only.
+compatibility layer (D61/R1, LR1); phases 0a-2b passed locally; D78-D81 landed
+examples/self-host/TUI; D82 added `--env` override, clean provider activation, Node
+`package_manager`, root/tutorial pixi locks, bundled release pixi, and TUI env/deps/exec
+nodes. Old CMake line is maintenance-only (LR2); Xmake is reference corpus.
 
 ## STRUCTURE
 

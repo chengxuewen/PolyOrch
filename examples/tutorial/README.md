@@ -7,10 +7,15 @@ bindings, and explicit typed `needs`.
 
 ## Prerequisites
 
-Install the native toolchains for the stacks you invoke: CMake with a generator/Ninja and
-a C/C++ compiler, Cargo/Rust, the .NET 8 SDK, uv, and Node.js with pnpm. `env.dev` uses the
-explicit non-hermetic `system` provider, so tools come from the host environment; this
-workspace is not a locked/frozen or hermetic build claim.
+`env.dev` uses the committed `pixi.toml`/`pixi.lock` binding (`provider = "pixi"`),
+which provisions CMake/Ninja, C/C++ compilers, Cargo/Rust, Python/uv, Node.js/pnpm, and
+the .NET 8 SDK on demand on first execution (or via `polyorch env install`); `plan` and
+`--dry-run` are read-only, while `--frozen` verifies an already-prepared environment
+without network/install/writes. Official release archives include the pinned `pixi`
+executable beside `polyorch`; development trees may use `pixi` on PATH. Declare
+additional static `[env.*]` bindings and pass `--env <binding-id>` to switch; `system`
+is available only as an explicit opt-in binding. Native manifests and locks stay
+authoritative; this remains a host-kernel workspace rather than an OS-hermetic claim.
 
 ## Read-Only Queries
 
@@ -25,8 +30,9 @@ From the repository root:
 ```
 
 On an interactive TTY with execution gates passing, `./polyorch.sh tui` opens the
-full-screen Workspace Outline TUI (Targets and Tasks, Needs/Used by references, mouse
-and scrollbar drag, Action Palette; `?` shows `Keybindings`; `--plain` or
+full-screen Workspace Outline TUI (Targets and Tasks plus read-only Environments/
+Dependencies/Execution nodes, Needs/Used by references, resolved env/deps/exec and tool
+hints, mouse and scrollbar drag, Action Palette; `?` shows `Keybindings`; `--plain` or
 non-TTY/CI/TERM/dry-run keeps the line-oriented snapshot/REPL). `./polyorch.sh cli -h` and
 `./polyorch.sh tui -h` show static wrapper help; released binary users can replace
 `./polyorch.sh cli` with `polyorch` and pass the same `--manifest` arguments.
