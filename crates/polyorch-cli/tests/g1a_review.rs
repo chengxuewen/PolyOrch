@@ -820,7 +820,12 @@ fn leaf_fs_exclude_and_query_schema_shapes() {
     }
     let out = run(&ws, &["describe", "target:cpp_core", "--json"]);
     let v = query_json(&out);
-    assert!(v["data"].get("platformSet").is_none(), "{v}");
+    assert_eq!(v["data"]["platformSet"], "linux");
+    assert_eq!(v["data"]["platforms"], serde_json::json!(["linux-x64"]));
+    assert_eq!(
+        v["data"]["defaulted"],
+        serde_json::json!(["platforms", "platformSet", "env", "exec"])
+    );
     assert!(!ws.join("polyorch.lock").exists());
     assert!(!ws.join(".polyorch").exists());
     assert!(!ws.join("native/.polyorch").exists());

@@ -352,35 +352,61 @@ pub(crate) fn render_query(cmd: &str, data: &Value) -> String {
             data["steps"].as_array().map(|s| s.len()).unwrap_or(0),
             join_strings(data, "/steps")
         ),
-        "describe" => format!(
-            "describe selector={} kind={} id={} adapter={} needs={} platforms={} platformSet={} env={} exec={} deps={}",
-            clean(data["selector"].as_str().unwrap_or("?")),
-            clean(data["kind"].as_str().unwrap_or("?")),
-            clean(data["id"].as_str().unwrap_or("?")),
-            clean(data["adapter"].as_str().unwrap_or("-")),
-            render_array_or_dash(data, "needs"),
-            render_array_or_dash(data, "platforms"),
-            data.get("platformSet")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-                .map(clean)
-                .unwrap_or_else(|| "-".to_string()),
-            data.get("env")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-                .map(clean)
-                .unwrap_or_else(|| "-".to_string()),
-            data.get("exec")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-                .map(clean)
-                .unwrap_or_else(|| "-".to_string()),
-            data.get("deps")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-                .map(clean)
-                .unwrap_or_else(|| "-".to_string()),
-        ),
+        "describe" => {
+            let defaulted: Vec<&str> = data
+                .get("defaulted")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            let mark_default = |field: &str, value: String| -> String {
+                if defaulted.contains(&field) && value != "-" {
+                    format!("{value} (default)")
+                } else {
+                    value
+                }
+            };
+            format!(
+                "describe selector={} kind={} id={} adapter={} needs={} platforms={} platformSet={} env={} exec={} deps={}",
+                clean(data["selector"].as_str().unwrap_or("?")),
+                clean(data["kind"].as_str().unwrap_or("?")),
+                clean(data["id"].as_str().unwrap_or("?")),
+                clean(data["adapter"].as_str().unwrap_or("-")),
+                render_array_or_dash(data, "needs"),
+                mark_default("platforms", render_array_or_dash(data, "platforms")),
+                mark_default(
+                    "platformSet",
+                    data.get("platformSet")
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.is_empty())
+                        .map(clean)
+                        .unwrap_or_else(|| "-".to_string()),
+                ),
+                mark_default(
+                    "env",
+                    data.get("env")
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.is_empty())
+                        .map(clean)
+                        .unwrap_or_else(|| "-".to_string()),
+                ),
+                mark_default(
+                    "exec",
+                    data.get("exec")
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.is_empty())
+                        .map(clean)
+                        .unwrap_or_else(|| "-".to_string()),
+                ),
+                mark_default(
+                    "deps",
+                    data.get("deps")
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.is_empty())
+                        .map(clean)
+                        .unwrap_or_else(|| "-".to_string()),
+                ),
+            )
+        }
         "doctor" => {
             let checks = data["checks"].as_array().cloned().unwrap_or_default();
             let mut lines = vec![format!("doctor checks={}", checks.len())];
@@ -596,13 +622,14 @@ mod tests {
         assert!(render_query("plan", &plan).contains("target:a#build"));
         let described = json!({
             "selector": "target:a", "kind": "target", "id": "a", "adapter": "cargo",
-            "needs": ["task:t"], "platforms": ["linux-x64"]
+            "needs": ["task:t"], "platforms": ["linux-x64"], "platformSet": "linux",
+            "defaulted": ["platforms", "platformSet"]
         });
         let line = render_query("describe", &described);
         assert!(line.contains("adapter=cargo"));
         assert!(line.contains("needs=task:t"), "{line}");
-        assert!(line.contains("platforms=linux-x64"), "{line}");
-        assert!(line.contains("platformSet=-"), "{line}");
+        assert!(line.contains("platforms=linux-x64 (default)"), "{line}");
+        assert!(line.contains("platformSet=linux (default)"), "{line}");
         let missing = json!({"selector": "target:a", "kind": "target", "id": "a"});
         let line = render_query("describe", &missing);
         assert!(line.contains("needs=- platforms=- platformSet=-"), "{line}");

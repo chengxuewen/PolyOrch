@@ -70,7 +70,8 @@ fn tui_view_renders_counts_tree_and_details_without_state_writes() {
         "host [cargo] needs=target:cpp_core",
         "targets (2): cpp_core, host",
         "needs=target:cpp_core",
-        "platforms=- platformSet=-",
+        "platforms=linux-x64 (default) platformSet=linux (default)",
+        "env=dev (default) exec=host (default)",
     ] {
         assert!(text.contains(expected), "missing {expected:?} in {text}");
     }
@@ -182,6 +183,7 @@ fn tui_contract_docs_match_implemented_markers() {
         "--env",
         "provider",
         "tool hint",
+        "(default)",
     ] {
         assert!(cli.contains(marker), "cli.md missing marker {marker:?}");
     }
@@ -223,6 +225,7 @@ fn tui_contract_docs_match_implemented_markers() {
         "--env",
         "provider",
         "tool hint",
+        "(default)",
     ] {
         assert!(
             tutorials.contains(marker),

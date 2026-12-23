@@ -295,6 +295,122 @@ fn doctor_reports_env_provider_metadata_and_active_marker() {
 }
 
 #[test]
+fn describe_reports_effective_platform_and_binding_defaults() {
+    let ws = tmp("describe-defaults");
+    write_pixi_files(&ws);
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "d82describe"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "pixi"
+exec = "host"
+deps = "dv"
+platform_set = "linux"
+
+[platform_sets.linux]
+platforms = ["linux-x64"]
+
+[env.pixi]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[env.sys]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[deps.dv]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+
+[targets.t]
+adapter = "process"
+manifest = "process.toml"
+
+[targets.explicit]
+adapter = "process"
+manifest = "process.toml"
+env = "sys"
+exec = "host"
+deps = "dv"
+platform_set = "linux"
+
+[targets.inline]
+adapter = "process"
+manifest = "process.toml"
+platforms = ["linux-arm64"]
+
+[tasks.tk]
+kind = "exec"
+command = ["/bin/true"]
+"#,
+    )
+    .unwrap();
+    fs::write(
+        ws.join("process.toml"),
+        "[build]
+command = [\"/bin/true\"]
+",
+    )
+    .unwrap();
+    fs::write(ws.join("vcpkg.json"), "{}\n").unwrap();
+
+    let (code, v, _) = run_json(&ws, &["describe", "target:t", "--json"], "");
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["platforms"], serde_json::json!(["linux-x64"]));
+    assert_eq!(v["data"]["platformSet"], "linux");
+    assert_eq!(
+        v["data"]["defaulted"],
+        serde_json::json!(["platforms", "platformSet", "env", "exec", "deps"])
+    );
+
+    let (code, v, _) = run_json(&ws, &["describe", "target:explicit", "--json"], "");
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["platforms"], serde_json::json!(["linux-x64"]));
+    assert_eq!(v["data"]["platformSet"], "linux");
+    assert!(v["data"].get("defaulted").is_none(), "{v}");
+
+    let (code, v, _) = run_json(&ws, &["describe", "target:inline", "--json"], "");
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["platforms"], serde_json::json!(["linux-arm64"]));
+    assert!(v["data"].get("platformSet").is_none(), "{v}");
+    assert_eq!(
+        v["data"]["defaulted"],
+        serde_json::json!(["env", "exec", "deps"])
+    );
+
+    let (code, v, _) = run_json(&ws, &["describe", "task:tk", "--json"], "");
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["platforms"], serde_json::json!(["linux-x64"]));
+    assert_eq!(v["data"]["platformSet"], "linux");
+    assert_eq!(
+        v["data"]["defaulted"],
+        serde_json::json!(["platforms", "platformSet", "env", "exec", "deps"])
+    );
+
+    let (code, v, _) = run_json(&ws, &["describe", "target:t", "--env", "sys", "--json"], "");
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["env"], "sys");
+    assert!(!v["data"]["defaulted"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|field| field == "env"));
+    assert!(v["data"]["defaulted"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|field| field == "exec"));
+}
+
+#[test]
 fn doctor_checks_tools_inside_bound_pixi_prefix_not_host_path() {
     let ws = tmp("prefix-tools");
     write_pixi_files(&ws);

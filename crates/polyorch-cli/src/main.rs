@@ -412,7 +412,35 @@ fn tui_flags(flags: &Flags) -> Result<Flags, PolyError> {
     Ok(out)
 }
 
-pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, PolyError> {
+pub(crate) fn describe_platform_fields(
+    cfg: &Config,
+    inline: &[String],
+    explicit_set: Option<&str>,
+) -> (Vec<String>, Option<String>, Vec<&'static str>) {
+    if !inline.is_empty() {
+        return (inline.to_vec(), None, Vec::new());
+    }
+    let (set, from_default) = match explicit_set {
+        Some(set) => (Some(set.to_string()), false),
+        None => (
+            cfg.defaults.platform_set.clone(),
+            cfg.defaults.platform_set.is_some(),
+        ),
+    };
+    let platforms = set
+        .as_deref()
+        .and_then(|id| cfg.platform_sets.get(id))
+        .map(|platform_set| platform_set.platforms.clone())
+        .unwrap_or_default();
+    let mut defaulted = Vec::new();
+    if from_default && set.is_some() {
+        defaulted.push("platforms");
+        defaulted.push("platformSet");
+    }
+    (platforms, set, defaulted)
+}
+
+fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, PolyError> {
     match cmd {
         "schema" => Ok(json!({
             "versionTable": {"configSchema": 1, "lockSchema": 1, "machineSchema": 1, "provenanceSchema": 1, "externalProtocol": "1.0", "cli": env!("CARGO_PKG_VERSION"), "quickjs": polyorch_lock::QUICKJS_VERSION, "migrations": migrate::migration_table()},
@@ -476,14 +504,28 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                     obj.insert("needs".into(), json!(t.needs));
                     obj.insert("env".into(), json!(env_id));
                     obj.insert("exec".into(), json!(exec_id));
-                    if let Some(deps_id) = deps_id {
+                    if let Some(deps_id) = &deps_id {
                         obj.insert("deps".into(), json!(deps_id));
                     }
-                    if !t.platforms.is_empty() {
-                        obj.insert("platforms".into(), json!(t.platforms));
+                    let (platforms, platform_set, mut defaulted) =
+                        describe_platform_fields(&cfg, &t.platforms, t.platform_set.as_deref());
+                    if t.env.is_none() && flags.env.is_none() && cfg.defaults.env.is_some() {
+                        defaulted.push("env");
                     }
-                    if let Some(set) = &t.platform_set {
+                    if t.exec.is_none() && cfg.defaults.exec.is_some() {
+                        defaulted.push("exec");
+                    }
+                    if t.deps.is_none() && deps_id.is_some() {
+                        defaulted.push("deps");
+                    }
+                    if !platforms.is_empty() {
+                        obj.insert("platforms".into(), json!(platforms));
+                    }
+                    if let Some(set) = platform_set {
                         obj.insert("platformSet".into(), json!(set));
+                    }
+                    if !defaulted.is_empty() {
+                        obj.insert("defaulted".into(), json!(defaulted));
                     }
                     Ok(Value::Object(obj))
                 }
@@ -499,8 +541,29 @@ pub(crate) fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<
                     obj.insert("needs".into(), json!(t.needs));
                     obj.insert("env".into(), json!(env_id));
                     obj.insert("exec".into(), json!(exec_id));
-                    if let Some(deps_id) = deps_id {
+                    if let Some(deps_id) = &deps_id {
                         obj.insert("deps".into(), json!(deps_id));
+                    }
+                    let (platforms, platform_set, mut defaulted) =
+                        describe_platform_fields(&cfg, &t.platforms, t.platform_set.as_deref());
+                    if t.env_binding.is_none() && flags.env.is_none() && cfg.defaults.env.is_some()
+                    {
+                        defaulted.push("env");
+                    }
+                    if t.exec_binding.is_none() && cfg.defaults.exec.is_some() {
+                        defaulted.push("exec");
+                    }
+                    if t.deps_binding.is_none() && deps_id.is_some() {
+                        defaulted.push("deps");
+                    }
+                    if !platforms.is_empty() {
+                        obj.insert("platforms".into(), json!(platforms));
+                    }
+                    if let Some(set) = platform_set {
+                        obj.insert("platformSet".into(), json!(set));
+                    }
+                    if !defaulted.is_empty() {
+                        obj.insert("defaulted".into(), json!(defaulted));
                     }
                     Ok(Value::Object(obj))
                 }

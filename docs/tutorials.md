@@ -423,8 +423,9 @@ The full-screen UI shows a header with `execution: enabled` (or
 responsive `Workspace Outline` pane (`Targets (N)`, `Tasks (M)`, `Environments (N)`,
 `Dependencies (N)`, and `Execution (N)` nodes; expanded target/task nodes show `Needs`
 and `Used by` references; active env rows show `[active]`), a `Details` pane (`selector`,
-`kind`, `adapter`, `needs`, direct `dependents`, `platforms`, `platformSet`, resolved
-`env`/`exec`/`deps`, and doctor `tool`/`tool hint`; config nodes show `status`,
+`kind`, `adapter`, `needs`, direct `dependents`, effective `platforms`/`platformSet`,
+resolved `env`/`exec`/`deps` with inherited values marked `(default)`, and doctor
+`tool`/`tool hint`; config nodes show `status`,
 `provider`, `manifest`, `lockfile`, `environment`, `prefix`, `active`, `hint`), a live
 `Events (N lines)` pane (`[follow|paused] [wrap|nowrap]`), and a persistent status/hints
 footer showing the mouse state (`mouse:on`, `mouse:off (--no-mouse)`,
@@ -481,8 +482,9 @@ exec (1): host
 
 Read-only commands (`schema`, `list`, `graph`, `plan <selector>`, `describe <selector>`,
 `doctor`, `artifacts`, `explain <selector>`, `dependents <selector>`) reuse the JSON query
-contracts; `describe` adds `needs`, `platforms`, and `platformSet` (absent optional fields
-render `-`). Execution commands are `build|test|pack|clean <target-selector>` and
+contracts; `describe` adds `needs`, effective `platforms`/`platformSet`, resolved
+bindings, and `defaulted` source markers (absent optional fields render `-`; inherited
+values render `(default)`). Execution commands are `build|test|pack|clean <target-selector>` and
 `run <target-or-task-selector>`; in the workspace used by the TUI PTY tests a line-mode
 run looks like:
 

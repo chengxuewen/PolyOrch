@@ -784,6 +784,7 @@ struct DescribeInfo {
     needs: Option<Vec<String>>,
     platforms: Vec<String>,
     platform_set: Option<String>,
+    defaulted: HashSet<String>,
     env: Option<String>,
     exec: Option<String>,
     deps: Option<String>,
@@ -825,10 +826,25 @@ impl DescribeInfo {
                 .get("platformSet")
                 .and_then(Value::as_str)
                 .map(str::to_string),
+            defaulted: data
+                .get("defaulted")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
             env: data.get("env").and_then(Value::as_str).map(str::to_string),
             exec: data.get("exec").and_then(Value::as_str).map(str::to_string),
             deps: data.get("deps").and_then(Value::as_str).map(str::to_string),
         }
+    }
+
+    fn is_default(&self, field: &str) -> bool {
+        self.defaulted.contains(field)
     }
 }
 
@@ -919,12 +935,22 @@ fn config_detail_lines(key: &NodeKey, model: &WorkspaceModel) -> Vec<String> {
     }
 }
 
-fn binding_line(model: &WorkspaceModel, kind: NodeKind, id: Option<&str>, label: &str) -> String {
+fn binding_line(
+    model: &WorkspaceModel,
+    kind: NodeKind,
+    id: Option<&str>,
+    label: &str,
+    defaulted: bool,
+) -> String {
     let Some(id) = id else {
         return format!("{label}: -");
     };
     let provider = model.binding_provider(kind, id);
-    format!("{label}: {id} ({provider})")
+    if defaulted {
+        format!("{label}: {id} ({provider}) (default)")
+    } else {
+        format!("{label}: {id} ({provider})")
+    }
 }
 
 fn tool_detail_lines(key: &NodeKey, model: &WorkspaceModel) -> Vec<String> {
@@ -990,20 +1016,45 @@ fn detail_lines_for_node(
                     "platforms: {}",
                     if info.platforms.is_empty() {
                         "-".to_string()
+                    } else if info.is_default("platforms") {
+                        format!("{} (default)", join_ids(&info.platforms))
                     } else {
                         join_ids(&info.platforms)
                     }
                 ),
-                format!(
-                    "platformSet: {}",
-                    info.platform_set
+                format!("platformSet: {}", {
+                    let value = info
+                        .platform_set
                         .as_deref()
                         .map(sanitize_or_dash)
-                        .unwrap_or_else(|| "-".to_string())
+                        .unwrap_or_else(|| "-".to_string());
+                    if info.is_default("platformSet") && value != "-" {
+                        format!("{value} (default)")
+                    } else {
+                        value
+                    }
+                }),
+                binding_line(
+                    model,
+                    NodeKind::Env,
+                    info.env.as_deref(),
+                    "env",
+                    info.is_default("env"),
                 ),
-                binding_line(model, NodeKind::Env, info.env.as_deref(), "env"),
-                binding_line(model, NodeKind::Exec, info.exec.as_deref(), "exec"),
-                binding_line(model, NodeKind::Deps, info.deps.as_deref(), "deps"),
+                binding_line(
+                    model,
+                    NodeKind::Exec,
+                    info.exec.as_deref(),
+                    "exec",
+                    info.is_default("exec"),
+                ),
+                binding_line(
+                    model,
+                    NodeKind::Deps,
+                    info.deps.as_deref(),
+                    "deps",
+                    info.is_default("deps"),
+                ),
             ];
             lines.extend(tool_detail_lines(key, model));
             lines
@@ -5574,6 +5625,7 @@ manifest = "beta.toml"
                 needs: Some(Vec::new()),
                 platforms: Vec::new(),
                 platform_set: None,
+                defaulted: HashSet::new(),
                 env: None,
                 exec: None,
                 deps: None,
@@ -5743,6 +5795,7 @@ manifest = "beta.toml"
             needs: Some(vec!["task:secret".into(), "target:alpha".into()]),
             platforms: Vec::new(),
             platform_set: None,
+            defaulted: HashSet::new(),
             env: None,
             exec: None,
             deps: None,
@@ -5774,6 +5827,7 @@ manifest = "beta.toml"
             needs: Some(vec!["target:demo".into()]),
             platforms: Vec::new(),
             platform_set: None,
+            defaulted: HashSet::new(),
             env: None,
             exec: None,
             deps: None,
@@ -9123,6 +9177,7 @@ exec_binding = "host"
                 needs: Some(Vec::new()),
                 platforms: Vec::new(),
                 platform_set: None,
+                defaulted: HashSet::new(),
                 env: Some("dev".into()),
                 exec: Some("host".into()),
                 deps: Some("dv".into()),
@@ -9143,6 +9198,42 @@ exec_binding = "host"
         );
         let text = buffer_text(&draw_at(&mut app, 120, 30));
         assert!(text.contains("dev [active]"), "{text}");
+    }
+
+    #[test]
+    fn target_details_mark_effective_default_platform_and_bindings() {
+        let mut app = config_app();
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        app.details.insert(
+            alpha.clone(),
+            Ok(DescribeInfo {
+                selector: "target:alpha".into(),
+                kind: "target".into(),
+                id: "alpha".into(),
+                adapter: Some("cmake".into()),
+                needs: Some(Vec::new()),
+                platforms: vec!["linux-x64".into()],
+                platform_set: Some("linux".into()),
+                defaulted: ["platforms", "platformSet", "env", "exec", "deps"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+                env: Some("dev".into()),
+                exec: Some("host".into()),
+                deps: Some("dv".into()),
+            }),
+        );
+        app.set_selection(Selection::Node(alpha), &Flags::default());
+        let lines = app.detail_lines();
+        for expected in [
+            "platforms: linux-x64 (default)",
+            "platformSet: linux (default)",
+            "env: dev (pixi) (default)",
+            "exec: host (host) (default)",
+            "deps: dv (vcpkg) (default)",
+        ] {
+            assert!(lines.contains(&expected.to_string()), "{lines:?}");
+        }
     }
 
     #[test]

@@ -231,6 +231,19 @@
                 "platformSet": {
                   "type": "string"
                 },
+                "defaulted": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "platforms",
+                      "platformSet",
+                      "env",
+                      "exec",
+                      "deps"
+                    ]
+                  }
+                },
                 "env": {
                   "type": "string"
                 },

@@ -111,12 +111,16 @@ task are disabled; config nodes are read-only), `/` filters id/selector/kind/pro
 cancel/reap, `Ctrl-Z` suspends an idle UI, `?` toggles the scrollable `Keybindings` help
 overlay, and `Esc` clears filter/status/modals.
 Target/task Details show `selector`, `kind`, `adapter`, `needs`, direct `dependents`,
-`platforms`, `platformSet`, resolved `env`/`exec`/`deps`, and doctor `tool`/`tool hint`
-fields; config-node Details show `status`, `provider`, `manifest`, `lockfile`,
-`environment`, `prefix`, `active`, and `hint` from read-only doctor checks (absent
-optional fields `-`) with display-width wrapping and scrolling. The full-screen UI also
-clones safe flags with `no_subprocess_probes` so read-only queries never launch tool
-version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`.
+effective `platforms`/`platformSet` and resolved `env`/`exec`/`deps` (values inherited
+from `[defaults]`, including platforms resolved from `defaults.platform_set`, carry a
+`(default)` marker; explicit target/task values and `--env` overrides do not), and doctor
+`tool`/`tool hint` fields; config-node Details show `status`, `provider`, `manifest`,
+`lockfile`, `environment`, `prefix`, `active`, and `hint` from read-only doctor checks
+(absent optional fields `-`) with display-width wrapping and scrolling. The full-screen UI
+also clones safe flags with `no_subprocess_probes` so read-only queries never launch tool
+version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`, and
+`describe` reports effective `platforms`/`platformSet`, resolved bindings, and a
+`defaulted` field-name list so inherited values can be marked `(default)`.
 
 Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
 click rows/panes/expander glyphs, reference jump, wheel hovered panes, and scrollbar

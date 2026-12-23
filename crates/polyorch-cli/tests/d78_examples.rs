@@ -35,8 +35,13 @@ fn copy_dir(src: &Path, dst: &Path) {
     fs::create_dir_all(dst).unwrap();
     for entry in fs::read_dir(src).unwrap() {
         let entry = entry.unwrap();
+        let name = entry.file_name();
+        // Ignore local runtime state/materialized env copied from a developer tree.
+        if matches!(name.to_str(), Some(".pixi" | ".polyorch" | "polyorch.lock")) {
+            continue;
+        }
         let from = entry.path();
-        let to = dst.join(entry.file_name());
+        let to = dst.join(&name);
         if from.is_dir() {
             copy_dir(&from, &to);
         } else {

@@ -6,6 +6,16 @@
     "kind": "target",
     "id": "host",
     "adapter": "cargo",
+    "platforms": [
+      "linux-x64"
+    ],
+    "platformSet": "linux",
+    "defaulted": [
+      "platforms",
+      "platformSet",
+      "env",
+      "exec"
+    ],
     "env": "dev",
     "exec": "host",
     "deps": "dv"
