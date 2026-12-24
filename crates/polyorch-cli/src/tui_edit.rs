@@ -1,7 +1,7 @@
 //! Bounded in-TUI text edit session with split/join EOL fidelity and safe save.
 
 use crate::tui_files::is_protected_path;
-use polyorch_core::fs::FsRoot;
+use polyorch_core::fs::{FsRoot, WriteOutcome};
 
 pub(crate) const EDIT_LIMIT_BYTES: u64 = 262_144;
 pub(crate) const NEW_FILE_MODE: u32 = 0o644;
@@ -475,7 +475,19 @@ impl EditSession {
         true
     }
 
-    pub(crate) fn save(&mut self, root: &FsRoot) -> Result<(), String> {
+    pub(crate) fn apply_save_result(&mut self, outcome: WriteOutcome, rel: String, data: Vec<u8>) {
+        let _ = outcome;
+        if self.new_file {
+            self.rel = Some(rel);
+            self.parent = None;
+            self.name = None;
+            self.new_file = false;
+        }
+        self.original_bytes = data;
+        self.dirty = false;
+    }
+
+    pub(crate) fn save(&mut self, root: &FsRoot) -> Result<WriteOutcome, String> {
         let data = self.bytes();
         if self.new_file {
             let rel = self
@@ -485,15 +497,11 @@ impl EditSession {
             if is_protected_path(&rel) {
                 return Err("protected state directory is read-only".to_string());
             }
-            root.create_file_exclusive(&rel, &data, self.mode)
+            let outcome = root
+                .create_file_exclusive(&rel, &data, self.mode)
                 .map_err(|err| err.to_string())?;
-            self.rel = Some(rel);
-            self.parent = None;
-            self.name = None;
-            self.new_file = false;
-            self.original_bytes = data;
-            self.dirty = false;
-            return Ok(());
+            self.apply_save_result(outcome, rel, data);
+            return Ok(outcome);
         }
         let rel = self
             .rel
@@ -515,11 +523,11 @@ impl EditSession {
         if current.truncated || current.bytes != self.original_bytes {
             return Err("file changed on disk (conflict)".to_string());
         }
-        root.write_file_exact_mode(&rel, &data, self.mode)
+        let outcome = root
+            .write_file_exact_mode(&rel, &data, self.mode)
             .map_err(|err| err.to_string())?;
-        self.original_bytes = data;
-        self.dirty = false;
-        Ok(())
+        self.apply_save_result(outcome, rel, data);
+        Ok(outcome)
     }
 
     pub(crate) fn rename_target(&mut self, new_rel: &str) -> Result<(), String> {
@@ -975,6 +983,60 @@ mod tests {
         s2.insert_char('x').unwrap();
         std::fs::write(dir.join("f"), vec![b'a'; (EDIT_LIMIT_BYTES + 10) as usize]).unwrap();
         assert!(s2.save(&r).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn edit_apply_save_result_reconciles_all_write_outcomes() {
+        let dir = temp_ws("apply-outcome");
+        let r = root(&dir);
+        for outcome in [
+            WriteOutcome::Synced,
+            WriteOutcome::DurabilityUnsupported,
+            WriteOutcome::DurabilityUnconfirmed,
+        ] {
+            let mut new = EditSession::new_file("", "f.txt").unwrap();
+            new.insert_char('x').unwrap();
+            let data = new.bytes();
+            assert!(new.dirty);
+            new.apply_save_result(outcome, "f.txt".into(), data.clone());
+            assert_eq!(new.current_rel().as_deref(), Some("f.txt"));
+            assert!(new.parent.is_none());
+            assert!(new.name.is_none());
+            assert!(!new.new_file);
+            assert!(!new.dirty);
+            assert_eq!(new.original_bytes, data);
+
+            std::fs::write(dir.join("e.txt"), b"old").unwrap();
+            let mut existing = EditSession::open(&r, "e.txt").unwrap();
+            existing.insert_char('!').unwrap();
+            let data = existing.bytes();
+            existing.apply_save_result(outcome, "e.txt".into(), data.clone());
+            assert_eq!(existing.current_rel().as_deref(), Some("e.txt"));
+            assert!(!existing.new_file);
+            assert!(!existing.dirty);
+            assert_eq!(existing.original_bytes, data);
+            assert_eq!(existing.lines[0], "!old");
+        }
+
+        std::fs::write(dir.join("keep.txt"), b"orig").unwrap();
+        let mut kept = EditSession::open(&r, "keep.txt").unwrap();
+        kept.insert_char('x').unwrap();
+        let lines = kept.lines.clone();
+        std::fs::write(dir.join("keep.txt"), b"external").unwrap();
+        assert!(kept.save(&r).is_err());
+        assert_eq!(kept.lines, lines);
+        assert!(kept.dirty);
+        assert_eq!(kept.current_rel().as_deref(), Some("keep.txt"));
+
+        std::fs::write(dir.join("real.txt"), b"orig").unwrap();
+        let mut real = EditSession::open(&r, "real.txt").unwrap();
+        real.insert_char('!').unwrap();
+        let outcome = real.save(&r).unwrap();
+        assert_eq!(outcome, WriteOutcome::Synced);
+        assert!(!real.dirty);
+        assert_eq!(real.original_bytes, b"!orig");
+        assert_eq!(std::fs::read(dir.join("real.txt")).unwrap(), b"!orig");
         std::fs::remove_dir_all(&dir).ok();
     }
 

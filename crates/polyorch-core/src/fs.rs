@@ -4,7 +4,7 @@ use crate::diag::{Diagnostic, PolyError, Result, EXIT_FAILURE};
 use crate::glob::{expand_glob, glob_match_any, validate_glob};
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -17,6 +17,115 @@ const RESOLVE_BENEATH: u64 = 0x08;
 const SYS_OPENAT2: libc::c_long = 437;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteOutcome {
+    Synced,
+    DurabilityUnsupported,
+    DurabilityUnconfirmed,
+}
+
+#[cfg(test)]
+thread_local! {
+    static PARENT_SYNC_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static PARENT_SYNC_ERRNO: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    static FILE_SYNC_MODE_OBSERVER: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    static PRE_COMMIT_FAILURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn reset_write_test_state() {
+    PARENT_SYNC_COUNT.with(|count| count.set(0));
+    PARENT_SYNC_ERRNO.with(|errno| errno.set(0));
+    FILE_SYNC_MODE_OBSERVER.with(|slot| slot.set(None));
+    PRE_COMMIT_FAILURE.with(|flag| flag.set(false));
+}
+
+#[cfg(test)]
+fn parent_sync_call_count() -> usize {
+    PARENT_SYNC_COUNT.with(|count| count.get())
+}
+
+#[cfg(test)]
+fn set_parent_sync_errno(errno: Option<i32>) {
+    PARENT_SYNC_ERRNO.with(|cell| cell.set(errno.unwrap_or(0)));
+}
+
+#[cfg(test)]
+fn take_file_sync_mode() -> Option<u32> {
+    FILE_SYNC_MODE_OBSERVER.with(|slot| slot.take())
+}
+
+#[cfg(test)]
+fn set_pre_commit_failure(enabled: bool) {
+    PRE_COMMIT_FAILURE.with(|flag| flag.set(enabled));
+}
+
+#[cfg(test)]
+fn record_file_sync_mode(fd: RawFd) {
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd, &mut st) } == 0 {
+        FILE_SYNC_MODE_OBSERVER.with(|slot| slot.set(Some(st.st_mode & 0o777)));
+    }
+}
+
+fn pre_commit_failure(rel: &str) -> Result<()> {
+    #[cfg(test)]
+    if PRE_COMMIT_FAILURE.with(|flag| flag.get()) {
+        return Err(PolyError::io(
+            format!("write {rel}"),
+            &io::Error::other("pre-commit failpoint"),
+        ));
+    }
+    let _ = rel;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn sync_parent_dir(parent: &OwnedFd) -> io::Result<()> {
+    #[cfg(test)]
+    {
+        PARENT_SYNC_COUNT.with(|count| count.set(count.get() + 1));
+        let errno = PARENT_SYNC_ERRNO.with(|cell| cell.get());
+        if errno != 0 {
+            return Err(io::Error::from_raw_os_error(errno));
+        }
+    }
+    let rc = unsafe { libc::fsync(parent.as_raw_fd()) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn sync_parent_dir(_parent: &OwnedFd) -> io::Result<()> {
+    #[cfg(test)]
+    PARENT_SYNC_COUNT.with(|count| count.set(count.get() + 1));
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "parent directory fsync unsupported",
+    ))
+}
+
+fn parent_sync_unsupported(error: &io::Error) -> bool {
+    if error.kind() == io::ErrorKind::Unsupported {
+        return true;
+    }
+    let Some(code) = error.raw_os_error() else {
+        return false;
+    };
+    code == libc::EINVAL || code == libc::ENOTSUP || code == libc::EOPNOTSUPP
+}
+
+fn map_parent_sync(parent: &OwnedFd) -> WriteOutcome {
+    match sync_parent_dir(parent) {
+        Ok(()) => WriteOutcome::Synced,
+        Err(error) if parent_sync_unsupported(&error) => WriteOutcome::DurabilityUnsupported,
+        Err(_) => WriteOutcome::DurabilityUnconfirmed,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
@@ -407,7 +516,7 @@ impl FsRoot {
         })
     }
 
-    pub fn create_file_exclusive(&self, rel: &str, data: &[u8], mode: u32) -> Result<()> {
+    pub fn create_file_exclusive(&self, rel: &str, data: &[u8], mode: u32) -> Result<WriteOutcome> {
         let comps = validate_rel_path(rel)?;
         if comps.is_empty() {
             return Err(fs_escape_error(
@@ -423,22 +532,29 @@ impl FsRoot {
             0o600,
         )?;
         let mut file = File::from(fd);
-        let result = (|| -> Result<()> {
+        let pre_commit = (|| -> Result<()> {
             file.write_all(data)
                 .map_err(|err| PolyError::io(format!("write {rel}"), &err))?;
+            fchmod(file.as_raw_fd(), mode & 0o777)?;
+            pre_commit_failure(rel)?;
+            #[cfg(test)]
+            record_file_sync_mode(file.as_raw_fd());
             file.sync_all()
                 .map_err(|err| PolyError::io(format!("sync {rel}"), &err))?;
-            fchmod(file.as_raw_fd(), mode & 0o777)?;
             Ok(())
         })();
         drop(file);
+        let result = match pre_commit {
+            Ok(()) => Ok(map_parent_sync(&parent)),
+            Err(error) => Err(error),
+        };
         if result.is_err() {
             let _ = unlinkat_file(&parent, &leaf);
         }
         result
     }
 
-    pub fn write_file_exact_mode(&self, rel: &str, data: &[u8], mode: u32) -> Result<()> {
+    pub fn write_file_exact_mode(&self, rel: &str, data: &[u8], mode: u32) -> Result<WriteOutcome> {
         let comps = validate_rel_path(rel)?;
         if comps.is_empty() {
             return Err(fs_escape_error(
@@ -454,15 +570,21 @@ impl FsRoot {
             libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
             0o600,
         )?;
-        let result = (|| -> Result<()> {
-            let mut file = File::from(temp_fd);
+        let mut file = File::from(temp_fd);
+        let pre_commit = (|| -> Result<()> {
             file.write_all(data)
                 .map_err(|err| PolyError::io(format!("write {rel}"), &err))?;
+            fchmod(file.as_raw_fd(), mode & 0o777)?;
+            pre_commit_failure(rel)?;
+            #[cfg(test)]
+            record_file_sync_mode(file.as_raw_fd());
             file.sync_all()
                 .map_err(|err| PolyError::io(format!("sync {rel}"), &err))?;
-            fchmod(file.as_raw_fd(), mode & 0o777)?;
-            drop(file);
-            finalize_replace(
+            Ok(())
+        })();
+        drop(file);
+        let result = match pre_commit {
+            Ok(()) => match finalize_replace(
                 &parent,
                 &temp,
                 &leaf,
@@ -470,9 +592,12 @@ impl FsRoot {
                 false,
                 "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED",
                 rel,
-            )?;
-            Ok(())
-        })();
+            ) {
+                Ok(()) => Ok(map_parent_sync(&parent)),
+                Err(error) => Err(error),
+            },
+            Err(error) => Err(error),
+        };
         if result.is_err() {
             let _ = unlinkat_file(&parent, &temp);
         }
@@ -2307,6 +2432,97 @@ mod tests {
         assert_eq!(non_utf8.len(), 2);
         assert_ne!(non_utf8[0].name, non_utf8[1].name);
         assert!(non_utf8.iter().all(|e| e.name.contains("\\x")));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_file_exact_mode_fchmod_before_sync_and_returns_synced() {
+        let dir = temp_ws("fsync-mode");
+        let root = FsRoot::open(&dir).unwrap();
+        reset_write_test_state();
+        let outcome = root.write_file_exact_mode("f", b"data", 0o755).unwrap();
+        assert_eq!(outcome, WriteOutcome::Synced);
+        assert_eq!(take_file_sync_mode(), Some(0o755));
+        assert_eq!(parent_sync_call_count(), 1);
+        assert_eq!(file_mode(&dir.join("f")) & 0o7777, 0o755);
+        assert_eq!(std::fs::read(dir.join("f")).unwrap(), b"data");
+
+        reset_write_test_state();
+        let outcome = root.create_file_exclusive("n", b"x", 0o600).unwrap();
+        assert_eq!(outcome, WriteOutcome::Synced);
+        assert_eq!(take_file_sync_mode(), Some(0o600));
+        assert_eq!(parent_sync_call_count(), 1);
+        assert_eq!(file_mode(&dir.join("n")) & 0o7777, 0o600);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_file_exact_mode_maps_parent_sync_outcomes_and_records_calls() {
+        let dir = temp_ws("fsync-parent");
+        let root = FsRoot::open(&dir).unwrap();
+        for (errno, expected) in [
+            (libc::EINVAL, WriteOutcome::DurabilityUnsupported),
+            (libc::ENOTSUP, WriteOutcome::DurabilityUnsupported),
+            (libc::EOPNOTSUPP, WriteOutcome::DurabilityUnsupported),
+            (libc::EIO, WriteOutcome::DurabilityUnconfirmed),
+            (libc::EACCES, WriteOutcome::DurabilityUnconfirmed),
+        ] {
+            reset_write_test_state();
+            set_parent_sync_errno(Some(errno));
+            let data = format!("new-{errno}");
+            let outcome = root
+                .write_file_exact_mode("f", data.as_bytes(), 0o640)
+                .unwrap();
+            assert_eq!(outcome, expected, "errno {errno}");
+            assert_eq!(parent_sync_call_count(), 1, "errno {errno}");
+            assert_eq!(std::fs::read(dir.join("f")).unwrap(), data.as_bytes());
+            assert_eq!(file_mode(&dir.join("f")) & 0o7777, 0o640);
+        }
+        reset_write_test_state();
+        let outcome = root.write_file_exact_mode("f", b"ok", 0o600).unwrap();
+        assert_eq!(outcome, WriteOutcome::Synced);
+        assert_eq!(parent_sync_call_count(), 1);
+        assert_eq!(std::fs::read(dir.join("f")).unwrap(), b"ok");
+        assert_eq!(file_mode(&dir.join("f")) & 0o7777, 0o600);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn create_file_exclusive_maps_outcomes_keeps_unconfirmed_file_and_unlinks_precommit_partial() {
+        let dir = temp_ws("create-outcome");
+        let root = FsRoot::open(&dir).unwrap();
+        for (errno, name, expected) in [
+            (None, "synced", WriteOutcome::Synced),
+            (
+                Some(libc::EINVAL),
+                "unsupported",
+                WriteOutcome::DurabilityUnsupported,
+            ),
+            (
+                Some(libc::EIO),
+                "unconfirmed",
+                WriteOutcome::DurabilityUnconfirmed,
+            ),
+        ] {
+            reset_write_test_state();
+            set_parent_sync_errno(errno);
+            let outcome = root.create_file_exclusive(name, b"content", 0o640).unwrap();
+            assert_eq!(outcome, expected, "{name}");
+            assert_eq!(parent_sync_call_count(), 1);
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"content");
+            assert_eq!(file_mode(&dir.join(name)) & 0o7777, 0o640);
+        }
+
+        reset_write_test_state();
+        set_pre_commit_failure(true);
+        assert!(root.create_file_exclusive("partial", b"x", 0o644).is_err());
+        assert!(!dir.join("partial").exists());
+        assert_eq!(parent_sync_call_count(), 0);
+
+        std::fs::write(dir.join("keep"), b"old").unwrap();
+        assert!(root.write_file_exact_mode("keep", b"new", 0o600).is_err());
+        assert_eq!(std::fs::read(dir.join("keep")).unwrap(), b"old");
+        set_pre_commit_failure(false);
         std::fs::remove_dir_all(&dir).ok();
     }
 

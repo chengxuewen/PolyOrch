@@ -42,6 +42,7 @@ use crate::tui_layout::{
     layout_areas, normalize_focus, LayoutAreas, LayoutMode, PaneId, PanelState,
 };
 use crate::{query_data, Flags};
+use polyorch_core::fs::WriteOutcome;
 
 static TERMINATE_REQUESTED: AtomicI32 = AtomicI32::new(0);
 static PANIC_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -4699,6 +4700,7 @@ impl App {
         }
         let was_new;
         let rel;
+        let save_outcome;
         {
             let edit_slot = &mut self.edit;
             let files_slot = &self.files;
@@ -4710,16 +4712,17 @@ impl App {
                 .ok_or_else(|| "workspace files unavailable".to_string())?
                 .fs_root();
             was_new = edit.new_file;
-            edit.save(root)?;
+            let outcome = edit.save(root)?;
             rel = edit.current_rel();
+            save_outcome = Some(outcome);
         }
         let _ = was_new;
         self.invalidate_preview();
         self.refresh_files();
-        if let Some(rel) = &rel {
+        if let (Some(rel), Some(outcome)) = (&rel, save_outcome) {
             self.select_file_rel(rel);
             self.main_view = MainView::File(rel.clone());
-            self.set_status_success(format!("saved {}", sanitize_terminal_text(rel)));
+            self.set_status_success(save_status_text(rel, outcome));
         }
         Ok(rel)
     }
@@ -5359,6 +5362,19 @@ fn help_wrapped_rows(width: u16) -> Vec<String> {
         rows.extend(wrap_line_display(line, width, true));
     }
     rows
+}
+
+pub(crate) fn save_status_text(rel: &str, outcome: WriteOutcome) -> String {
+    let rel = sanitize_terminal_text(rel);
+    match outcome {
+        WriteOutcome::Synced => format!("saved {rel}"),
+        WriteOutcome::DurabilityUnsupported => {
+            format!("saved {rel} (durability best-effort)")
+        }
+        WriteOutcome::DurabilityUnconfirmed => {
+            format!("saved {rel} (durability unconfirmed)")
+        }
+    }
 }
 
 fn edit_sanitized_rows(edit: &EditSession, width: usize) -> Vec<String> {
@@ -13543,6 +13559,58 @@ exec_binding = "host"
         let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
         assert_eq!(app.focus, PaneId::Workspace);
         assert_eq!(app.files_filter_query, "a");
+    }
+
+    #[test]
+    fn save_status_text_maps_three_outcomes() {
+        assert_eq!(
+            save_status_text("a.txt", WriteOutcome::Synced),
+            "saved a.txt"
+        );
+        assert_eq!(
+            save_status_text("a.txt", WriteOutcome::DurabilityUnsupported),
+            "saved a.txt (durability best-effort)"
+        );
+        assert_eq!(
+            save_status_text("a.txt", WriteOutcome::DurabilityUnconfirmed),
+            "saved a.txt (durability unconfirmed)"
+        );
+        assert_eq!(
+            save_status_text("a\nb", WriteOutcome::Synced),
+            "saved a\\x0ab"
+        );
+
+        let (flags, mut app) = ide_flags_app("save-status-ui", &[("a.txt", "a")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('!')), &flags, 0);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(app.status, "saved a.txt");
+        assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"!a");
+
+        let (flags, mut app) = ide_flags_app("save-status-unsaved", &[("a.txt", "a")]);
+        let root = ide_root(&flags);
+        open_dirty_unsaved_for_test(&mut app, &flags, "a.txt");
+        let outcome = app.confirm_unsaved_save(&flags, 0);
+        assert_eq!(outcome, KeyOutcome::Continue);
+        assert!(app.confirm.is_none());
+        assert!(app.edit.is_none());
+        assert_eq!(app.status, "saved a.txt");
+        assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"!a");
     }
 
     #[test]
