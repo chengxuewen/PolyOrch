@@ -1384,3 +1384,68 @@ button; Enter/click runs `target:<id>#<verb>` with existing Clean confirmation/g
 `tty_fullscreen_target_actions_group_keyboard_mouse_and_capability`, and
 `describe_target_reports_supported_verbs`.
 
+
+
+## D93: TUI hardening rulings and plan (2026-12-24, delegated adjudication)
+
+After the five-role review of HEAD `47efdbe` (correctness, architecture,
+UX/accessibility, security boundary, evidence/long-term), the user delegated
+adjudication and a plan document. Rulings recorded in
+`docs/plans/tui-hardening/DESIGN.md` and implemented by
+`docs/plans/tui-hardening/PLAN.md`:
+
+1. **Scope/priority:** fix correctness, safety, UX, and evidence gaps before new
+   features; keep the fixed semantic IDE shell, thin frontend, default
+   read-only/edit gate, no new dependency, no config/lock schema change.
+   Deferred: tabs/multi-buffer, search/replace, syntax/format, copy/move/paste,
+   trash undo, external `$EDITOR`, conflict reload/compare UI, run history,
+   persisted layout/keymap customization, file/target picker, broader render split.
+2. **Action/verb engine:** one action registry and guarded dispatch path shared
+   by keys, palette, footer, action bars, and tree actions; one target-verb
+   descriptor for verb/action id/shortcut/reason; all disabled errors use
+   `action disabled: <reason>`; every Clean entry including direct `c` uses the
+   two-step confirmation; bare single-key commands require no CONTROL/ALT, and
+   Confirm/Prompt reject undocumented modifier variants and ignore Ctrl-Z.
+3. **Capability:** target capability is tri-state `Known`/`Unknown`; missing,
+   failed, or omitted `describe` data fails closed with
+   `target capability unknown (describe unavailable)`; selected and
+   expanded/Actions targets hydrate on selection, refresh, and expand-all.
+4. **Layout/fallback:** keep Ide breakpoints/ratios; fix overlapping rects when
+   both sidebar panes collapse and Main/Logs zoom; fallback adds Files as the
+   fourth focusable full-body view (`Tab` cycle Workspace/Files/Main/Logs);
+   Stacked requires `body_h >= 12`; fallback hides/ignores title collapse/zoom
+   controls and retained collapse state does not swallow Enter/Space; tiny
+   Help/Palette render in footer/header fallback.
+5. **Modals:** prompt validation errors stay visible in the open prompt and
+   clear on typing/retry/Esc; Unsaved renders `[Save] [Discard] [Cancel]` with
+   `s`/`Enter` save, `d` discard, `Esc`/Ctrl-C cancel and mouse clicks for all
+   three; Delete/Clean keep Cancel/Confirm.
+6. **Execution/streams:** emit a final unterminated child line once; no
+   busy-spin on early pipe close; force-cancel drops/drains the UI receiver
+   before joining the worker; draw/poll errors and all non-normal exits abort
+   the active child group; fullscreen execution paths re-check `disabled`.
+7. **Editing:** enforce `EDIT_LIMIT_BYTES` during insert/newline; refuse files
+   with no write bits (`mode & 0o222 == 0`) as read-only; group consecutive
+   insertions into one undo block with cursor restore, make Tab one undo step,
+   and skip rewriting clean files; strip CR from CRLF preview display; make
+   exact-width end cursor visible; reserve Edit scrollbar column (wheel only);
+   fsync parent directory after strict replace/create; document metadata/
+   xattr/hardlink and concurrent-writer residuals.
+8. **Files/security:** protected-descendant scan fails closed on non-UTF-8
+   entries and enforces 100,000-entry/64-depth budgets; rename/delete use
+   `stat_strict` current kind; F2/Delete share palette row-kind/protected gates;
+   outline mouse clicks use `focus_pane`; Esc clears focused filter first;
+   sanitizer escapes U+00AD/U+180E/U+2060/U+FFF9-FFFB/variation selectors.
+   SIGQUIT restore remains a documented limitation.
+9. **Docs/evidence:** fix DESIGN/PLAN statuses and superseded D86 sections; sync
+   `polyorch.sh tui -h` and marker gates for D89-D92; Orca `U+2800` is a
+   one-cell blank guard whose layout is compensated (not zero-width), Edit title
+   is guarded, all six markers documented, env detection tested via injectable
+   lookup; fix the evidence `#[ignore]` negative-proof predicate; use
+   `target:<id>` + verb prose; clarify D92 query-schema wording. Real Orca GUI
+   acceptance remains open.
+10. **Structure/verification:** extract `tui_action.rs` and `tui_terminal.rs`,
+    move fullscreen inline tests to `tui_fullscreen/tests.rs` without behavior
+    change; leave broader App/render split for v2; every change TDD + negative
+    proof + full gates + rebuild `target/debug/polyorch`; record evidence in
+    `docs/governance/tui-hardening-evidence.md`.

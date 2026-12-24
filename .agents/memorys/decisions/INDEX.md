@@ -110,3 +110,4 @@
 | D90 | Details action bar with mouse clicks and keyboard focus (2026-12-24) | [active](../decisions.md) |
 | D91 | Logs action bar with clear, follow, wrap, top, and bottom (2026-12-24) | [active](../decisions.md) |
 | D92 | Workspace target Actions group with action bar kept (2026-12-24) | [active](../decisions.md) |
+| D93 | TUI hardening rulings and plan (2026-12-24, delegated adjudication) | [active](../decisions.md) |
