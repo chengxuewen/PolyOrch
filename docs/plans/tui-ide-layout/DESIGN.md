@@ -482,8 +482,8 @@ temporary within-region zoom is separate via `zoomed: Option<PaneId>` toggled by
 collapsed stub. Pane title borders expose clickable `[▾/▸]` fold and `[□/▣]` zoom
 buttons (Main only zoom). Double-clicking a Files file row opens its preview in Main
 inside TUI (500 ms threshold; never launches external tools); under Orca terminals
-(`ORCA_VERSION`/`ORCA_APP_VERSION`/`ORCA_USER_DATA`/`ORCA_WORKSPACE_ID` or handle) file labels and preview titles append a
-variation-selector-15 guard so Orca's host file-tap popup does not steal clicks. `Ctrl-B`/`Ctrl-J` are removed from the primary keymap; layout
+(`ORCA_VERSION`/`ORCA_APP_VERSION`/`ORCA_USER_DATA`/`ORCA_WORKSPACE_ID` or handle) file labels and preview titles prepend a
+blank braille-cell guard U+2800 so Orca's host file-tap popup does not steal clicks. `Ctrl-B`/`Ctrl-J` are removed from the primary keymap; layout
 commands remain in Action Palette. Status suffix is
 `edit:<on|off>  all:<on|off>  zoom:<Pane|none>` (compact `e:/a:/z:`). Fallback modes
 reject `z`/`h` with `layout controls require wide layout` and retain state. Based on

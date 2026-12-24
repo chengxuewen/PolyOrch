@@ -32,7 +32,7 @@
   `Enter`/`Space` on focused stubs, clickable title buttons `[▾/▸]`/`[□/▣]` (Main zoom
   only), Main collapse refusal, Action Palette commands, and `zoom:` status suffix;
   double-click Files file rows to preview in Main (500 ms threshold; in-TUI, no
-  external tools); optional Orca host-link guard (variation selector-15 on file labels and
+  external tools); optional Orca host-link guard (blank braille-cell guard U+2800 on file labels and
   preview titles only when Orca terminal environment markers are present);
   `Ctrl-B`/`Ctrl-J`/`+`/`_` removed from primary keymap.
 
@@ -105,6 +105,25 @@ captured locally under `/tmp/opencode/proofs.log`, `/tmp/opencode/p4b-*.log`, an
 | wrapper help contract | replace `pane zoom` with `pane z` in `polyorch.sh` | `bash scripts/check-entry.sh` | rc=1 (`FAIL tui-help-content (missing: pane zoom)`) | rc=0 |
 | no new dependency | `git diff --quiet 4371be2..HEAD -- Cargo.toml Cargo.lock` | expect 0 | n/a | rc=0 |
 | no new `#[ignore]` | `git diff 4371be2..HEAD -- '*.rs' \| grep '^+' \| grep -q '#\[ignore\]'` | expect ok | n/a | ok |
+
+## Orca Host-Link Guard Acceptance (2026-12-24)
+
+The Orca terminal host intercepts clicks on path-like tokens before application mouse
+reporting; the TUI prepends a blank braille-cell guard `U+2800` to Files row labels and
+uses it as the Preview/Edit title separator when Orca environment markers are present
+(`ORCA_VERSION`, `ORCA_APP_VERSION`, `ORCA_USER_DATA`, `ORCA_WORKSPACE_ID`, or handle/pane).
+Automated acceptance performed:
+
+- `ide_orca_file_link_guard_keeps_file_labels_clickable`: asserts guard rendering for
+  `a.txt`, `pixi.toml`, `polyorch.lock`, `CMakeLists.txt`, `Makefile`, normalized off
+  for non-Orca terminals, and guarded `Preview:` title.
+- PTY raw-output check on rebuilt `target/debug/polyorch` under `ORCA_USER_DATA=true`
+  confirmed `U+2800` precedes each of those five labels.
+- Local Orca path parser (mobile-web frontend asset, 2026-12-24) fed the rendered Files
+  and Preview rows returned `links=0`, `guesses=0`, `repoRootGuesses=0` for every tested
+  file type, so `M0` falls through to the mouse `terminal-input` protocol instead of
+  `terminal-file-tap`.
+- `target/debug/polyorch` rebuilt 2026-12-24 10:51; `./polyorch.sh tui` resolves it first.
 
 ## Proof Coverage Notes
 

@@ -1220,6 +1220,24 @@ manifest = "{target_id}.toml"
         panes
     }
 
+    fn oracle_guard_sep() -> &'static str {
+        let is_orca = [
+            "ORCA_TERMINAL_HANDLE",
+            "ORCA_PANE_KEY",
+            "ORCA_APP_VERSION",
+            "ORCA_VERSION",
+            "ORCA_USER_DATA",
+            "ORCA_WORKSPACE_ID",
+        ]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some());
+        if is_orca {
+            "\u{2800}"
+        } else {
+            " "
+        }
+    }
+
     fn ide_title_button(rect: IdeRect, tool: bool, collapse: bool) -> (u16, u16) {
         let total = if tool { 6 } else { 3 };
         let start = rect.0 + rect.2 - 1 - total;
@@ -3100,7 +3118,10 @@ manifest = "alpha.toml"
         session.send(&mouse_down(files_inner.0 + 2, files_inner.1));
         session.send(&mouse_up(files_inner.0 + 2, files_inner.1));
         session.send("\r");
-        session.expect_screen_for("Preview: alpha.toml", Duration::from_secs(5));
+        session.expect_screen_for(
+            &format!("Preview:{}alpha.toml", oracle_guard_sep()),
+            Duration::from_secs(5),
+        );
         session.expect_screen_for("PolyOrch", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_for("▸ Files", Duration::from_secs(5));
@@ -3165,10 +3186,16 @@ manifest = "alpha.toml"
         let main_inner = ide_inner(panes_now[2]);
         session.send(&mouse_down(main_inner.0 + 2, main_inner.1 + 1));
         session.send(&mouse_up(main_inner.0 + 2, main_inner.1 + 1));
-        session.expect_screen_for("▸ Preview: alpha.toml", Duration::from_secs(5));
+        session.expect_screen_for(
+            &format!("▸ Preview:{}alpha.toml", oracle_guard_sep()),
+            Duration::from_secs(5),
+        );
         let logs_inner = ide_inner(panes_now[3]);
         session.send(&wheel_down(logs_inner.0 + 2, logs_inner.1 + 2));
-        session.expect_screen_for("▸ Preview: alpha.toml", Duration::from_secs(5));
+        session.expect_screen_for(
+            &format!("▸ Preview:{}alpha.toml", oracle_guard_sep()),
+            Duration::from_secs(5),
+        );
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
@@ -3213,7 +3240,10 @@ manifest = "alpha.toml"
             session.send(&mouse_down(x, y));
             session.send(&mouse_up(x, y));
         }
-        session.expect_screen_for("▸ Preview: alpha.toml", Duration::from_secs(5));
+        session.expect_screen_for(
+            &format!("▸ Preview:{}alpha.toml", oracle_guard_sep()),
+            Duration::from_secs(5),
+        );
         session.expect_screen_for("PolyOrch", Duration::from_secs(5));
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
@@ -3235,7 +3265,10 @@ manifest = "alpha.toml"
         session.send("n");
         session.expect_screen_for("new file in", Duration::from_secs(5));
         session.send("note.txt\r");
-        session.expect_screen_for("Edit: note.txt", Duration::from_secs(5));
+        session.expect_screen_for(
+            &format!("Edit:{}{}", oracle_guard_sep(), "note.txt"),
+            Duration::from_secs(5),
+        );
         assert!(!ws.join("note.txt").exists(), "draft created file early");
         session.send("hello");
         session.send("\x1b");
@@ -3251,7 +3284,10 @@ manifest = "alpha.toml"
         session.send(&mouse_up(panes[1].0 + 2, files_title_y));
         session.send("n");
         session.send("note2.txt\r");
-        session.expect_screen_for("Edit: note2.txt", Duration::from_secs(5));
+        session.expect_screen_for(
+            &format!("Edit:{}{}", oracle_guard_sep(), "note2.txt"),
+            Duration::from_secs(5),
+        );
         session.send("x\x1b");
         session.expect_screen_for("unsaved changes", Duration::from_secs(5));
         session.send("d");
@@ -3283,7 +3319,10 @@ manifest = "alpha.toml"
         session.send("/");
         session.send("\x15beta.toml\r");
         session.send("e");
-        session.expect_screen_for("Edit: beta.toml", Duration::from_secs(5));
+        session.expect_screen_for(
+            &format!("Edit:{}{}", oracle_guard_sep(), "beta.toml"),
+            Duration::from_secs(5),
+        );
         session.send("x");
         session.send("\x03");
         session.expect_screen_for("unsaved changes", Duration::from_secs(5));
@@ -3316,7 +3355,10 @@ manifest = "alpha.toml"
         session.expect_screen_for("▸ Files", Duration::from_secs(5));
         session.send("e");
         session.expect_screen_for("editing disabled in this mode", Duration::from_secs(5));
-        session.expect_screen_not_for("Edit: alpha.toml", Duration::from_secs(2));
+        session.expect_screen_not_for(
+            &format!("Edit:{}alpha.toml", oracle_guard_sep()),
+            Duration::from_secs(2),
+        );
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());

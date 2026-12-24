@@ -1294,8 +1294,8 @@ Binding changes:
    buttons (Main zoom only); clicking a collapsed stub or W/F rail expands that pane;
    double-clicking a Files file row opens its preview in Main inside TUI (500 ms
    threshold; never launches external tools). Under Orca terminals
-   (`ORCA_VERSION`/`ORCA_APP_VERSION`/`ORCA_USER_DATA`/`ORCA_WORKSPACE_ID` or handle), rendered file labels and preview titles append
-   a variation selector-15 so Orca's host file-tap detector does not intercept clicks before
+   (`ORCA_VERSION`/`ORCA_APP_VERSION`/`ORCA_USER_DATA`/`ORCA_WORKSPACE_ID` or handle), rendered file labels and preview titles prepend
+   a blank braille-cell guard U+2800 so Orca's host file-tap detector does not intercept clicks before
    the TUI mouse protocol; normal terminals are unchanged. Edit/modal mouse precedence
    and scrollbar drag cancels are unchanged.
 5. **Status/state:** footer suffix is `edit:<on|off>  all:<on|off>  zoom:<Pane|none>`

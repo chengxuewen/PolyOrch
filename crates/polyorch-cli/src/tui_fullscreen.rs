@@ -2087,13 +2087,23 @@ fn orca_file_link_guard_from_env() -> bool {
     .any(|key| std::env::var_os(key).is_some())
 }
 
+const HOST_LINK_GUARD: &str = "\u{2800}";
+
 fn guarded_host_label(label: &str, guard: bool) -> String {
     if guard {
-        // Trailing variation selector-15 stays in the grapheme and makes Orca classify
-        // the label as a guess instead of a click-stealing host file link.
-        format!("{label}\u{fe0e}")
+        // Leading blank braille cell keeps the token non-ASCII for Orca's path parser,
+        // so host file-link detection ignores it instead of stealing the mouse click.
+        format!("{HOST_LINK_GUARD}{label}")
     } else {
         label.to_string()
+    }
+}
+
+fn host_link_separator(guard: bool) -> &'static str {
+    if guard {
+        HOST_LINK_GUARD
+    } else {
+        " "
     }
 }
 
@@ -5572,6 +5582,7 @@ fn pane_title(app: &App, layout: &LayoutAreas, pane: PaneId) -> (String, Style) 
     } else {
         String::new()
     };
+    let sep = host_link_separator(app.orca_file_link_guard);
     let title = match pane {
         PaneId::Workspace => format!("{prefix}Workspace{single}"),
         PaneId::Files => format!("{prefix}Files{single}"),
@@ -5580,17 +5591,15 @@ fn pane_title(app: &App, layout: &LayoutAreas, pane: PaneId) -> (String, Style) 
                 let rel = edit.current_rel().unwrap_or_default();
                 let dirty = if edit.is_dirty() { " *" } else { "" };
                 format!(
-                    "{prefix}Edit: {}{}{}",
-                    guarded_host_label(&sanitize_terminal_text(&rel), app.orca_file_link_guard),
-                    dirty,
-                    single
+                    "{prefix}Edit:{sep}{}{dirty}{single}",
+                    sanitize_terminal_text(&rel)
                 )
             } else {
                 match &app.main_view {
                     MainView::Details => format!("{prefix}Details{single}"),
                     MainView::File(rel) => format!(
-                        "{prefix}Preview: {}{single}",
-                        guarded_host_label(&sanitize_terminal_text(rel), app.orca_file_link_guard)
+                        "{prefix}Preview:{sep}{}{single}",
+                        sanitize_terminal_text(rel)
                     ),
                 }
             }
@@ -6400,24 +6409,52 @@ fn files_lines(app: &App) -> Vec<Line<'static>> {
             Style::default()
         };
         let indent = "  ".repeat(row.depth);
+        let guard = app.orca_file_link_guard;
         let glyph = match row.kind {
             FileRowKind::Dir => {
                 if row.expanded {
-                    "▾ "
+                    if guard {
+                        "▾"
+                    } else {
+                        "▾ "
+                    }
+                } else if guard {
+                    "▸"
                 } else {
                     "▸ "
                 }
             }
-            FileRowKind::File => "  ",
-            FileRowKind::Symlink => "↪ ",
-            FileRowKind::Other => "? ",
+            FileRowKind::File => {
+                if guard {
+                    " "
+                } else {
+                    "  "
+                }
+            }
+            FileRowKind::Symlink => {
+                if guard {
+                    "↪"
+                } else {
+                    "↪ "
+                }
+            }
+            FileRowKind::Other => {
+                if guard {
+                    "?"
+                } else {
+                    "? "
+                }
+            }
             FileRowKind::Truncated => "",
-            FileRowKind::Error => "! ",
+            FileRowKind::Error => {
+                if guard {
+                    "!"
+                } else {
+                    "! "
+                }
+            }
         };
-        let label = guarded_host_label(
-            &sanitize_terminal_text(&row.label),
-            app.orca_file_link_guard,
-        );
+        let label = guarded_host_label(&sanitize_terminal_text(&row.label), guard);
         let ro = if is_protected_path(&row.rel) {
             " [ro]"
         } else {
@@ -12525,7 +12562,8 @@ exec_binding = "host"
         assert_eq!(app.focus, PaneId::Main);
         assert_eq!(app.main_view, MainView::File("a.txt".into()));
         let text = buffer_text(&draw_at(&mut app, 100, 30));
-        assert!(text.contains("Preview: a.txt"), "{text}");
+        let sep = host_link_separator(orca_file_link_guard_from_env());
+        assert!(text.contains(&format!("Preview:{sep}a.txt")), "{text}");
         assert!(text.contains("hello preview"), "{text}");
         let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
         assert_eq!(app.focus, PaneId::Files);
@@ -14604,7 +14642,8 @@ exec_binding = "host"
         assert_eq!(app.main_view, MainView::File("a.txt".into()));
         assert!(app.files_last_click.is_none());
         let text = buffer_text(&draw_at(&mut app, 100, 30));
-        assert!(text.contains("▸ Preview: a.txt"), "{text}");
+        let sep = host_link_separator(orca_file_link_guard_from_env());
+        assert!(text.contains(&format!("▸ Preview:{sep}a.txt")), "{text}");
         assert!(text.contains("hello"), "{text}");
 
         // A slow second click is not a double-click and does not open Main.
@@ -14648,21 +14687,45 @@ exec_binding = "host"
         .iter()
         .any(|key| std::env::var_os(key).is_some());
         assert_eq!(orca_file_link_guard_from_env(), expected_orca);
-        assert_eq!(guarded_host_label("pixi.toml", true), "pixi.toml\u{fe0e}");
+        assert_eq!(guarded_host_label("pixi.toml", true), "\u{2800}pixi.toml");
         assert_eq!(guarded_host_label("pixi.toml", false), "pixi.toml");
-        let (_flags, mut app) = ide_flags_app("ide-orca-guard", &[("a.txt", "hello")]);
+        let (_flags, mut app) = ide_flags_app(
+            "ide-orca-guard",
+            &[
+                ("a.txt", "hello"),
+                ("pixi.toml", "x"),
+                ("polyorch.lock", "y"),
+                ("CMakeLists.txt", "z"),
+                ("Makefile", "m"),
+            ],
+        );
         app.orca_file_link_guard = true;
         app.focus_pane(PaneId::Files);
         let text = buffer_text(&draw_at(&mut app, 100, 30));
-        assert!(text.contains("a.txt\u{fe0e}"), "{text}");
+        for name in [
+            "a.txt",
+            "pixi.toml",
+            "polyorch.lock",
+            "CMakeLists.txt",
+            "Makefile",
+        ] {
+            assert!(
+                text.contains(&format!("\u{2800}{name}")),
+                "unguarded {name}: {text}"
+            );
+        }
+        assert!(
+            text.contains(" \u{2800}a.txt"),
+            "same width as two spaces: {text}"
+        );
         app.orca_file_link_guard = false;
         let text = buffer_text(&draw_at(&mut app, 100, 30));
-        assert!(!text.contains('\u{fe0e}'), "{text}");
+        assert!(!text.contains('\u{2800}'), "{text}");
         app.orca_file_link_guard = true;
         app.main_view = MainView::File("a.txt".into());
         app.focus_pane(PaneId::Main);
         let text = buffer_text(&draw_at(&mut app, 100, 30));
-        assert!(text.contains("Preview: a.txt\u{fe0e}"), "{text}");
+        assert!(text.contains("Preview:\u{2800}a.txt"), "{text}");
     }
 
     #[test]

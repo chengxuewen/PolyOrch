@@ -461,7 +461,7 @@ Edit keys: printable text, `Enter` newline, `Tab` spaces, arrows/Home/End/PgUp/P
 `Ctrl-S` save, `Ctrl-Z`/`Ctrl-Y` undo/redo, `Esc` exit with unsaved guard. Resize events
 redraw safely from the IDE shell through Compact, Stacked, Single, and tiny/zero areas.
 
-In Orca terminals, rendered file labels and preview titles append a variation-selector-15 guard
+In Orca terminals, rendered file labels and preview titles prepend a blank braille-cell guard U+2800
 character so Orca's host file-link popup does not intercept TUI clicks; normal terminals
 render labels unchanged. Mouse: click visible panes/rows and expander glyphs (Files directory clicks toggle
 expand/collapse; double-clicking a file row previews it in Main without external tools), pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail,
