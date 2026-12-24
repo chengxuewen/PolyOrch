@@ -19,6 +19,8 @@ mod tui_fullscreen;
 mod tui_layout;
 mod util;
 
+use crate::tui_action::TargetCapability;
+use crate::tui_fullscreen::{NodeKey, NodeKind};
 use lockfile::{
     adapter_to_validation, build_plan_with_native_deps, core_platform_prerequisites, make_adapter,
     validate_platform,
@@ -252,7 +254,46 @@ fn target_verb_names(
     )
 }
 
+#[cfg(test)]
+thread_local! {
+    static LOAD_CONFIG_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_load_config_count() {
+    LOAD_CONFIG_COUNT.with(|count| count.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn load_config_count() -> usize {
+    LOAD_CONFIG_COUNT.with(|count| count.get())
+}
+
+pub(crate) fn build_target_capabilities_from_config(
+    root: &Path,
+    cfg: &Config,
+) -> std::collections::HashMap<NodeKey, TargetCapability> {
+    let mut map = std::collections::HashMap::new();
+    for (id, target) in &cfg.targets {
+        let capability = target_verb_names(root, cfg, id, &target.adapter, &target.manifest)
+            .map(|verbs| TargetCapability::Known(verbs.into_iter().map(str::to_string).collect()))
+            .unwrap_or(TargetCapability::Unknown);
+        map.insert(NodeKey::new(NodeKind::Target, id.clone()), capability);
+    }
+    map
+}
+
+pub(crate) fn target_capabilities(
+    flags: &Flags,
+) -> Result<std::collections::HashMap<NodeKey, TargetCapability>, String> {
+    let (root, _manifest, cfg) =
+        load_config(flags).map_err(|error| crate::tui::render_error("config", &error))?;
+    Ok(build_target_capabilities_from_config(&root, &cfg))
+}
+
 pub(crate) fn load_config(flags: &Flags) -> Result<(PathBuf, PathBuf, Config), PolyError> {
+    #[cfg(test)]
+    LOAD_CONFIG_COUNT.with(|count| count.set(count.get() + 1));
     let manifest = find_manifest(flags.manifest.as_deref())?;
     let manifest = fs::canonicalize(&manifest).unwrap_or(manifest);
     let root = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -2007,4 +2048,121 @@ fn main() {
         }
     };
     exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui_action::TargetCapability;
+    use crate::tui_fullscreen::{NodeKey, NodeKind};
+
+    fn temp_workspace(tag: &str) -> (PathBuf, Flags) {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let dir = std::env::temp_dir().join(format!(
+            "polyorch-cli-main-{tag}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("build_only.toml"),
+            "[build]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("all_verbs.toml"),
+            "[build]\ncommand = [\"/bin/true\"]\n[test]\ncommand = [\"/bin/true\"]\n[pack]\ncommand = [\"/bin/true\"]\n[run]\ncommand = [\"/bin/true\"]\n[clean]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        fs::write(dir.join("not_toml.toml"), "not valid = [[\n").unwrap();
+        fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"sample\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("polyorch.toml"),
+            r#"[workspace]
+name = "unit"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.alpha]
+adapter = "process"
+manifest = "build_only.toml"
+
+[targets.beta]
+adapter = "process"
+manifest = "all_verbs.toml"
+
+[targets.broken]
+adapter = "process"
+manifest = "not_toml.toml"
+
+[targets.rs]
+adapter = "cargo"
+manifest = "Cargo.toml"
+"#,
+        )
+        .unwrap();
+        let manifest = dir.join("polyorch.toml");
+        (
+            dir,
+            Flags {
+                manifest: Some(manifest.to_string_lossy().into_owned()),
+                ..Flags::default()
+            },
+        )
+    }
+
+    #[test]
+    fn target_capabilities_batch_maps_mixed_targets_and_reads_config_once() {
+        let (dir, flags) = temp_workspace("batch");
+        reset_load_config_count();
+        let caps = target_capabilities(&flags).expect("capability map");
+        assert_eq!(load_config_count(), 1);
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        let broken = NodeKey::new(NodeKind::Target, "broken");
+        let rs = NodeKey::new(NodeKind::Target, "rs");
+        assert_eq!(
+            caps.get(&alpha),
+            Some(&TargetCapability::Known(vec!["build".to_string()]))
+        );
+        assert_eq!(
+            caps.get(&beta),
+            Some(&TargetCapability::Known(vec![
+                "build".to_string(),
+                "test".to_string(),
+                "pack".to_string(),
+                "clean".to_string(),
+                "run".to_string()
+            ]))
+        );
+        assert_eq!(caps.get(&broken), Some(&TargetCapability::Unknown));
+        assert_eq!(
+            caps.get(&rs),
+            Some(&TargetCapability::Known(vec![
+                "build".to_string(),
+                "test".to_string(),
+                "pack".to_string(),
+                "clean".to_string(),
+                "run".to_string()
+            ]))
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

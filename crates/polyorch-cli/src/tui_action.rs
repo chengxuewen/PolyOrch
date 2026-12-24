@@ -1,5 +1,11 @@
 //! Single action/verb metadata registry for the full-screen TUI.
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TargetCapability {
+    Known(Vec<String>),
+    Unknown,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ActionDef {
     pub(crate) id: &'static str,

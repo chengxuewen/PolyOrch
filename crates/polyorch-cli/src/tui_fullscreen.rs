@@ -30,7 +30,7 @@ use unicode_width::UnicodeWidthChar;
 use crate::tui::{render_error, sanitize_terminal_text};
 use crate::tui_action::{
     action_def, all_actions, target_action_ids, target_action_verb, target_unsupported_verb_reason,
-    ActionDef,
+    ActionDef, TargetCapability,
 };
 use crate::tui_edit::EditSession;
 use crate::tui_exec::{
@@ -403,7 +403,7 @@ impl SignalGuard {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-enum NodeKind {
+pub(crate) enum NodeKind {
     Target,
     Task,
     Env,
@@ -438,13 +438,13 @@ impl NodeKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-struct NodeKey {
-    kind: NodeKind,
-    id: String,
+pub(crate) struct NodeKey {
+    pub(crate) kind: NodeKind,
+    pub(crate) id: String,
 }
 
 impl NodeKey {
-    fn new(kind: NodeKind, id: impl Into<String>) -> Self {
+    pub(crate) fn new(kind: NodeKind, id: impl Into<String>) -> Self {
         Self {
             kind,
             id: id.into(),
@@ -2395,6 +2395,7 @@ struct App {
     selection: Selection,
     focus: PaneId,
     states: HashMap<NodeKey, NodeState>,
+    capabilities: HashMap<NodeKey, TargetCapability>,
     details: HashMap<NodeKey, Result<DescribeInfo, String>>,
     expanded: HashMap<NodeKey, bool>,
     actions_expanded: HashMap<NodeKey, bool>,
@@ -2467,7 +2468,31 @@ struct App {
 impl App {
     #[cfg(test)]
     fn from_queries(flags: &Flags, list: &Value, graph: Result<Value, String>) -> Self {
-        Self::from_queries_with_doctor(flags, list, graph, Ok(serde_json::json!({"checks": []})))
+        let mut app = Self::from_queries_with_doctor(
+            flags,
+            list,
+            graph,
+            Ok(serde_json::json!({"checks": []})),
+        );
+        let targets: Vec<NodeKey> = app
+            .model
+            .nodes
+            .keys()
+            .filter(|key| key.kind == NodeKind::Target)
+            .cloned()
+            .collect();
+        for key in targets {
+            app.capabilities.insert(
+                key,
+                TargetCapability::Known(
+                    ["build", "test", "pack", "clean", "run"]
+                        .into_iter()
+                        .map(str::to_string)
+                        .collect(),
+                ),
+            );
+        }
+        app
     }
 
     fn from_queries_with_doctor(
@@ -2490,6 +2515,7 @@ impl App {
             selection,
             focus: PaneId::Workspace,
             states: HashMap::new(),
+            capabilities: HashMap::new(),
             details: HashMap::new(),
             expanded: HashMap::new(),
             actions_expanded: HashMap::new(),
@@ -2595,7 +2621,27 @@ impl App {
             _ => None,
         };
         if let Some(key) = key {
-            self.ensure_describe(&key, flags);
+            if key.kind.is_config() {
+                return;
+            }
+            let needs_retry = match self.details.get(&key) {
+                Some(Ok(_)) => {
+                    key.kind == NodeKind::Target
+                        && !matches!(
+                            self.capabilities.get(&key),
+                            Some(TargetCapability::Known(_))
+                        )
+                }
+                Some(Err(_)) | None => true,
+            };
+            if needs_retry {
+                self.details.remove(&key);
+                if key.kind == NodeKind::Target && !self.capabilities.contains_key(&key) {
+                    self.capabilities
+                        .insert(key.clone(), TargetCapability::Unknown);
+                }
+                self.ensure_describe(&key, flags);
+            }
         }
     }
 
@@ -3036,6 +3082,9 @@ impl App {
             "outline.expand_selected" => self.set_selected_expansion(true),
             "outline.collapse_selected" => self.set_selected_expansion(false),
             "outline.expand_all" => {
+                if self.capabilities.is_empty() {
+                    self.hydrate_capabilities(flags);
+                }
                 self.cancel_drag();
                 self.targets_section_expanded = true;
                 self.tasks_section_expanded = true;
@@ -3152,14 +3201,18 @@ impl App {
         if key.kind != NodeKind::Target {
             return Ok(());
         }
-        if let Some(Ok(info)) = self.details.get(key) {
-            if let Some(verbs) = &info.verbs {
-                if !verbs.iter().any(|supported| supported == verb) {
-                    return Err(target_unsupported_verb_reason(verb));
+        match self.capabilities.get(key) {
+            Some(TargetCapability::Known(verbs)) => {
+                if verbs.iter().any(|supported| supported == verb) {
+                    Ok(())
+                } else {
+                    Err(target_unsupported_verb_reason(verb))
                 }
             }
+            Some(TargetCapability::Unknown) | None => {
+                Err("target capability unknown (describe unavailable)")
+            }
         }
-        Ok(())
     }
 
     fn node_expanded(&self, key: &NodeKey) -> bool {
@@ -3305,6 +3358,46 @@ impl App {
         })
     }
 
+    fn apply_capability_result(
+        &mut self,
+        result: Result<HashMap<NodeKey, TargetCapability>, String>,
+    ) {
+        let targets: Vec<NodeKey> = self
+            .model
+            .nodes
+            .keys()
+            .filter(|key| key.kind == NodeKind::Target)
+            .cloned()
+            .collect();
+        match result {
+            Ok(map) => {
+                self.capabilities = map;
+                for key in targets {
+                    self.capabilities
+                        .entry(key)
+                        .or_insert(TargetCapability::Unknown);
+                }
+            }
+            Err(error) => {
+                self.capabilities.clear();
+                for key in targets {
+                    self.capabilities.insert(key, TargetCapability::Unknown);
+                }
+                self.append_error_line(error);
+            }
+        }
+    }
+
+    fn hydrate_capabilities(&mut self, flags: &Flags) {
+        let result = crate::target_capabilities(flags);
+        self.apply_capability_result(result);
+    }
+
+    fn retry_selected_capability(&mut self, flags: &Flags) {
+        let selection = self.selection.clone();
+        self.ensure_describe_for_selection(&selection, flags);
+    }
+
     fn ensure_describe(&mut self, key: &NodeKey, flags: &Flags) {
         if key.kind.is_config() || self.details.contains_key(key) {
             return;
@@ -3313,12 +3406,23 @@ impl App {
         match query_data("describe", Some(&selector), flags) {
             Ok(data) => {
                 let info = DescribeInfo::from_value(&data, &selector);
+                if key.kind == NodeKind::Target {
+                    let capability = match &info.verbs {
+                        Some(verbs) => TargetCapability::Known(verbs.clone()),
+                        None => TargetCapability::Unknown,
+                    };
+                    self.capabilities.insert(key.clone(), capability);
+                }
                 self.details.insert(key.clone(), Ok(info));
             }
             Err(error) => {
                 let line = render_error("describe", &error);
                 self.logs.push(line.clone());
                 self.details.insert(key.clone(), Err(line));
+                if key.kind == NodeKind::Target {
+                    self.capabilities
+                        .insert(key.clone(), TargetCapability::Unknown);
+                }
             }
         }
     }
@@ -3333,7 +3437,7 @@ impl App {
         self.main_view = MainView::Details;
         self.details_action_focus = None;
         self.cancel_drag();
-        self.ensure_describe_for_selection(&self.selection.clone(), flags);
+        self.retry_selected_capability(flags);
         if let Selection::TargetAction { target, action_id } = &self.selection {
             if let Some(verb) = target_action_verb(action_id) {
                 if let Err(reason) = self.target_verb_enabled(target, verb) {
@@ -3964,6 +4068,7 @@ impl App {
             .retain(|key, _| new_model.nodes.contains_key(key));
         self.model = new_model;
         self.details.clear();
+        self.hydrate_capabilities(flags);
         let rows = self.flatten_rows();
         if self.selected_row_index(&rows).is_none() {
             self.select_first_visible(flags);
@@ -8241,6 +8346,7 @@ pub(crate) fn run(flags: &Flags) -> i32 {
     let graph = query_data("graph", None, flags).map_err(|error| render_error("graph", &error));
     let doctor = query_data("doctor", None, flags).map_err(|error| render_error("doctor", &error));
     let mut app = App::from_queries_with_doctor(flags, &list, graph, doctor);
+    app.hydrate_capabilities(flags);
     app.ensure_selected_describe(flags);
     install_panic_hook();
     let mut signal_guard = SignalGuard::install();
@@ -8991,6 +9097,25 @@ manifest = "beta.toml"
         app.details.clear();
         app.ensure_describe(&ghost, &flags);
         assert_eq!(app.logs.len(), 2, "cleared cache retries");
+
+        // Draw never retries; explicit selection retries a cached error once.
+        app.capabilities.insert(
+            alpha.clone(),
+            crate::tui_action::TargetCapability::Known(all_verbs()),
+        );
+        app.details.insert(alpha.clone(), Err("cached".into()));
+        app.selection = Selection::Node(alpha.clone());
+        app.logs.clear();
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = draw_at(&mut app, 100, 30);
+        assert!(matches!(app.details.get(&alpha), Some(Err(_))));
+        assert_eq!(app.logs.len(), 0);
+        app.set_selection(Selection::Node(alpha.clone()), &flags);
+        assert!(matches!(app.details.get(&alpha), Some(Ok(_))));
+        assert_eq!(
+            app.capabilities.get(&alpha),
+            Some(&crate::tui_action::TargetCapability::Known(all_verbs()))
+        );
     }
 
     #[test]
@@ -10866,6 +10991,349 @@ exec_binding = "host"
                 pending: PendingAction::ExitEdit
             })
         ));
+    }
+
+    fn all_verbs() -> Vec<String> {
+        ["build", "test", "pack", "clean", "run"]
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn ide_capability_batch_error_clears_stale_known_entries() {
+        let flags = workspace_flags("cap-batch-err", "");
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        for key in [&alpha, &beta] {
+            app.capabilities.insert(
+                key.clone(),
+                crate::tui_action::TargetCapability::Known(all_verbs()),
+            );
+        }
+        app.apply_capability_result(Err("config failed \x1b[31m".to_string()));
+        for key in [&alpha, &beta] {
+            assert_eq!(
+                app.capabilities.get(key),
+                Some(&crate::tui_action::TargetCapability::Unknown)
+            );
+        }
+        assert!(app.logs.len() >= 1);
+        let last = app
+            .logs
+            .entries
+            .back()
+            .map(|entry| entry.text.clone())
+            .unwrap_or_default();
+        assert!(!last.contains('\x1b'), "{last:?}");
+        assert!(last.contains("config failed"), "{last:?}");
+        assert!(app.status.contains("config failed"), "{}", app.status);
+        app.selection = Selection::Node(alpha.clone());
+        app.focus_pane(PaneId::Workspace);
+        assert_eq!(
+            app.palette_action_enabled("target.build"),
+            Err("target capability unknown (describe unavailable)")
+        );
+        let _ = app.dispatch_action("target.build", &flags, 0);
+        assert_eq!(
+            app.status,
+            "action disabled: target capability unknown (describe unavailable)"
+        );
+        assert!(app.running.is_none());
+    }
+
+    #[test]
+    fn ide_capability_unknown_fails_closed_on_all_surfaces() {
+        let flags = workspace_flags("cap-unknown", "");
+        let root = ide_root(&flags);
+        std::fs::remove_file(root.join("alpha.toml")).unwrap();
+        std::fs::remove_file(root.join("beta.toml")).unwrap();
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        app.capabilities.clear();
+        app.capabilities
+            .insert(beta.clone(), crate::tui_action::TargetCapability::Unknown);
+        app.details
+            .insert(alpha.clone(), Err("cached describe error".into()));
+        app.selection = Selection::Node(alpha.clone());
+        app.focus_pane(PaneId::Workspace);
+        let expected = "action disabled: target capability unknown (describe unavailable)";
+        assert_eq!(
+            app.palette_action_enabled("target.build"),
+            Err("target capability unknown (describe unavailable)")
+        );
+        assert_eq!(
+            app.exec_plan_for_selection("build").unwrap_err(),
+            "target capability unknown (describe unavailable)"
+        );
+
+        app.expanded.insert(alpha.clone(), true);
+        app.actions_expanded.insert(alpha.clone(), true);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("Build b (disabled)"), "{text}");
+
+        app.open_palette();
+        type_text(&mut app, &flags, "build");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert_eq!(app.status, expected);
+        assert!(app.running.is_none());
+        app.close_palette();
+
+        app.selection = Selection::Node(alpha.clone());
+        app.focus_pane(PaneId::Main);
+        let _ = draw_at(&mut app, 100, 30);
+        let build_hit = *app
+            .detail_action_hits
+            .iter()
+            .find(|hit| hit.action_id == "target.build")
+            .expect("build bar hit");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                build_hit.rect.x + 1,
+                build_hit.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(app.status, expected);
+        assert!(app.running.is_none());
+
+        app.focus_pane(PaneId::Workspace);
+        let _ = draw_at(&mut app, 100, 30);
+        let build_footer = app
+            .footer_hits
+            .iter()
+            .find(|hit| hit.action == FooterAction::Action("target.build"))
+            .copied()
+            .expect("build footer hit");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                build_footer.rect.x + 1,
+                build_footer.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(app.status, expected);
+
+        let scroll = app.outline_scroll;
+        let inner = app
+            .last_layout
+            .as_ref()
+            .unwrap()
+            .inner_pane(PaneId::Workspace);
+        let row_index = app
+            .flatten_rows()
+            .iter()
+            .position(|row| {
+                matches!(row, Row::Action { target, action_id } if target == &alpha && *action_id == "target.build")
+            })
+            .expect("alpha build row");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                inner.x + 2,
+                inner.y + (row_index - scroll) as u16,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(app.status, expected);
+        assert!(app.running.is_none());
+
+        app.set_selection(
+            Selection::TargetAction {
+                target: alpha.clone(),
+                action_id: "target.build",
+            },
+            &flags,
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.status, expected);
+        let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
+        assert_eq!(app.status, expected);
+        assert!(app.running.is_none());
+    }
+
+    #[test]
+    fn ide_capability_retries_once_on_explicit_selection_and_refresh_not_draw() {
+        let flags = workspace_flags("cap-retry", "");
+        let root = ide_root(&flags);
+        std::fs::remove_file(root.join("alpha.toml")).unwrap();
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        app.capabilities
+            .insert(alpha.clone(), crate::tui_action::TargetCapability::Unknown);
+        app.details.insert(alpha.clone(), Err("cached".into()));
+        app.selection = Selection::Node(alpha.clone());
+        app.logs.clear();
+        let logs_before = app.logs.len();
+        app.status.clear();
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = draw_at(&mut app, 100, 30);
+        assert_eq!(
+            app.capabilities.get(&alpha),
+            Some(&crate::tui_action::TargetCapability::Unknown)
+        );
+        assert_eq!(app.logs.len(), logs_before);
+
+        app.set_selection(Selection::Node(beta.clone()), &flags);
+        app.capabilities
+            .insert(alpha.clone(), crate::tui_action::TargetCapability::Unknown);
+        app.details.insert(alpha.clone(), Err("cached".into()));
+        app.set_selection(Selection::Node(alpha.clone()), &flags);
+        assert_eq!(
+            app.capabilities.get(&alpha),
+            Some(&crate::tui_action::TargetCapability::Unknown)
+        );
+
+        std::fs::write(
+            root.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/true\"]\n[test]\ncommand = [\"/bin/true\"]\n[pack]\ncommand = [\"/bin/true\"]\n[run]\ncommand = [\"/bin/true\"]\n[clean]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        app.set_selection(Selection::Node(beta.clone()), &flags);
+        app.capabilities
+            .insert(alpha.clone(), crate::tui_action::TargetCapability::Unknown);
+        app.details.insert(alpha.clone(), Err("cached".into()));
+        app.set_selection(Selection::Node(alpha.clone()), &flags);
+        assert_eq!(
+            app.capabilities.get(&alpha),
+            Some(&crate::tui_action::TargetCapability::Known(all_verbs()))
+        );
+
+        app.capabilities
+            .insert(alpha.clone(), crate::tui_action::TargetCapability::Unknown);
+        app.details.insert(alpha.clone(), Err("cached".into()));
+        app.refresh_from_queries(
+            Ok(list_json(&["alpha", "beta"], &[])),
+            Ok(sample_graph()),
+            &flags,
+        );
+        assert_eq!(
+            app.capabilities.get(&alpha),
+            Some(&crate::tui_action::TargetCapability::Known(all_verbs()))
+        );
+    }
+
+    #[test]
+    fn ide_refresh_hydrates_expanded_targets_from_batch_map() {
+        let flags = workspace_flags("cap-refresh", "");
+        let root = ide_root(&flags);
+        std::fs::write(
+            root.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        for key in [&alpha, &beta] {
+            app.capabilities.insert(
+                key.clone(),
+                crate::tui_action::TargetCapability::Known(all_verbs()),
+            );
+            app.expanded.insert(key.clone(), true);
+            app.actions_expanded.insert(key.clone(), true);
+        }
+        app.selection = Selection::Node(alpha.clone());
+        crate::reset_load_config_count();
+        app.refresh_from_queries(
+            Ok(list_json(&["alpha", "beta"], &[])),
+            Ok(sample_graph()),
+            &flags,
+        );
+        let loads = crate::load_config_count();
+        assert!((1..=2).contains(&loads), "load_config count {loads}");
+        assert_eq!(
+            app.capabilities.get(&alpha),
+            Some(&crate::tui_action::TargetCapability::Known(vec![
+                "build".to_string()
+            ]))
+        );
+        assert_eq!(
+            app.capabilities.get(&beta),
+            Some(&crate::tui_action::TargetCapability::Known(all_verbs()))
+        );
+        assert_eq!(
+            app.palette_action_enabled("target.test"),
+            Err("adapter does not support verb `test`")
+        );
+        assert_eq!(app.target_verb_enabled(&beta, "test"), Ok(()));
+        assert!(app.expanded.get(&alpha).copied().unwrap_or(false));
+        assert!(app.actions_group_expanded(&alpha));
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("Test t (disabled)"), "{text}");
+    }
+
+    #[test]
+    fn ide_expand_all_uses_batch_capabilities() {
+        let flags = workspace_flags("cap-expand-all", "");
+        let root = ide_root(&flags);
+        std::fs::write(
+            root.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        app.capabilities.clear();
+        crate::reset_load_config_count();
+        let _ = app.dispatch_action("outline.expand_all", &flags, 0);
+        assert_eq!(crate::load_config_count(), 1);
+        assert_eq!(
+            app.capabilities.get(&alpha),
+            Some(&crate::tui_action::TargetCapability::Known(vec![
+                "build".to_string()
+            ]))
+        );
+        assert_eq!(
+            app.capabilities.get(&beta),
+            Some(&crate::tui_action::TargetCapability::Known(all_verbs()))
+        );
+        assert!(
+            app.details.is_empty(),
+            "expand_all must not describe per target"
+        );
+        app.actions_expanded.insert(alpha.clone(), true);
+        app.actions_expanded.insert(beta.clone(), true);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("Test t (disabled)"), "{text}");
+        assert!(!app.capabilities.is_empty());
     }
 
     #[test]
@@ -13275,7 +13743,27 @@ exec_binding = "host"
             {"name": "exec:host", "status": "ok", "provider": "host", "active": true},
             {"name": "target:alpha", "status": "ok", "tool": "cmake", "detail": "cmake version 9", "hint": "install missing tool"}
         ]});
-        App::from_queries_with_doctor(&Flags::default(), &list, Ok(graph), Ok(doctor))
+        let mut app =
+            App::from_queries_with_doctor(&Flags::default(), &list, Ok(graph), Ok(doctor));
+        let targets: Vec<NodeKey> = app
+            .model
+            .nodes
+            .keys()
+            .filter(|key| key.kind == NodeKind::Target)
+            .cloned()
+            .collect();
+        for key in targets {
+            app.capabilities.insert(
+                key,
+                TargetCapability::Known(
+                    ["build", "test", "pack", "clean", "run"]
+                        .into_iter()
+                        .map(str::to_string)
+                        .collect(),
+                ),
+            );
+        }
+        app
     }
 
     #[test]
