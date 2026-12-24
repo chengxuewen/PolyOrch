@@ -2,7 +2,7 @@
 
 > Plan: [`../plans/tui-ide-layout/PLAN.md`](../plans/tui-ide-layout/PLAN.md)
 > Design: [`../plans/tui-ide-layout/DESIGN.md`](../plans/tui-ide-layout/DESIGN.md)
-> Decisions: D86/D87 (layout and panel-response adjudications; `.agents/memorys/decisions.md`)
+> Decisions: D86/D87/D88 (layout, panel-response, and panel-level collapse/zoom adjudications; `.agents/memorys/decisions.md`)
 > Scope: implemented locally on branch `next` (no push, public release, or remote CI claim).
 
 ## Implemented Surface
@@ -27,6 +27,11 @@
 - PTY migration and five IDE PTY scenarios in `crates/polyorch-cli/tests/tui_exec.rs`
   (resize-aware screen parser, local `ide_rect`), doc marker migration in
   `crates/polyorch-cli/tests/tui_view.rs`, wrapper/in-app help, and product docs.
+- D88 panel-level controls: per-pane collapse stubs (`PanelState.collapsed`), 1-col W/F
+  sidebar recovery rail, temporary `zoomed` state with `z` toggle, `h` fold/expand,
+  `Enter`/`Space` on focused stubs, clickable title buttons `[▾/▸]`/`[□/▣]` (Main zoom
+  only), Main collapse refusal, Action Palette commands, and `zoom:` status suffix;
+  `Ctrl-B`/`Ctrl-J`/`+`/`_` removed from primary keymap.
 
 ## Positive Verification Commands
 
@@ -48,12 +53,12 @@ bash scripts/check.sh --strict
 
 Observed 2026-12-23/24 (local host):
 
-- `cargo test --workspace --locked`: rc=0; 519 passed, 0 failed, 0 ignored (50 result
-  groups).
-- `tui_fullscreen` unit tests: 115 passed (including all Task 4/5 `ide_*`, keymap,
-  mouse/modal, footer/status/palette, help/no-mouse tests).
+- `cargo test --workspace --locked`: rc=0; 522 passed, 0 failed, 0 ignored (50 result
+  groups, 2026-12-24).
+- `tui_fullscreen` unit tests: 117 passed (including all Task 4/5 `ide_*`, keymap,
+  mouse/modal/title-button/stub/rail, footer/status/palette, help/no-mouse tests).
 - `tui_layout` 13 passed; `tui_files` 12 passed; `tui_edit` 12 passed.
-- `tui_exec`: 60 passed (existing PTY/unit contract plus
+- `tui_exec`: 61 passed (existing PTY/unit contract plus
   `tty_fullscreen_ide_layout_navigation_preview_mouse_and_toggles`,
   `tty_fullscreen_edit_save_new_rename_delete_and_unsaved_guard`,
   `tty_fullscreen_frozen_edit_lock_and_no_mouse_tiny_modal_fallback`,
@@ -63,7 +68,7 @@ Observed 2026-12-23/24 (local host):
 - `cargo fmt --all -- --check` rc=0; `cargo clippy --workspace --all-targets --locked
   -- -D warnings` rc=0.
 - `bash scripts/check.sh --strict`: rc=0; `ok=38 skip=0 optional_skip=0 fail=0`
-  (2026-12-24).
+  (2026-12-24, after D88 docs/memory sync).
 - Six CI lanes (`fast`, `msrv`, `integration`, `security`, `system`, `perf`):
   each rc=0 (2026-12-24).
 
@@ -88,10 +93,11 @@ captured locally under `/tmp/opencode/proofs.log`, `/tmp/opencode/p4b-*.log`, an
 | sanitizer | preview `sanitize_terminal_text(line)` -> `line.clone()` | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::sanitize_preview_edit_and_filename_render_controls -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
 | guard save conflict | conflict byte check -> `if false` in `EditSession::save` | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::ide_guard_save_conflict_retains_buffer_and_modal -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
 | root helper | `workspace_root` returns manifest file path instead of parent | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::ide_workspace_root_matches_relative_positional_and_symlinked_manifest -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
-| layout geometry/maximize | Workspace height `55%` -> `50%` | `cargo test --locked -p polyorch-cli --bin polyorch tui_layout -- --test-threads=1` | rc=101, 3 failed | rc=0, 13 passed |
+| layout geometry/stubs/rail/zoom | Workspace height `55%` -> `50%` | `cargo test --locked -p polyorch-cli --bin polyorch tui_layout -- --test-threads=1` | rc=101, 3 failed | rc=0, 13 passed |
+| panel-level title buttons/stubs/rail/Main rule | Main collapse guard -> `false` in palette enablement | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::ide_title_buttons_stubs_rail_and_zoom_mouse_controls -- --test-threads=1` | rc=101, 0/1 failed | rc=0, 1 passed |
 | repeat policy | `repeat_allowed` kind check -> always true | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::repeat_normal_commands_ignored_nav_repeat_allowed_modals_ignore_repeat_edit_text_repeat -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
 | execution context sharing | `execution_context` focus check -> always true | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::execution_context_focus_and_selection_verb_reasons_shared_by_keys_palette_footer -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
-| wrapper help contract | replace `Ctrl-B` with `Ctrl-X` in `polyorch.sh` | `bash scripts/check-entry.sh` | rc=1 (`FAIL tui-help-content (missing: Ctrl-B)`) | rc=0 |
+| wrapper help contract | replace `pane zoom` with `pane z` in `polyorch.sh` | `bash scripts/check-entry.sh` | rc=1 (`FAIL tui-help-content (missing: pane zoom)`) | rc=0 |
 | no new dependency | `git diff --quiet 4371be2..HEAD -- Cargo.toml Cargo.lock` | expect 0 | n/a | rc=0 |
 | no new `#[ignore]` | `git diff 4371be2..HEAD -- '*.rs' \| grep '^+' \| grep -q '#\[ignore\]'` | expect ok | n/a | ok |
 
@@ -103,3 +109,7 @@ captured locally under `/tmp/opencode/proofs.log`, `/tmp/opencode/p4b-*.log`, an
   verifies selected file contents are absent from logs/status/events/provenance; preview/edit
   rendering sanitizer proofs cover raw controls/bidi in preview, editor, and filenames.
 - `git diff 4371be2..HEAD -- Cargo.toml Cargo.lock` remains empty; no dependencies added.
+- D88 proof P11/P14/P17 logs captured locally under `/tmp/opencode/p11B-*`,
+  `/tmp/opencode/p14B-*`, and `/tmp/opencode/p17-*` (planted -> red -> restored ->
+  green; restored from pre-mutation backups because D88 changes were uncommitted during
+  the proof run).

@@ -102,8 +102,8 @@ and a right-aligned mouse state label (`mouse:on`, `mouse:off (--no-mouse)`,
 Workspace (top-left) and Files (bottom-left) in the sidebar, Main (context Details, file
 preview, or editor) on the right, and Logs below Main; narrower terminals fall back to
 Compact, Stacked, or Single layouts with Files hidden. The status row shows
-`ready focus:<Pane>` plus `edit:<on|off>  all:<on|off>  max:<Pane|none>` (compact
-`e:/a:/m:` suffix below width 60). Workspace Outline unifies `Targets (N)`, `Tasks (M)`,
+`ready focus:<Pane>` plus `edit:<on|off>  all:<on|off>  zoom:<Pane|none>` (compact
+`e:/a:/z:` suffix below width 60). Workspace Outline unifies `Targets (N)`, `Tasks (M)`,
 `Environments (N)`, `Dependencies (N)`, and `Execution (N)` nodes; expanded target/task
 nodes show `Needs` and direct `Used by` references (direct graph edges, not the CLI
 transitive `dependents` query); config nodes are leaf rows (active env rows carry
@@ -115,10 +115,14 @@ Main, `Right`/`Left` expand/collapse, `n` new file draft, `N` new folder, `F2` r
 `Delete` delete with confirmation, `e` edit, `a` Show all, `/` files filter. Main keys:
 `j/k`/`PgUp`/`PgDn`/`Home`/`End` scroll, `w` wrap preview, `e` edit previewed file, `Esc`
 returns to the last navigator (else clears filter/status). Logs keys: `j/k`/`PgUp`/`PgDn`/
-`Home`/`End` scroll, `f` follow, `w` wrap, `x` cancel running execution. Global keys:
-`Tab`/`BackTab` cycle visible panes, `Ctrl-B` toggle sidebar, `Ctrl-J` toggle Logs, `+`
-maximize the focused region, `_` restore layout, `Ctrl-E` toggle the edit gate (default
-off), `b`/`t`/`p`/`r`/`c` execute only from Workspace focus or Main Details (task supports
+`Home`/`End` scroll, `f` follow, `w` wrap, `x` cancel running execution. Tool panes collapse
+to a one-line clickable stub when expanded; clicking pane title buttons or collapsed
+stubs also folds/expands or zooms, and collapsing both Workspace and Files leaves a
+one-column W/F rail to restore them; Main is never collapsed and only supports zoom.
+Global keys:
+`Tab`/`BackTab` cycle visible panes, `z` toggles pane zoom, `h` folds or expands the
+focused tool pane, `Enter`/`Space` expands a focused collapsed stub, `Ctrl-E` toggle the
+edit gate (default off), `b`/`t`/`p`/`r`/`c` execute only from Workspace focus or Main Details (task supports
 run only (r); config nodes are read-only), `x`/Ctrl-C cancel/reap, `q` quits via the
 unsaved guard, `Ctrl-Z` suspends outside Edit, `?` opens the scrollable `Keybindings`
 help overlay, and `:`/`Ctrl-P` opens the context-aware Action Palette. Edit mode owns printable text,
@@ -141,8 +145,10 @@ version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`,
 `defaulted` field-name list so inherited values can be marked `(default)`.
 
 Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
-click rows/panes/expander glyphs (clicking a Files directory row toggles expand/collapse), reference jump, wheel hovered panes, scrollbar thumb
-drag/track click on overflowing panes, and clickable underlined footer action hints plus
+click rows/panes/expander glyphs (clicking a Files directory row toggles expand/collapse),
+pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail, reference
+jump, wheel hovered panes, scrollbar thumb drag/track click on overflowing panes, and
+clickable underlined footer action hints plus
 the `Actions` entry. `--no-mouse` disables capture for
 keyboard-only use and terminal copy-paste/clipboard selection (mouse capture intercepts
 terminal selection; use `--no-mouse` or the terminal bypass modifier such as Shift/Option

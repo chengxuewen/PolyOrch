@@ -437,15 +437,18 @@ Files hidden. Workspace Outline (`Targets (N)`, `Tasks (M)`, `Environments (N)`,
 show `provider`, `manifest`, `lockfile`, `environment`, `prefix`, `active`, `hint`),
 Files preview/edit, Logs (`[follow|paused] [wrap|nowrap]`), and a status/hints footer
 with mouse state (`mouse:on`, `mouse:off (--no-mouse)`, `mouse:unavailable (keys)`) and
-`edit:<on|off>  all:<on|off>  max:<Pane|none>` indicators. The footer shows clickable contextual
+`edit:<on|off>  all:<on|off>  zoom:<Pane|none>` indicators. The footer shows clickable contextual
 action hints such as `Build b`, `Test t`, `Actions Ctrl-P`; underlined hints and
 `Actions`/`Ctrl-P` open the context-aware Action Palette with current-selection actions
 first. Config nodes are read-only (`read-only config node selected`). `--env
 <binding-id>` selects the active binding shown by the TUI.
 
-Keys: `Tab`/`BackTab` cycle visible panes; `Ctrl-B` toggles the sidebar; `Ctrl-J` toggles
-Logs; `+` maximizes the focused region; `_` restores layout; `Ctrl-E` toggles the edit
-gate (default off); `↑↓`/`j k` select or scroll, `PgUp`/`PgDn`/`Home`/`End` navigate,
+Tool panes collapse to one-line clickable stubs; collapsing both Workspace and Files
+leaves a one-column W/F rail; Main is never collapsed and only supports zoom.
+Pane title bars expose clickable fold and zoom buttons. Keys: `Tab`/`BackTab` cycle
+visible panes; `z` toggles pane zoom; `h` folds or expands the focused tool pane;
+`Enter`/`Space` expands a focused collapsed stub; `Ctrl-E` toggles the edit gate
+(default off); `↑↓`/`j k` select or scroll, `PgUp`/`PgDn`/`Home`/`End` navigate,
 `Enter`/`Space` open/toggle or jump, `Left`/`Right` collapse/expand, `/` filters the
 focused navigator, `F5`/`Ctrl-R` refreshes read-only queries, `x`/Ctrl-C cancels a
 running execution (idle Ctrl-C exits 0), `Ctrl-Z` suspends outside Edit, `?` toggles
@@ -458,9 +461,11 @@ Edit keys: printable text, `Enter` newline, `Tab` spaces, arrows/Home/End/PgUp/P
 `Ctrl-S` save, `Ctrl-Z`/`Ctrl-Y` undo/redo, `Esc` exit with unsaved guard. Resize events
 redraw safely from the IDE shell through Compact, Stacked, Single, and tiny/zero areas.
 
-Mouse: click visible panes/rows and expander glyphs (Files directory clicks toggle expand/collapse), reference jumps, wheel hovered
+Mouse: click visible panes/rows and expander glyphs (Files directory clicks toggle
+expand/collapse), pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail,
+reference jumps, wheel hovered
 panes, scrollbar thumb drag/track click on overflowing panes, underlined footer action
-hints or `Actions`, and confirm/prompt popup controls; hidden/maximized-sibling rects
+hints or `Actions`, and confirm/prompt popup controls; hidden/zoomed-sibling rects
 are ignored, Edit swallows clicks except Main wheel scroll, and every mouse action has
 a keyboard equivalent. Mouse capture intercepts terminal selection; use `--no-mouse`
 (keyboard-only; scrollbar indicators remain visible) or the terminal bypass modifier

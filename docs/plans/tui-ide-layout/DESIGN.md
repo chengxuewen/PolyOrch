@@ -472,6 +472,22 @@ resolver/registry hook to force fallback paths.
   highlighting/formatting/search-replace, external `$EDITOR`, digit pane jumps,
   drag-resize/persisted layout, arbitrary binary asset creation.
 
+## D88 Panel-Level Collapse/Zoom Addendum (2026-12-24)
+
+Supersedes D86 6a keys and visibility semantics: per-pane collapse is explicit via
+`collapsed: [bool; 4]` (Workspace/Files/Logs; Main never collapsed) with a one-line
+clickable stub and a one-column `W`/`F` recovery rail when both sidebar panes collapse;
+temporary within-region zoom is separate via `zoomed: Option<PaneId>` toggled by `z`
+(replaces `+/_`). `h` folds/expands the focused tool pane; Enter/Space expands a focused
+collapsed stub. Pane title borders expose clickable `[▾/▸]` fold and `[□/▣]` zoom
+buttons (Main only zoom). `Ctrl-B`/`Ctrl-J` are removed from the primary keymap; layout
+commands remain in Action Palette. Status suffix is
+`edit:<on|off>  all:<on|off>  zoom:<Pane|none>` (compact `e:/a:/z:`). Fallback modes
+reject `z`/`h` with `layout controls require wide layout` and retain state. Based on
+2026-12-24 mainstream references: VS Code Custom Layout (Maximize Panel chevron and
+Toggle Maximized Panel command), JetBrains Tool Windows (header hide button and
+persistent tool window bar), tmux(1) (`z` zoom toggle); details in D88.
+
 ## Sources
 
 - Repo anchors: `crates/polyorch-cli/src/tui_fullscreen.rs:1549-1716,2072-2076,2299-2333,2359-2480,3542-3562,3589-3695,4676-4704,4858-4869,5048-5057`;

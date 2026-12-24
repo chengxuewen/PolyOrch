@@ -2074,11 +2074,6 @@ enum ConfirmKind {
     Clean { target: Selection },
 }
 
-fn same_region(a: PaneId, b: PaneId) -> bool {
-    matches!(a, PaneId::Workspace | PaneId::Files) && matches!(b, PaneId::Workspace | PaneId::Files)
-        || matches!(a, PaneId::Main | PaneId::Logs) && matches!(b, PaneId::Main | PaneId::Logs)
-}
-
 fn can_edit(app: &App) -> Result<(), &'static str> {
     if app.edit_lock.is_some() {
         Err("editing disabled in this mode")
@@ -2267,28 +2262,28 @@ static ACTIONS: &[ActionDef] = &[
         shortcut: Some("Ctrl-E"),
     },
     ActionDef {
-        id: "view.maximize_pane",
-        title: "Maximize focused pane",
-        footer_label: "Max",
-        shortcut: Some("+"),
+        id: "view.toggle_zoom",
+        title: "Toggle pane zoom",
+        footer_label: "Zoom",
+        shortcut: Some("z"),
     },
     ActionDef {
-        id: "view.restore_layout",
-        title: "Restore layout",
-        footer_label: "Restore",
-        shortcut: Some("_"),
+        id: "view.toggle_pane_collapse",
+        title: "Collapse or expand focused pane",
+        footer_label: "Fold",
+        shortcut: Some("h"),
     },
     ActionDef {
         id: "view.toggle_sidebar",
-        title: "Toggle sidebar",
+        title: "Collapse or expand sidebar",
         footer_label: "Sidebar",
-        shortcut: Some("Ctrl-B"),
+        shortcut: None,
     },
     ActionDef {
         id: "view.toggle_logs",
-        title: "Toggle Logs",
+        title: "Collapse or expand Logs",
         footer_label: "Logs",
-        shortcut: Some("Ctrl-J"),
+        shortcut: None,
     },
 ];
 
@@ -2457,6 +2452,21 @@ fn palette_row_index(geom: &PopupGeom, scroll: usize, column: u16, row: u16) -> 
     line_index.checked_add(scroll)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PaneControl {
+    Collapse,
+    Zoom,
+    ExpandStub,
+    Rail,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PaneHit {
+    rect: Rect,
+    pane: PaneId,
+    control: PaneControl,
+}
+
 struct App {
     model: WorkspaceModel,
     disabled: Option<&'static str>,
@@ -2522,6 +2532,7 @@ struct App {
     modal_popup: Option<PopupGeom>,
     confirm_cancel_hit: Option<Rect>,
     confirm_ok_hit: Option<Rect>,
+    pane_hits: Vec<PaneHit>,
 }
 
 impl App {
@@ -2615,6 +2626,7 @@ impl App {
             modal_popup: None,
             confirm_cancel_hit: None,
             confirm_ok_hit: None,
+            pane_hits: Vec::new(),
         };
         match crate::workspace_root(flags) {
             Ok(root) => match FileTree::open(root) {
@@ -2894,14 +2906,20 @@ impl App {
                     Ok(())
                 }
             }
-            "view.maximize_pane"
-            | "view.restore_layout"
-            | "view.toggle_sidebar"
-            | "view.toggle_logs" => {
+            "view.toggle_zoom" | "view.toggle_sidebar" | "view.toggle_logs" => {
                 if self.layout_controls_available() {
                     Ok(())
                 } else {
                     Err("layout controls require wide layout")
+                }
+            }
+            "view.toggle_pane_collapse" => {
+                if !self.layout_controls_available() {
+                    Err("layout controls require wide layout")
+                } else if self.focus == PaneId::Main {
+                    Err("Main pane cannot be collapsed")
+                } else {
+                    Ok(())
                 }
             }
             "view.filter" | "logs.toggle_follow" | "logs.toggle_wrap" | "help.show" => Ok(()),
@@ -3017,8 +3035,8 @@ impl App {
                 self.focus_pane(target);
             }
             "view.toggle_edit" => self.toggle_edit_gate(flags, now_ms),
-            "view.maximize_pane" => self.toggle_maximize(),
-            "view.restore_layout" => self.restore_layout(),
+            "view.toggle_zoom" => self.toggle_zoom(),
+            "view.toggle_pane_collapse" => self.toggle_collapse_focused(),
             "view.toggle_sidebar" => self.toggle_sidebar(),
             "view.toggle_logs" => self.toggle_logs(),
             "logs.toggle_follow" => self.toggle_log_follow(),
@@ -3884,9 +3902,9 @@ impl App {
     }
 
     fn focus_pane(&mut self, pane: PaneId) {
-        if let Some(max) = self.panel.maximized {
-            if max != pane && same_region(max, pane) {
-                self.panel.maximized = None;
+        if let Some(zoom) = self.panel.zoomed {
+            if zoom != pane && zoom.region() == pane.region() {
+                self.panel.zoomed = None;
             }
         }
         let mode = self.current_layout_mode();
@@ -3909,27 +3927,104 @@ impl App {
         self.current_layout_mode() == LayoutMode::Ide
     }
 
+    fn toggle_zoom(&mut self) {
+        if !self.layout_controls_available() {
+            self.set_status_error("layout controls require wide layout");
+            return;
+        }
+        self.cancel_drag();
+        let pane = self.focus;
+        if self.panel.zoomed == Some(pane) {
+            self.panel.zoomed = None;
+            self.set_status_info("restored layout");
+        } else {
+            if pane != PaneId::Main {
+                self.panel.set_collapsed(pane, false);
+            }
+            self.panel.zoomed = Some(pane);
+            if matches!(pane, PaneId::Workspace | PaneId::Files) {
+                self.panel.last_sidebar_focus = pane;
+            }
+            self.set_status_info(format!("zoomed {}", pane.name()));
+        }
+    }
+
+    fn expand_pane(&mut self, pane: PaneId) {
+        if pane == PaneId::Main {
+            return;
+        }
+        if self.panel.is_collapsed(pane) {
+            self.panel.set_collapsed(pane, false);
+            if matches!(pane, PaneId::Workspace | PaneId::Files) {
+                self.panel.last_sidebar_focus = pane;
+            }
+            self.focus_pane(pane);
+            self.set_status_info(format!("expanded {}", pane.name()));
+        }
+    }
+
+    fn toggle_pane_collapse(&mut self, pane: PaneId) {
+        if !self.layout_controls_available() {
+            self.set_status_error("layout controls require wide layout");
+            return;
+        }
+        if pane == PaneId::Main {
+            self.set_status_error("Main pane cannot be collapsed");
+            return;
+        }
+        self.cancel_drag();
+        if self.panel.is_collapsed(pane) {
+            self.expand_pane(pane);
+            return;
+        }
+        if self.panel.zoomed == Some(pane) {
+            self.panel.zoomed = None;
+        }
+        self.panel.set_collapsed(pane, true);
+        match pane {
+            PaneId::Workspace => {
+                if !self.panel.is_collapsed(PaneId::Files) {
+                    self.focus_pane(PaneId::Files);
+                } else {
+                    self.focus_pane(PaneId::Main);
+                }
+            }
+            PaneId::Files => {
+                if !self.panel.is_collapsed(PaneId::Workspace) {
+                    self.focus_pane(PaneId::Workspace);
+                } else {
+                    self.focus_pane(PaneId::Main);
+                }
+            }
+            PaneId::Logs => self.focus_pane(PaneId::Main),
+            PaneId::Main => {}
+        }
+        self.set_status_info(format!("collapsed {}", pane.name()));
+    }
+
+    fn toggle_collapse_focused(&mut self) {
+        self.toggle_pane_collapse(self.focus);
+    }
+
+    fn activate_pane_hit(&mut self, hit: PaneHit) {
+        self.cancel_drag();
+        match hit.control {
+            PaneControl::Collapse => self.toggle_pane_collapse(hit.pane),
+            PaneControl::Zoom => {
+                self.focus_pane(hit.pane);
+                self.toggle_zoom();
+            }
+            PaneControl::ExpandStub | PaneControl::Rail => self.expand_pane(hit.pane),
+        }
+    }
+
     fn toggle_sidebar(&mut self) {
         if !self.layout_controls_available() {
             self.set_status_error("layout controls require wide layout");
             return;
         }
-        if self.panel.sidebar_visible {
-            self.panel.sidebar_visible = false;
-            if matches!(
-                self.panel.maximized,
-                Some(PaneId::Workspace) | Some(PaneId::Files)
-            ) {
-                self.panel.maximized = None;
-            }
-            if matches!(self.focus, PaneId::Workspace | PaneId::Files) {
-                let mode = self.current_layout_mode();
-                self.focus = normalize_focus(PaneId::Main, mode, self.panel);
-                self.cancel_drag();
-            }
-            self.set_status_info("sidebar hidden");
-        } else {
-            self.panel.sidebar_visible = true;
+        self.cancel_drag();
+        if self.panel.sidebar_both_collapsed() {
             let target = if matches!(
                 self.panel.last_sidebar_focus,
                 PaneId::Workspace | PaneId::Files
@@ -3938,8 +4033,23 @@ impl App {
             } else {
                 PaneId::Workspace
             };
+            self.panel.set_collapsed(PaneId::Workspace, false);
+            self.panel.set_collapsed(PaneId::Files, false);
             self.focus_pane(target);
             self.set_status_info("sidebar shown");
+        } else {
+            self.panel.set_collapsed(PaneId::Workspace, true);
+            self.panel.set_collapsed(PaneId::Files, true);
+            if matches!(
+                self.panel.zoomed,
+                Some(PaneId::Workspace) | Some(PaneId::Files)
+            ) {
+                self.panel.zoomed = None;
+            }
+            if matches!(self.focus, PaneId::Workspace | PaneId::Files) {
+                self.focus_pane(PaneId::Main);
+            }
+            self.set_status_info("sidebar collapsed");
         }
     }
 
@@ -3948,50 +4058,21 @@ impl App {
             self.set_status_error("layout controls require wide layout");
             return;
         }
-        if self.panel.logs_visible {
-            self.panel.logs_visible = false;
-            if self.panel.maximized == Some(PaneId::Logs) {
-                self.panel.maximized = None;
-            }
-            if self.focus == PaneId::Logs {
-                let mode = self.current_layout_mode();
-                self.focus = normalize_focus(PaneId::Main, mode, self.panel);
-            }
-            self.cancel_drag();
-            self.set_status_info("logs hidden");
-        } else {
-            self.panel.logs_visible = true;
-            if self.panel.maximized == Some(PaneId::Main) {
-                self.panel.maximized = None;
-            }
+        self.cancel_drag();
+        if self.panel.is_collapsed(PaneId::Logs) {
+            self.panel.set_collapsed(PaneId::Logs, false);
             self.focus_pane(PaneId::Logs);
-            self.set_status_info("logs shown");
-        }
-    }
-
-    fn toggle_maximize(&mut self) {
-        if !self.layout_controls_available() {
-            self.set_status_error("layout controls require wide layout");
-            return;
-        }
-        if self.panel.maximized == Some(self.focus) {
-            self.panel.maximized = None;
-            self.set_status_info("restored layout");
+            self.set_status_info("logs expanded");
         } else {
-            self.panel.maximized = Some(self.focus);
-            self.set_status_info(format!("maximized {}", self.focus.name()));
+            if self.panel.zoomed == Some(PaneId::Logs) {
+                self.panel.zoomed = None;
+            }
+            self.panel.set_collapsed(PaneId::Logs, true);
+            if self.focus == PaneId::Logs {
+                self.focus_pane(PaneId::Main);
+            }
+            self.set_status_info("logs collapsed");
         }
-        self.cancel_drag();
-    }
-
-    fn restore_layout(&mut self) {
-        if !self.layout_controls_available() {
-            self.set_status_error("layout controls require wide layout");
-            return;
-        }
-        self.panel.maximized = None;
-        self.set_status_info("restored layout");
-        self.cancel_drag();
     }
 
     fn edit_dirty(&self) -> bool {
@@ -4808,7 +4889,7 @@ fn help_content() -> Vec<&'static str> {
         "Keybindings",
         "Layout: IDE at width >= 100 and body >= 18; otherwise Compact/Stacked/Single fallback (Files hidden)",
         "Panes: Workspace and Files sidebar; Main Details/preview/edit; Logs below Main",
-        "Focus: Tab/BackTab cycle visible panes; Ctrl-B sidebar; Ctrl-J Logs; + maximize focused region; _ restore",
+        "Layout: z toggles pane zoom; h folds/expands focused tool pane; click title buttons or collapsed stubs; rail restores hidden sidebar",
         "Workspace: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand or jump; Left/Right collapse/expand; / filter",
         "Files: j/k select; Enter/Space preview or toggle; Right/Left expand/collapse; n new file; N new folder; F2 rename; Delete delete; e edit; a Show all; / filter",
         "Main: j/k/PgUp/PgDn/Home/End scroll; w wrap; e edit previewed file; Esc back to last navigator; / filter workspace",
@@ -4826,7 +4907,7 @@ fn help_content() -> Vec<&'static str> {
         "No color: --no-color or non-empty NO_COLOR disables colors; success/error tokens stay bold",
         "Full-screen interactive mode; line mode: --plain or non-TTY/CI/TERM unavailable/dumb/dry-run",
         "Thin frontend: existing query/NDJSON engine; selected local file contents stay in memory and are never logged; child redaction and cleanup",
-        "Notes: Ctrl-E edit toggle; Show all a; protected state directories stay read-only; --dry-run/--frozen lock editing",
+        "Notes: Ctrl-E edit toggle; Show all a; Main is never collapsed; protected state directories stay read-only; --dry-run/--frozen lock editing",
     ]
 }
 
@@ -5073,15 +5154,11 @@ fn modal_prompt(app: &App) -> Option<String> {
 fn state_suffix(app: &App, compact: bool) -> String {
     let edit = if app.edit_enabled { "on" } else { "off" };
     let all = if app.show_all { "on" } else { "off" };
-    let max = app
-        .panel
-        .maximized
-        .map(|pane| pane.name())
-        .unwrap_or("none");
+    let zoom = app.panel.zoomed.map(|pane| pane.name()).unwrap_or("none");
     if compact {
-        format!("  e:{edit} a:{all} m:{max}")
+        format!("  e:{edit} a:{all} z:{zoom}")
     } else {
-        format!("  edit:{edit}  all:{all}  max:{max}")
+        format!("  edit:{edit}  all:{all}  zoom:{zoom}")
     }
 }
 
@@ -5482,7 +5559,7 @@ fn pane_title(app: &App, layout: &LayoutAreas, pane: PaneId) -> (String, Style) 
 
 fn frame_pane(
     frame: &mut Frame,
-    app: &App,
+    app: &mut App,
     layout: &LayoutAreas,
     pane: PaneId,
     lines: Vec<Line<'static>>,
@@ -5492,12 +5569,130 @@ fn frame_pane(
         return;
     }
     let (title, border_style) = pane_title(app, layout, pane);
+    let mut buttons: Vec<(String, PaneControl)> = Vec::new();
+    if pane != PaneId::Main {
+        let glyph = if app.panel.is_collapsed(pane) {
+            "▸"
+        } else {
+            "▾"
+        };
+        buttons.push((format!("[{glyph}]"), PaneControl::Collapse));
+    }
+    let zoom_glyph = if app.panel.zoomed == Some(pane) {
+        "▣"
+    } else {
+        "□"
+    };
+    buttons.push((format!("[{zoom_glyph}]"), PaneControl::Zoom));
+    let total_width: u16 = buttons
+        .iter()
+        .map(|(label, _)| display_width(label) as u16)
+        .sum();
+    let inner_w = rect.width.saturating_sub(2);
+    let show_buttons = inner_w >= total_width;
+    let title_max = if show_buttons {
+        inner_w.saturating_sub(total_width + 1) as usize
+    } else {
+        inner_w as usize
+    };
+    let title = truncate_display_width(&title, title_max);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(border_style)
         .title(Line::styled(title, border_style));
     let paragraph = Paragraph::new(lines).block(block);
     frame.render_widget(paragraph, rect);
+    if show_buttons {
+        let mut x = rect.x + rect.width - 1 - total_width;
+        for (label, control) in buttons {
+            let width = display_width(&label) as u16;
+            let hit_rect = Rect::new(x, rect.y, width, 1);
+            app.pane_hits.push(PaneHit {
+                rect: hit_rect,
+                pane,
+                control,
+            });
+            frame.render_widget(
+                Paragraph::new(Line::styled(label, border_style)),
+                Rect::new(x, rect.y, width, 1),
+            );
+            x += width;
+        }
+    }
+}
+
+fn draw_pane_stub(frame: &mut Frame, app: &mut App, pane: PaneId, rect: Rect) {
+    if rect.width == 0 || rect.height == 0 {
+        return;
+    }
+    let focus = app.focus == pane;
+    let label = match pane {
+        PaneId::Workspace => "Workspace".to_string(),
+        PaneId::Files => "Files".to_string(),
+        PaneId::Logs => format!("Logs ({} lines)", app.logs.len()),
+        PaneId::Main => "Main".to_string(),
+    };
+    let text = format!("▸ {label} [collapsed]");
+    let style = if focus {
+        if app.color {
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED)
+        }
+    } else {
+        Style::default()
+    };
+    frame.render_widget(ratatui::widgets::Clear, rect);
+    frame.render_widget(
+        Paragraph::new(Line::styled(sanitize_terminal_text(&text), style)),
+        rect,
+    );
+    app.pane_hits.push(PaneHit {
+        rect,
+        pane,
+        control: PaneControl::ExpandStub,
+    });
+}
+
+fn draw_sidebar_rail(frame: &mut Frame, app: &mut App, rect: Rect) {
+    if rect.width == 0 || rect.height == 0 {
+        return;
+    }
+    frame.render_widget(ratatui::widgets::Clear, rect);
+    for (pane, label) in [(PaneId::Workspace, "W"), (PaneId::Files, "F")] {
+        let Some(y) = rect.y.checked_add(match pane {
+            PaneId::Workspace => 0,
+            PaneId::Files => 2,
+            _ => 0,
+        }) else {
+            continue;
+        };
+        if y >= rect.y + rect.height {
+            continue;
+        }
+        let focus = app.focus == pane;
+        let style = if focus {
+            Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+        } else {
+            Style::default()
+        };
+        frame.render_widget(
+            Paragraph::new(Line::styled(label.to_string(), style)),
+            Rect::new(rect.x, y, 1, 1),
+        );
+        let hit_h = if rect.height >= 4 && y + 2 <= rect.y + rect.height {
+            2
+        } else {
+            1
+        };
+        app.pane_hits.push(PaneHit {
+            rect: Rect::new(rect.x, y, 1, hit_h),
+            pane,
+            control: PaneControl::Rail,
+        });
+    }
 }
 
 fn render_scrollbar(frame: &mut Frame, geom: &ScrollbarGeom, color: bool) {
@@ -5977,6 +6172,17 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             return;
         }
     }
+    if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+        if let Some(hit) = app
+            .pane_hits
+            .iter()
+            .find(|hit| point_in(hit.rect, column, row))
+            .copied()
+        {
+            app.activate_pane_hit(hit);
+            return;
+        }
+    }
     let Some(layout) = app.last_layout.clone() else {
         return;
     };
@@ -6149,6 +6355,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
     app.confirm_cancel_hit = None;
     app.confirm_ok_hit = None;
     app.modal_popup = None;
+    app.pane_hits.clear();
     let Some(mut layout) = layout_areas(area, app.focus, app.panel) else {
         return;
     };
@@ -6191,27 +6398,40 @@ fn draw(frame: &mut Frame, app: &mut App) {
     frame.render_widget(Paragraph::new(header_lines), layout.header);
 
     if layout.pane(PaneId::Workspace).width > 0 && layout.pane(PaneId::Workspace).height > 0 {
-        let rows = app.flatten_rows();
-        let inner = layout.inner_pane(PaneId::Workspace);
-        let inner_h = inner.height as usize;
-        clamp_outline_scroll(app, &rows, inner_h);
-        let geom = scrollbar_geom(inner, rows.len(), inner_h, app.outline_scroll);
-        let lines = outline_lines(app);
-        frame_pane(frame, app, &layout, PaneId::Workspace, lines);
-        if let Some(geom) = geom {
-            render_scrollbar(frame, &geom, app.color);
+        if app.panel.is_collapsed(PaneId::Workspace) && layout.pane(PaneId::Workspace).height == 1 {
+            draw_pane_stub(
+                frame,
+                app,
+                PaneId::Workspace,
+                layout.pane(PaneId::Workspace),
+            );
+        } else {
+            let rows = app.flatten_rows();
+            let inner = layout.inner_pane(PaneId::Workspace);
+            let inner_h = inner.height as usize;
+            clamp_outline_scroll(app, &rows, inner_h);
+            let geom = scrollbar_geom(inner, rows.len(), inner_h, app.outline_scroll);
+            let lines = outline_lines(app);
+            frame_pane(frame, app, &layout, PaneId::Workspace, lines);
+            if let Some(geom) = geom {
+                render_scrollbar(frame, &geom, app.color);
+            }
         }
     }
     if layout.pane(PaneId::Files).width > 0 && layout.pane(PaneId::Files).height > 0 {
-        app.ensure_files_selection_visible();
-        let inner = layout.inner_pane(PaneId::Files);
-        let viewport = inner.height as usize;
-        let total = app.filtered_file_indices().len();
-        let geom = scrollbar_geom(inner, total, viewport, app.files_scroll);
-        let lines = files_lines(app);
-        frame_pane(frame, app, &layout, PaneId::Files, lines);
-        if let Some(geom) = geom {
-            render_scrollbar(frame, &geom, app.color);
+        if app.panel.is_collapsed(PaneId::Files) && layout.pane(PaneId::Files).height == 1 {
+            draw_pane_stub(frame, app, PaneId::Files, layout.pane(PaneId::Files));
+        } else {
+            app.ensure_files_selection_visible();
+            let inner = layout.inner_pane(PaneId::Files);
+            let viewport = inner.height as usize;
+            let total = app.filtered_file_indices().len();
+            let geom = scrollbar_geom(inner, total, viewport, app.files_scroll);
+            let lines = files_lines(app);
+            frame_pane(frame, app, &layout, PaneId::Files, lines);
+            if let Some(geom) = geom {
+                render_scrollbar(frame, &geom, app.color);
+            }
         }
     }
     if layout.pane(PaneId::Main).width > 0 && layout.pane(PaneId::Main).height > 0 {
@@ -6269,14 +6489,21 @@ fn draw(frame: &mut Frame, app: &mut App) {
         }
     }
     if layout.pane(PaneId::Logs).width > 0 && layout.pane(PaneId::Logs).height > 0 {
-        let inner = layout.inner_pane(PaneId::Logs);
-        let (_width, viewport, top, geom) = prepare_log_view(app, inner);
-        let rows = app.logs.visible_rows(top, viewport);
-        let lines = event_lines(app, rows, viewport);
-        frame_pane(frame, app, &layout, PaneId::Logs, lines);
-        if let Some(geom) = geom {
-            render_scrollbar(frame, &geom, app.color);
+        if app.panel.is_collapsed(PaneId::Logs) && layout.pane(PaneId::Logs).height == 1 {
+            draw_pane_stub(frame, app, PaneId::Logs, layout.pane(PaneId::Logs));
+        } else {
+            let inner = layout.inner_pane(PaneId::Logs);
+            let (_width, viewport, top, geom) = prepare_log_view(app, inner);
+            let rows = app.logs.visible_rows(top, viewport);
+            let lines = event_lines(app, rows, viewport);
+            frame_pane(frame, app, &layout, PaneId::Logs, lines);
+            if let Some(geom) = geom {
+                render_scrollbar(frame, &geom, app.color);
+            }
         }
+    }
+    if let Some(rail) = layout.rail {
+        draw_sidebar_rail(frame, app, rail);
     }
 
     if let Some(status_area) = layout.footer_status {
@@ -6945,24 +7172,16 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         app.toggle_edit_gate(flags, now_ms);
         return KeyOutcome::Continue;
     }
-    if ctrl && matches!(key.code, KeyCode::Char('b') | KeyCode::Char('B')) {
-        app.toggle_sidebar();
-        return KeyOutcome::Continue;
-    }
-    if ctrl && matches!(key.code, KeyCode::Char('j') | KeyCode::Char('J')) {
-        app.toggle_logs();
-        return KeyOutcome::Continue;
-    }
     if ctrl && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R')) {
         app.refresh(flags);
         return KeyOutcome::Continue;
     }
-    if key.code == KeyCode::Char('+') {
-        app.toggle_maximize();
+    if key.code == KeyCode::Char('z') {
+        app.toggle_zoom();
         return KeyOutcome::Continue;
     }
-    if key.code == KeyCode::Char('_') {
-        app.restore_layout();
+    if key.code == KeyCode::Char('h') {
+        app.toggle_collapse_focused();
         return KeyOutcome::Continue;
     }
     if key.code == KeyCode::Esc {
@@ -7009,6 +7228,11 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         } else {
             app.set_status_info("no running execution");
         }
+        return KeyOutcome::Continue;
+    }
+    if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) && app.panel.is_collapsed(app.focus)
+    {
+        app.toggle_collapse_focused();
         return KeyOutcome::Continue;
     }
     match key.code {
@@ -10764,8 +10988,8 @@ exec_binding = "host"
             "main.edit",
             "main.back",
             "view.toggle_edit",
-            "view.maximize_pane",
-            "view.restore_layout",
+            "view.toggle_zoom",
+            "view.toggle_pane_collapse",
             "view.toggle_sidebar",
             "view.toggle_logs",
         ];
@@ -12225,7 +12449,7 @@ exec_binding = "host"
             "Files",
             "Details",
             "Logs",
-            "edit:off  all:off  max:none",
+            "edit:off  all:off  zoom:none",
             "focus:Workspace",
         ] {
             assert!(text.contains(token), "missing {token:?} in:\n{text}");
@@ -13115,40 +13339,206 @@ exec_binding = "host"
     fn ide_collapse_maximize_rects_focus_restore_and_sibling_rule() {
         let (_flags, mut app) = ide_flags_app("ide-max", &[("a.txt", "a")]);
         let _ = draw_at(&mut app, 100, 30);
-        app.toggle_logs();
+        // Collapse Logs: one-line stub remains, Main fills the right region.
+        app.focus_pane(PaneId::Logs);
+        app.toggle_pane_collapse(PaneId::Logs);
+        assert!(app.panel.is_collapsed(PaneId::Logs));
+        assert_eq!(app.focus, PaneId::Main);
         let _ = draw_at(&mut app, 100, 30);
         let layout = app.last_layout.as_ref().unwrap();
-        assert_eq!(layout.pane(PaneId::Logs), Rect::ZERO);
-        assert_eq!(layout.pane(PaneId::Main).height, 25);
-        app.toggle_logs();
+        assert_eq!(layout.pane(PaneId::Logs), Rect::new(30, 27, 70, 1));
+        assert_eq!(layout.pane(PaneId::Main), Rect::new(30, 3, 70, 24));
+        // Focusing the stub and pressing h/Enter expands it again.
+        app.focus_pane(PaneId::Logs);
+        app.toggle_collapse_focused();
+        assert!(!app.panel.is_collapsed(PaneId::Logs));
         assert_eq!(app.focus, PaneId::Logs);
-        app.toggle_maximize();
-        assert_eq!(app.panel.maximized, Some(PaneId::Logs));
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.as_ref().unwrap();
+        assert_eq!(layout.pane(PaneId::Logs), Rect::new(30, 18, 70, 10));
+
+        // Zoom Logs fills the right region and hides Main; sibling focus restores.
+        app.toggle_zoom();
+        assert_eq!(app.panel.zoomed, Some(PaneId::Logs));
         let _ = draw_at(&mut app, 100, 30);
         let layout = app.last_layout.as_ref().unwrap();
         assert_eq!(layout.pane(PaneId::Logs), Rect::new(30, 3, 70, 25));
         assert_eq!(layout.pane(PaneId::Main), Rect::ZERO);
         assert_eq!(layout.pane(PaneId::Workspace).width, 30);
-        app.toggle_sidebar();
-        assert!(!app.panel.sidebar_visible);
-        assert_eq!(app.panel.maximized, Some(PaneId::Logs));
-        app.toggle_sidebar();
-        assert!(app.panel.sidebar_visible);
-        assert_eq!(app.panel.maximized, Some(PaneId::Logs));
-        assert_eq!(app.focus, app.panel.last_sidebar_focus);
-        // Focusing the same-region sibling clears maximize and restores both panes.
         app.focus_pane(PaneId::Main);
-        assert_eq!(app.panel.maximized, None);
+        assert_eq!(app.panel.zoomed, None);
         assert_eq!(app.focus, PaneId::Main);
         let _ = draw_at(&mut app, 100, 30);
         let layout = app.last_layout.as_ref().unwrap();
         assert!(layout.pane(PaneId::Main).width > 0);
         assert!(layout.pane(PaneId::Logs).width > 0);
-        app.toggle_maximize();
-        assert_eq!(app.panel.maximized, Some(PaneId::Main));
-        app.restore_layout();
-        assert_eq!(app.panel.maximized, None);
-        assert!(app.panel.sidebar_visible && app.panel.logs_visible);
+
+        // Collapse sidebar panes individually; both collapsed yield a 1-col rail.
+        app.focus_pane(PaneId::Workspace);
+        app.toggle_pane_collapse(PaneId::Workspace);
+        assert!(app.panel.is_collapsed(PaneId::Workspace));
+        assert_eq!(app.focus, PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.as_ref().unwrap();
+        assert_eq!(layout.pane(PaneId::Workspace), Rect::new(0, 3, 30, 1));
+        assert_eq!(layout.pane(PaneId::Files), Rect::new(0, 4, 30, 24));
+        app.toggle_pane_collapse(PaneId::Files);
+        assert!(app.panel.sidebar_both_collapsed());
+        assert_eq!(app.focus, PaneId::Main);
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.as_ref().unwrap();
+        assert_eq!(layout.rail, Some(Rect::new(0, 3, 1, 25)));
+        assert_eq!(layout.pane(PaneId::Workspace), Rect::ZERO);
+        assert_eq!(layout.pane(PaneId::Files), Rect::ZERO);
+        assert_eq!(layout.pane(PaneId::Main), Rect::new(1, 3, 99, 15));
+
+        // Expanding one rail pane leaves the other as its bottom stub.
+        app.focus_pane(PaneId::Workspace);
+        app.toggle_collapse_focused();
+        assert!(!app.panel.is_collapsed(PaneId::Workspace));
+        assert!(app.panel.is_collapsed(PaneId::Files));
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.as_ref().unwrap();
+        assert_eq!(layout.pane(PaneId::Files), Rect::new(0, 27, 30, 1));
+        // Sidebar toggle hides both, then restores both panes.
+        app.toggle_sidebar();
+        assert!(app.panel.sidebar_both_collapsed());
+        app.toggle_sidebar();
+        assert!(!app.panel.is_collapsed(PaneId::Workspace));
+        assert!(!app.panel.is_collapsed(PaneId::Files));
+        assert_eq!(app.focus, PaneId::Workspace);
+
+        // Zoom Workspace hides Files; focusing the sibling clears zoom.
+        app.toggle_zoom();
+        assert_eq!(app.panel.zoomed, Some(PaneId::Workspace));
+        app.focus_pane(PaneId::Files);
+        assert_eq!(app.panel.zoomed, None);
+        assert_eq!(app.focus, PaneId::Files);
+    }
+
+    fn pane_hit(app: &App, pane: PaneId, control: PaneControl) -> PaneHit {
+        app.pane_hits
+            .iter()
+            .find(|hit| hit.pane == pane && hit.control == control)
+            .copied()
+            .unwrap_or_else(|| panic!("missing hit {pane:?}/{control:?}: {:?}", app.pane_hits))
+    }
+
+    fn click_hit(app: &mut App, flags: &Flags, hit: PaneHit) {
+        handle_mouse_at(
+            app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                hit.rect.x + hit.rect.width.saturating_sub(1) / 2,
+                hit.rect.y,
+            ),
+            flags,
+            0,
+        );
+    }
+
+    #[test]
+    fn ide_title_buttons_stubs_rail_and_zoom_mouse_controls() {
+        let (flags, mut app) = ide_flags_app("ide-pane-controls", &[("a.txt", "a")]);
+        let _ = draw_at(&mut app, 100, 30);
+        for pane in [PaneId::Workspace, PaneId::Files, PaneId::Logs] {
+            let _ = pane_hit(&app, pane, PaneControl::Collapse);
+            let _ = pane_hit(&app, pane, PaneControl::Zoom);
+        }
+        let _ = pane_hit(&app, PaneId::Main, PaneControl::Zoom);
+        assert!(
+            !app.pane_hits
+                .iter()
+                .any(|hit| hit.pane == PaneId::Main && hit.control == PaneControl::Collapse),
+            "Main must not expose a collapse button"
+        );
+
+        // Click Workspace collapse button -> stub appears and focus moves to Files.
+        let hit = pane_hit(&app, PaneId::Workspace, PaneControl::Collapse);
+        click_hit(&mut app, &flags, hit);
+        assert!(app.panel.is_collapsed(PaneId::Workspace));
+        assert_eq!(app.focus, PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("Workspace [collapsed]"), "{text}");
+        let stub = pane_hit(&app, PaneId::Workspace, PaneControl::ExpandStub);
+        assert_eq!(stub.rect, Rect::new(0, 3, 30, 1));
+        click_hit(&mut app, &flags, stub);
+        assert!(!app.panel.is_collapsed(PaneId::Workspace));
+        assert_eq!(app.focus, PaneId::Workspace);
+
+        // Click Files collapse button -> bottom stub; click stub expands.
+        let _ = draw_at(&mut app, 100, 30);
+        let hit = pane_hit(&app, PaneId::Files, PaneControl::Collapse);
+        click_hit(&mut app, &flags, hit);
+        assert!(app.panel.is_collapsed(PaneId::Files));
+        assert_eq!(app.focus, PaneId::Workspace);
+        let _ = draw_at(&mut app, 100, 30);
+        let stub = pane_hit(&app, PaneId::Files, PaneControl::ExpandStub);
+        assert_eq!(stub.rect, Rect::new(0, 27, 30, 1));
+        click_hit(&mut app, &flags, stub);
+        assert!(!app.panel.is_collapsed(PaneId::Files));
+
+        // Click Main zoom button -> zoomed Main hides Logs; click again restores.
+        let _ = draw_at(&mut app, 100, 30);
+        let hit = pane_hit(&app, PaneId::Main, PaneControl::Zoom);
+        click_hit(&mut app, &flags, hit);
+        assert_eq!(app.focus, PaneId::Main);
+        assert_eq!(app.panel.zoomed, Some(PaneId::Main));
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("zoom:Main"), "{text}");
+        let hit = pane_hit(&app, PaneId::Main, PaneControl::Zoom);
+        click_hit(&mut app, &flags, hit);
+        assert_eq!(app.panel.zoomed, None);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("zoom:none"), "{text}");
+
+        // Collapse Logs via title button, then click its stub to expand.
+        let hit = pane_hit(&app, PaneId::Logs, PaneControl::Collapse);
+        click_hit(&mut app, &flags, hit);
+        assert!(app.panel.is_collapsed(PaneId::Logs));
+        let _ = draw_at(&mut app, 100, 30);
+        let stub = pane_hit(&app, PaneId::Logs, PaneControl::ExpandStub);
+        assert_eq!(stub.rect, Rect::new(30, 27, 70, 1));
+        click_hit(&mut app, &flags, stub);
+        assert!(!app.panel.is_collapsed(PaneId::Logs));
+
+        // Collapse both sidebar panes via buttons -> 1-col rail with W/F hits.
+        let _ = draw_at(&mut app, 100, 30);
+        let hit = pane_hit(&app, PaneId::Workspace, PaneControl::Collapse);
+        click_hit(&mut app, &flags, hit);
+        let _ = draw_at(&mut app, 100, 30);
+        let hit = pane_hit(&app, PaneId::Files, PaneControl::Collapse);
+        click_hit(&mut app, &flags, hit);
+        assert!(app.panel.sidebar_both_collapsed());
+        assert_eq!(app.focus, PaneId::Main);
+        let _ = draw_at(&mut app, 100, 30);
+        assert_eq!(
+            app.last_layout.as_ref().unwrap().rail,
+            Some(Rect::new(0, 3, 1, 25))
+        );
+        let rail_f = pane_hit(&app, PaneId::Files, PaneControl::Rail);
+        click_hit(&mut app, &flags, rail_f);
+        assert!(!app.panel.is_collapsed(PaneId::Files));
+        assert!(app.panel.is_collapsed(PaneId::Workspace));
+        assert_eq!(app.focus, PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let stub = pane_hit(&app, PaneId::Workspace, PaneControl::ExpandStub);
+        click_hit(&mut app, &flags, stub);
+        assert!(!app.panel.is_collapsed(PaneId::Workspace));
+
+        // Palette enablement reasons for Main collapse and fallback layout.
+        app.focus_pane(PaneId::Main);
+        assert_eq!(
+            app.palette_action_enabled("view.toggle_pane_collapse"),
+            Err("Main pane cannot be collapsed")
+        );
+        app.focus_pane(PaneId::Workspace);
+        assert_eq!(
+            app.palette_action_enabled("view.toggle_pane_collapse"),
+            Ok(())
+        );
+        assert_eq!(app.palette_action_enabled("view.toggle_zoom"), Ok(()));
     }
 
     #[test]
@@ -13339,7 +13729,7 @@ exec_binding = "host"
     }
 
     #[test]
-    fn ide_ctrl_e_ctrl_b_ctrl_j_plus_underscore_and_fallback_layout_status() {
+    fn ide_ctrl_e_z_h_collapse_zoom_and_fallback_layout_status() {
         let (flags, mut app) = ide_flags_app("ide-controls", &[("a.txt", "a")]);
         let _ = draw_at(&mut app, 100, 30);
         let ctrl = |ch: char| key_event(KeyCode::Char(ch), KeyModifiers::CONTROL);
@@ -13347,41 +13737,70 @@ exec_binding = "host"
         assert!(app.edit_enabled);
         let text = buffer_text(&draw_at(&mut app, 100, 30));
         assert!(text.contains("edit:on"), "{text}");
-        let _ = handle_key(&mut app, ctrl('b'), &flags, 0);
-        assert!(!app.panel.sidebar_visible);
+        let _ = handle_key(&mut app, key(KeyCode::Char('h')), &flags, 0);
+        assert!(app.panel.is_collapsed(PaneId::Workspace));
+        assert_eq!(app.focus, PaneId::Files);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("Workspace [collapsed]"), "{text}");
+        // z zooms the focused pane and restores on the next z.
+        let _ = handle_key(&mut app, key(KeyCode::Char('z')), &flags, 0);
+        assert_eq!(app.panel.zoomed, Some(PaneId::Files));
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("zoom:Files"), "{text}");
+        let _ = handle_key(&mut app, key(KeyCode::Char('z')), &flags, 0);
+        assert_eq!(app.panel.zoomed, None);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("zoom:none"), "{text}");
+        assert!(text.contains("Workspace [collapsed]"), "{text}");
+        // h collapses Files too -> sidebar rail, focus Main.
+        let _ = handle_key(&mut app, key(KeyCode::Char('h')), &flags, 0);
+        assert!(app.panel.sidebar_both_collapsed());
         assert_eq!(app.focus, PaneId::Main);
-        let _ = handle_key(&mut app, ctrl('b'), &flags, 0);
-        assert!(app.panel.sidebar_visible);
+        let _ = draw_at(&mut app, 100, 30);
+        assert_eq!(
+            app.last_layout.as_ref().unwrap().rail,
+            Some(Rect::new(0, 3, 1, 25))
+        );
+        // Focus a rail pane via Tab cycle and expand with Enter.
+        app.focus_pane(PaneId::Workspace);
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(!app.panel.is_collapsed(PaneId::Workspace));
         assert_eq!(app.focus, PaneId::Workspace);
-        let _ = handle_key(&mut app, ctrl('j'), &flags, 0);
-        assert!(!app.panel.logs_visible);
-        let _ = handle_key(&mut app, ctrl('j'), &flags, 0);
-        assert!(app.panel.logs_visible);
+        // h on Main refuses with a status reason and palette reason.
+        app.focus_pane(PaneId::Main);
+        let _ = handle_key(&mut app, key(KeyCode::Char('h')), &flags, 0);
+        assert_eq!(app.status, "Main pane cannot be collapsed");
+        assert_eq!(
+            app.palette_action_enabled("view.toggle_pane_collapse"),
+            Err("Main pane cannot be collapsed")
+        );
+        // Logs collapse/expand round-trip.
+        app.focus_pane(PaneId::Logs);
+        let _ = handle_key(&mut app, key(KeyCode::Char('h')), &flags, 0);
+        assert!(app.panel.is_collapsed(PaneId::Logs));
+        assert_eq!(app.focus, PaneId::Main);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("Logs (0 lines) [collapsed]"), "{text}");
+        app.focus_pane(PaneId::Logs);
+        let _ = handle_key(&mut app, key(KeyCode::Char(' ')), &flags, 0);
+        assert!(!app.panel.is_collapsed(PaneId::Logs));
         assert_eq!(app.focus, PaneId::Logs);
-        let _ = handle_key(&mut app, key(KeyCode::Char('+')), &flags, 0);
-        assert_eq!(app.panel.maximized, Some(PaneId::Logs));
-        let text = buffer_text(&draw_at(&mut app, 100, 30));
-        assert!(text.contains("max:Logs"), "{text}");
-        let _ = handle_key(&mut app, key(KeyCode::Char('_')), &flags, 0);
-        assert_eq!(app.panel.maximized, None);
-        let text = buffer_text(&draw_at(&mut app, 100, 30));
-        assert!(text.contains("max:none"), "{text}");
 
         // Fallback modes reject layout controls with status reason but keep Ctrl-E.
         let _ = draw_at(&mut app, 70, 20);
         assert_eq!(app.current_layout_mode(), LayoutMode::Compact);
-        for code in [
-            ctrl('b'),
-            ctrl('j'),
-            key(KeyCode::Char('+')),
-            key(KeyCode::Char('_')),
-        ] {
+        app.focus_pane(PaneId::Workspace);
+        for code in [key(KeyCode::Char('z')), key(KeyCode::Char('h'))] {
             app.status.clear();
             let _ = handle_key(&mut app, code, &flags, 0);
             assert_eq!(app.status, "layout controls require wide layout");
         }
         assert_eq!(
-            app.palette_action_enabled("view.maximize_pane"),
+            app.palette_action_enabled("view.toggle_zoom"),
+            Err("layout controls require wide layout")
+        );
+        assert_eq!(
+            app.palette_action_enabled("view.toggle_pane_collapse"),
             Err("layout controls require wide layout")
         );
         let _ = handle_key(&mut app, ctrl('e'), &flags, 0);
@@ -13927,9 +14346,9 @@ exec_binding = "host"
         let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
         assert!(root.join("c.txt").exists());
 
-        // Hidden/max sibling rects: clicking the old Main area hits Logs when Logs is maximized.
+        // Hidden zoom sibling rects: clicking the old Main area hits Logs when Logs is zoomed.
         app.focus_pane(PaneId::Logs);
-        app.toggle_maximize();
+        app.toggle_zoom();
         let _ = draw_at(&mut app, 100, 30);
         app.focus_pane(PaneId::Workspace);
         handle_mouse_at(
@@ -13956,7 +14375,11 @@ exec_binding = "host"
                 Box::new(|a| a.toggle_edit_gate(&Flags::default(), 0)),
             ),
             ("logs", Box::new(|a| a.toggle_logs())),
-            ("max", Box::new(|a| a.toggle_maximize())),
+            ("zoom", Box::new(|a| a.toggle_zoom())),
+            (
+                "collapse",
+                Box::new(|a| a.toggle_pane_collapse(PaneId::Logs)),
+            ),
             ("main-wrap", Box::new(|a| a.toggle_main_wrap())),
             ("palette", Box::new(|a| a.open_palette())),
             ("resize", Box::new(|a| a.on_resize())),
@@ -14099,7 +14522,7 @@ exec_binding = "host"
         let _ = draw_at(&mut app, 100, 30);
         let text = buffer_text(&draw_at(&mut app, 100, 30));
         assert!(text.contains("ready focus:Workspace"), "{text}");
-        assert!(text.contains("edit:off  all:off  max:none"), "{text}");
+        assert!(text.contains("edit:off  all:off  zoom:none"), "{text}");
         for token in [
             "Tab focus",
             "Actions Ctrl-P",
@@ -14112,12 +14535,12 @@ exec_binding = "host"
             assert!(text.contains(token), "missing {token:?} at 100x30:\n{text}");
         }
         let text60 = buffer_text(&draw_at(&mut app, 60, 18));
-        assert!(text60.contains("edit:off  all:off  max:none"), "{text60}");
+        assert!(text60.contains("edit:off  all:off  zoom:none"), "{text60}");
         assert!(text60.contains("Tab focus"), "{text60}");
         assert!(text60.contains("Actions Ctrl-P"), "{text60}");
         assert!(text60.contains("m:on"), "{text60}");
         let text40 = buffer_text(&draw_at(&mut app, 40, 10));
-        assert!(text40.contains("e:off a:off m:none"), "{text40}");
+        assert!(text40.contains("e:off a:off z:none"), "{text40}");
         for token in ["Tab", "Acts", "?", "q", "m:on"] {
             assert!(
                 text40.contains(token),
@@ -14211,7 +14634,7 @@ exec_binding = "host"
         );
         let _ = draw_at(&mut app, 70, 20);
         assert_eq!(
-            app.palette_action_enabled("view.maximize_pane"),
+            app.palette_action_enabled("view.toggle_zoom"),
             Err("layout controls require wide layout")
         );
         app.set_selection(
@@ -14236,10 +14659,11 @@ exec_binding = "host"
             "Tab",
             "Ctrl-E",
             "Show all",
-            "Ctrl-B",
-            "Ctrl-J",
-            "maximize",
-            "restore",
+            "z toggles pane zoom",
+            "h folds/expands focused tool pane",
+            "click title buttons",
+            "rail restores hidden sidebar",
+            "Main is never collapsed",
             "protected",
             ".git",
             ".polyorch",

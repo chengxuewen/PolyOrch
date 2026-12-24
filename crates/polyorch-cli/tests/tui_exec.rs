@@ -1149,19 +1149,11 @@ manifest = "{target_id}.toml"
     }
 
     #[derive(Clone, Copy)]
-    struct IdeState {
-        sidebar_visible: bool,
-        logs_visible: bool,
-        maximized: Option<&'static str>,
-    }
+    struct IdeState;
 
     impl IdeState {
         fn normal() -> Self {
-            Self {
-                sidebar_visible: true,
-                logs_visible: true,
-                maximized: None,
-            }
+            Self
         }
     }
 
@@ -1175,8 +1167,8 @@ manifest = "{target_id}.toml"
         }
     }
 
-    /// Local focus-aware mirror of the IDE layout geometry for PTY coordinates.
-    fn ide_rect(w: u16, h: u16, focus: &str, state: IdeState) -> [IdeRect; 4] {
+    /// Local focus-aware mirror of the default IDE layout geometry for PTY coordinates.
+    fn ide_rect(w: u16, h: u16, focus: &str, _state: IdeState) -> [IdeRect; 4] {
         let header = if h >= 12 {
             3
         } else if h >= 8 {
@@ -1198,37 +1190,12 @@ manifest = "{target_id}.toml"
         if w >= 100 && body_h >= 18 {
             let sidebar_w = (((w as u32) * 30 / 100).clamp(28, 48) as u16).min(w);
             let main_w = w - sidebar_w;
-            let effective_max = state.maximized.filter(|p| match *p {
-                "Workspace" | "Files" => state.sidebar_visible,
-                "Logs" => state.logs_visible,
-                _ => true,
-            });
-            if state.sidebar_visible {
-                if effective_max == Some("Workspace") || effective_max == Some("Files") {
-                    let idx = if effective_max == Some("Workspace") {
-                        0
-                    } else {
-                        1
-                    };
-                    panes[idx] = (0, header, sidebar_w, body_h);
-                } else {
-                    let workspace_h = (body_h as u32 * 55 / 100) as u16;
-                    panes[0] = (0, header, sidebar_w, workspace_h);
-                    panes[1] = (0, header + workspace_h, sidebar_w, body_h - workspace_h);
-                }
-            }
-            let right_x = if state.sidebar_visible { sidebar_w } else { 0 };
-            let right_w = if state.sidebar_visible { main_w } else { w };
-            if let Some(p) = effective_max.filter(|p| *p == "Main" || *p == "Logs") {
-                let idx = if p == "Main" { 2 } else { 3 };
-                panes[idx] = (right_x, header, right_w, body_h);
-            } else {
-                let main_h = (body_h as u32 * 60 / 100) as u16;
-                panes[2] = (right_x, header, right_w, main_h);
-                if state.logs_visible {
-                    panes[3] = (right_x, header + main_h, right_w, body_h - main_h);
-                }
-            }
+            let workspace_h = (body_h as u32 * 55 / 100) as u16;
+            panes[0] = (0, header, sidebar_w, workspace_h);
+            panes[1] = (0, header + workspace_h, sidebar_w, body_h - workspace_h);
+            let main_h = (body_h as u32 * 60 / 100) as u16;
+            panes[2] = (sidebar_w, header, main_w, main_h);
+            panes[3] = (sidebar_w, header + main_h, main_w, body_h - main_h);
         } else if w >= 64 && body_h >= 5 {
             let a = w * 28 / 100;
             let b = w * 30 / 100;
@@ -1243,8 +1210,7 @@ manifest = "{target_id}.toml"
             panes[3] = (0, header + a + b, w, body_h - a - b);
         } else {
             let idx = match focus {
-                "Workspace" => 0,
-                "Files" => 0,
+                "Workspace" | "Files" => 0,
                 "Main" => 2,
                 "Logs" => 3,
                 _ => 0,
@@ -1252,6 +1218,17 @@ manifest = "{target_id}.toml"
             panes[idx] = (0, header, w, body_h);
         }
         panes
+    }
+
+    fn ide_title_button(rect: IdeRect, tool: bool, collapse: bool) -> (u16, u16) {
+        let total = if tool { 6 } else { 3 };
+        let start = rect.0 + rect.2 - 1 - total;
+        let offset = match (tool, collapse) {
+            (true, true) => 0,
+            (true, false) => 3,
+            (false, _) => 0,
+        };
+        (start + offset + 1, rect.1)
     }
 
     #[test]
@@ -3113,7 +3090,7 @@ manifest = "alpha.toml"
             "Files",
             "Details",
             "Logs (0 lines)",
-            "edit:off  all:off  max:none",
+            "edit:off  all:off  zoom:none",
         ] {
             session.expect_screen_for(token, Duration::from_secs(5));
         }
@@ -3133,24 +3110,63 @@ manifest = "alpha.toml"
         session.send("a");
         session.expect_screen_for("all:on", Duration::from_secs(5));
         session.expect_screen_for(".hidden", Duration::from_secs(5));
-        // Sidebar/logs/maximize toggles and restore.
-        session.send("\x02");
-        session.expect_screen_for("sidebar hidden", Duration::from_secs(5));
-        session.send("\x02");
-        session.expect_screen_for("sidebar shown", Duration::from_secs(5));
-        session.send("\x0a");
-        session.expect_screen_for("logs hidden", Duration::from_secs(5));
-        session.send("\x0a");
-        session.expect_screen_for("logs shown", Duration::from_secs(5));
-        session.send("+");
-        session.expect_screen_for("max:Logs", Duration::from_secs(5));
-        session.send("_");
-        session.expect_screen_for("max:none", Duration::from_secs(5));
-        // Mouse wheel over Logs without changing Main focus.
-        session.send("\t\t\t");
+        // Workspace title collapse button -> one-line stub; click stub expands.
+        let (wx, wy) = ide_title_button(panes[0], true, true);
+        session.send(&mouse_down(wx, wy));
+        session.send(&mouse_up(wx, wy));
+        session.expect_screen_for("Workspace [collapsed]", Duration::from_secs(5));
+        session.send(&mouse_down(2, panes[0].1));
+        session.send(&mouse_up(2, panes[0].1));
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        // Files title collapse button -> bottom stub; click stub expands.
+        let (fx, fy) = ide_title_button(panes[1], true, true);
+        session.send(&mouse_down(fx, fy));
+        session.send(&mouse_up(fx, fy));
+        session.expect_screen_for("Files [collapsed]", Duration::from_secs(5));
+        let files_stub_y = panes[1].1 + panes[1].3 - 1;
+        session.send(&mouse_down(2, files_stub_y));
+        session.send(&mouse_up(2, files_stub_y));
+        session.expect_screen_for("alpha.toml", Duration::from_secs(5));
+        // Logs title collapse button -> bottom stub; click stub expands.
+        let (lx, ly) = ide_title_button(panes[3], true, true);
+        session.send(&mouse_down(lx, ly));
+        session.send(&mouse_up(lx, ly));
+        session.expect_screen_for("Logs (0 lines) [collapsed]", Duration::from_secs(5));
+        let logs_stub_y = panes[3].1 + panes[3].3 - 1;
+        session.send(&mouse_down(panes[3].0 + 2, logs_stub_y));
+        session.send(&mouse_up(panes[3].0 + 2, logs_stub_y));
+        session.expect_screen_for("Logs (0 lines) [follow]", Duration::from_secs(5));
+        // z key zooms focused Logs; restore, then Main zoom title button toggles zoom.
+        session.send("z");
+        session.expect_screen_for("zoom:Logs", Duration::from_secs(5));
+        session.send("z");
+        session.expect_screen_for("zoom:none", Duration::from_secs(5));
+        let (mx, my) = ide_title_button(panes[2], false, false);
+        session.send(&mouse_down(mx, my));
+        session.send(&mouse_up(mx, my));
+        session.expect_screen_for("zoom:Main", Duration::from_secs(5));
+        session.send("z");
+        session.expect_screen_for("zoom:none", Duration::from_secs(5));
+        // Collapse both sidebar panes -> rail; click F restores Files.
+        let (wx, wy) = ide_title_button(panes[0], true, true);
+        session.send(&mouse_down(wx, wy));
+        session.send(&mouse_up(wx, wy));
+        session.expect_screen_for("collapsed Workspace", Duration::from_secs(5));
+        session.send("h");
+        session.expect_screen_for("collapsed Files", Duration::from_secs(5));
+        session.send(&mouse_down(0, panes[0].1 + 2));
+        session.send(&mouse_up(0, panes[0].1 + 2));
+        session.expect_screen_for("alpha.toml", Duration::from_secs(5));
+        // Expand the remaining Workspace stub and verify wheel keeps Main focus.
+        session.send(&mouse_down(2, panes[0].1));
+        session.send(&mouse_up(2, panes[0].1));
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        let panes_now = ide_rect(100, 30, "Main", IdeState::normal());
+        let main_inner = ide_inner(panes_now[2]);
+        session.send(&mouse_down(main_inner.0 + 2, main_inner.1 + 1));
+        session.send(&mouse_up(main_inner.0 + 2, main_inner.1 + 1));
         session.expect_screen_for("▸ Preview: alpha.toml", Duration::from_secs(5));
-        let panes = ide_rect(100, 30, "Main", IdeState::normal());
-        let logs_inner = ide_inner(panes[3]);
+        let logs_inner = ide_inner(panes_now[3]);
         session.send(&wheel_down(logs_inner.0 + 2, logs_inner.1 + 2));
         session.expect_screen_for("▸ Preview: alpha.toml", Duration::from_secs(5));
         session.send("q");
@@ -3319,7 +3335,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("▸ Logs (0 lines)", Duration::from_secs(5));
         session.send("\x1b[Z");
         session.expect_screen_for("▸ Details", Duration::from_secs(5));
-        session.send("\x02");
+        session.send("z");
         session.expect_screen_for(
             "layout controls require wide layout",
             Duration::from_secs(5),

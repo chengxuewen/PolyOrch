@@ -14,6 +14,12 @@
 > authorized yet.** Wait for explicit user approval. If any ruling changes, update
 > DESIGN/PLAN before coding.
 
+> **D88 addendum (2026-12-24):** panel-level controls were revised after implementation:
+> per-pane collapse stubs (`PanelState.collapsed`), 1-col W/F sidebar rail, separate
+> temporary `zoomed` state, `z` zoom + `h` fold keys, clickable title buttons, and
+> removal of `Ctrl-B/Ctrl-J/+/_`; tests/evidence include the B-model coverage. The
+> original 6a text below is historical context.
+
 ## Global Constraints
 
 - Branch `next`; no push/public release/remote CI claim; commits `git commit -s`, C9
@@ -393,7 +399,7 @@ Expected: PASS.
 - [x] **Step 1: Write failing interaction tests**
 
 Add `ide_complete_normal_workspace_files_main_logs_edit_keymaps`,
-`ide_ctrl_e_ctrl_b_ctrl_j_plus_underscore_and_fallback_layout_status`,
+`ide_ctrl_e_z_h_collapse_zoom_and_fallback_layout_status`,
 `files_keys_expand_open_new_folder_rename_delete_showall_edit_semantics`,
 `main_escape_precedence_and_edit_enter`,
 `edit_mode_owns_text_blocks_help_palette_filter_layout_execution_and_control_keys`,

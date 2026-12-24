@@ -29,34 +29,23 @@ impl PaneId {
         }
     }
 
+    pub(crate) fn region(self) -> u8 {
+        match self {
+            PaneId::Workspace | PaneId::Files => 0,
+            PaneId::Main | PaneId::Logs => 1,
+        }
+    }
+
     pub(crate) fn is_visible(self, mode: LayoutMode, state: PanelState) -> bool {
         match mode {
             LayoutMode::Ide => {
-                let sidebar = state.sidebar_visible;
-                let logs = state.logs_visible;
-                let max = state.maximized.filter(|p| match p {
-                    PaneId::Workspace | PaneId::Files => sidebar,
-                    PaneId::Logs => logs,
-                    PaneId::Main => true,
-                });
-                match self {
-                    PaneId::Workspace | PaneId::Files => {
-                        sidebar
-                            && max
-                                .map(|p| {
-                                    !matches!(p, PaneId::Workspace | PaneId::Files) || p == self
-                                })
-                                .unwrap_or(true)
-                    }
-                    PaneId::Main => max
-                        .map(|p| !matches!(p, PaneId::Logs) || p == self)
-                        .unwrap_or(true),
-                    PaneId::Logs => {
-                        logs && max
-                            .map(|p| !matches!(p, PaneId::Main) || p == self)
-                            .unwrap_or(true)
-                    }
+                let Some(zoom) = state.zoomed else {
+                    return true;
+                };
+                if self.region() != zoom.region() {
+                    return true;
                 }
+                self == zoom
             }
             LayoutMode::Compact | LayoutMode::Stacked | LayoutMode::Single => {
                 !matches!(self, PaneId::Files)
@@ -92,20 +81,48 @@ impl PaneId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PanelState {
-    pub sidebar_visible: bool,
-    pub logs_visible: bool,
-    pub maximized: Option<PaneId>,
+    /// Per-pane collapse state, indexed by PaneId::index; Main is never collapsed.
+    pub collapsed: [bool; 4],
+    /// Temporary within-region zoom; toggled by `z`.
+    pub zoomed: Option<PaneId>,
     pub last_sidebar_focus: PaneId,
 }
 
 impl Default for PanelState {
     fn default() -> Self {
         Self {
-            sidebar_visible: true,
-            logs_visible: true,
-            maximized: None,
+            collapsed: [false; 4],
+            zoomed: None,
             last_sidebar_focus: PaneId::Workspace,
         }
+    }
+}
+
+impl PanelState {
+    pub(crate) fn is_collapsed(&self, pane: PaneId) -> bool {
+        pane != PaneId::Main && self.collapsed[pane.index()]
+    }
+
+    pub(crate) fn set_collapsed(&mut self, pane: PaneId, collapsed: bool) {
+        if pane != PaneId::Main {
+            self.collapsed[pane.index()] = collapsed;
+        }
+    }
+
+    pub(crate) fn sidebar_both_collapsed(&self) -> bool {
+        self.is_collapsed(PaneId::Workspace) && self.is_collapsed(PaneId::Files)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_collapsed(mut self, pane: PaneId) -> Self {
+        self.set_collapsed(pane, true);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_zoomed(mut self, pane: PaneId) -> Self {
+        self.zoomed = Some(pane);
+        self
     }
 }
 
@@ -125,6 +142,7 @@ pub(crate) struct LayoutAreas {
     pub footer_hints: Option<Rect>,
     pub panes: [Rect; 4],
     pub inner: [Rect; 4],
+    pub rail: Option<Rect>,
     pub mode: LayoutMode,
 }
 
@@ -156,30 +174,15 @@ pub(crate) fn normalize_focus(focus: PaneId, mode: LayoutMode, state: PanelState
             other => other,
         };
     }
-    if !state.sidebar_visible && matches!(focus, PaneId::Workspace | PaneId::Files) {
-        return PaneId::Main;
-    }
-    if !state.logs_visible && focus == PaneId::Logs {
-        return PaneId::Main;
-    }
-    if let Some(max) = state.maximized {
-        if matches!(max, PaneId::Workspace | PaneId::Files)
-            && matches!(focus, PaneId::Files | PaneId::Workspace)
-        {
-            return max;
-        }
-        if max == PaneId::Main && focus == PaneId::Logs {
-            return PaneId::Main;
-        }
-        if max == PaneId::Logs && focus == PaneId::Main {
-            return PaneId::Logs;
+    if let Some(zoom) = state.zoomed {
+        if focus.region() == zoom.region() {
+            return zoom;
         }
     }
-    if state.sidebar_visible {
-        PaneId::Workspace
-    } else {
-        PaneId::Main
+    if focus == PaneId::Files {
+        return PaneId::Workspace;
     }
+    PaneId::Main
 }
 
 pub(crate) fn layout_areas(area: Rect, focus: PaneId, state: PanelState) -> Option<LayoutAreas> {
@@ -215,21 +218,27 @@ pub(crate) fn layout_areas(area: Rect, focus: PaneId, state: PanelState) -> Opti
         _ => (None, None),
     };
     let mut panes = [Rect::ZERO; 4];
+    let mut rail = None;
     let mode = if area.width >= 100 && body_h >= 18 {
         let w = area.width;
         let sidebar_w = ((w as u32 * 30) / 100).clamp(28, 48) as u16;
         let sidebar_w = sidebar_w.min(w);
-        let main_w = w - sidebar_w;
-        let effective_max = state.maximized.filter(|p| match p {
-            PaneId::Workspace | PaneId::Files => state.sidebar_visible,
-            PaneId::Logs => state.logs_visible,
-            PaneId::Main => true,
-        });
-        if state.sidebar_visible {
-            if let Some(p) =
-                effective_max.filter(|p| matches!(p, PaneId::Workspace | PaneId::Files))
-            {
+        let sidebar_zoom = state
+            .zoomed
+            .filter(|p| matches!(p, PaneId::Workspace | PaneId::Files));
+        if sidebar_zoom.is_none() && state.sidebar_both_collapsed() {
+            // Both sidebar panes collapsed: show a 1-column clickable recovery rail.
+            rail = Some(Rect::new(area.x, body.y, 1, body_h));
+            panes[PaneId::Main.index()] = Rect::new(area.x + 1, body.y, w - 1, body_h);
+        } else {
+            if let Some(p) = sidebar_zoom {
                 panes[p.index()] = Rect::new(area.x, body.y, sidebar_w, body_h);
+            } else if state.is_collapsed(PaneId::Workspace) {
+                panes[PaneId::Workspace.index()] = Rect::new(area.x, body.y, sidebar_w, 1);
+                panes[PaneId::Files.index()] = Rect::new(area.x, body.y + 1, sidebar_w, body_h - 1);
+            } else if state.is_collapsed(PaneId::Files) {
+                panes[PaneId::Workspace.index()] = Rect::new(area.x, body.y, sidebar_w, body_h - 1);
+                panes[PaneId::Files.index()] = Rect::new(area.x, body.y + body_h - 1, sidebar_w, 1);
             } else {
                 let workspace_h = (body_h as u32 * 55 / 100) as u16;
                 let files_h = body_h - workspace_h;
@@ -238,19 +247,37 @@ pub(crate) fn layout_areas(area: Rect, focus: PaneId, state: PanelState) -> Opti
                 panes[PaneId::Files.index()] =
                     Rect::new(area.x, body.y + workspace_h, sidebar_w, files_h);
             }
-        }
-        let right_x = area.x + if state.sidebar_visible { sidebar_w } else { 0 };
-        let right_w = if state.sidebar_visible { main_w } else { w };
-        if let Some(p) = effective_max.filter(|p| matches!(p, PaneId::Main | PaneId::Logs)) {
-            panes[p.index()] = Rect::new(right_x, body.y, right_w, body_h);
-        } else {
-            let main_h = (body_h as u32 * 60 / 100) as u16;
-            if state.logs_visible {
+            let right_x = area.x + sidebar_w;
+            let right_w = w - sidebar_w;
+            if let Some(p) = state
+                .zoomed
+                .filter(|p| matches!(p, PaneId::Main | PaneId::Logs))
+            {
+                panes[p.index()] = Rect::new(right_x, body.y, right_w, body_h);
+            } else if state.is_collapsed(PaneId::Logs) {
+                panes[PaneId::Main.index()] = Rect::new(right_x, body.y, right_w, body_h - 1);
+                panes[PaneId::Logs.index()] = Rect::new(right_x, body.y + body_h - 1, right_w, 1);
+            } else {
+                let main_h = (body_h as u32 * 60 / 100) as u16;
                 panes[PaneId::Main.index()] = Rect::new(right_x, body.y, right_w, main_h);
                 panes[PaneId::Logs.index()] =
                     Rect::new(right_x, body.y + main_h, right_w, body_h - main_h);
+            }
+        }
+        if rail.is_some() {
+            if let Some(p) = state
+                .zoomed
+                .filter(|p| matches!(p, PaneId::Main | PaneId::Logs))
+            {
+                panes[p.index()] = Rect::new(area.x + 1, body.y, w - 1, body_h);
+            } else if state.is_collapsed(PaneId::Logs) {
+                panes[PaneId::Main.index()] = Rect::new(area.x + 1, body.y, w - 1, body_h - 1);
+                panes[PaneId::Logs.index()] = Rect::new(area.x + 1, body.y + body_h - 1, w - 1, 1);
             } else {
-                panes[PaneId::Main.index()] = Rect::new(right_x, body.y, right_w, body_h);
+                let main_h = (body_h as u32 * 60 / 100) as u16;
+                panes[PaneId::Main.index()] = Rect::new(area.x + 1, body.y, w - 1, main_h);
+                panes[PaneId::Logs.index()] =
+                    Rect::new(area.x + 1, body.y + main_h, w - 1, body_h - main_h);
             }
         }
         LayoutMode::Ide
@@ -297,6 +324,7 @@ pub(crate) fn layout_areas(area: Rect, focus: PaneId, state: PanelState) -> Opti
         footer_hints,
         panes,
         inner,
+        rail,
         mode,
     })
 }
@@ -305,15 +333,15 @@ pub(crate) fn layout_areas(area: Rect, focus: PaneId, state: PanelState) -> Opti
 mod tests {
     use super::*;
 
+    fn area() -> Rect {
+        Rect::new(0, 0, 100, 30)
+    }
+
     #[test]
     fn ide_layout_geometry_at_100x30() {
-        let layout = layout_areas(
-            Rect::new(0, 0, 100, 30),
-            PaneId::Workspace,
-            PanelState::default(),
-        )
-        .unwrap();
+        let layout = layout_areas(area(), PaneId::Workspace, PanelState::default()).unwrap();
         assert_eq!(layout.mode, LayoutMode::Ide);
+        assert_eq!(layout.rail, None);
         assert_eq!(layout.pane(PaneId::Workspace), Rect::new(0, 3, 30, 13));
         assert_eq!(layout.pane(PaneId::Files), Rect::new(0, 16, 30, 12));
         assert_eq!(layout.pane(PaneId::Main), Rect::new(30, 3, 70, 15));
@@ -414,41 +442,64 @@ mod tests {
     }
 
     #[test]
-    fn ide_sidebar_toggle_expands_main_and_logs() {
-        let state = PanelState {
-            sidebar_visible: false,
-            ..Default::default()
-        };
-        let layout = layout_areas(Rect::new(0, 0, 100, 30), PaneId::Main, state).unwrap();
+    fn ide_workspace_collapse_shows_one_line_stub_and_files_fills() {
+        let state = PanelState::default().with_collapsed(PaneId::Workspace);
+        let layout = layout_areas(area(), PaneId::Workspace, state).unwrap();
+        assert_eq!(layout.pane(PaneId::Workspace), Rect::new(0, 3, 30, 1));
+        assert_eq!(layout.inner_pane(PaneId::Workspace), Rect::ZERO);
+        assert_eq!(layout.pane(PaneId::Files), Rect::new(0, 4, 30, 24));
+        assert_eq!(layout.inner_pane(PaneId::Files), Rect::new(1, 5, 28, 22));
+        assert_eq!(layout.pane(PaneId::Main), Rect::new(30, 3, 70, 15));
+    }
+
+    #[test]
+    fn ide_files_collapse_shows_bottom_stub_and_workspace_fills() {
+        let state = PanelState::default().with_collapsed(PaneId::Files);
+        let layout = layout_areas(area(), PaneId::Files, state).unwrap();
+        assert_eq!(layout.pane(PaneId::Workspace), Rect::new(0, 3, 30, 24));
+        assert_eq!(layout.pane(PaneId::Files), Rect::new(0, 27, 30, 1));
+        assert_eq!(layout.inner_pane(PaneId::Files), Rect::ZERO);
+        assert_eq!(layout.pane(PaneId::Main), Rect::new(30, 3, 70, 15));
+    }
+
+    #[test]
+    fn ide_both_sidebar_collapsed_shows_one_column_rail() {
+        let state = PanelState::default()
+            .with_collapsed(PaneId::Workspace)
+            .with_collapsed(PaneId::Files);
+        let layout = layout_areas(area(), PaneId::Main, state).unwrap();
+        assert_eq!(layout.rail, Some(Rect::new(0, 3, 1, 25)));
         assert_eq!(layout.pane(PaneId::Workspace), Rect::ZERO);
         assert_eq!(layout.pane(PaneId::Files), Rect::ZERO);
-        assert_eq!(layout.pane(PaneId::Main), Rect::new(0, 3, 100, 15));
-        assert_eq!(layout.pane(PaneId::Logs), Rect::new(0, 18, 100, 10));
+        assert_eq!(layout.pane(PaneId::Main), Rect::new(1, 3, 99, 15));
+        assert_eq!(layout.pane(PaneId::Logs), Rect::new(1, 18, 99, 10));
+        assert!(PaneId::Workspace.is_visible(LayoutMode::Ide, state));
+        assert!(PaneId::Files.is_visible(LayoutMode::Ide, state));
+        assert_eq!(
+            PaneId::Main.cycle_visible(LayoutMode::Ide, state, true),
+            PaneId::Logs
+        );
+        assert_eq!(
+            PaneId::Logs.cycle_visible(LayoutMode::Ide, state, true),
+            PaneId::Workspace
+        );
     }
 
     #[test]
-    fn ide_logs_toggle_expands_main_and_both_hidden_fills_body() {
-        let mut state = PanelState {
-            logs_visible: false,
-            ..Default::default()
-        };
-        let layout = layout_areas(Rect::new(0, 0, 100, 30), PaneId::Main, state).unwrap();
+    fn ide_logs_collapse_keeps_one_line_stub_and_main_fills() {
+        let state = PanelState::default().with_collapsed(PaneId::Logs);
+        let layout = layout_areas(area(), PaneId::Main, state).unwrap();
         assert_eq!(layout.pane(PaneId::Workspace), Rect::new(0, 3, 30, 13));
         assert_eq!(layout.pane(PaneId::Files), Rect::new(0, 16, 30, 12));
-        assert_eq!(layout.pane(PaneId::Main), Rect::new(30, 3, 70, 25));
-        assert_eq!(layout.pane(PaneId::Logs), Rect::ZERO);
-        state.sidebar_visible = false;
-        let layout = layout_areas(Rect::new(0, 0, 100, 30), PaneId::Main, state).unwrap();
-        assert_eq!(layout.pane(PaneId::Main), Rect::new(0, 3, 100, 25));
+        assert_eq!(layout.pane(PaneId::Main), Rect::new(30, 3, 70, 24));
+        assert_eq!(layout.pane(PaneId::Logs), Rect::new(30, 27, 70, 1));
+        assert_eq!(layout.inner_pane(PaneId::Logs), Rect::ZERO);
     }
 
     #[test]
-    fn ide_maximize_right_region_keeps_sidebar_and_left_region_keeps_right() {
-        let mut state = PanelState {
-            maximized: Some(PaneId::Main),
-            ..Default::default()
-        };
-        let layout = layout_areas(Rect::new(0, 0, 100, 30), PaneId::Main, state).unwrap();
+    fn ide_zoom_right_region_keeps_sidebar_and_hides_sibling() {
+        let mut state = PanelState::default().with_zoomed(PaneId::Main);
+        let layout = layout_areas(area(), PaneId::Main, state).unwrap();
         assert_eq!(layout.pane(PaneId::Workspace), Rect::new(0, 3, 30, 13));
         assert_eq!(layout.pane(PaneId::Files), Rect::new(0, 16, 30, 12));
         assert_eq!(layout.pane(PaneId::Main), Rect::new(30, 3, 70, 25));
@@ -459,95 +510,45 @@ mod tests {
             PaneId::Workspace
         );
 
-        state.maximized = Some(PaneId::Workspace);
-        let layout = layout_areas(Rect::new(0, 0, 100, 30), PaneId::Workspace, state).unwrap();
+        state.zoomed = Some(PaneId::Logs);
+        let layout = layout_areas(area(), PaneId::Logs, state).unwrap();
+        assert_eq!(layout.pane(PaneId::Main), Rect::ZERO);
+        assert_eq!(layout.pane(PaneId::Logs), Rect::new(30, 3, 70, 25));
+        assert!(!PaneId::Main.is_visible(LayoutMode::Ide, state));
+    }
+
+    #[test]
+    fn ide_zoom_left_region_keeps_right_region_and_hides_sibling() {
+        let state = PanelState::default().with_zoomed(PaneId::Workspace);
+        let layout = layout_areas(area(), PaneId::Workspace, state).unwrap();
         assert_eq!(layout.pane(PaneId::Workspace), Rect::new(0, 3, 30, 25));
         assert_eq!(layout.pane(PaneId::Files), Rect::ZERO);
         assert_eq!(layout.pane(PaneId::Main), Rect::new(30, 3, 70, 15));
         assert_eq!(layout.pane(PaneId::Logs), Rect::new(30, 18, 70, 10));
+        assert!(!PaneId::Files.is_visible(LayoutMode::Ide, state));
     }
 
     #[test]
-    fn ide_maximize_toggle_restore_preserved_flags() {
-        let mut state = PanelState {
-            sidebar_visible: false,
-            maximized: Some(PaneId::Main),
-            ..Default::default()
-        };
-        let layout = layout_areas(Rect::new(0, 0, 100, 30), PaneId::Main, state).unwrap();
-        assert_eq!(layout.pane(PaneId::Main), Rect::new(0, 3, 100, 25));
-        assert_eq!(layout.pane(PaneId::Logs), Rect::ZERO);
-        state.maximized = None;
-        let restored = layout_areas(Rect::new(0, 0, 100, 30), PaneId::Main, state).unwrap();
-        assert_eq!(restored.pane(PaneId::Main), Rect::new(0, 3, 100, 15));
-        assert_eq!(restored.pane(PaneId::Logs), Rect::new(0, 18, 100, 10));
-    }
-
-    #[test]
-    fn ide_show_same_region_sibling_while_maximized_clears_maximize_and_focuses_it() {
-        // App applies this transition; layout/normalize must agree on visibility and fallback.
-        let mut state = PanelState {
-            maximized: Some(PaneId::Main),
-            ..Default::default()
-        };
-        assert!(!PaneId::Logs.is_visible(LayoutMode::Ide, state));
-        state.maximized = None;
-        state.logs_visible = true;
-        assert!(PaneId::Logs.is_visible(LayoutMode::Ide, state));
-        assert_eq!(
-            normalize_focus(PaneId::Logs, LayoutMode::Ide, state),
-            PaneId::Logs
-        );
-    }
-
-    #[test]
-    fn ide_other_region_show_preserves_maximize_and_reopen_focus() {
-        let mut state = PanelState {
-            sidebar_visible: false,
-            maximized: Some(PaneId::Main),
-            ..Default::default()
-        };
-        assert!(PaneId::Main.is_visible(LayoutMode::Ide, state));
-        state.sidebar_visible = true;
-        state.last_sidebar_focus = PaneId::Files;
-        assert!(PaneId::Main.is_visible(LayoutMode::Ide, state));
-        assert_eq!(
-            normalize_focus(PaneId::Files, LayoutMode::Ide, state),
-            PaneId::Files
-        );
-        assert_eq!(
-            normalize_focus(PaneId::Logs, LayoutMode::Ide, state),
-            PaneId::Main
-        );
-    }
-
-    #[test]
-    fn ide_hide_maximized_pane_clears_maximize_and_falls_back() {
-        let state = PanelState {
-            logs_visible: false,
-            maximized: Some(PaneId::Logs),
-            ..Default::default()
-        };
-        let effective = state.maximized.filter(|p| match p {
-            PaneId::Workspace | PaneId::Files => state.sidebar_visible,
-            PaneId::Logs => state.logs_visible,
-            PaneId::Main => true,
-        });
-        assert!(effective.is_none());
-        assert_eq!(
-            normalize_focus(PaneId::Logs, LayoutMode::Ide, state),
-            PaneId::Main
-        );
+    fn ide_zoom_toggle_restores_collapsed_flags() {
+        let mut state = PanelState::default()
+            .with_collapsed(PaneId::Files)
+            .with_collapsed(PaneId::Logs)
+            .with_zoomed(PaneId::Main);
+        let zoomed = layout_areas(area(), PaneId::Main, state).unwrap();
+        assert_eq!(zoomed.pane(PaneId::Logs), Rect::ZERO);
+        assert_eq!(zoomed.pane(PaneId::Files), Rect::new(0, 27, 30, 1));
+        state.zoomed = None;
+        let restored = layout_areas(area(), PaneId::Main, state).unwrap();
+        assert_eq!(restored.pane(PaneId::Main), Rect::new(30, 3, 70, 24));
+        assert_eq!(restored.pane(PaneId::Logs), Rect::new(30, 27, 70, 1));
     }
 
     #[test]
     fn ide_fallback_retains_state_and_focus_normalizes_on_return() {
-        let state = PanelState {
-            sidebar_visible: false,
-            logs_visible: false,
-            maximized: Some(PaneId::Main),
-            ..Default::default()
-        };
+        let state = PanelState::default()
+            .with_collapsed(PaneId::Workspace)
+            .with_collapsed(PaneId::Files)
+            .with_zoomed(PaneId::Main);
         let fallback = layout_areas(Rect::new(0, 0, 60, 20), PaneId::Files, state).unwrap();
         assert_eq!(fallback.mode, LayoutMode::Stacked);
         assert_eq!(fallback.pane(PaneId::Files), Rect::ZERO);
@@ -555,9 +556,10 @@ mod tests {
             normalize_focus(PaneId::Files, LayoutMode::Stacked, state),
             PaneId::Workspace
         );
-        let back = layout_areas(Rect::new(0, 0, 100, 30), PaneId::Main, state).unwrap();
+        let back = layout_areas(area(), PaneId::Main, state).unwrap();
         assert_eq!(back.mode, LayoutMode::Ide);
-        assert_eq!(back.pane(PaneId::Main), Rect::new(0, 3, 100, 25));
+        assert_eq!(back.rail, Some(Rect::new(0, 3, 1, 25)));
+        assert_eq!(back.pane(PaneId::Main), Rect::new(1, 3, 99, 25));
     }
 
     #[test]

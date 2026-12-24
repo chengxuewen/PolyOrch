@@ -1266,3 +1266,37 @@ line model removes had_final_newline ambiguity; `workspace_root(flags)` helper; 
 Ctrl-C/mouse/tiny-row/footer tables; test migration list, bin-only commands, exact
 negative-proof commands; updated plan index. No code changed; implementation still
 awaits approval and a focused re-review.
+
+
+## D88: TUI panel-level collapse, zoom, and mouse title controls (2026-12-24)
+
+User reported the D86 6a panel-level shortcuts (`Ctrl-B`, `Ctrl-J`, `+`, `_`) were poor
+and had no mouse operation, then chose option B after community/mainstream practice and
+long-term analysis. Mainstream references checked 2026-12-24: VS Code Custom Layout
+(Maximize Panel chevron + `View: Toggle Maximized Panel` + sidebar/panel shortcuts),
+JetBrains Tool Windows (header hide button, persistent tool window bar, maximize tool
+window), and tmux(1) (`z` toggles pane zoom, mouse border resize).
+
+Binding changes:
+1. **Per-pane collapse:** `PanelState.collapsed: [bool; 4]` for Workspace, Files, and
+   Logs; Main is never collapsed and only supports zoom. A collapsed pane keeps a
+   one-line clickable stub; its sibling fills the region. Collapsing both Workspace and
+   Files leaves a one-column `W`/`F` recovery rail (click to expand).
+2. **Separate zoom:** `PanelState.zoomed: Option<PaneId>` is temporary within-region
+   zoom; `z` toggles zoom/restore, replacing `+` and `_`. Focusing a same-region sibling
+   clears zoom. Zooming a collapsed tool pane expands it first.
+3. **Keyboard:** `z` toggles zoom, `h` folds/expands the focused tool pane, `Enter`/`Space`
+   expands a focused collapsed stub, Main collapse returns `Main pane cannot be collapsed`.
+   `Ctrl-B`, `Ctrl-J`, `+`, and `_` are removed from the primary keymap (v0.1 pre-release,
+   no compatibility aliases); Action Palette retains `view.toggle_zoom`,
+   `view.toggle_pane_collapse`, `view.toggle_sidebar`, and `view.toggle_logs`.
+4. **Mouse:** pane title borders expose right-aligned `[▾/▸]` fold and `[□/▣]` zoom
+   buttons (Main zoom only); clicking a collapsed stub or W/F rail expands that pane.
+   Edit/modal mouse precedence and scrollbar drag cancels are unchanged.
+5. **Status/state:** footer suffix is `edit:<on|off>  all:<on|off>  zoom:<Pane|none>`
+   (compact `e:/a:/z:`); layout/edit state remains in-memory only, no schema changes.
+6. **Fallback:** Compact/Stacked/Single reject `z`/`h` with
+   `layout controls require wide layout` and retain state for return to Ide.
+
+No code dependencies or schema changes; docs, help, tests, and evidence updated.
+

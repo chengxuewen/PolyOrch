@@ -50,7 +50,7 @@ trap 'rm -rf "$tmp"' EXIT
 "$ENTRY" cli -h >/dev/null 2>&1; chk "cli-help" 0 $?
 tui_help="$("$ENTRY" tui -h 2>&1)"; chk "tui-help" 0 $?
 missing_terms=""
-for term in 'full-screen' '--plain' '--no-mouse' '--no-color' 'NO_COLOR' 'Workspace Outline' 'Workspace' 'Files' 'Main' 'Logs' 'Targets (' 'Tasks (' 'Environments (' 'Dependencies (' 'Execution (' 'Needs' 'Used by' 'Action Palette' 'Ctrl-P' 'Ctrl-E' 'Show all' 'Ctrl-B' 'Ctrl-J' 'maximize' 'restore' 'scrollbar' 'drag' 'mouse:on' 'mouse:off' 'mouse:unavailable' 'copy-paste' 'clipboard' '--env' 'provider' 'tool hints' 'Notes' 'dry-run' 'frozen' 'protected'; do
+for term in 'full-screen' '--plain' '--no-mouse' '--no-color' 'NO_COLOR' 'Workspace Outline' 'Workspace' 'Files' 'Main' 'Logs' 'Targets (' 'Tasks (' 'Environments (' 'Dependencies (' 'Execution (' 'Needs' 'Used by' 'Action Palette' 'Ctrl-P' 'Ctrl-E' 'Show all' 'pane zoom' 'folds' 'collapsed stubs' 'W/F rail' 'never collapsed' 'scrollbar' 'drag' 'mouse:on' 'mouse:off' 'mouse:unavailable' 'copy-paste' 'clipboard' '--env' 'provider' 'tool hints' 'Notes' 'dry-run' 'frozen' 'protected'; do
   if ! printf '%s\n' "$tui_help" | grep -qF -- "$term"; then
     missing_terms="$missing_terms $term"
   fi

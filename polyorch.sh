@@ -67,8 +67,10 @@ ratatui/crossterm alternate-screen UI:
 - Layout: IDE four-pane shell (Workspace and Files sidebar, Main
   Details/preview/edit, Logs below Main) when width >= 100 and body height >= 18;
   otherwise Compact/Stacked/Single fallback hides Files. Tab/BackTab cycle
-  visible panes; Ctrl-B toggles sidebar; Ctrl-J toggles Logs; + maximizes the
-  focused region; _ restores layout.
+  visible panes; z toggles pane zoom; h folds or expands the focused tool pane;
+  clicking pane title buttons or collapsed stubs also folds/zooms; collapsing
+  both Workspace and Files leaves a one-column W/F rail to restore them; Main
+  is never collapsed.
 - Workspace Outline combines Targets (N), Tasks (M), Environments (N),
   Dependencies (N), and Execution (N) with expandable Needs and Used by
   references; j/k select, Enter jumps/expands, target keys b/t/p/r/c, task r
