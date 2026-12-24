@@ -25,7 +25,7 @@ deferred; D78-D82 examples/front-door/TUI/toolchain landed; D93 TUI hardening la
 locally 2026-12-24 (12 tasks/50 negative proofs, evidence
 `docs/governance/tui-hardening-evidence.md`), followed by Workspace outline indentation
 and fail-closed CMake empty-pack fixes.** G0a/G0b/G1a/G1b/G2a1/G2a2/G2b passed locally:
-`cargo test --workspace --locked` rc=0 (598 tests/50 groups), `check.sh --strict` 38 legs
+`cargo test --workspace --locked` rc=0 (600 tests/50 groups), `check.sh --strict` 38 legs
 on a clean tree (local 37/38 when generated tutorial venv exists), six lanes PASS;
 protocol v1.0 frozen (23 cases), schemas 6/85 fixtures/7 JSON, diagnostics 123 codes;
 v0.1.0 not pushed/published. T2B-8 LuaRocks/Xrepo and T2B-10 release channels deferred by
@@ -48,7 +48,7 @@ release pixi, and TUI env/deps/exec nodes.
 
 | Check | Command | Result |
 |---|---|---|
-| Workspace tests | `cargo test --workspace --locked` | rc=0; 50 groups ok, 598 passed, 0 failed/ignored (2026-12-24; D93 + minor/pack fixes) |
+| Workspace tests | `cargo test --workspace --locked` | rc=0; 50 groups ok, 600 passed, 0 failed/ignored (2026-12-24; deps hardening) |
 | Governance gates | `bash scripts/check.sh --strict` | ok=38 clean tree; local 37/38 when generated tutorial venv triggers gate-i18n (2026-12-24) |
 | CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-23 (D85 perf gate) |
 | Schema/diagnostics/docs | `validate-schemas.py`; `check-schema-golden.py`; `check-diagnostics.py`; `check-doc-examples.py`; `check-conventions.py` | 6 schemas/85 fixtures/7 JSON; 123 codes; doc examples/conventions PASS |
@@ -85,7 +85,8 @@ release pixi, and TUI env/deps/exec nodes.
   real declared-input evidence; remaining require measured trigger + new ruling; G3 pending.
 - [x] **Roadmap follow-ups (2026-12-24)**: T1B-4 bootstrap package-manager matrix
   verified (`test-bootstrap-matrix.sh`, 36 checks); Node nested-manifest workspace-root
-  lock fallback fixed; Phase 3 trigger refresh still shows no T3-1..8 trigger.
+  lock fallback fixed; vcpkg/Conan binding-scoped prefixes + real CMake smoke landed
+  (`deps-provider-evidence.md`); Phase 3 trigger refresh still shows no T3-1..8 trigger.
 - [ ] **Operational follow-ups**: GitHub release credentials/protected environment setup
   (D71 backup policy); exact v0.1.0 cutover date (`migration.md` exists); real remote
   attestation verification and Make 4.4/Ninja inner jobserver child semantics.
