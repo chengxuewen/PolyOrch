@@ -7614,6 +7614,55 @@ fn handle_edit_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> 
     KeyOutcome::Continue
 }
 
+fn bare_key_allowed(key: &KeyEvent) -> bool {
+    !key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.contains(KeyModifiers::ALT)
+}
+
+fn direct_action_id(app: &App, key: KeyEvent) -> Option<&'static str> {
+    if !bare_key_allowed(&key) {
+        return None;
+    }
+    match key.code {
+        KeyCode::Char('b') => Some("target.build"),
+        KeyCode::Char('t') => Some("target.test"),
+        KeyCode::Char('p') => Some("target.pack"),
+        KeyCode::Char('c') => Some("target.clean"),
+        KeyCode::Char('r') => Some(match &app.selection {
+            Selection::Node(key) if key.kind == NodeKind::Task => "task.run",
+            _ => "target.run",
+        }),
+        KeyCode::Char('x') => Some("execution.cancel"),
+        KeyCode::Char('?') => Some("help.show"),
+        KeyCode::Char('z') => Some("view.toggle_zoom"),
+        KeyCode::Char('h') => Some("view.toggle_pane_collapse"),
+        KeyCode::F(5) => Some("view.refresh"),
+        KeyCode::Char('/') => {
+            if app.focus == PaneId::Files {
+                Some("files.filter")
+            } else {
+                Some("view.filter")
+            }
+        }
+        KeyCode::Char('e') => match app.focus {
+            PaneId::Files => Some("files.edit"),
+            PaneId::Main => Some("main.edit"),
+            _ => None,
+        },
+        KeyCode::Char('n') if app.focus == PaneId::Files => Some("files.new"),
+        KeyCode::Char('N') if app.focus == PaneId::Files => Some("files.new_folder"),
+        KeyCode::F(2) if app.focus == PaneId::Files => Some("files.rename"),
+        KeyCode::Delete if app.focus == PaneId::Files => Some("files.delete"),
+        KeyCode::Char('a') if app.focus == PaneId::Files => Some("files.toggle_show_all"),
+        KeyCode::Char('f') if app.focus == PaneId::Logs => Some("logs.toggle_follow"),
+        KeyCode::Char('w') if app.focus == PaneId::Logs => Some("logs.toggle_wrap"),
+        KeyCode::Char('w') if app.focus == PaneId::Main => Some("main.toggle_wrap"),
+        KeyCode::Char('l') if app.focus == PaneId::Logs => Some("logs.clear"),
+        KeyCode::Char('g') if app.focus == PaneId::Logs => Some("logs.top"),
+        KeyCode::Char('G') if app.focus == PaneId::Logs => Some("logs.bottom"),
+        _ => None,
+    }
+}
+
 fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOutcome {
     if !repeat_allowed(app, &key) {
         return KeyOutcome::Continue;
@@ -7701,6 +7750,30 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         }
         InputMode::Normal => {}
     }
+    if key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.contains(KeyModifiers::ALT) {
+        match key.code {
+            KeyCode::Char('p') | KeyCode::Char('P') => {
+                app.open_palette();
+                return KeyOutcome::Continue;
+            }
+            KeyCode::Char('e') | KeyCode::Char('E') => {
+                let _ = app.dispatch_action("view.toggle_edit", flags, now_ms);
+                return KeyOutcome::Continue;
+            }
+            KeyCode::Char('r') | KeyCode::Char('R') => {
+                let _ = app.dispatch_action("view.refresh", flags, now_ms);
+                return KeyOutcome::Continue;
+            }
+            _ => {}
+        }
+    }
+    if !bare_key_allowed(&key) {
+        return KeyOutcome::Continue;
+    }
+    if key.code == KeyCode::Char(':') {
+        app.open_palette();
+        return KeyOutcome::Continue;
+    }
     if key.code == KeyCode::Char('q') {
         if app.running.is_some() {
             app.request_cancel(now_ms, true);
@@ -7711,33 +7784,8 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         }
         return KeyOutcome::Continue;
     }
-    if key.code == KeyCode::Char('?') {
-        app.open_help();
-        return KeyOutcome::Continue;
-    }
-    if ctrl && matches!(key.code, KeyCode::Char('p') | KeyCode::Char('P')) {
-        app.open_palette();
-        return KeyOutcome::Continue;
-    }
-    if key.code == KeyCode::Char(':') {
-        app.open_palette();
-        return KeyOutcome::Continue;
-    }
-    if ctrl && matches!(key.code, KeyCode::Char('e') | KeyCode::Char('E')) {
-        app.toggle_edit_gate(flags, now_ms);
-        return KeyOutcome::Continue;
-    }
-    if ctrl && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R')) {
-        app.refresh(flags);
-        return KeyOutcome::Continue;
-    }
-    if key.code == KeyCode::Char('z') {
-        app.toggle_zoom();
-        return KeyOutcome::Continue;
-    }
-    if key.code == KeyCode::Char('h') {
-        app.toggle_collapse_focused();
-        return KeyOutcome::Continue;
+    if let Some(action_id) = direct_action_id(app, key) {
+        return app.dispatch_action(action_id, flags, now_ms);
     }
     if key.code == KeyCode::Esc {
         if app.focus == PaneId::Logs && app.log_action_focus.is_some() {
@@ -7775,53 +7823,10 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         app.cycle_focus(false);
         return KeyOutcome::Continue;
     }
-    if key.code == KeyCode::F(5) {
-        app.refresh(flags);
-        return KeyOutcome::Continue;
-    }
-    if key.code == KeyCode::Char('/') {
-        if app.focus == PaneId::Files {
-            app.open_files_filter();
-        } else {
-            app.open_filter();
-        }
-        return KeyOutcome::Continue;
-    }
-    if key.code == KeyCode::Char('x') {
-        if app.running.is_some() {
-            app.request_cancel(now_ms, false);
-        } else {
-            app.set_status_info("no running execution");
-        }
-        return KeyOutcome::Continue;
-    }
     if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) && app.panel.is_collapsed(app.focus)
     {
         app.toggle_collapse_focused();
         return KeyOutcome::Continue;
-    }
-    match key.code {
-        KeyCode::Char('b') => {
-            let _ = app.request_execution("build", flags, now_ms);
-            return KeyOutcome::Continue;
-        }
-        KeyCode::Char('t') => {
-            let _ = app.request_execution("test", flags, now_ms);
-            return KeyOutcome::Continue;
-        }
-        KeyCode::Char('p') => {
-            let _ = app.request_execution("pack", flags, now_ms);
-            return KeyOutcome::Continue;
-        }
-        KeyCode::Char('r') => {
-            let _ = app.request_execution("run", flags, now_ms);
-            return KeyOutcome::Continue;
-        }
-        KeyCode::Char('c') => {
-            let _ = app.request_execution("clean", flags, now_ms);
-            return KeyOutcome::Continue;
-        }
-        _ => {}
     }
     match app.focus {
         PaneId::Workspace => match key.code {
@@ -7874,36 +7879,6 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
                     }
                 }
             }
-            KeyCode::Char('n') => {
-                let parent = app.selected_parent_dir();
-                app.request_file_op(FileOpKind::NewFilePrompt(parent), flags, now_ms);
-            }
-            KeyCode::Char('N') => {
-                let parent = app.selected_parent_dir();
-                app.request_file_op(FileOpKind::NewFolderPrompt(parent), flags, now_ms);
-            }
-            KeyCode::F(2) => {
-                if let Some(row) = app.selected_file_row() {
-                    app.request_file_op(FileOpKind::RenamePrompt(row.rel), flags, now_ms);
-                }
-            }
-            KeyCode::Delete => {
-                if let Some(row) = app.selected_file_row() {
-                    if !is_protected_path(&row.rel) {
-                        app.request_file_op(FileOpKind::DeletePrompt(row.rel), flags, now_ms);
-                    } else if let Err(reason) = can_edit(app) {
-                        app.set_status_error(reason);
-                    } else {
-                        app.set_status_error("protected state directory is read-only");
-                    }
-                }
-            }
-            KeyCode::Char('e') => {
-                if let Some(row) = app.selected_file_row() {
-                    app.request_file_op(FileOpKind::EditFile(row.rel), flags, now_ms);
-                }
-            }
-            KeyCode::Char('a') => app.toggle_show_all(),
             _ => {}
         },
         PaneId::Main => match key.code {
@@ -7922,13 +7897,6 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             KeyCode::Left => app.move_details_action_focus(-1),
             KeyCode::Right => app.move_details_action_focus(1),
             KeyCode::Enter => app.activate_focused_details_action(flags, now_ms),
-            KeyCode::Char('w') => app.toggle_main_wrap(),
-            KeyCode::Char('e') => match app.main_view.clone() {
-                MainView::File(rel) => {
-                    app.request_file_op(FileOpKind::EditFile(rel), flags, now_ms);
-                }
-                MainView::Details => app.set_status_info("no file preview selected"),
-            },
             _ => {}
         },
         PaneId::Logs => match key.code {
@@ -7953,11 +7921,6 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             KeyCode::Left => app.move_log_action_focus(-1),
             KeyCode::Right => app.move_log_action_focus(1),
             KeyCode::Enter => app.activate_focused_log_action(flags, now_ms),
-            KeyCode::Char('f') => app.toggle_log_follow(),
-            KeyCode::Char('w') => app.toggle_log_wrap(),
-            KeyCode::Char('l') => app.dispatch_log_action("logs.clear", flags, now_ms),
-            KeyCode::Char('g') => app.dispatch_log_action("logs.top", flags, now_ms),
-            KeyCode::Char('G') => app.dispatch_log_action("logs.bottom", flags, now_ms),
             _ => {}
         },
     }
@@ -9565,9 +9528,9 @@ exec_binding = "host"
         press(&mut app, KeyCode::Char('j'));
         press(&mut app, KeyCode::Char('k'));
         press(&mut app, KeyCode::Char('b'));
-        assert_eq!(app.status, "no target selected");
+        assert_eq!(app.status, "action disabled: no target selected");
         press(&mut app, KeyCode::Char('r'));
-        assert_eq!(app.status, "no target or task selected");
+        assert_eq!(app.status, "action disabled: no target selected");
     }
 
     #[test]
@@ -10567,6 +10530,342 @@ exec_binding = "host"
         app.dispatch_action("view.focus_files", &flags, 0);
         assert_eq!(app.focus, PaneId::Files);
         assert!(!app.panel.is_collapsed(PaneId::Files));
+    }
+
+    #[test]
+    fn ide_normal_ctrl_and_alt_bare_keys_do_not_dispatch() {
+        let flags = workspace_flags("normal-modifiers", "");
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        app.logs.push("log line".to_string());
+        let _ = draw_at(&mut app, 100, 30);
+        let zoom_before = app.panel.zoomed;
+        let collapsed_before = app.panel.collapsed;
+        for ch in ['b', 't', 'l', 'h', 'q'] {
+            for mods in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+                let outcome = handle_key(&mut app, key_event(KeyCode::Char(ch), mods), &flags, 0);
+                assert_eq!(outcome, KeyOutcome::Continue, "{ch} {mods:?}");
+                assert!(app.running.is_none(), "{ch} {mods:?}");
+                assert_eq!(app.logs.len(), 1, "{ch} {mods:?}");
+                assert_eq!(app.panel.zoomed, zoom_before, "{ch} {mods:?}");
+                assert_eq!(app.panel.collapsed, collapsed_before, "{ch} {mods:?}");
+            }
+        }
+        app.focus_pane(PaneId::Logs);
+        let _ = draw_at(&mut app, 100, 30);
+        for mods in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+            let outcome = handle_key(&mut app, key_event(KeyCode::Char('t'), mods), &flags, 0);
+            assert_eq!(outcome, KeyOutcome::Continue);
+            assert!(app.running.is_none());
+            let outcome = handle_key(&mut app, key_event(KeyCode::Char('l'), mods), &flags, 0);
+            assert_eq!(outcome, KeyOutcome::Continue);
+            assert_eq!(app.logs.len(), 1);
+        }
+        let mut fresh = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        let _ = handle_key(
+            &mut fresh,
+            key_event(KeyCode::Char('p'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(fresh.palette_open);
+        assert!(fresh.running.is_none());
+    }
+
+    #[test]
+    fn ide_direct_key_action_map_context_matrix() {
+        let flags = workspace_flags("direct-map", "");
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &["build"]),
+            Ok(graph_json(
+                &[
+                    ("target", "alpha", &[]),
+                    ("target", "beta", &[]),
+                    ("task", "build", &[]),
+                ],
+                &[],
+            )),
+        );
+        let _ = draw_at(&mut app, 100, 30);
+        for (ch, expected) in [
+            ('b', "target.build"),
+            ('t', "target.test"),
+            ('p', "target.pack"),
+            ('c', "target.clean"),
+        ] {
+            app.set_selection(
+                Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
+                &flags,
+            );
+            assert_eq!(
+                direct_action_id(&app, key(KeyCode::Char(ch))),
+                Some(expected)
+            );
+        }
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Task, "build")),
+            &flags,
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('r'))),
+            Some("task.run")
+        );
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
+            &flags,
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('r'))),
+            Some("target.run")
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('x'))),
+            Some("execution.cancel")
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Char('x')), &flags, 0);
+        assert_eq!(app.status, "action disabled: no running execution");
+
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('e'))),
+            Some("files.edit")
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('/'))),
+            Some("files.filter")
+        );
+        app.focus_pane(PaneId::Main);
+        let _ = draw_at(&mut app, 100, 30);
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('e'))),
+            Some("main.edit")
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('w'))),
+            Some("main.toggle_wrap")
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('/'))),
+            Some("view.filter")
+        );
+        app.focus_pane(PaneId::Logs);
+        let _ = draw_at(&mut app, 100, 30);
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('w'))),
+            Some("logs.toggle_wrap")
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('f'))),
+            Some("logs.toggle_follow")
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('l'))),
+            Some("logs.clear")
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('g'))),
+            Some("logs.top")
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('G'))),
+            Some("logs.bottom")
+        );
+        app.focus_pane(PaneId::Workspace);
+        let _ = draw_at(&mut app, 100, 30);
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('/'))),
+            Some("view.filter")
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('z'))),
+            Some("view.toggle_zoom")
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('h'))),
+            Some("view.toggle_pane_collapse")
+        );
+        assert_eq!(
+            direct_action_id(&app, key(KeyCode::Char('?'))),
+            Some("help.show")
+        );
+        for ch in ['z', 'h', '?'] {
+            assert_eq!(
+                direct_action_id(&app, key_event(KeyCode::Char(ch), KeyModifiers::CONTROL)),
+                None
+            );
+            assert_eq!(
+                direct_action_id(&app, key_event(KeyCode::Char(ch), KeyModifiers::ALT)),
+                None
+            );
+        }
+
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Task, "build")),
+            &flags,
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Char('r')), &flags, 0);
+        let job = app.running.as_ref().expect("task run started");
+        assert_eq!((job.verb, job.selector.as_str()), ("run", "task:build"));
+        drain_running(&mut app);
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
+            &flags,
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Char('r')), &flags, 0);
+        let job = app.running.as_ref().expect("target run started");
+        assert_eq!(job.selector, "target:alpha");
+        drain_running(&mut app);
+    }
+
+    #[test]
+    fn ide_direct_c_clean_requires_confirmation_and_cancel_invalidates() {
+        let flags = workspace_flags("direct-c-clean", "");
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Char('c')), &flags, 0);
+        assert_eq!(
+            app.confirm,
+            Some(ConfirmKind::Clean {
+                target: Selection::Node(alpha.clone())
+            })
+        );
+        assert!(app.running.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.confirm.is_none());
+        assert!(app.running.is_none());
+
+        let _ = handle_key(&mut app, key(KeyCode::Char('c')), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+        app.selection = Selection::Node(NodeKey::new(NodeKind::Target, "beta"));
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.confirm.is_none());
+        assert!(app.running.is_none());
+        assert!(
+            app.status.contains("invalidated") || app.status.contains("disabled"),
+            "{}",
+            app.status
+        );
+
+        app.set_selection(Selection::Node(alpha), &flags);
+        let _ = handle_key(&mut app, key(KeyCode::Char('c')), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let job = app.running.as_ref().expect("clean started");
+        assert_eq!((job.verb, job.selector.as_str()), ("clean", "target:alpha"));
+        drain_running(&mut app);
+    }
+
+    #[test]
+    fn ide_direct_shortcut_disabled_error_uses_action_disabled_prefix() {
+        let flags = workspace_flags("direct-prefix", "");
+        let root = ide_root(&flags);
+        std::fs::write(
+            root.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        app.ensure_selected_describe(&flags);
+        app.focus_pane(PaneId::Workspace);
+        let _ = handle_key(&mut app, key(KeyCode::Char('t')), &flags, 0);
+        assert_eq!(
+            app.status,
+            "action disabled: adapter does not support verb `test`"
+        );
+        assert!(app.running.is_none());
+    }
+
+    #[test]
+    fn ide_normal_quit_guard_and_explicit_ctrl_keys_preserved() {
+        let (flags, mut app) = ide_flags_app("normal-quit-ctrl", &[("a.txt", "hello\n")]);
+        let _ = draw_at(&mut app, 100, 30);
+        assert!(!app.edit_enabled);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.edit_enabled);
+        assert_eq!(app.status, "edit on");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(!app.edit_enabled);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('r'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.last_layout.is_some());
+        let _ = handle_key(&mut app, key(KeyCode::F(5)), &flags, 0);
+        assert!(app.last_layout.is_some());
+        for mods in [KeyModifiers::ALT, KeyModifiers::CONTROL] {
+            assert_eq!(
+                handle_key(&mut app, key_event(KeyCode::Char('q'), mods), &flags, 0),
+                KeyOutcome::Continue
+            );
+        }
+        assert_eq!(
+            handle_key(&mut app, key(KeyCode::Char('q')), &flags, 0),
+            KeyOutcome::Quit
+        );
+
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('!')), &flags, 0);
+        assert!(app.edit_dirty());
+        assert!(!app.guard_edit(PendingAction::Quit));
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::Quit
+            })
+        ));
+        app.confirm_cancel();
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::ExitEdit
+            })
+        ));
     }
 
     #[test]
@@ -13155,7 +13454,10 @@ exec_binding = "host"
             );
         }
         press(&mut app, KeyCode::Char('b'));
-        assert_eq!(app.status, "read-only config node selected");
+        assert_eq!(
+            app.status,
+            "action disabled: read-only config node selected"
+        );
     }
 
     #[test]
@@ -13481,7 +13783,10 @@ exec_binding = "host"
             KeyCode::Char('e'),
         ] {
             let _ = handle_key(&mut app, key(code), &flags, 0);
-            assert_eq!(app.status, "editing is off (Ctrl-E)", "{code:?}");
+            assert_eq!(
+                app.status, "action disabled: editing is off (Ctrl-E)",
+                "{code:?}"
+            );
             assert!(app.edit.is_none());
             assert!(app.file_prompt.is_none());
             assert!(app.confirm.is_none());
@@ -13502,7 +13807,7 @@ exec_binding = "host"
         app.focus_pane(PaneId::Main);
         app.main_view = MainView::File("a.txt".into());
         let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
-        assert_eq!(app.status, "editing is off (Ctrl-E)");
+        assert_eq!(app.status, "action disabled: editing is off (Ctrl-E)");
         assert_eq!(
             app.palette_action_enabled("main.edit"),
             Err("editing is off (Ctrl-E)")
@@ -13564,14 +13869,20 @@ exec_binding = "host"
             0,
         );
         assert!(!locked.edit_enabled);
-        assert_eq!(locked.status, "editing disabled in this mode");
+        assert_eq!(
+            locked.status,
+            "action disabled: editing disabled in this mode"
+        );
         assert_eq!(
             locked.palette_action_enabled("view.toggle_edit"),
             Err("editing disabled in this mode")
         );
         ide_focus_file(&mut locked, "a.txt");
         let _ = handle_key(&mut locked, key(KeyCode::Char('e')), &flags, 0);
-        assert_eq!(locked.status, "editing disabled in this mode");
+        assert_eq!(
+            locked.status,
+            "action disabled: editing disabled in this mode"
+        );
         assert!(locked.edit.is_none());
 
         let mut frozen_flags = flags.clone();
@@ -13680,14 +13991,20 @@ exec_binding = "host"
         assert!(app.edit_enabled);
         ide_focus_file(&mut app, ".git/HEAD");
         let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
-        assert_eq!(app.status, "protected state directory is read-only");
+        assert_eq!(
+            app.status,
+            "action disabled: protected state directory is read-only"
+        );
         assert!(app.edit.is_none());
         assert_eq!(
             app.palette_action_enabled("files.edit"),
             Err("protected state directory is read-only")
         );
         let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
-        assert_eq!(app.status, "protected state directory is read-only");
+        assert_eq!(
+            app.status,
+            "action disabled: protected state directory is read-only"
+        );
         assert!(app.confirm.is_none());
         let _ = handle_key(&mut app, key(KeyCode::F(2)), &flags, 0);
         let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
@@ -14696,7 +15013,7 @@ exec_binding = "host"
         let _ = handle_key(&mut app, key(KeyCode::Char('w')), &flags, 0);
         assert_eq!(app.log_wrap, !wrap);
         let _ = handle_key(&mut app, key(KeyCode::Char('x')), &flags, 0);
-        assert_eq!(app.status, "no running execution");
+        assert_eq!(app.status, "action disabled: no running execution");
         let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
         assert!(app.status.is_empty());
         let _ = handle_key(&mut app, key(KeyCode::PageUp), &flags, 0);
@@ -14756,7 +15073,7 @@ exec_binding = "host"
         // h on Main refuses with a status reason and palette reason.
         app.focus_pane(PaneId::Main);
         let _ = handle_key(&mut app, key(KeyCode::Char('h')), &flags, 0);
-        assert_eq!(app.status, "Main pane cannot be collapsed");
+        assert_eq!(app.status, "action disabled: Main pane cannot be collapsed");
         assert_eq!(
             app.palette_action_enabled("view.toggle_pane_collapse"),
             Err("Main pane cannot be collapsed")
@@ -14780,7 +15097,10 @@ exec_binding = "host"
         for code in [key(KeyCode::Char('z')), key(KeyCode::Char('h'))] {
             app.status.clear();
             let _ = handle_key(&mut app, code, &flags, 0);
-            assert_eq!(app.status, "layout controls require wide layout");
+            assert_eq!(
+                app.status,
+                "action disabled: layout controls require wide layout"
+            );
         }
         assert_eq!(
             app.palette_action_enabled("view.toggle_zoom"),
@@ -15113,7 +15433,10 @@ exec_binding = "host"
             );
             app.status.clear();
             let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
-            assert_eq!(app.status, "execution needs a Workspace target");
+            assert_eq!(
+                app.status,
+                "action disabled: execution needs a Workspace target"
+            );
             assert!(app.running.is_none());
             app.status.clear();
             app.activate_footer_action(FooterAction::Action("target.build"), &flags, 0);
@@ -15145,7 +15468,7 @@ exec_binding = "host"
         );
         app.status.clear();
         let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
-        assert_eq!(app.status, "task supports run only (r)");
+        assert_eq!(app.status, "action disabled: task supports run only (r)");
         assert!(app.running.is_none());
         app.status.clear();
         app.activate_footer_action(FooterAction::Action("target.build"), &flags, 0);
@@ -15161,7 +15484,10 @@ exec_binding = "host"
         );
         config.status.clear();
         let _ = handle_key(&mut config, key(KeyCode::Char('b')), &flags, 0);
-        assert_eq!(config.status, "read-only config node selected");
+        assert_eq!(
+            config.status,
+            "action disabled: read-only config node selected"
+        );
         config.status.clear();
         config.activate_footer_action(FooterAction::Action("target.build"), &flags, 0);
         assert_eq!(
@@ -15176,7 +15502,7 @@ exec_binding = "host"
         );
         app.status.clear();
         let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
-        assert_eq!(app.status, "no target selected");
+        assert_eq!(app.status, "action disabled: no target selected");
         app.set_selection(
             Selection::Reference {
                 from: NodeKey::new(NodeKind::Target, "alpha"),
@@ -15191,7 +15517,10 @@ exec_binding = "host"
         );
         app.status.clear();
         let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
-        assert_eq!(app.status, "reference row not executable (Enter jumps)");
+        assert_eq!(
+            app.status,
+            "action disabled: reference row not executable (Enter jumps)"
+        );
     }
 
     #[test]
@@ -15848,7 +16177,10 @@ exec_binding = "host"
         assert!(app.running.is_none());
         let _ = handle_key(&mut app, key(KeyCode::Char('t')), &flags, 0);
         assert!(app.running.is_none());
-        assert_eq!(app.status, "adapter does not support verb `test`");
+        assert_eq!(
+            app.status,
+            "action disabled: adapter does not support verb `test`"
+        );
 
         // Build row Enter runs the parent target verb.
         let _ = handle_key(&mut app, key(KeyCode::Char('k')), &flags, 0);

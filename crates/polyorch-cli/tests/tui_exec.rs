@@ -3534,7 +3534,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("▸ Details", Duration::from_secs(5));
         session.send("z");
         session.expect_screen_for(
-            "layout controls require wide layout",
+            "action disabled: layout controls require",
             Duration::from_secs(5),
         );
         session.resize(40, 10);
