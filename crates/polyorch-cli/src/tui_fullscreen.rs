@@ -28,6 +28,10 @@ use serde_json::Value;
 use unicode_width::UnicodeWidthChar;
 
 use crate::tui::{render_error, sanitize_terminal_text};
+use crate::tui_action::{
+    action_def, all_actions, target_action_ids, target_action_verb, target_unsupported_verb_reason,
+    ActionDef,
+};
 use crate::tui_edit::EditSession;
 use crate::tui_exec::{
     abort_active_child, cancel_running_child, run_with_mode, signal_active_child, StreamSignalMode,
@@ -1722,10 +1726,7 @@ impl FooterHint {
 }
 
 fn footer_action_hint(id: &'static str) -> FooterHint {
-    let action = ACTIONS
-        .iter()
-        .find(|action| action.id == id)
-        .expect("footer action must exist in ACTIONS");
+    let action = action_def(id).expect("footer action must exist in action registry");
     let shortcut = action.shortcut.unwrap_or("");
     FooterHint {
         text: if shortcut.is_empty() {
@@ -2180,267 +2181,10 @@ fn can_edit(app: &App) -> Result<(), &'static str> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ActionDef {
-    id: &'static str,
-    title: &'static str,
-    shortcut: Option<&'static str>,
-    footer_label: &'static str,
-}
-
-static ACTIONS: &[ActionDef] = &[
-    ActionDef {
-        id: "target.build",
-        title: "Build target",
-        footer_label: "Build",
-        shortcut: Some("b"),
-    },
-    ActionDef {
-        id: "target.test",
-        title: "Test target",
-        footer_label: "Test",
-        shortcut: Some("t"),
-    },
-    ActionDef {
-        id: "target.pack",
-        title: "Pack target",
-        footer_label: "Pack",
-        shortcut: Some("p"),
-    },
-    ActionDef {
-        id: "target.run",
-        title: "Run target",
-        footer_label: "Run",
-        shortcut: Some("r"),
-    },
-    ActionDef {
-        id: "target.clean",
-        title: "Clean target",
-        footer_label: "Clean",
-        shortcut: Some("c"),
-    },
-    ActionDef {
-        id: "task.run",
-        title: "Run task",
-        footer_label: "Run",
-        shortcut: Some("r"),
-    },
-    ActionDef {
-        id: "execution.cancel",
-        title: "Cancel execution",
-        footer_label: "Cancel",
-        shortcut: Some("x"),
-    },
-    ActionDef {
-        id: "view.refresh",
-        title: "Refresh workspace",
-        footer_label: "Refresh",
-        shortcut: Some("F5"),
-    },
-    ActionDef {
-        id: "view.filter",
-        title: "Filter workspace outline",
-        footer_label: "Filter",
-        shortcut: Some("/"),
-    },
-    ActionDef {
-        id: "logs.clear",
-        title: "Clear logs",
-        footer_label: "Clear",
-        shortcut: Some("l"),
-    },
-    ActionDef {
-        id: "logs.toggle_follow",
-        title: "Toggle log follow",
-        footer_label: "Follow",
-        shortcut: Some("f"),
-    },
-    ActionDef {
-        id: "logs.toggle_wrap",
-        title: "Toggle log wrap",
-        footer_label: "Wrap",
-        shortcut: Some("w"),
-    },
-    ActionDef {
-        id: "logs.top",
-        title: "Scroll logs to top",
-        footer_label: "Top",
-        shortcut: Some("g"),
-    },
-    ActionDef {
-        id: "logs.bottom",
-        title: "Scroll logs to bottom",
-        footer_label: "Bottom",
-        shortcut: Some("G"),
-    },
-    ActionDef {
-        id: "outline.expand_selected",
-        title: "Expand selected",
-        footer_label: "Expand",
-        shortcut: Some("Right"),
-    },
-    ActionDef {
-        id: "outline.collapse_selected",
-        title: "Collapse selected",
-        footer_label: "Collapse",
-        shortcut: Some("Left"),
-    },
-    ActionDef {
-        id: "outline.expand_all",
-        title: "Expand all outline",
-        footer_label: "Expand all",
-        shortcut: None,
-    },
-    ActionDef {
-        id: "outline.collapse_all",
-        title: "Collapse all outline",
-        footer_label: "Collapse all",
-        shortcut: None,
-    },
-    ActionDef {
-        id: "help.show",
-        title: "Show help",
-        footer_label: "Help",
-        shortcut: Some("?"),
-    },
-    ActionDef {
-        id: "files.open",
-        title: "Open file preview",
-        footer_label: "Open",
-        shortcut: Some("Enter"),
-    },
-    ActionDef {
-        id: "files.new",
-        title: "New file",
-        footer_label: "New",
-        shortcut: Some("n"),
-    },
-    ActionDef {
-        id: "files.new_folder",
-        title: "New folder",
-        footer_label: "Folder",
-        shortcut: Some("N"),
-    },
-    ActionDef {
-        id: "files.rename",
-        title: "Rename selected",
-        footer_label: "Rename",
-        shortcut: Some("F2"),
-    },
-    ActionDef {
-        id: "files.delete",
-        title: "Delete selected",
-        footer_label: "Delete",
-        shortcut: Some("Del"),
-    },
-    ActionDef {
-        id: "files.edit",
-        title: "Edit selected file",
-        footer_label: "Edit",
-        shortcut: Some("e"),
-    },
-    ActionDef {
-        id: "files.toggle_show_all",
-        title: "Toggle Show all files",
-        footer_label: "All",
-        shortcut: Some("a"),
-    },
-    ActionDef {
-        id: "files.filter",
-        title: "Filter files",
-        footer_label: "Filter",
-        shortcut: Some("/"),
-    },
-    ActionDef {
-        id: "main.toggle_wrap",
-        title: "Toggle Main wrap",
-        footer_label: "Wrap",
-        shortcut: Some("w"),
-    },
-    ActionDef {
-        id: "main.edit",
-        title: "Edit current file",
-        footer_label: "Edit",
-        shortcut: Some("e"),
-    },
-    ActionDef {
-        id: "main.back",
-        title: "Back to navigator",
-        footer_label: "Back",
-        shortcut: Some("Esc"),
-    },
-    ActionDef {
-        id: "view.toggle_edit",
-        title: "Toggle edit mode",
-        footer_label: "Edit",
-        shortcut: Some("Ctrl-E"),
-    },
-    ActionDef {
-        id: "view.toggle_zoom",
-        title: "Toggle pane zoom",
-        footer_label: "Zoom",
-        shortcut: Some("z"),
-    },
-    ActionDef {
-        id: "view.toggle_pane_collapse",
-        title: "Collapse or expand focused pane",
-        footer_label: "Fold",
-        shortcut: Some("h"),
-    },
-    ActionDef {
-        id: "view.toggle_sidebar",
-        title: "Collapse or expand sidebar",
-        footer_label: "Sidebar",
-        shortcut: None,
-    },
-    ActionDef {
-        id: "view.toggle_logs",
-        title: "Collapse or expand Logs",
-        footer_label: "Logs",
-        shortcut: None,
-    },
-];
-
-const TARGET_ACTION_IDS: [&str; 5] = [
-    "target.build",
-    "target.test",
-    "target.pack",
-    "target.run",
-    "target.clean",
-];
-
-fn action_def(action_id: &str) -> Option<ActionDef> {
-    ACTIONS
-        .iter()
-        .find(|action| action.id == action_id)
-        .copied()
-}
-
-fn target_action_verb(action_id: &str) -> Option<&'static str> {
-    match action_id {
-        "target.build" => Some("build"),
-        "target.test" => Some("test"),
-        "target.pack" => Some("pack"),
-        "target.run" => Some("run"),
-        "target.clean" => Some("clean"),
-        _ => None,
-    }
-}
-
-fn target_unsupported_verb_reason(verb: &str) -> &'static str {
-    match verb {
-        "build" => "adapter does not support verb `build`",
-        "test" => "adapter does not support verb `test`",
-        "pack" => "adapter does not support verb `pack`",
-        "run" => "adapter does not support verb `run`",
-        "clean" => "adapter does not support verb `clean`",
-        _ => "adapter does not support this verb",
-    }
-}
-
 fn palette_filtered_indices(query: &str) -> Vec<usize> {
     let query = query.to_lowercase();
-    ACTIONS
+    let actions = all_actions();
+    actions
         .iter()
         .enumerate()
         .filter(|(_, action)| {
@@ -2569,8 +2313,9 @@ fn palette_context_priority(app: &App, action_id: &str) -> u8 {
 
 fn palette_visible_indices(app: &App, query: &str) -> Vec<usize> {
     let mut indices = palette_filtered_indices(query);
+    let actions = all_actions();
     indices.sort_by_key(|index| {
-        let action = &ACTIONS[*index];
+        let action = &actions[*index];
         (
             palette_context_priority(app, action.id),
             context_order(app.focus, action.id),
@@ -2959,18 +2704,9 @@ impl App {
     fn activate_footer_action(&mut self, action: FooterAction, flags: &Flags, now_ms: u64) {
         match action {
             FooterAction::Palette => self.open_palette(),
-            FooterAction::Action(action_id) => match self.palette_action_enabled(action_id) {
-                Err(reason) => self.set_status_error(format!("action disabled: {reason}")),
-                Ok(()) => {
-                    if action_id == "target.clean" {
-                        self.open_palette();
-                        self.palette_query_changed("clean".to_string());
-                        self.palette_activate(flags, now_ms);
-                    } else {
-                        self.dispatch_palette_action(action_id, flags, now_ms);
-                    }
-                }
-            },
+            FooterAction::Action(action_id) => {
+                let _ = self.dispatch_action(action_id, flags, now_ms);
+            }
         }
     }
 
@@ -3145,7 +2881,8 @@ impl App {
                     Ok(())
                 }
             }
-            "view.filter" | "logs.toggle_follow" | "logs.toggle_wrap" | "help.show" => Ok(()),
+            "view.filter" | "logs.toggle_follow" | "logs.toggle_wrap" | "help.show"
+            | "view.focus_files" => Ok(()),
             "outline.expand_selected" | "outline.collapse_selected" => match &self.selection {
                 Selection::Section(_) | Selection::ActionGroup { .. } => Ok(()),
                 Selection::Node(key) if self.has_children(key) => Ok(()),
@@ -3189,8 +2926,29 @@ impl App {
         self.clear_palette_confirm();
     }
 
-    fn dispatch_palette_action(&mut self, action_id: &'static str, flags: &Flags, now_ms: u64) {
+    fn dispatch_action(
+        &mut self,
+        action_id: &'static str,
+        flags: &Flags,
+        now_ms: u64,
+    ) -> KeyOutcome {
+        if let Err(reason) = self.palette_action_enabled(action_id) {
+            self.set_status_error(format!("action disabled: {reason}"));
+            return KeyOutcome::Continue;
+        }
         self.close_palette();
+        if action_id == "target.clean" {
+            if let Some(key) = selection_parent_target(&self.selection) {
+                let target = Selection::Node(key.clone());
+                self.confirm = Some(ConfirmKind::Clean { target });
+            }
+            return KeyOutcome::Continue;
+        }
+        self.execute_action(action_id, flags, now_ms);
+        KeyOutcome::Continue
+    }
+
+    fn execute_action(&mut self, action_id: &'static str, flags: &Flags, now_ms: u64) {
         match action_id {
             "target.build" => {
                 let _ = self.request_execution("build", flags, now_ms);
@@ -3214,6 +2972,14 @@ impl App {
             }
             "view.refresh" => self.refresh(flags),
             "view.filter" => self.open_filter(),
+            "view.focus_files" => {
+                if self.current_layout_mode() == LayoutMode::Ide
+                    && self.panel.is_collapsed(PaneId::Files)
+                {
+                    self.panel.set_collapsed(PaneId::Files, false);
+                }
+                self.focus_pane(PaneId::Files);
+            }
             "files.open" => {
                 if let Some(row) = self.selected_file_row() {
                     if row.kind == FileRowKind::File {
@@ -3322,49 +3088,9 @@ impl App {
             return;
         }
         let selected = self.palette_selected.min(filtered.len() - 1);
-        let action = ACTIONS[filtered[selected]];
-        if let Some(ConfirmKind::Clean { target }) = self.confirm.clone() {
-            let current = Selection::Node(NodeKey::new(NodeKind::Target, String::new()));
-            let current_target = match &self.selection {
-                Selection::Node(key) if key.kind == NodeKind::Target => {
-                    Selection::Node(key.clone())
-                }
-                _ => current,
-            };
-            if action.id == "target.clean"
-                && current_target == target
-                && self.palette_action_enabled(action.id).is_ok()
-            {
-                self.confirm = None;
-                self.close_palette();
-                self.start_execution("clean", flags);
-            } else {
-                self.clear_palette_confirm();
-                match self.palette_action_enabled(action.id) {
-                    Err(reason) => {
-                        self.set_status_error(format!("action disabled: {reason}"));
-                    }
-                    Ok(()) => self.set_status_error("clean confirmation invalidated"),
-                }
-            }
-            return;
-        }
-        match self.palette_action_enabled(action.id) {
-            Err(reason) => {
-                self.set_status_error(format!("action disabled: {reason}"));
-            }
-            Ok(()) => {
-                if action.id == "target.clean" {
-                    if let Some(key) = selection_parent_target(&self.selection) {
-                        let target = Selection::Node(key.clone());
-                        self.close_palette();
-                        self.confirm = Some(ConfirmKind::Clean { target });
-                    }
-                } else {
-                    self.dispatch_palette_action(action.id, flags, now_ms);
-                }
-            }
-        }
+        let actions = all_actions();
+        let action = actions[filtered[selected]];
+        let _ = self.dispatch_action(action.id, flags, now_ms);
     }
 
     fn target_count(&self) -> usize {
@@ -3502,7 +3228,7 @@ impl App {
                         target: key.clone(),
                     });
                     if self.actions_group_expanded(&key) {
-                        for action_id in TARGET_ACTION_IDS {
+                        for action_id in target_action_ids() {
                             rows.push(Row::Action {
                                 target: key.clone(),
                                 action_id,
@@ -4006,10 +3732,7 @@ impl App {
     }
 
     fn dispatch_log_action(&mut self, action_id: &'static str, flags: &Flags, now_ms: u64) {
-        match self.palette_action_enabled(action_id) {
-            Err(reason) => self.set_status_error(format!("action disabled: {reason}")),
-            Ok(()) => self.dispatch_palette_action(action_id, flags, now_ms),
-        }
+        let _ = self.dispatch_action(action_id, flags, now_ms);
     }
 
     fn move_details_action_focus(&mut self, delta: isize) {
@@ -4069,19 +3792,7 @@ impl App {
     }
 
     fn dispatch_details_action(&mut self, action_id: &'static str, flags: &Flags, now_ms: u64) {
-        match self.palette_action_enabled(action_id) {
-            Err(reason) => self.set_status_error(format!("action disabled: {reason}")),
-            Ok(()) => {
-                if action_id == "target.clean" {
-                    if let Some(key) = selection_parent_target(&self.selection) {
-                        let target = Selection::Node(key.clone());
-                        self.confirm = Some(ConfirmKind::Clean { target });
-                    }
-                } else {
-                    self.dispatch_palette_action(action_id, flags, now_ms);
-                }
-            }
-        }
+        let _ = self.dispatch_action(action_id, flags, now_ms);
     }
 
     fn scroll_details_by(&mut self, delta: isize, viewport_width: u16, viewport_height: u16) {
@@ -4828,7 +4539,7 @@ impl App {
                 self.close_edit_session();
                 self.set_selection(selection, flags);
                 self.focus_pane(PaneId::Workspace);
-                self.dispatch_details_action(action_id, flags, now_ms);
+                let _ = self.dispatch_action(action_id, flags, now_ms);
                 KeyOutcome::Continue
             }
             PendingAction::SelectFile(rel) => {
@@ -5199,7 +4910,7 @@ impl App {
                 if target == current && self.palette_action_enabled("target.clean").is_ok() {
                     self.confirm = None;
                     self.palette_open = false;
-                    let _ = self.request_execution("clean", flags, now_ms);
+                    self.execute_action("target.clean", flags, now_ms);
                 } else {
                     self.confirm = None;
                     self.palette_open = false;
@@ -5942,12 +5653,12 @@ fn details_action_ids(app: &App) -> Vec<&'static str> {
     let mut ids = Vec::new();
     match &app.selection {
         Selection::Node(key) if key.kind == NodeKind::Target => {
-            ids.extend(TARGET_ACTION_IDS);
+            ids.extend(target_action_ids().iter().copied());
         }
         Selection::ActionGroup { target } | Selection::TargetAction { target, .. }
             if target.kind == NodeKind::Target =>
         {
-            ids.extend(TARGET_ACTION_IDS);
+            ids.extend(target_action_ids().iter().copied());
         }
         Selection::Node(key) if key.kind == NodeKind::Task => ids.push("task.run"),
         _ => {}
@@ -6034,12 +5745,7 @@ fn action_bar_buttons(app: &App, ids: &[&'static str], inner: Rect) -> Vec<Detai
     let actions: Vec<(usize, ActionDef)> = ids
         .iter()
         .enumerate()
-        .filter_map(|(index, id)| {
-            ACTIONS
-                .iter()
-                .find(|action| action.id == *id)
-                .map(|action| (index, *action))
-        })
+        .filter_map(|(index, id)| action_def(id).map(|action| (index, action)))
         .collect();
     let full: Vec<String> = actions
         .iter()
@@ -6695,25 +6401,11 @@ fn handle_palette_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, now_ms
             let Some(registry_index) = filtered.get(action_index).copied() else {
                 return;
             };
-            let action = ACTIONS[registry_index];
+            let actions = all_actions();
+            let action = actions[registry_index];
             app.palette_selected = action_index.min(filtered.len() - 1);
             app.ensure_palette_selected_visible();
-            match app.palette_action_enabled(action.id) {
-                Err(reason) => {
-                    app.set_status_error(format!("action disabled: {reason}"));
-                }
-                Ok(()) => {
-                    if action.id == "target.clean" {
-                        if let Some(key) = selection_parent_target(&app.selection) {
-                            let target = Selection::Node(key.clone());
-                            app.close_palette();
-                            app.confirm = Some(ConfirmKind::Clean { target });
-                        }
-                    } else {
-                        app.dispatch_palette_action(action.id, flags, now_ms);
-                    }
-                }
-            }
+            let _ = app.dispatch_action(action.id, flags, now_ms);
         }
         _ => {}
     }
@@ -7458,10 +7150,11 @@ fn draw(frame: &mut Frame, app: &mut App) {
             }
             app.ensure_palette_selected_visible();
             let viewport = (geom.inner.height as usize).saturating_sub(1);
+            let actions = all_actions();
             let title = if matches!(app.confirm, Some(ConfirmKind::Clean { .. })) {
                 "Actions (confirm)".to_string()
             } else {
-                format!("Actions ({}/{})", filtered.len(), ACTIONS.len())
+                format!("Actions ({}/{})", filtered.len(), actions.len())
             };
             let prompt = sanitize_terminal_text(&palette_prompt(app));
             let mut lines: Vec<Line> = vec![Line::from(prompt)];
@@ -7474,7 +7167,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
                         let Some(registry_index) = filtered.get(index).copied() else {
                             break;
                         };
-                        let action = ACTIONS[registry_index];
+                        let action = actions[registry_index];
                         let marker = if index == app.palette_selected {
                             "▸ "
                         } else {
@@ -10504,6 +10197,379 @@ exec_binding = "host"
     }
 
     #[test]
+    fn ide_dispatch_disabled_errors_use_action_disabled_prefix() {
+        let flags = workspace_flags("dispatch-prefix", "");
+        let root = ide_root(&flags);
+        std::fs::write(
+            root.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        app.ensure_selected_describe(&flags);
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        app.open_palette();
+        type_text(&mut app, &flags, "test");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            app.status,
+            "action disabled: adapter does not support verb `test`"
+        );
+        app.close_palette();
+
+        app.set_selection(Selection::Node(alpha.clone()), &flags);
+        app.focus_pane(PaneId::Main);
+        let _ = draw_at(&mut app, 100, 30);
+        let test_hit = *app
+            .detail_action_hits
+            .iter()
+            .find(|hit| hit.action_id == "target.test")
+            .expect("test button");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                test_hit.rect.x + 1,
+                test_hit.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            app.status,
+            "action disabled: adapter does not support verb `test`"
+        );
+
+        app.activate_target_action(
+            Selection::TargetAction {
+                target: alpha,
+                action_id: "target.test",
+            },
+            "target.test",
+            &flags,
+            0,
+        );
+        assert_eq!(
+            app.status,
+            "action disabled: adapter does not support verb `test`"
+        );
+
+        app.set_selection(Selection::Section(NodeKind::Target), &flags);
+        assert_eq!(
+            app.dispatch_action("target.build", &flags, 0),
+            KeyOutcome::Continue
+        );
+        assert_eq!(app.status, "action disabled: no target selected");
+        let _ = draw_at(&mut app, 100, 30);
+        let build_hit = app
+            .footer_hits
+            .iter()
+            .find(|hit| hit.action == FooterAction::Action("target.build"))
+            .copied()
+            .expect("build footer hit");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                build_hit.rect.x + 1,
+                build_hit.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(app.status, "action disabled: no target selected");
+        assert!(app.running.is_none());
+    }
+
+    #[test]
+    fn ide_clean_confirmation_covers_shared_surfaces_and_executes_after_confirm() {
+        let flags = workspace_flags("clean-surfaces", "");
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        let expected = Selection::Node(alpha.clone());
+        let make_app = || {
+            App::from_queries(
+                &flags,
+                &list_json(&["alpha", "beta"], &[]),
+                Ok(sample_graph()),
+            )
+        };
+
+        let mut app = make_app();
+        app.open_palette();
+        type_text(&mut app, &flags, "clean");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            app.confirm,
+            Some(ConfirmKind::Clean {
+                target: expected.clone()
+            })
+        );
+        assert!(!app.palette_open);
+        assert!(app.running.is_none());
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        let job = app.running.as_ref().expect("palette clean started");
+        assert_eq!((job.verb, job.selector.as_str()), ("clean", "target:alpha"));
+        drain_running(&mut app);
+
+        let mut app = make_app();
+        app.open_palette();
+        type_text(&mut app, &flags, "clean");
+        let _ = draw_at(&mut app, 100, 30);
+        let geom = app.palette_popup.unwrap();
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.inner.x + 2,
+                geom.inner.y + 1,
+            ),
+            &flags,
+        );
+        assert_eq!(
+            app.confirm,
+            Some(ConfirmKind::Clean {
+                target: expected.clone()
+            })
+        );
+        assert!(!app.palette_open);
+        assert!(app.running.is_none());
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Esc, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(app.confirm.is_none());
+        assert!(app.running.is_none());
+
+        let mut app = make_app();
+        app.focus_pane(PaneId::Main);
+        let _ = draw_at(&mut app, 100, 30);
+        let clean_hit = *app
+            .detail_action_hits
+            .iter()
+            .find(|hit| hit.action_id == "target.clean")
+            .expect("clean button");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                clean_hit.rect.x + 1,
+                clean_hit.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            app.confirm,
+            Some(ConfirmKind::Clean {
+                target: expected.clone()
+            })
+        );
+        assert!(app.running.is_none());
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        let job = app.running.as_ref().expect("details click clean started");
+        assert_eq!(job.selector, "target:alpha");
+        drain_running(&mut app);
+
+        let mut app = make_app();
+        app.focus_pane(PaneId::Main);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(&mut app, key(KeyCode::Left), &flags, 0);
+        assert_eq!(app.details_action_focus, Some(4));
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(
+            app.confirm,
+            Some(ConfirmKind::Clean {
+                target: expected.clone()
+            })
+        );
+        assert!(app.running.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.running.is_some());
+        drain_running(&mut app);
+
+        let mut app = make_app();
+        app.set_selection(
+            Selection::TargetAction {
+                target: alpha.clone(),
+                action_id: "target.clean",
+            },
+            &flags,
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(
+            app.confirm,
+            Some(ConfirmKind::Clean {
+                target: expected.clone()
+            })
+        );
+        assert!(app.running.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.running.is_some());
+        drain_running(&mut app);
+
+        let mut app = make_app();
+        app.expanded.insert(alpha.clone(), true);
+        app.actions_expanded.insert(alpha.clone(), true);
+        let _ = draw_at(&mut app, 100, 30);
+        let inner = app
+            .last_layout
+            .as_ref()
+            .unwrap()
+            .inner_pane(PaneId::Workspace);
+        let row_index = app
+            .flatten_rows()
+            .iter()
+            .position(|row| {
+                matches!(row, Row::Action { target, action_id } if target == &alpha && *action_id == "target.clean")
+            })
+            .expect("clean row");
+        let scroll = app.outline_scroll;
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                inner.x + 2,
+                inner.y + (row_index - scroll) as u16,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            app.confirm,
+            Some(ConfirmKind::Clean {
+                target: expected.clone()
+            })
+        );
+        assert!(app.running.is_none());
+        assert_eq!(app.focus, PaneId::Workspace);
+    }
+
+    #[test]
+    fn ide_tree_action_row_selection_precedes_dispatch() {
+        let flags = workspace_flags("tree-row-select", "");
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        app.expanded.insert(beta.clone(), true);
+        app.actions_expanded.insert(beta.clone(), true);
+        let _ = draw_at(&mut app, 100, 30);
+        let inner = app
+            .last_layout
+            .as_ref()
+            .unwrap()
+            .inner_pane(PaneId::Workspace);
+        let row_index = app
+            .flatten_rows()
+            .iter()
+            .position(|row| {
+                matches!(row, Row::Action { target, action_id } if target == &beta && *action_id == "target.build")
+            })
+            .expect("beta build row");
+        let scroll = app.outline_scroll;
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                inner.x + 2,
+                inner.y + (row_index - scroll) as u16,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            app.selection,
+            Selection::TargetAction {
+                target: beta,
+                action_id: "target.build",
+            }
+        );
+        assert_eq!(app.focus, PaneId::Workspace);
+        let job = app.running.as_ref().expect("beta build started");
+        assert_eq!(job.verb, "build");
+        assert_eq!(job.selector, "target:beta");
+        drain_running(&mut app);
+    }
+
+    #[test]
+    fn ide_palette_clean_confirmation_closes_palette() {
+        let flags = workspace_flags("palette-clean-close", "");
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        app.open_palette();
+        type_text(&mut app, &flags, "clean");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Esc, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        assert!(app.confirm.is_none());
+    }
+
+    #[test]
+    fn ide_view_focus_files_ide_expands_collapsed_files() {
+        let (flags, mut app) = ide_flags_app("focus-files-expand", &[("a.txt", "x")]);
+        let _ = draw_at(&mut app, 100, 30);
+        app.panel.set_collapsed(PaneId::Files, true);
+        app.focus_pane(PaneId::Workspace);
+        app.open_palette();
+        type_text(&mut app, &flags, "focus files");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert!(!app.panel.is_collapsed(PaneId::Files));
+        assert_eq!(app.focus, PaneId::Files);
+        app.focus_pane(PaneId::Workspace);
+        app.dispatch_action("view.focus_files", &flags, 0);
+        assert_eq!(app.focus, PaneId::Files);
+        assert!(!app.panel.is_collapsed(PaneId::Files));
+    }
+
+    #[test]
     fn palette_orders_context_actions_first() {
         let mut app = app_for(
             list_json(&["alpha"], &["build"]),
@@ -10516,7 +10582,7 @@ exec_binding = "host"
         app.open_palette();
         let ids: Vec<&str> = palette_visible_indices(&app, "")
             .into_iter()
-            .map(|index| ACTIONS[index].id)
+            .map(|index| all_actions()[index].id)
             .collect();
         assert_eq!(ids.first(), Some(&"task.run"));
         assert!(
@@ -10532,7 +10598,7 @@ exec_binding = "host"
         config.open_palette();
         let ids: Vec<&str> = palette_visible_indices(&config, "")
             .into_iter()
-            .map(|index| ACTIONS[index].id)
+            .map(|index| all_actions()[index].id)
             .collect();
         assert_eq!(ids.first(), Some(&"view.refresh"));
         assert!(
@@ -11826,7 +11892,38 @@ exec_binding = "host"
     }
 
     #[test]
-    fn action_registry_covers_initial_actions_and_disabled_reasons() {
+    fn action_registry_covers_36_actions_and_derives_target_verbs() {
+        let actions = crate::tui_action::all_actions();
+        let target_ids = crate::tui_action::target_action_ids();
+        assert_eq!(
+            target_ids,
+            &[
+                "target.build",
+                "target.test",
+                "target.pack",
+                "target.run",
+                "target.clean",
+            ]
+        );
+        for def in crate::tui_action::TARGET_VERBS {
+            let action = crate::tui_action::action_def(def.action_id).expect("target action");
+            assert_eq!(action.title, def.title);
+            assert_eq!(action.shortcut, Some(def.shortcut));
+            assert_eq!(action.footer_label, def.footer_label);
+            assert_eq!(
+                crate::tui_action::target_action_verb(def.action_id),
+                Some(def.verb)
+            );
+            assert_eq!(
+                crate::tui_action::target_unsupported_verb_reason(def.verb),
+                def.unsupported_reason
+            );
+        }
+        let focus = crate::tui_action::action_def("view.focus_files").expect("focus files");
+        assert_eq!(focus.title, "Focus Files");
+        assert_eq!(focus.shortcut, None);
+        assert_eq!(focus.footer_label, "Files");
+        assert_eq!(actions.len(), 36);
         let expected_ids = [
             "target.build",
             "target.test",
@@ -11863,11 +11960,12 @@ exec_binding = "host"
             "view.toggle_pane_collapse",
             "view.toggle_sidebar",
             "view.toggle_logs",
+            "view.focus_files",
         ];
-        let ids: Vec<&str> = ACTIONS.iter().map(|action| action.id).collect();
+        let ids: Vec<&str> = actions.iter().map(|action| action.id).collect();
         assert_eq!(ids, expected_ids);
         let mut unique = std::collections::HashSet::new();
-        for action in ACTIONS {
+        for action in &actions {
             assert!(unique.insert(action.id));
             assert!(!action.title.is_empty());
             assert!(!action.id.contains("quit"));
@@ -12057,14 +12155,14 @@ exec_binding = "host"
         assert_eq!(app.input_mode(), InputMode::Palette);
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (35/35)"), "{text}");
+        assert!(text.contains("Actions (36/36)"), "{text}");
         assert!(text.contains("Build target"), "{text}");
         assert!(text.contains("[b]"), "{text}");
         assert!(!text.contains("No matching actions"));
         type_text(&mut app, &flags, "refresh");
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (1/35)"), "{text}");
+        assert!(text.contains("Actions (1/36)"), "{text}");
         assert!(text.contains("Refresh workspace"), "{text}");
         let _ = handle_key(
             &mut app,
@@ -12081,7 +12179,7 @@ exec_binding = "host"
         let text = buffer_text(&terminal);
         assert!(text.contains("Run task"), "{text}");
         assert!(text.contains("(disabled: select a task)"), "{text}");
-        assert!(text.contains("Actions (1/35)"), "{text}");
+        assert!(text.contains("Actions (1/36)"), "{text}");
         let _ = handle_key(
             &mut app,
             key_event(KeyCode::Enter, KeyModifiers::NONE),
@@ -12103,7 +12201,7 @@ exec_binding = "host"
         type_text(&mut app, &flags, "zzzz");
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (0/35)"), "{text}");
+        assert!(text.contains("Actions (0/36)"), "{text}");
         assert!(text.contains("No matching actions"), "{text}");
         let before_status = app.status.clone();
         let _ = handle_key(
@@ -12137,7 +12235,7 @@ exec_binding = "host"
         type_text(&mut app, &flags, "F5");
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (1/35)"), "{text}");
+        assert!(text.contains("Actions (1/36)"), "{text}");
         assert!(text.contains("Refresh workspace"), "{text}");
         let _ = handle_key(
             &mut app,
@@ -12494,7 +12592,7 @@ exec_binding = "host"
         let filtered = palette_visible_indices(&app, &app.palette_query);
         let filter_index = filtered
             .iter()
-            .position(|index| ACTIONS[*index].id == "view.filter")
+            .position(|index| all_actions()[*index].id == "view.filter")
             .unwrap();
         assert!(filter_index >= scroll);
         let row = geom.inner.y + 1 + (filter_index - scroll) as u16;
@@ -12518,7 +12616,7 @@ exec_binding = "host"
         let filtered = palette_visible_indices(&app, &app.palette_query);
         let task_index = filtered
             .iter()
-            .position(|index| ACTIONS[*index].id == "task.run")
+            .position(|index| all_actions()[*index].id == "task.run")
             .unwrap();
         let row = geom.inner.y + 1 + task_index as u16;
         handle_mouse(
@@ -16086,7 +16184,7 @@ exec_binding = "host"
         app.focus_pane(PaneId::Files);
         let ids: Vec<&str> = palette_visible_indices(&app, "")
             .into_iter()
-            .map(|i| ACTIONS[i].id)
+            .map(|i| all_actions()[i].id)
             .collect();
         assert_eq!(
             &ids[..10],
@@ -16106,7 +16204,7 @@ exec_binding = "host"
         app.focus_pane(PaneId::Main);
         let ids: Vec<&str> = palette_visible_indices(&app, "")
             .into_iter()
-            .map(|i| ACTIONS[i].id)
+            .map(|i| all_actions()[i].id)
             .collect();
         assert_eq!(
             &ids[..5],
@@ -16121,7 +16219,7 @@ exec_binding = "host"
         app.focus_pane(PaneId::Logs);
         let ids: Vec<&str> = palette_visible_indices(&app, "")
             .into_iter()
-            .map(|i| ACTIONS[i].id)
+            .map(|i| all_actions()[i].id)
             .collect();
         assert_eq!(
             &ids[..6],
@@ -16141,7 +16239,7 @@ exec_binding = "host"
         );
         let ids: Vec<&str> = palette_visible_indices(&app, "")
             .into_iter()
-            .map(|i| ACTIONS[i].id)
+            .map(|i| all_actions()[i].id)
             .collect();
         assert_eq!(
             &ids[..5],
@@ -16153,7 +16251,7 @@ exec_binding = "host"
                 "target.clean"
             ]
         );
-        assert!(ACTIONS.iter().all(|action| {
+        assert!(all_actions().iter().all(|action| {
             !matches!(
                 action.id,
                 "edit.save" | "edit.undo" | "edit.redo" | "edit.apply"

@@ -11,6 +11,7 @@ mod migrate;
 mod run;
 mod tool;
 mod tui;
+mod tui_action;
 mod tui_edit;
 mod tui_exec;
 mod tui_files;
