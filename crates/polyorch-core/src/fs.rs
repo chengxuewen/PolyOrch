@@ -327,6 +327,35 @@ impl FsRoot {
         Ok(stat_info(&st))
     }
 
+    pub fn path_exists_strict(&self, rel: &str) -> Result<bool> {
+        let comps = validate_rel_path(rel)?;
+        if comps.is_empty() {
+            return Err(fs_escape_error(
+                rel,
+                "path must name an entry below the workspace root",
+            ));
+        }
+        let (parent, leaf) = self.open_parent_strict(&comps)?;
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        let rc = unsafe {
+            libc::fstatat(
+                parent.as_raw_fd(),
+                leaf.as_ptr(),
+                &mut st,
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        };
+        if rc == 0 {
+            return Ok(true);
+        }
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::ENOENT) {
+            Ok(false)
+        } else {
+            Err(map_fs_error(rel, err))
+        }
+    }
+
     pub fn read_dir_strict(&self, rel: &str, limit: usize) -> Result<StrictDirListing> {
         let comps = validate_rel_path(rel)?;
         let dir = self.open_dir_strict(&comps)?;
@@ -2175,6 +2204,24 @@ mod tests {
     fn file_mode(path: &std::path::Path) -> u32 {
         use std::os::unix::fs::PermissionsExt;
         std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
+    }
+
+    #[test]
+    fn path_exists_strict_distinguishes_missing_exists_and_other_errors() {
+        let dir = temp_ws("path-exists-strict");
+        let root = FsRoot::open(&dir).unwrap();
+        root.mkdir_strict("d").unwrap();
+        root.create_file_exclusive("d/file", b"x", 0o644).unwrap();
+        root.create_file_exclusive("plain", b"x", 0o644).unwrap();
+        assert_eq!(root.path_exists_strict("missing").unwrap(), false);
+        assert_eq!(root.path_exists_strict("plain").unwrap(), true);
+        assert_eq!(root.path_exists_strict("d").unwrap(), true);
+        assert_eq!(root.path_exists_strict("d/file").unwrap(), true);
+        let err = root.path_exists_strict("plain/child").unwrap_err();
+        assert!(!err.to_string().is_empty());
+        assert!(root.path_exists_strict("").is_err());
+        assert!(root.path_exists_strict("../escape").is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

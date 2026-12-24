@@ -2834,7 +2834,7 @@ manifest = "alpha.toml"
         session.send("clean");
         session.send("\r");
         session.expect_screen_for(
-            "Clean target:app? Enter again to confirm, Esc cancel",
+            "Clean target:app? Y/Enter confirm, N/Esc cancel",
             Duration::from_secs(5),
         );
         session.send("\x1b");
@@ -3268,7 +3268,7 @@ manifest = "alpha.toml"
         session.send(&mouse_down(clean_x, bar_y));
         session.send(&mouse_up(clean_x, bar_y));
         session.expect_screen_for(
-            "Clean target:alpha? Enter again to confirm, Esc cancel",
+            "Clean target:alpha? Y/Enter confirm, N/Esc cancel",
             Duration::from_secs(5),
         );
         session.send("\x1b");

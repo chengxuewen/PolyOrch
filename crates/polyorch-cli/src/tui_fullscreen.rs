@@ -2454,9 +2454,12 @@ struct App {
     file_prompt: Option<FilePrompt>,
     prompt_input: String,
     confirm: Option<ConfirmKind>,
+    modal_error: Option<String>,
     modal_popup: Option<PopupGeom>,
     confirm_cancel_hit: Option<Rect>,
     confirm_ok_hit: Option<Rect>,
+    confirm_save_hit: Option<Rect>,
+    confirm_discard_hit: Option<Rect>,
     pane_hits: Vec<PaneHit>,
     detail_action_hits: Vec<DetailActionHit>,
     details_action_focus: Option<usize>,
@@ -2581,9 +2584,12 @@ impl App {
             file_prompt: None,
             prompt_input: String::new(),
             confirm: None,
+            modal_error: None,
             modal_popup: None,
             confirm_cancel_hit: None,
             confirm_ok_hit: None,
+            confirm_save_hit: None,
+            confirm_discard_hit: None,
             pane_hits: Vec::new(),
             detail_action_hits: Vec::new(),
             details_action_focus: None,
@@ -2700,7 +2706,19 @@ impl App {
         }
     }
 
+    fn clear_confirm_hits(&mut self) {
+        self.confirm_cancel_hit = None;
+        self.confirm_ok_hit = None;
+        self.confirm_save_hit = None;
+        self.confirm_discard_hit = None;
+    }
+
+    fn set_modal_error(&mut self, message: impl Into<String>) {
+        self.modal_error = Some(sanitize_terminal_text(&message.into()));
+    }
+
     fn open_help(&mut self) {
+        self.modal_error = None;
         self.palette_open = false;
         self.filter_active = false;
         self.files_filter_active = false;
@@ -2711,12 +2729,14 @@ impl App {
     }
 
     fn close_help(&mut self) {
+        self.modal_error = None;
         self.help_open = false;
         self.help_scroll = 0;
         self.cancel_drag();
     }
 
     fn open_filter(&mut self) {
+        self.modal_error = None;
         self.palette_open = false;
         self.help_open = false;
         self.filter_active = true;
@@ -2726,6 +2746,7 @@ impl App {
     }
 
     fn open_files_filter(&mut self) {
+        self.modal_error = None;
         self.palette_open = false;
         self.help_open = false;
         self.files_filter_active = true;
@@ -2735,6 +2756,7 @@ impl App {
     }
 
     fn open_palette(&mut self) {
+        self.modal_error = None;
         self.help_open = false;
         self.filter_active = false;
         self.files_filter_active = false;
@@ -2747,6 +2769,7 @@ impl App {
     }
 
     fn close_palette(&mut self) {
+        self.modal_error = None;
         self.palette_open = false;
         self.clear_palette_confirm();
         self.cancel_drag();
@@ -2991,6 +3014,8 @@ impl App {
         if action_id == "target.clean" {
             if let Some(key) = selection_parent_target(&self.selection) {
                 let target = Selection::Node(key.clone());
+                self.modal_error = None;
+                self.clear_confirm_hits();
                 self.confirm = Some(ConfirmKind::Clean { target });
             }
             return KeyOutcome::Continue;
@@ -4357,6 +4382,8 @@ impl App {
     }
 
     fn open_unsaved(&mut self, pending: PendingAction) {
+        self.modal_error = None;
+        self.clear_confirm_hits();
         self.confirm = Some(ConfirmKind::Unsaved { pending });
         self.palette_open = false;
         self.help_open = false;
@@ -4593,9 +4620,26 @@ impl App {
     fn start_new_file_draft(&mut self, parent: &str, name: &str) -> Result<(), String> {
         can_edit(self).map_err(str::to_string)?;
         let session = EditSession::new_file(parent, name)?;
-        let rel = session.current_rel();
+        let rel = session
+            .current_rel()
+            .ok_or_else(|| "invalid file name".to_string())?;
+        let exists = {
+            let files = self
+                .files
+                .as_ref()
+                .ok_or_else(|| "workspace files unavailable".to_string())?;
+            files.fs_root().path_exists_strict(&rel).map_err(|err| {
+                format!(
+                    "cannot check file: {}",
+                    sanitize_terminal_text(&err.to_string())
+                )
+            })?
+        };
+        if exists {
+            return Err("file already exists".to_string());
+        }
         self.edit = Some(session);
-        self.main_view = rel.map(MainView::File).unwrap_or(MainView::Details);
+        self.main_view = MainView::File(rel);
         self.main_scroll = 0;
         self.preview_cache = None;
         self.focus_pane(PaneId::Main);
@@ -4744,6 +4788,8 @@ impl App {
     fn execute_file_op(&mut self, kind: FileOpKind, flags: &Flags, now_ms: u64) {
         match kind {
             FileOpKind::NewFilePrompt(parent) => {
+                self.modal_error = None;
+                self.clear_confirm_hits();
                 self.file_prompt = Some(FilePrompt::NewFile { parent });
                 self.prompt_input.clear();
                 self.palette_open = false;
@@ -4753,6 +4799,8 @@ impl App {
                 self.cancel_drag();
             }
             FileOpKind::NewFolderPrompt(parent) => {
+                self.modal_error = None;
+                self.clear_confirm_hits();
                 self.file_prompt = Some(FilePrompt::NewFolder { parent });
                 self.prompt_input.clear();
                 self.palette_open = false;
@@ -4762,6 +4810,8 @@ impl App {
                 self.cancel_drag();
             }
             FileOpKind::RenamePrompt(rel) => {
+                self.modal_error = None;
+                self.clear_confirm_hits();
                 self.file_prompt = Some(FilePrompt::Rename { rel });
                 self.prompt_input.clear();
                 self.palette_open = false;
@@ -4804,6 +4854,8 @@ impl App {
     }
 
     fn open_delete_confirm(&mut self, rel: &str) {
+        self.modal_error = None;
+        self.clear_confirm_hits();
         if is_protected_path(rel) {
             self.set_status_error("protected state directory is read-only");
             return;
@@ -4915,22 +4967,23 @@ impl App {
                 Ok(()) => {
                     self.file_prompt = None;
                     self.prompt_input.clear();
+                    self.modal_error = None;
                     if let Some(tree) = self.files.as_mut() {
                         if !parent.is_empty() {
                             let _ = tree.set_expanded(&parent, true);
                         }
                     }
                 }
-                Err(err) => self.set_status_error(err),
+                Err(err) => self.set_modal_error(err),
             },
             FilePrompt::NewFolder { parent } => {
                 if let Err(reason) = can_edit(self) {
-                    self.set_status_error(reason);
+                    self.set_modal_error(reason);
                     return;
                 }
                 let result = {
                     let Some(tree) = self.files.as_mut() else {
-                        self.set_status_error("workspace files unavailable");
+                        self.set_modal_error("workspace files unavailable");
                         return;
                     };
                     tree.create_dir(&parent, &input)
@@ -4939,6 +4992,7 @@ impl App {
                     Ok(rel) => {
                         self.file_prompt = None;
                         self.prompt_input.clear();
+                        self.modal_error = None;
                         self.invalidate_preview();
                         self.refresh_files();
                         self.select_file_rel(&rel);
@@ -4947,12 +5001,12 @@ impl App {
                             sanitize_terminal_text(&rel)
                         ));
                     }
-                    Err(err) => self.set_status_error(sanitize_terminal_text(&err)),
+                    Err(err) => self.set_modal_error(err),
                 }
             }
             FilePrompt::Rename { rel } => {
                 if let Err(reason) = can_edit(self) {
-                    self.set_status_error(reason);
+                    self.set_modal_error(reason);
                     return;
                 }
                 let pending = PendingAction::FileOp(FileOpKind::RenameApply {
@@ -4968,12 +5022,13 @@ impl App {
                     Ok(new_rel) => {
                         self.file_prompt = None;
                         self.prompt_input.clear();
+                        self.modal_error = None;
                         self.set_status_success(format!(
                             "renamed to {}",
                             sanitize_terminal_text(&new_rel)
                         ));
                     }
-                    Err(err) => self.set_status_error(sanitize_terminal_text(&err)),
+                    Err(err) => self.set_modal_error(err),
                 }
             }
         }
@@ -5005,6 +5060,8 @@ impl App {
             self.palette_open = false;
         }
         self.confirm = None;
+        self.modal_error = None;
+        self.clear_confirm_hits();
         self.cancel_drag();
     }
 
@@ -5015,6 +5072,8 @@ impl App {
         match confirm {
             ConfirmKind::Delete { rel, .. } => {
                 self.confirm = None;
+                self.modal_error = None;
+                self.clear_confirm_hits();
                 let pending = PendingAction::FileOp(FileOpKind::DeleteConfirmed(rel.clone()));
                 if self.guard_edit(pending) {
                     self.perform_delete(&rel);
@@ -5027,10 +5086,14 @@ impl App {
                     .unwrap_or(Selection::Section(NodeKind::Target));
                 if target == current && self.palette_action_enabled("target.clean").is_ok() {
                     self.confirm = None;
+                    self.modal_error = None;
+                    self.clear_confirm_hits();
                     self.palette_open = false;
                     self.execute_action("target.clean", flags, now_ms);
                 } else {
                     self.confirm = None;
+                    self.modal_error = None;
+                    self.clear_confirm_hits();
                     self.palette_open = false;
                     if let Err(reason) = self.palette_action_enabled("target.clean") {
                         self.set_status_error(format!("action disabled: {reason}"));
@@ -5051,10 +5114,14 @@ impl App {
         match self.save_current_edit() {
             Ok(_) => {
                 self.confirm = None;
+                self.modal_error = None;
+                self.clear_confirm_hits();
                 self.execute_pending(pending, flags, now_ms)
             }
             Err(error) => {
-                self.set_status_error(sanitize_terminal_text(&error));
+                let message = sanitize_terminal_text(&error);
+                self.set_modal_error(message.clone());
+                self.set_status_error(message);
                 KeyOutcome::Continue
             }
         }
@@ -5065,6 +5132,8 @@ impl App {
             return KeyOutcome::Continue;
         };
         self.confirm = None;
+        self.modal_error = None;
+        self.clear_confirm_hits();
         self.close_edit_session();
         self.execute_pending(pending, flags, now_ms)
     }
@@ -5404,10 +5473,10 @@ fn modal_prompt(app: &App) -> Option<String> {
                 ))
             }
             ConfirmKind::Unsaved { .. } => {
-                Some("unsaved changes: s save, d discard, Esc cancel".to_string())
+                Some("unsaved changes: s/Enter save, d discard, Esc cancel".to_string())
             }
             ConfirmKind::Clean { target } => Some(format!(
-                "Clean {}? Enter again to confirm, Esc cancel",
+                "Clean {}? Y/Enter confirm, N/Esc cancel",
                 sanitize_terminal_text(&selection_selector(target))
             )),
         }
@@ -5513,7 +5582,7 @@ fn footer_token_plan(
     if app.confirm.is_some() {
         let required = if matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })) {
             vec![
-                FooterHint::plain("s save"),
+                FooterHint::plain("s/Enter save"),
                 FooterHint::plain("d discard"),
                 FooterHint::plain("Esc cancel"),
             ]
@@ -6555,17 +6624,30 @@ fn handle_confirm_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, now_ms
     if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
         return;
     }
+    let unsaved = matches!(app.confirm, Some(ConfirmKind::Unsaved { .. }));
+    if unsaved {
+        if let Some(rect) = app.confirm_save_hit {
+            if point_in(rect, mouse.column, mouse.row) {
+                let _ = app.confirm_unsaved_save(flags, now_ms);
+                return;
+            }
+        }
+        if let Some(rect) = app.confirm_discard_hit {
+            if point_in(rect, mouse.column, mouse.row) {
+                let _ = app.confirm_unsaved_discard(flags, now_ms);
+                return;
+            }
+        }
+    }
     if let Some(rect) = app.confirm_cancel_hit {
         if point_in(rect, mouse.column, mouse.row) {
             app.confirm_cancel();
             return;
         }
     }
-    if let Some(rect) = app.confirm_ok_hit {
-        if point_in(rect, mouse.column, mouse.row) {
-            if matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })) {
-                let _ = app.confirm_unsaved_save(flags, now_ms);
-            } else {
+    if !unsaved {
+        if let Some(rect) = app.confirm_ok_hit {
+            if point_in(rect, mouse.column, mouse.row) {
                 let _ = app.confirm_accept(flags, now_ms);
             }
         }
@@ -7045,6 +7127,8 @@ fn draw(frame: &mut Frame, app: &mut App) {
     app.last_area = area;
     app.confirm_cancel_hit = None;
     app.confirm_ok_hit = None;
+    app.confirm_save_hit = None;
+    app.confirm_discard_hit = None;
     app.modal_popup = None;
     app.pane_hits.clear();
     app.detail_action_hits.clear();
@@ -7251,14 +7335,22 @@ fn draw(frame: &mut Frame, app: &mut App) {
     if let Some(status_area) = layout.footer_status {
         let width = status_area.width as usize;
         let modal = modal_prompt(app);
-        let base = if let Some(prompt) = &modal {
+        let modal_error = app
+            .modal_error
+            .as_ref()
+            .map(|error| format!("error: {}", sanitize_terminal_text(error)));
+        let base = if let Some(error) = &modal_error {
+            error.clone()
+        } else if let Some(prompt) = &modal {
             prompt.clone()
         } else if !app.status.is_empty() {
             sanitize_terminal_text(&app.status)
         } else {
             format!("ready focus:{}", app.focus.name())
         };
-        let kind = if modal.is_some() {
+        let kind = if modal_error.is_some() {
+            StatusKind::Error
+        } else if modal.is_some() {
             StatusKind::Info
         } else {
             app.status_kind
@@ -7420,11 +7512,16 @@ fn draw(frame: &mut Frame, app: &mut App) {
 
     if app.confirm.is_some() || app.file_prompt.is_some() {
         let prompt = modal_prompt(app).unwrap_or_default();
+        let error_line = app
+            .modal_error
+            .as_ref()
+            .map(|error| format!("error: {}", sanitize_terminal_text(error)));
         if let Some(geom) = popup_geometry(area) {
             app.modal_popup = Some(geom);
             let inner_w = geom.inner.width as usize;
             let inner_h = geom.inner.height as usize;
-            let rows = wrap_line_display(&sanitize_terminal_text(&prompt), inner_w.max(1), true);
+            let unsaved = matches!(app.confirm, Some(ConfirmKind::Unsaved { .. }));
+            let confirm_active = app.confirm.is_some();
             let title = if app.file_prompt.is_some() {
                 "Input"
             } else {
@@ -7438,24 +7535,82 @@ fn draw(frame: &mut Frame, app: &mut App) {
                 Style::default().add_modifier(Modifier::BOLD)
             };
             frame.render_widget(ratatui::widgets::Clear, geom.outer);
-            let text_h = if app.confirm.is_some() {
-                inner_h.saturating_sub(1)
-            } else {
-                inner_h
-            };
-            let lines: Vec<Line> = rows.into_iter().take(text_h).map(Line::from).collect();
-            let text_area = Rect::new(geom.inner.x, geom.inner.y, geom.inner.width, text_h as u16);
-            frame.render_widget(Paragraph::new(lines), text_area);
-            if app.confirm.is_some() && inner_h >= 1 && geom.inner.width >= 24 {
-                let buttons_y = geom.inner.y + geom.inner.height - 1;
-                let cancel_rect = Rect::new(geom.inner.x, buttons_y, 10, 1);
-                let confirm_rect = Rect::new(geom.inner.x + 12, buttons_y, 11, 1);
-                app.confirm_cancel_hit = Some(cancel_rect);
-                app.confirm_ok_hit = Some(confirm_rect);
+            if inner_h == 1 {
+                let line = error_line.clone().unwrap_or_else(|| {
+                    truncate_display_width(&sanitize_terminal_text(&prompt), inner_w.max(1))
+                });
                 frame.render_widget(
-                    Paragraph::new(Line::from("[ Cancel ]  [ Confirm ]")),
-                    Rect::new(geom.inner.x, buttons_y, geom.inner.width, 1),
+                    Paragraph::new(Line::from(line)),
+                    Rect::new(geom.inner.x, geom.inner.y, geom.inner.width, 1),
                 );
+            } else {
+                let buttons = if confirm_active {
+                    if unsaved {
+                        if inner_w >= 33 {
+                            Some("[ Save ]  [ Discard ]  [ Cancel ]")
+                        } else if inner_w >= 25 {
+                            Some("[Save] [Discard] [Cancel]")
+                        } else {
+                            None
+                        }
+                    } else if inner_w >= 23 {
+                        Some("[ Cancel ]  [ Confirm ]")
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                let button_rows = usize::from(buttons.is_some());
+                let error_rows = usize::from(error_line.is_some());
+                let prompt_rows = inner_h.saturating_sub(button_rows + error_rows);
+                if prompt_rows > 0 {
+                    let rows =
+                        wrap_line_display(&sanitize_terminal_text(&prompt), inner_w.max(1), true);
+                    let lines: Vec<Line> =
+                        rows.into_iter().take(prompt_rows).map(Line::from).collect();
+                    frame.render_widget(
+                        Paragraph::new(lines),
+                        Rect::new(
+                            geom.inner.x,
+                            geom.inner.y,
+                            geom.inner.width,
+                            prompt_rows as u16,
+                        ),
+                    );
+                }
+                let mut y = geom.inner.y + prompt_rows as u16;
+                if let Some(error) = error_line {
+                    let line = truncate_display_width(&error, inner_w.max(1));
+                    frame.render_widget(
+                        Paragraph::new(Line::from(line)),
+                        Rect::new(geom.inner.x, y, geom.inner.width, 1),
+                    );
+                    y += 1;
+                }
+                if let Some(label) = buttons {
+                    frame.render_widget(
+                        Paragraph::new(Line::from(label)),
+                        Rect::new(geom.inner.x, y, geom.inner.width, 1),
+                    );
+                    if unsaved {
+                        if inner_w >= 33 {
+                            app.confirm_save_hit = Some(Rect::new(geom.inner.x, y, 8, 1));
+                            app.confirm_discard_hit = Some(Rect::new(geom.inner.x + 10, y, 11, 1));
+                            app.confirm_cancel_hit = Some(Rect::new(geom.inner.x + 23, y, 10, 1));
+                        } else {
+                            app.confirm_save_hit = Some(Rect::new(geom.inner.x, y, 6, 1));
+                            app.confirm_discard_hit = Some(Rect::new(geom.inner.x + 7, y, 9, 1));
+                            app.confirm_cancel_hit = Some(Rect::new(geom.inner.x + 17, y, 8, 1));
+                        }
+                        app.confirm_ok_hit = None;
+                    } else {
+                        app.confirm_cancel_hit = Some(Rect::new(geom.inner.x, y, 10, 1));
+                        app.confirm_ok_hit = Some(Rect::new(geom.inner.x + 12, y, 11, 1));
+                        app.confirm_save_hit = None;
+                        app.confirm_discard_hit = None;
+                    }
+                }
             }
             let block = Block::default()
                 .borders(Borders::ALL)
@@ -7477,11 +7632,10 @@ fn draw(frame: &mut Frame, app: &mut App) {
             });
             if let Some(rect) = target_rect {
                 if rect.width > 0 && rect.height > 0 {
+                    let raw = error_line.unwrap_or_else(|| sanitize_terminal_text(&prompt));
+                    let line = truncate_display_width(&raw, rect.width as usize);
                     frame.render_widget(ratatui::widgets::Clear, rect);
-                    frame.render_widget(
-                        Paragraph::new(Line::from(sanitize_terminal_text(&prompt))),
-                        rect,
-                    );
+                    frame.render_widget(Paragraph::new(Line::from(line)), rect);
                 }
             }
         }
@@ -7659,22 +7813,26 @@ fn repeat_allowed(app: &App, key: &KeyEvent) -> bool {
 }
 
 fn handle_confirm_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOutcome {
+    if key.modifiers.contains(KeyModifiers::CONTROL) || key.modifiers.contains(KeyModifiers::ALT) {
+        return KeyOutcome::Continue;
+    }
     let unsaved = matches!(app.confirm, Some(ConfirmKind::Unsaved { .. }));
     match key.code {
-        KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
-            if unsaved {
-                KeyOutcome::Continue
-            } else {
-                app.confirm_accept(flags, now_ms)
-            }
-        }
+        KeyCode::Char('y') | KeyCode::Char('Y') if !unsaved => app.confirm_accept(flags, now_ms),
+        KeyCode::Enter if !unsaved => app.confirm_accept(flags, now_ms),
+        KeyCode::Char('y') | KeyCode::Char('Y') if unsaved => KeyOutcome::Continue,
+        KeyCode::Enter if unsaved => app.confirm_unsaved_save(flags, now_ms),
         KeyCode::Char('s') | KeyCode::Char('S') if unsaved => {
             app.confirm_unsaved_save(flags, now_ms)
         }
         KeyCode::Char('d') | KeyCode::Char('D') if unsaved => {
             app.confirm_unsaved_discard(flags, now_ms)
         }
-        KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+        KeyCode::Char('n') | KeyCode::Char('N') if !unsaved => {
+            app.confirm_cancel();
+            KeyOutcome::Continue
+        }
+        KeyCode::Esc => {
             app.confirm_cancel();
             KeyOutcome::Continue
         }
@@ -7684,19 +7842,28 @@ fn handle_confirm_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) 
 
 fn handle_prompt_key(app: &mut App, key: KeyEvent) {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    if ctrl && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
-        app.prompt_input.clear();
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    if ctrl || alt {
+        if ctrl && !alt && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
+            app.prompt_input.clear();
+            app.modal_error = None;
+        }
         return;
     }
     match key.code {
-        KeyCode::Char(ch) if !ctrl && !ch.is_control() => app.prompt_input.push(ch),
+        KeyCode::Char(ch) if !ch.is_control() => {
+            app.prompt_input.push(ch);
+            app.modal_error = None;
+        }
         KeyCode::Backspace => {
             app.prompt_input.pop();
+            app.modal_error = None;
         }
         KeyCode::Enter => app.submit_file_prompt(),
         KeyCode::Esc => {
             app.file_prompt = None;
             app.prompt_input.clear();
+            app.modal_error = None;
             app.cancel_drag();
         }
         _ => {}
@@ -7884,6 +8051,9 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         if mode == InputMode::Edit {
             return handle_edit_key(app, key, flags, now_ms);
         }
+        if matches!(mode, InputMode::Confirm | InputMode::Prompt) {
+            return KeyOutcome::Continue;
+        }
         return KeyOutcome::Suspend;
     }
     if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
@@ -7905,6 +8075,7 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             InputMode::Prompt => {
                 app.file_prompt = None;
                 app.prompt_input.clear();
+                app.modal_error = None;
                 app.cancel_drag();
                 return KeyOutcome::Continue;
             }
@@ -11834,6 +12005,706 @@ exec_binding = "host"
         let _ = flags;
     }
 
+    fn open_dirty_unsaved_for_test(app: &mut App, flags: &Flags, rel: &str) {
+        let _ = handle_key(
+            app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            flags,
+            0,
+        );
+        ide_focus_file(app, rel);
+        let _ = handle_key(app, key(KeyCode::Enter), flags, 0);
+        let _ = handle_key(app, key(KeyCode::Char('e')), flags, 0);
+        let _ = handle_key(app, key(KeyCode::Char('!')), flags, 0);
+        assert!(app.edit_dirty());
+        let _ = handle_key(app, key(KeyCode::Esc), flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })));
+    }
+
+    #[test]
+    fn ide_new_file_prompt_duplicate_and_check_errors_stay_open_and_clear() {
+        let (flags, mut app) = ide_flags_app(
+            "modal-newfile-errors",
+            &[("existing.txt", "x"), ("dir", "d")],
+        );
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+        assert!(matches!(app.file_prompt, Some(FilePrompt::NewFile { .. })));
+        ide_type_prompt(&mut app, &flags, "bad/name");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.modal_error.as_deref(), Some("invalid file name"));
+        assert!(app.file_prompt.is_some());
+        assert!(app.edit.is_none());
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("error:"), "{text}");
+        assert!(text.contains("invalid file name"), "{text}");
+
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.modal_error.is_none());
+        app.prompt_input.clear();
+        ide_type_prompt(&mut app, &flags, ".git");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(
+            app.modal_error.as_deref(),
+            Some("protected state directory is read-only")
+        );
+        assert!(app.file_prompt.is_some());
+        assert!(app.edit.is_none());
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_type_prompt(&mut app, &flags, "existing.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.modal_error.as_deref(), Some("file already exists"));
+        assert!(matches!(app.file_prompt, Some(FilePrompt::NewFile { .. })));
+        assert!(app.edit.is_none());
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("error: file already exists"), "{text}");
+
+        for (w, h) in [(20u16, 4u16), (10, 3)] {
+            let text = buffer_text(&draw_at(&mut app, w, h));
+            assert!(text.contains("error:"), "missing error at {w}x{h}:\n{text}");
+        }
+        let _ = handle_key(&mut app, key(KeyCode::Char('x')), &flags, 0);
+        assert!(app.modal_error.is_none());
+        assert!(app.file_prompt.is_some());
+        assert_eq!(app.prompt_input, "existing.txtx");
+        let _ = handle_key(&mut app, key(KeyCode::Backspace), &flags, 0);
+        assert!(app.modal_error.is_none());
+        assert_eq!(app.prompt_input, "existing.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.modal_error.as_deref(), Some("file already exists"));
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.modal_error.is_none());
+        assert!(app.prompt_input.is_empty());
+        assert!(app.file_prompt.is_some());
+        ide_type_prompt(&mut app, &flags, "fresh.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.file_prompt.is_none());
+        assert!(app.modal_error.is_none());
+        assert!(app.edit.as_ref().is_some_and(|edit| edit.new_file));
+        assert_eq!(
+            app.edit.as_ref().unwrap().current_rel().as_deref(),
+            Some("fresh.txt")
+        );
+        assert!(!root.join("fresh.txt").exists());
+
+        app.edit = None;
+        app.file_prompt = Some(FilePrompt::NewFile {
+            parent: "existing.txt".into(),
+        });
+        app.prompt_input.clear();
+        app.modal_error = None;
+        let _ = handle_key(&mut app, key(KeyCode::Char('c')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('h')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('i')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('l')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('d')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(
+            app.modal_error
+                .as_deref()
+                .is_some_and(|err| err.starts_with("cannot check file:")),
+            "{:?}",
+            app.modal_error
+        );
+        assert!(app.file_prompt.is_some());
+        assert!(app.edit.is_none());
+
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.file_prompt.is_none());
+        assert!(app.modal_error.is_none());
+
+        app.modal_error = Some("stale".into());
+        app.open_delete_confirm("existing.txt");
+        assert!(app.modal_error.is_none());
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+
+        ide_focus_file(&mut app, "existing.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('N')), &flags, 0);
+        ide_type_prompt(&mut app, &flags, "dir");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.modal_error.is_some());
+        assert!(matches!(
+            app.file_prompt,
+            Some(FilePrompt::NewFolder { .. })
+        ));
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("error:"), "{text}");
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.modal_error.is_none());
+        assert!(app.file_prompt.is_none());
+
+        ide_focus_file(&mut app, "existing.txt");
+        let _ = handle_key(&mut app, key(KeyCode::F(2)), &flags, 0);
+        ide_type_prompt(&mut app, &flags, "dir");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.modal_error.is_some());
+        assert!(matches!(app.file_prompt, Some(FilePrompt::Rename { .. })));
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("error:"), "{text}");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.file_prompt.is_none());
+        assert!(app.modal_error.is_none());
+    }
+
+    #[test]
+    fn ide_new_file_draft_exclusive_save_race_remains_guard() {
+        let (flags, mut app) = ide_flags_app("modal-newfile-race", &[("a.txt", "a")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+        ide_type_prompt(&mut app, &flags, "race.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.edit.as_ref().is_some_and(|edit| edit.new_file));
+        for ch in "mine".chars() {
+            let _ = handle_key(&mut app, key(KeyCode::Char(ch)), &flags, 0);
+        }
+        std::fs::write(root.join("race.txt"), "external").unwrap();
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.edit.is_some());
+        assert!(app.edit_dirty());
+        assert_eq!(
+            std::fs::read_to_string(root.join("race.txt")).unwrap(),
+            "external"
+        );
+        assert!(!app.status.is_empty());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('d')), &flags, 0);
+        assert!(app.edit.is_none());
+
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+        ide_type_prompt(&mut app, &flags, "second.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        for ch in "hi".chars() {
+            let _ = handle_key(&mut app, key(KeyCode::Char(ch)), &flags, 0);
+        }
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(!app.edit.as_ref().unwrap().new_file);
+        assert_eq!(
+            std::fs::read_to_string(root.join("second.txt")).unwrap(),
+            "hi"
+        );
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('!')), &flags, 0);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("second.txt")).unwrap(),
+            "hi!"
+        );
+    }
+
+    #[test]
+    fn ide_unsaved_modal_adaptive_widths_buttons_and_hit_reset() {
+        for (area_w, full, compact, rects) in [
+            (39u16, true, false, true),
+            (38, false, true, true),
+            (31, false, true, true),
+            (30, false, false, false),
+        ] {
+            let (flags, mut app) = ide_flags_app("modal-unsaved-widths", &[("a.txt", "a")]);
+            let root = ide_root(&flags);
+            open_dirty_unsaved_for_test(&mut app, &flags, "a.txt");
+            let text = buffer_text(&draw_at(&mut app, area_w, 20));
+            if full {
+                assert!(
+                    text.contains("[ Save ]  [ Discard ]  [ Cancel ]"),
+                    "width {area_w}:\n{text}"
+                );
+            }
+            if compact {
+                assert!(
+                    text.contains("[Save] [Discard] [Cancel]"),
+                    "width {area_w}:\n{text}"
+                );
+            }
+            if !full && !compact {
+                assert!(!text.contains("[Save]"), "width {area_w}:\n{text}");
+                assert!(!text.contains("[ Save ]"), "width {area_w}:\n{text}");
+                assert!(text.contains("s/Enter save"), "width {area_w}:\n{text}");
+            }
+            assert_eq!(app.confirm_save_hit.is_some(), rects, "width {area_w}");
+            assert_eq!(app.confirm_discard_hit.is_some(), rects, "width {area_w}");
+            assert_eq!(app.confirm_cancel_hit.is_some(), rects, "width {area_w}");
+            assert!(app.confirm_ok_hit.is_none(), "width {area_w}");
+            if rects {
+                let save = app.confirm_save_hit.unwrap();
+                let discard = app.confirm_discard_hit.unwrap();
+                let cancel = app.confirm_cancel_hit.unwrap();
+                assert!(save.x + save.width < discard.x);
+                assert!(discard.x + discard.width < cancel.x);
+            }
+            let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+            let _ = draw_at(&mut app, 100, 30);
+            assert!(app.confirm_save_hit.is_none());
+            assert!(app.confirm_discard_hit.is_none());
+            assert!(app.confirm_cancel_hit.is_none());
+            assert!(app.confirm_ok_hit.is_none());
+            let _ = root;
+        }
+
+        let (flags, mut app) = ide_flags_app("modal-delete-buttons", &[("a.txt", "a")]);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        let text = buffer_text(&draw_at(&mut app, 29, 20));
+        assert!(text.contains("[ Cancel ]  [ Confirm ]"), "{text}");
+        assert!(app.confirm_cancel_hit.is_some());
+        assert!(app.confirm_ok_hit.is_some());
+        assert!(app.confirm_save_hit.is_none());
+        assert!(app.confirm_discard_hit.is_none());
+        let text = buffer_text(&draw_at(&mut app, 28, 20));
+        assert!(!text.contains("[ Confirm ]"), "{text}");
+        assert!(app.confirm_cancel_hit.is_none());
+        assert!(app.confirm_ok_hit.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+
+        app.focus_pane(PaneId::Workspace);
+        let _ = app.dispatch_action("target.clean", &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+        let text = buffer_text(&draw_at(&mut app, 29, 20));
+        assert!(text.contains("[ Cancel ]  [ Confirm ]"), "{text}");
+        assert!(app.confirm_save_hit.is_none());
+        assert!(app.confirm_discard_hit.is_none());
+        assert!(app.confirm_cancel_hit.is_some());
+        assert!(app.confirm_ok_hit.is_some());
+        let text = buffer_text(&draw_at(&mut app, 28, 20));
+        assert!(!text.contains("[ Confirm ]"), "{text}");
+        assert!(app.confirm_cancel_hit.is_none());
+        assert!(app.confirm_ok_hit.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+
+        // Mouse save/discard/cancel actions on separate fresh modals.
+        let (flags, mut app) = ide_flags_app("modal-mouse-save", &[("a.txt", "a")]);
+        let root = ide_root(&flags);
+        open_dirty_unsaved_for_test(&mut app, &flags, "a.txt");
+        let _ = draw_at(&mut app, 100, 30);
+        let save = app.confirm_save_hit.unwrap();
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), save.x + 1, save.y),
+            &flags,
+            0,
+        );
+        assert!(app.confirm.is_none());
+        assert!(app.edit.is_none());
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "!a");
+
+        let (flags, mut app) = ide_flags_app("modal-mouse-discard", &[("a.txt", "a")]);
+        let root = ide_root(&flags);
+        open_dirty_unsaved_for_test(&mut app, &flags, "a.txt");
+        let _ = draw_at(&mut app, 100, 30);
+        let discard = app.confirm_discard_hit.unwrap();
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                discard.x + 1,
+                discard.y,
+            ),
+            &flags,
+            0,
+        );
+        assert!(app.confirm.is_none());
+        assert!(app.edit.is_none());
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "a");
+
+        let (flags, mut app) = ide_flags_app("modal-mouse-cancel", &[("a.txt", "a")]);
+        open_dirty_unsaved_for_test(&mut app, &flags, "a.txt");
+        let _ = draw_at(&mut app, 100, 30);
+        let stale_save = app.confirm_save_hit.unwrap();
+        let cancel = app.confirm_cancel_hit.unwrap();
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                cancel.x + 1,
+                cancel.y,
+            ),
+            &flags,
+            0,
+        );
+        assert!(app.confirm.is_none());
+        assert!(app.edit.is_some());
+        assert!(app.edit_dirty());
+        let _ = draw_at(&mut app, 100, 30);
+        assert!(app.confirm_save_hit.is_none());
+        app.open_delete_confirm("a.txt");
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                stale_save.x + 1,
+                stale_save.y,
+            ),
+            &flags,
+            0,
+        );
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        assert!(app.edit.is_some());
+    }
+
+    #[test]
+    fn ide_modal_error_rows_priority_and_clear_lifecycle() {
+        let (flags, mut app) = ide_flags_app("modal-error-priority", &[("a.txt", "orig")]);
+        let root = ide_root(&flags);
+        open_dirty_unsaved_for_test(&mut app, &flags, "a.txt");
+        std::fs::write(root.join("a.txt"), "external").unwrap();
+        let _ = handle_key(&mut app, key(KeyCode::Char('s')), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })));
+        assert!(app.modal_error.is_some());
+        assert!(app.edit_dirty());
+        let _ = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&draw_at(&mut app, 60, 5));
+        assert!(text.contains("error:"), "{text}");
+        assert!(!text.contains("unsaved changes:"), "{text}");
+        assert!(!text.contains("[ Save ]"), "{text}");
+        let text = buffer_text(&draw_at(&mut app, 60, 6));
+        assert!(text.contains("error:"), "{text}");
+        assert!(text.contains("[ Save ]  [ Discard ]  [ Cancel ]"), "{text}");
+        assert!(!text.contains("unsaved changes:"), "{text}");
+        let text = buffer_text(&draw_at(&mut app, 60, 7));
+        assert!(text.contains("error:"), "{text}");
+        assert!(text.contains("[ Save ]  [ Discard ]  [ Cancel ]"), "{text}");
+        assert!(
+            text.contains("unsaved changes: s/Enter save, d discard, Esc cancel"),
+            "{text}"
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.confirm.is_none());
+        assert!(app.modal_error.is_none());
+
+        let (flags, mut app) = ide_flags_app("modal-error-clear", &[("a.txt", "a")]);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        app.modal_error = Some("stale".into());
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+        assert!(app.modal_error.is_none());
+        ide_type_prompt(&mut app, &flags, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.modal_error.as_deref(), Some("file already exists"));
+        let _ = handle_key(&mut app, key(KeyCode::Char('z')), &flags, 0);
+        assert!(app.modal_error.is_none());
+        assert_eq!(app.prompt_input, "a.txtz");
+        let _ = handle_key(&mut app, key(KeyCode::Backspace), &flags, 0);
+        assert!(app.modal_error.is_none());
+        assert_eq!(app.prompt_input, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.modal_error.as_deref(), Some("file already exists"));
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.modal_error.is_none());
+        assert!(app.prompt_input.is_empty());
+        ide_type_prompt(&mut app, &flags, "fresh.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.file_prompt.is_none());
+        assert!(app.modal_error.is_none());
+        app.edit = None;
+
+        app.modal_error = Some("stale".into());
+        app.open_delete_confirm("a.txt");
+        assert!(app.modal_error.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.modal_error.is_none());
+
+        let (flags, mut app) = ide_flags_app("modal-error-running", &[("a.txt", "a")]);
+        open_dirty_unsaved_for_test(&mut app, &flags, "a.txt");
+        app.modal_error = Some("save failed".into());
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(1);
+        let _ = tx;
+        app.running = Some(RunningJob {
+            verb: "build",
+            selector: "target:alpha".into(),
+            node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
+            rx,
+            cancel: CancelState::default(),
+            retry_signal: None,
+            handle: None,
+        });
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert!(matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })));
+        assert_eq!(app.modal_error.as_deref(), Some("save failed"));
+        assert!(app.status.starts_with("cancelling"));
+        app.running = None;
+    }
+
+    #[test]
+    fn ide_unsaved_modal_keys_visible_error_and_footer_hints() {
+        let (flags, mut app) = ide_flags_app("modal-unsaved-keys", &[("a.txt", "a")]);
+        let root = ide_root(&flags);
+        open_dirty_unsaved_for_test(&mut app, &flags, "a.txt");
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(
+            text.contains("unsaved changes: s/Enter save, d discard, Esc cancel"),
+            "{text}"
+        );
+        assert!(text.contains("s/Enter save"), "{text}");
+        assert!(text.contains("d discard"), "{text}");
+        assert!(text.contains("Esc cancel"), "{text}");
+        assert!(text.contains("[ Save ]  [ Discard ]  [ Cancel ]"), "{text}");
+        let _ = handle_key(&mut app, key(KeyCode::Char('y')), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })));
+        let _ = handle_key(&mut app, key(KeyCode::Char('N')), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })));
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "a");
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.confirm.is_none());
+        assert!(app.modal_error.is_none());
+        assert!(app.edit.is_some());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })));
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.confirm.is_none());
+        assert!(app.edit.is_some());
+        assert!(app.modal_error.is_none());
+
+        let (flags, mut app) = ide_flags_app("modal-unsaved-save-error", &[("a.txt", "orig")]);
+        let root = ide_root(&flags);
+        open_dirty_unsaved_for_test(&mut app, &flags, "a.txt");
+        std::fs::write(root.join("a.txt"), "external").unwrap();
+        let _ = handle_key(&mut app, key(KeyCode::Char('s')), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })));
+        assert!(app.edit_dirty());
+        assert!(app.modal_error.is_some());
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("error:"), "{text}");
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.txt")).unwrap(),
+            "external"
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Char('d')), &flags, 0);
+        assert!(app.confirm.is_none());
+        assert!(app.modal_error.is_none());
+        assert!(app.edit.is_none());
+
+        let (flags, mut app) = ide_flags_app("modal-unsaved-save-ok", &[("a.txt", "a")]);
+        let root = ide_root(&flags);
+        open_dirty_unsaved_for_test(&mut app, &flags, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('s')), &flags, 0);
+        assert!(app.confirm.is_none());
+        assert!(app.modal_error.is_none());
+        assert!(app.edit.is_none());
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "!a");
+
+        let (flags, mut app) = ide_flags_app("modal-unsaved-enter-ok", &[("a.txt", "a")]);
+        let root = ide_root(&flags);
+        open_dirty_unsaved_for_test(&mut app, &flags, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.confirm.is_none());
+        assert!(app.edit.is_none());
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "!a");
+    }
+
+    #[test]
+    fn ide_modal_modifier_discipline_and_clean_delete_prompt_wording() {
+        let (flags, mut app) = ide_flags_app("modal-modifiers", &[("a.txt", "a")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(
+            text.contains("delete a.txt? Y/Enter confirm, N/Esc cancel"),
+            "{text}"
+        );
+        for (code, mods) in [
+            (KeyCode::Char('y'), KeyModifiers::CONTROL),
+            (KeyCode::Enter, KeyModifiers::CONTROL),
+            (KeyCode::Char('s'), KeyModifiers::CONTROL),
+            (KeyCode::Char('d'), KeyModifiers::CONTROL),
+            (KeyCode::Char('y'), KeyModifiers::ALT),
+            (KeyCode::Char('n'), KeyModifiers::CONTROL),
+        ] {
+            assert_eq!(
+                handle_key(&mut app, key_event(code, mods), &flags, 0),
+                KeyOutcome::Continue
+            );
+            assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+            assert!(root.join("a.txt").exists());
+        }
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('z'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+        assert!(app.confirm.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('Y')), &flags, 0);
+        assert!(app.confirm.is_none());
+        assert!(!root.join("a.txt").exists());
+
+        app.focus_pane(PaneId::Workspace);
+        let _ = app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
+            &flags,
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Char('c')), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(
+            text.contains("Clean target:alpha? Y/Enter confirm, N/Esc cancel"),
+            "{text}"
+        );
+        for (code, mods) in [
+            (KeyCode::Char('y'), KeyModifiers::CONTROL),
+            (KeyCode::Enter, KeyModifiers::CONTROL),
+            (KeyCode::Char('y'), KeyModifiers::ALT),
+        ] {
+            assert_eq!(
+                handle_key(&mut app, key_event(code, mods), &flags, 0),
+                KeyOutcome::Continue
+            );
+            assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+            assert!(app.running.is_none());
+        }
+        assert_eq!(
+            handle_key(
+                &mut app,
+                key_event(KeyCode::Char('z'), KeyModifiers::CONTROL),
+                &flags,
+                0
+            ),
+            KeyOutcome::Continue
+        );
+        assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.running.is_some());
+        drain_running(&mut app);
+
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+        assert!(matches!(app.file_prompt, Some(FilePrompt::NewFile { .. })));
+        ide_type_prompt(&mut app, &flags, "abc");
+        assert_eq!(app.prompt_input, "abc");
+        for (code, mods) in [
+            (KeyCode::Char('a'), KeyModifiers::CONTROL),
+            (KeyCode::Char('x'), KeyModifiers::ALT),
+            (KeyCode::Char('b'), KeyModifiers::ALT),
+            (KeyCode::Char('z'), KeyModifiers::CONTROL),
+        ] {
+            assert_eq!(
+                handle_key(&mut app, key_event(code, mods), &flags, 0),
+                KeyOutcome::Continue
+            );
+            assert!(app.file_prompt.is_some());
+            assert_eq!(app.prompt_input, "abc");
+        }
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.prompt_input.is_empty());
+        assert!(app.file_prompt.is_some());
+        ide_type_prompt(&mut app, &flags, "abc");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.file_prompt.is_none());
+        assert!(app.modal_error.is_none());
+    }
+
     #[test]
     fn palette_orders_context_actions_first() {
         let mut app = app_for(
@@ -13529,7 +14400,7 @@ exec_binding = "host"
         let text = buffer_text(&terminal);
         assert!(text.contains("Confirm"), "{text}");
         assert!(
-            text.contains("Clean target:alpha? Enter again to confirm, Esc cancel"),
+            text.contains("Clean target:alpha? Y/Enter confirm, N/Esc cancel"),
             "{text}"
         );
         let _ = handle_key(
@@ -15384,6 +16255,13 @@ exec_binding = "host"
             "external"
         );
         assert!(app.status.contains("conflict"), "{}", app.status);
+        assert!(
+            app.modal_error
+                .as_deref()
+                .is_some_and(|error| error.contains("conflict")),
+            "{:?}",
+            app.modal_error
+        );
     }
 
     #[test]
