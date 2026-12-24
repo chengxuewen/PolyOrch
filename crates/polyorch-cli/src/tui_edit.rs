@@ -24,6 +24,13 @@ impl LineEnding {
 }
 
 #[derive(Clone, Debug)]
+struct UndoEntry {
+    lines: Vec<String>,
+    cursor_row: usize,
+    cursor_col: usize,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct EditSession {
     pub(crate) rel: Option<String>,
     pub(crate) parent: Option<String>,
@@ -36,8 +43,9 @@ pub(crate) struct EditSession {
     pub(crate) cursor_row: usize,
     pub(crate) cursor_col: usize,
     pub(crate) dirty: bool,
-    undo: Vec<Vec<String>>,
-    redo: Vec<Vec<String>>,
+    undo: Vec<UndoEntry>,
+    redo: Vec<UndoEntry>,
+    insert_group_open: bool,
 }
 
 fn valid_component(name: &str) -> bool {
@@ -76,6 +84,11 @@ impl EditSession {
         if is_protected_path(rel) {
             return Err("protected state directory is read-only".to_string());
         }
+        let stat = root.stat_strict(rel).map_err(|err| err.to_string())?;
+        if stat.mode & 0o222 == 0 {
+            return Err("file is read-only".to_string());
+        }
+        let mode = stat.mode & 0o777;
         let bounded = root
             .read_file_bounded(rel, EDIT_LIMIT_BYTES)
             .map_err(|err| err.to_string())?;
@@ -107,7 +120,6 @@ impl EditSession {
             text.to_string()
         };
         let lines: Vec<String> = normalized.split('\n').map(str::to_string).collect();
-        let mode = root.stat_strict(rel).map_err(|err| err.to_string())?.mode & 0o777;
         Ok(Self {
             rel: Some(rel.to_string()),
             parent: None,
@@ -122,6 +134,7 @@ impl EditSession {
             dirty: false,
             undo: Vec::new(),
             redo: Vec::new(),
+            insert_group_open: false,
         })
     }
 
@@ -149,6 +162,7 @@ impl EditSession {
             dirty: false,
             undo: Vec::new(),
             redo: Vec::new(),
+            insert_group_open: false,
         })
     }
 
@@ -190,9 +204,22 @@ impl EditSession {
         self.cursor_col = self.cursor_col.min(self.char_count(self.cursor_row));
     }
 
+    fn serialized_len(&self) -> usize {
+        let content: usize = self.lines.iter().map(String::len).sum();
+        let separators = self.lines.len().saturating_sub(1) * self.eol().len();
+        content.saturating_add(separators)
+    }
+
+    fn would_exceed_limit(&self, additional: usize) -> bool {
+        self.serialized_len().saturating_add(additional) > EDIT_LIMIT_BYTES as usize
+    }
+
     fn snapshot(&mut self) {
-        let snapshot = self.lines.clone();
-        let snapshot_bytes: usize = snapshot.iter().map(|l| l.len() + 1).sum();
+        let snapshot = UndoEntry {
+            lines: self.lines.clone(),
+            cursor_row: self.cursor_row,
+            cursor_col: self.cursor_col,
+        };
         self.undo.push(snapshot);
         self.redo.clear();
         while self.undo.len() > UNDO_STEP_LIMIT {
@@ -202,14 +229,13 @@ impl EditSession {
             let total: usize = self
                 .undo
                 .iter()
-                .map(|s| s.iter().map(|l| l.len() + 1).sum::<usize>())
+                .map(|entry| entry.lines.iter().map(|line| line.len() + 1).sum::<usize>())
                 .sum();
             if total <= UNDO_BYTE_LIMIT || self.undo.len() <= 1 {
                 break;
             }
             self.undo.remove(0);
         }
-        let _ = snapshot_bytes;
     }
 
     fn byte_index(line: &str, char_col: usize) -> usize {
@@ -219,12 +245,18 @@ impl EditSession {
             .unwrap_or(line.len())
     }
 
-    pub(crate) fn insert_char(&mut self, ch: char) {
+    pub(crate) fn insert_char(&mut self, ch: char) -> Result<(), &'static str> {
         if ch == '\n' || ch == '\r' || ch.is_control() {
-            return;
+            return Ok(());
         }
-        self.snapshot();
         self.clamp_cursor();
+        if self.would_exceed_limit(ch.len_utf8()) {
+            return Err("file exceeds edit limit");
+        }
+        if !self.insert_group_open {
+            self.snapshot();
+            self.insert_group_open = true;
+        }
         let row = self.cursor_row;
         let line = &self.lines[row];
         let idx = Self::byte_index(line, self.cursor_col);
@@ -235,11 +267,16 @@ impl EditSession {
         self.lines[row] = next;
         self.cursor_col += 1;
         self.dirty = true;
+        Ok(())
     }
 
-    pub(crate) fn insert_newline(&mut self) {
-        self.snapshot();
+    pub(crate) fn insert_newline(&mut self) -> Result<(), &'static str> {
         self.clamp_cursor();
+        if self.would_exceed_limit(self.eol().len()) {
+            return Err("file exceeds edit limit");
+        }
+        self.snapshot();
+        self.insert_group_open = false;
         let row = self.cursor_row;
         let line = &self.lines[row];
         let idx = Self::byte_index(line, self.cursor_col);
@@ -250,10 +287,32 @@ impl EditSession {
         self.cursor_row += 1;
         self.cursor_col = 0;
         self.dirty = true;
+        Ok(())
+    }
+
+    pub(crate) fn insert_tab(&mut self) -> Result<(), &'static str> {
+        self.clamp_cursor();
+        if self.would_exceed_limit(2) {
+            return Err("file exceeds edit limit");
+        }
+        self.snapshot();
+        self.insert_group_open = false;
+        let row = self.cursor_row;
+        let line = &self.lines[row];
+        let idx = Self::byte_index(line, self.cursor_col);
+        let mut next = String::with_capacity(line.len() + 2);
+        next.push_str(&line[..idx]);
+        next.push_str("  ");
+        next.push_str(&line[idx..]);
+        self.lines[row] = next;
+        self.cursor_col += 2;
+        self.dirty = true;
+        Ok(())
     }
 
     pub(crate) fn backspace(&mut self) {
         self.clamp_cursor();
+        self.insert_group_open = false;
         if self.cursor_col > 0 {
             self.snapshot();
             let row = self.cursor_row;
@@ -280,6 +339,7 @@ impl EditSession {
 
     pub(crate) fn delete_forward(&mut self) {
         self.clamp_cursor();
+        self.insert_group_open = false;
         let row = self.cursor_row;
         if self.cursor_col < self.char_count(row) {
             self.snapshot();
@@ -301,6 +361,7 @@ impl EditSession {
 
     pub(crate) fn move_left(&mut self) {
         self.clamp_cursor();
+        self.insert_group_open = false;
         if self.cursor_col > 0 {
             self.cursor_col -= 1;
         } else if self.cursor_row > 0 {
@@ -311,6 +372,7 @@ impl EditSession {
 
     pub(crate) fn move_right(&mut self) {
         self.clamp_cursor();
+        self.insert_group_open = false;
         if self.cursor_col < self.char_count(self.cursor_row) {
             self.cursor_col += 1;
         } else if self.cursor_row + 1 < self.lines.len() {
@@ -321,6 +383,7 @@ impl EditSession {
 
     pub(crate) fn move_up(&mut self) {
         self.clamp_cursor();
+        self.insert_group_open = false;
         if self.cursor_row > 0 {
             self.cursor_row -= 1;
             self.cursor_col = self.cursor_col.min(self.char_count(self.cursor_row));
@@ -329,6 +392,7 @@ impl EditSession {
 
     pub(crate) fn move_down(&mut self) {
         self.clamp_cursor();
+        self.insert_group_open = false;
         if self.cursor_row + 1 < self.lines.len() {
             self.cursor_row += 1;
             self.cursor_col = self.cursor_col.min(self.char_count(self.cursor_row));
@@ -336,21 +400,28 @@ impl EditSession {
     }
 
     pub(crate) fn home(&mut self) {
+        self.clamp_cursor();
+        self.insert_group_open = false;
         self.cursor_col = 0;
     }
 
     pub(crate) fn end(&mut self) {
         self.clamp_cursor();
+        self.insert_group_open = false;
         self.cursor_col = self.char_count(self.cursor_row);
     }
 
     pub(crate) fn page_up(&mut self, viewport: usize) {
+        self.clamp_cursor();
+        self.insert_group_open = false;
         let step = viewport.max(1);
         self.cursor_row = self.cursor_row.saturating_sub(step);
         self.clamp_cursor();
     }
 
     pub(crate) fn page_down(&mut self, viewport: usize) {
+        self.clamp_cursor();
+        self.insert_group_open = false;
         let step = viewport.max(1);
         self.cursor_row = (self.cursor_row + step).min(self.lines.len().saturating_sub(1));
         self.clamp_cursor();
@@ -358,20 +429,48 @@ impl EditSession {
 
     pub(crate) fn undo(&mut self) -> bool {
         let Some(prev) = self.undo.pop() else {
+            self.insert_group_open = false;
             return false;
         };
-        self.redo.push(std::mem::replace(&mut self.lines, prev));
+        let UndoEntry {
+            lines,
+            cursor_row,
+            cursor_col,
+        } = prev;
+        let current_lines = std::mem::replace(&mut self.lines, lines);
+        self.redo.push(UndoEntry {
+            lines: current_lines,
+            cursor_row: self.cursor_row,
+            cursor_col: self.cursor_col,
+        });
+        self.cursor_row = cursor_row;
+        self.cursor_col = cursor_col;
         self.clamp_cursor();
+        self.insert_group_open = false;
         self.dirty = true;
         true
     }
 
     pub(crate) fn redo(&mut self) -> bool {
         let Some(next) = self.redo.pop() else {
+            self.insert_group_open = false;
             return false;
         };
-        self.undo.push(std::mem::replace(&mut self.lines, next));
+        let UndoEntry {
+            lines,
+            cursor_row,
+            cursor_col,
+        } = next;
+        let current_lines = std::mem::replace(&mut self.lines, lines);
+        self.undo.push(UndoEntry {
+            lines: current_lines,
+            cursor_row: self.cursor_row,
+            cursor_col: self.cursor_col,
+        });
+        self.cursor_row = cursor_row;
+        self.cursor_col = cursor_col;
         self.clamp_cursor();
+        self.insert_group_open = false;
         self.dirty = true;
         true
     }
@@ -403,6 +502,12 @@ impl EditSession {
         validate_rel(&rel)?;
         if is_protected_path(&rel) {
             return Err("protected state directory is read-only".to_string());
+        }
+        let stat = root
+            .stat_strict(&rel)
+            .map_err(|_| "file changed on disk (conflict)".to_string())?;
+        if stat.mode & 0o222 == 0 {
+            return Err("file is read-only".to_string());
         }
         let current = root
             .read_file_bounded(&rel, EDIT_LIMIT_BYTES)
@@ -459,9 +564,9 @@ mod tests {
     fn type_text(session: &mut EditSession, text: &str) {
         for ch in text.chars() {
             if ch == '\n' {
-                session.insert_newline();
+                session.insert_newline().unwrap();
             } else {
-                session.insert_char(ch);
+                session.insert_char(ch).unwrap();
             }
         }
     }
@@ -556,18 +661,18 @@ mod tests {
         std::fs::write(dir.join("a.txt"), b"a").unwrap();
         let mut s = EditSession::open(&r, "a.txt").unwrap();
         s.end();
-        s.insert_newline();
+        s.insert_newline().unwrap();
         assert_eq!(s.text(), "a\n");
         s.backspace();
         assert_eq!(s.text(), "a");
-        s.insert_newline();
+        s.insert_newline().unwrap();
         s.save(&r).unwrap();
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"a\n");
         std::fs::write(dir.join("crlf.txt"), b"a\r\nb\r\n").unwrap();
         let mut c = EditSession::open(&r, "crlf.txt").unwrap();
         c.move_down();
         c.end();
-        c.insert_char('!');
+        c.insert_char('!').unwrap();
         c.save(&r).unwrap();
         assert_eq!(std::fs::read(dir.join("crlf.txt")).unwrap(), b"a\r\nb!\r\n");
         std::fs::remove_dir_all(&dir).ok();
@@ -579,9 +684,9 @@ mod tests {
         let r = root(&dir);
         std::fs::write(dir.join("f"), "ab\ncd".as_bytes()).unwrap();
         let mut s = EditSession::open(&r, "f").unwrap();
-        s.insert_char('x');
+        s.insert_char('x').unwrap();
         s.move_right();
-        s.insert_char('y');
+        s.insert_char('y').unwrap();
         s.move_down();
         s.end();
         s.backspace();
@@ -596,52 +701,125 @@ mod tests {
     }
 
     #[test]
-    fn edit_undo_redo_bounds_and_byte_cap_policy() {
-        let dir = temp_ws("undo");
+    fn edit_undo_groups_insertions_restores_cursor_and_redo() {
+        let dir = temp_ws("undo-group");
         let r = root(&dir);
         std::fs::write(dir.join("f"), b"").unwrap();
         let mut s = EditSession::open(&r, "f").unwrap();
-        for i in 0..(UNDO_STEP_LIMIT + 5) {
-            s.insert_char(char::from(b'a' + (i % 20) as u8));
+        for ch in "ab".chars() {
+            s.insert_char(ch).unwrap();
         }
-        assert!(s.undo.len() <= UNDO_STEP_LIMIT);
+        assert_eq!(s.undo.len(), 1);
+        s.insert_newline().unwrap();
+        for ch in "cd".chars() {
+            s.insert_char(ch).unwrap();
+        }
+        assert_eq!(s.undo.len(), 3);
+        assert_eq!(s.text(), "ab\ncd");
+        assert_eq!((s.cursor_row, s.cursor_col), (1, 2));
+        assert!(s.undo());
+        assert_eq!(s.text(), "ab\n");
+        assert_eq!((s.cursor_row, s.cursor_col), (1, 0));
+        assert!(s.undo());
+        assert_eq!(s.text(), "ab");
+        assert_eq!((s.cursor_row, s.cursor_col), (0, 2));
+        assert!(s.undo());
+        assert_eq!(s.text(), "");
+        assert_eq!((s.cursor_row, s.cursor_col), (0, 0));
+        assert!(!s.undo());
+        assert!(s.redo());
+        assert_eq!(s.text(), "ab");
+        assert_eq!((s.cursor_row, s.cursor_col), (0, 2));
+        assert!(s.redo());
+        assert_eq!(s.text(), "ab\n");
+        assert_eq!((s.cursor_row, s.cursor_col), (1, 0));
+        assert!(s.redo());
+        assert_eq!(s.text(), "ab\ncd");
+        assert_eq!((s.cursor_row, s.cursor_col), (1, 2));
+
+        let mut t = EditSession::open(&r, "f").unwrap();
+        t.insert_char('a').unwrap();
+        t.insert_char('b').unwrap();
+        t.move_left();
+        t.insert_char('c').unwrap();
+        assert_eq!(t.text(), "acb");
+        assert_eq!(t.undo.len(), 2);
+        assert!(t.undo());
+        assert_eq!(t.text(), "ab");
+        assert_eq!(t.cursor_col, 1);
+
+        let mut tab = EditSession::open(&r, "f").unwrap();
+        tab.insert_tab().unwrap();
+        tab.insert_char('x').unwrap();
+        assert_eq!(tab.text(), "  x");
+        assert!(tab.undo());
+        assert_eq!(tab.text(), "  ");
+        assert_eq!(tab.cursor_col, 2);
+        assert!(tab.undo());
+        assert_eq!(tab.text(), "");
+        assert_eq!(tab.cursor_col, 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn edit_undo_limits_enforced_with_cursor_moves_and_groups() {
+        let dir = temp_ws("undo-limits");
+        let r = root(&dir);
+        std::fs::write(dir.join("f"), b"").unwrap();
+        let mut s = EditSession::open(&r, "f").unwrap();
+        for i in 0..(UNDO_STEP_LIMIT + 8) {
+            s.insert_char(char::from(b'a' + (i % 20) as u8)).unwrap();
+            s.move_left();
+            s.move_right();
+        }
+        assert_eq!(s.undo.len(), UNDO_STEP_LIMIT);
         let before = s.text();
         assert!(s.undo());
         assert_ne!(s.text(), before);
         assert!(s.redo());
         assert_eq!(s.text(), before);
-        // second undo after redo clears redo
         assert!(s.undo());
-        s.insert_char('z');
+        s.insert_char('z').unwrap();
         assert!(!s.redo());
-        // byte cap drops oldest snapshots
+
         std::fs::write(dir.join("big"), vec![b'a'; 150_000]).unwrap();
         let mut b = EditSession::open(&r, "big").unwrap();
         for _ in 0..20 {
-            b.insert_char('x');
+            b.end();
+            b.insert_char('x').unwrap();
+            b.home();
         }
         let total: usize = b
             .undo
             .iter()
-            .map(|snap| snap.iter().map(|l| l.len() + 1).sum::<usize>())
+            .map(|entry| entry.lines.iter().map(|line| line.len() + 1).sum::<usize>())
             .sum();
-        assert!(total <= UNDO_BYTE_LIMIT);
+        assert!(total <= UNDO_BYTE_LIMIT, "undo bytes {total}");
+        assert!(b.undo.len() < 20, "byte cap did not trim: {}", b.undo.len());
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
-    fn edit_save_captures_and_preserves_0444_0600_0755_plain_mode_bits() {
+    fn edit_open_rejects_read_only_0444_and_preserves_writable_modes() {
         use std::os::unix::fs::PermissionsExt;
         let dir = temp_ws("mode");
         let r = root(&dir);
-        for (name, mode) in [("ro", 0o444), ("priv", 0o600), ("run", 0o755)] {
+        std::fs::write(dir.join("ro"), b"x").unwrap();
+        let mut p = std::fs::metadata(dir.join("ro")).unwrap().permissions();
+        p.set_mode(0o444);
+        std::fs::set_permissions(dir.join("ro"), p).unwrap();
+        assert_eq!(
+            EditSession::open(&r, "ro").unwrap_err(),
+            "file is read-only"
+        );
+        for (name, mode) in [("priv", 0o600), ("plain", 0o644), ("run", 0o755)] {
             std::fs::write(dir.join(name), b"x").unwrap();
             let mut p = std::fs::metadata(dir.join(name)).unwrap().permissions();
             p.set_mode(mode);
             std::fs::set_permissions(dir.join(name), p).unwrap();
             let mut s = EditSession::open(&r, name).unwrap();
             assert_eq!(s.mode, mode);
-            s.insert_char('y');
+            s.insert_char('y').unwrap();
             s.save(&r).unwrap();
             let got = std::fs::metadata(dir.join(name))
                 .unwrap()
@@ -654,12 +832,119 @@ mod tests {
     }
 
     #[test]
+    fn edit_save_refuses_external_read_only_mode_after_open() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_ws("save-ro");
+        let r = root(&dir);
+        std::fs::write(dir.join("f"), b"orig").unwrap();
+        let mut s = EditSession::open(&r, "f").unwrap();
+        s.insert_char('x').unwrap();
+        let mut p = std::fs::metadata(dir.join("f")).unwrap().permissions();
+        p.set_mode(0o444);
+        std::fs::set_permissions(dir.join("f"), p).unwrap();
+        assert_eq!(s.save(&r).unwrap_err(), "file is read-only");
+        assert_eq!(std::fs::read(dir.join("f")).unwrap(), b"orig");
+        assert!(s.is_dirty());
+        assert_eq!(s.lines[0], "xorig");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn edit_insert_limit_counts_disk_eol_bytes_and_preserves_state() {
+        let dir = temp_ws("edit-limit");
+        let r = root(&dir);
+        let limit = EDIT_LIMIT_BYTES as usize;
+        let mut crlf = vec![b'a'; limit - 2];
+        crlf.extend_from_slice(b"\r\n");
+        assert_eq!(crlf.len(), limit);
+        std::fs::write(dir.join("crlf"), &crlf).unwrap();
+        let mut s = EditSession::open(&r, "crlf").unwrap();
+        assert_eq!(s.line_ending, LineEnding::CrLf);
+        for attempt in ["char", "newline", "tab"] {
+            let lines = s.lines.clone();
+            let cursor = (s.cursor_row, s.cursor_col);
+            let undo_len = s.undo.len();
+            let redo_len = s.redo.len();
+            let dirty = s.dirty;
+            let group = s.insert_group_open;
+            let err = match attempt {
+                "char" => s.insert_char('x').unwrap_err(),
+                "newline" => s.insert_newline().unwrap_err(),
+                _ => s.insert_tab().unwrap_err(),
+            };
+            assert_eq!(err, "file exceeds edit limit", "{attempt}");
+            assert_eq!(s.lines, lines, "{attempt}");
+            assert_eq!((s.cursor_row, s.cursor_col), cursor, "{attempt}");
+            assert_eq!(s.undo.len(), undo_len, "{attempt}");
+            assert_eq!(s.redo.len(), redo_len, "{attempt}");
+            assert_eq!(s.dirty, dirty, "{attempt}");
+            assert_eq!(s.insert_group_open, group, "{attempt}");
+        }
+
+        let lf = vec![b'a'; limit - 2];
+        std::fs::write(dir.join("lf"), &lf).unwrap();
+        let mut lf_s = EditSession::open(&r, "lf").unwrap();
+        lf_s.end();
+        lf_s.insert_newline().unwrap();
+        assert_eq!(lf_s.bytes().len(), limit - 1);
+        lf_s.insert_char('z').unwrap();
+        assert_eq!(lf_s.bytes().len(), limit);
+        let lines = lf_s.lines.clone();
+        let cursor = (lf_s.cursor_row, lf_s.cursor_col);
+        assert_eq!(
+            lf_s.insert_char('q').unwrap_err(),
+            "file exceeds edit limit"
+        );
+        assert_eq!(lf_s.lines, lines);
+        assert_eq!((lf_s.cursor_row, lf_s.cursor_col), cursor);
+        assert!(lf_s.dirty);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn edit_tab_insert_at_limit_is_atomic_single_undo_step() {
+        let dir = temp_ws("tab-limit");
+        let r = root(&dir);
+        let limit = EDIT_LIMIT_BYTES as usize;
+        std::fs::write(dir.join("f"), vec![b'a'; limit - 2]).unwrap();
+        let mut s = EditSession::open(&r, "f").unwrap();
+        s.end();
+        s.insert_tab().unwrap();
+        assert_eq!(s.bytes().len(), limit);
+        assert!(s.lines[0].ends_with("  "));
+        assert_eq!(s.cursor_col, limit);
+        assert_eq!(s.undo.len(), 1);
+        assert!(s.undo());
+        assert_eq!(s.bytes().len(), limit - 2);
+        assert!(!s.lines[0].ends_with("  "));
+        assert_eq!(s.cursor_col, limit - 2);
+        assert!(s.undo.is_empty());
+        assert!(s.redo());
+        assert_eq!(s.bytes().len(), limit);
+        assert_eq!(s.cursor_col, limit);
+
+        std::fs::write(dir.join("f2"), vec![b'a'; limit - 1]).unwrap();
+        let mut s2 = EditSession::open(&r, "f2").unwrap();
+        s2.end();
+        let lines = s2.lines.clone();
+        let cursor = (s2.cursor_row, s2.cursor_col);
+        assert_eq!(s2.insert_tab().unwrap_err(), "file exceeds edit limit");
+        assert_eq!(s2.lines, lines);
+        assert_eq!((s2.cursor_row, s2.cursor_col), cursor);
+        assert!(!s2.dirty);
+        assert!(s2.undo.is_empty());
+        assert!(s2.redo.is_empty());
+        assert!(!s2.insert_group_open);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn edit_new_file_default_0644_mode() {
         use std::os::unix::fs::PermissionsExt;
         let dir = temp_ws("newmode");
         let r = root(&dir);
         let mut s = EditSession::new_file("", "f").unwrap();
-        s.insert_char('a');
+        s.insert_char('a').unwrap();
         s.save(&r).unwrap();
         let got = std::fs::metadata(dir.join("f"))
             .unwrap()
@@ -676,7 +961,7 @@ mod tests {
         let r = root(&dir);
         std::fs::write(dir.join("f"), b"orig").unwrap();
         let mut s = EditSession::open(&r, "f").unwrap();
-        s.insert_char('x');
+        s.insert_char('x').unwrap();
         std::fs::write(dir.join("f"), b"external").unwrap();
         assert!(s.save(&r).is_err());
         assert_eq!(std::fs::read(dir.join("f")).unwrap(), b"external");
@@ -687,7 +972,7 @@ mod tests {
         // oversized/truncated current file is conflict too
         std::fs::write(dir.join("f"), b"orig").unwrap();
         let mut s2 = EditSession::open(&r, "f").unwrap();
-        s2.insert_char('x');
+        s2.insert_char('x').unwrap();
         std::fs::write(dir.join("f"), vec![b'a'; (EDIT_LIMIT_BYTES + 10) as usize]).unwrap();
         assert!(s2.save(&r).is_err());
         std::fs::remove_dir_all(&dir).ok();

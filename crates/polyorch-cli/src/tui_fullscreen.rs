@@ -4675,6 +4675,16 @@ impl App {
 
     fn save_current_edit(&mut self) -> Result<Option<String>, String> {
         can_edit(self).map_err(str::to_string)?;
+        let clean_existing = self
+            .edit
+            .as_ref()
+            .map(|edit| !edit.new_file && !edit.is_dirty())
+            .unwrap_or(false);
+        if clean_existing {
+            let rel = self.edit.as_ref().and_then(|edit| edit.current_rel());
+            self.set_status_info("no changes");
+            return Ok(rel);
+        }
         let was_new;
         let rel;
         {
@@ -5206,8 +5216,15 @@ impl App {
     fn scroll_main_by(&mut self, delta: isize) {
         let inner = self.main_viewport();
         if self.edit.is_some() {
-            let max_top = edit_total_rows(&self.edit, inner.width as usize)
-                .saturating_sub(inner.height as usize);
+            let width = main_content_width(self, inner)
+                .map(|(width, _)| width)
+                .unwrap_or(inner.width as usize);
+            let total = self
+                .edit
+                .as_ref()
+                .map(|edit| edit_cursor_visual_for(edit, width).2)
+                .unwrap_or(0);
+            let max_top = total.saturating_sub(inner.height as usize);
             self.main_scroll = if delta < 0 {
                 self.main_scroll.saturating_sub(delta.unsigned_abs())
             } else {
@@ -5239,7 +5256,14 @@ impl App {
     fn main_end(&mut self) {
         let inner = self.main_viewport();
         if self.edit.is_some() {
-            let total = edit_total_rows(&self.edit, inner.width as usize);
+            let width = main_content_width(self, inner)
+                .map(|(width, _)| width)
+                .unwrap_or(inner.width as usize);
+            let total = self
+                .edit
+                .as_ref()
+                .map(|edit| edit_cursor_visual_for(edit, width).2)
+                .unwrap_or(0);
             self.main_scroll = total.saturating_sub(inner.height as usize);
         } else if matches!(self.main_view, MainView::File(_)) {
             let total = main_preview_rows(self, inner.width as usize).len();
@@ -5252,9 +5276,10 @@ impl App {
 
     fn ensure_edit_cursor_visible(&mut self) {
         let inner = self.main_viewport();
-        let Some((cursor_row, _col, total_rows)) =
-            edit_cursor_visual(&self.edit, inner.width as usize)
-        else {
+        let width = main_content_width(self, inner)
+            .map(|(width, _)| width)
+            .unwrap_or(inner.width.max(1) as usize);
+        let Some((cursor_row, _col, total_rows)) = edit_cursor_visual(&self.edit, width) else {
             return;
         };
         let viewport = inner.height as usize;
@@ -5337,9 +5362,27 @@ fn edit_sanitized_rows(edit: &EditSession, width: usize) -> Vec<String> {
     rows
 }
 
+fn edit_content_width(edit: &EditSession, inner: Rect) -> (usize, bool) {
+    let full_width = (inner.width as usize).max(1);
+    let viewport = inner.height as usize;
+    if inner.width >= 2 && viewport > 0 {
+        let full_rows = edit_cursor_visual_for(edit, full_width).2;
+        if full_rows > viewport {
+            return (full_width - 1, true);
+        }
+    }
+    (full_width, false)
+}
+
+fn main_content_width(app: &App, inner: Rect) -> Option<(usize, bool)> {
+    app.edit
+        .as_ref()
+        .map(|edit| edit_content_width(edit, inner))
+}
+
 fn edit_total_rows(edit: &Option<EditSession>, width: usize) -> usize {
     edit.as_ref()
-        .map(|session| edit_sanitized_rows(session, width).len())
+        .map(|session| edit_cursor_visual_for(session, width).2)
         .unwrap_or(0)
 }
 
@@ -5443,15 +5486,17 @@ fn edit_render_lines(
     if inner.width == 0 || inner.height == 0 {
         return Vec::new();
     }
-    let width = inner.width as usize;
+    let (width, _) = edit_content_width(edit, inner);
     let rows = edit_sanitized_rows(edit, width);
-    let (cursor_row, cursor_col, _) = edit_cursor_visual_for(edit, width);
+    let (cursor_row, cursor_col, total_rows) = edit_cursor_visual_for(edit, width);
     let _ = color;
     let viewport = inner.height as usize;
     let mut lines = Vec::new();
-    for index in scroll..scroll.saturating_add(viewport) {
-        let Some(row) = rows.get(index) else {
-            break;
+    for index in scroll..scroll.saturating_add(viewport).min(total_rows) {
+        let row = match rows.get(index) {
+            Some(row) => row.clone(),
+            None if index == cursor_row => String::new(),
+            None => break,
         };
         if index == cursor_row {
             let mut prefix = String::new();
@@ -5481,7 +5526,7 @@ fn edit_render_lines(
                 Span::raw(suffix),
             ]));
         } else {
-            lines.push(Line::from(row.clone()));
+            lines.push(Line::from(row));
         }
     }
     lines
@@ -6349,7 +6394,14 @@ fn main_geometry(app: &mut App, inner: Rect) -> (usize, usize, usize) {
         return (0, viewport, 0);
     }
     if app.edit.is_some() {
-        let total = edit_total_rows(&app.edit, inner.width as usize);
+        let width = main_content_width(app, inner)
+            .map(|(width, _)| width)
+            .unwrap_or(inner.width as usize);
+        let total = app
+            .edit
+            .as_ref()
+            .map(|edit| edit_cursor_visual_for(edit, width).2)
+            .unwrap_or(0);
         let offset = app.main_scroll.min(total.saturating_sub(viewport));
         return (total, viewport, offset);
     }
@@ -7935,21 +7987,23 @@ fn handle_edit_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> 
             }
         }
         KeyCode::Char(ch) if !alt && !ch.is_control() => {
-            if let Some(edit) = app.edit.as_mut() {
-                edit.insert_char(ch);
+            let result = app.edit.as_mut().map(|edit| edit.insert_char(ch));
+            if let Some(Err(error)) = result {
+                app.set_status_error(sanitize_terminal_text(error));
             }
             app.ensure_edit_cursor_visible();
         }
         KeyCode::Enter => {
-            if let Some(edit) = app.edit.as_mut() {
-                edit.insert_newline();
+            let result = app.edit.as_mut().map(|edit| edit.insert_newline());
+            if let Some(Err(error)) = result {
+                app.set_status_error(sanitize_terminal_text(error));
             }
             app.ensure_edit_cursor_visible();
         }
         KeyCode::Tab => {
-            if let Some(edit) = app.edit.as_mut() {
-                edit.insert_char(' ');
-                edit.insert_char(' ');
+            let result = app.edit.as_mut().map(|edit| edit.insert_tab());
+            if let Some(Err(error)) = result {
+                app.set_status_error(sanitize_terminal_text(error));
             }
             app.ensure_edit_cursor_visible();
         }
@@ -12939,6 +12993,158 @@ exec_binding = "host"
         assert!(app.status.starts_with("cancelling"), "{}", app.status);
         assert!(app.running.as_ref().unwrap().cancel.pending());
         app.running = None;
+    }
+
+    #[test]
+    fn ide_clean_save_skips_io_and_reports_no_changes() {
+        let (flags, mut app) = ide_flags_app("ide-clean-save", &[("a.txt", "hello")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let edit = app.edit.as_ref().expect("edit session");
+        assert!(!edit.new_file && !edit.is_dirty());
+        std::fs::remove_file(root.join("a.txt")).unwrap();
+        app.status.clear();
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(app.status, "no changes");
+        assert!(!root.join("a.txt").exists());
+        assert!(app.edit.is_some());
+
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+        ide_type_prompt(&mut app, &flags, "fresh.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.edit.as_ref().is_some_and(|edit| edit.new_file));
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(root.join("fresh.txt").exists());
+        assert!(!app.edit.as_ref().unwrap().new_file);
+        assert_eq!(std::fs::read(root.join("fresh.txt")).unwrap(), b"");
+    }
+
+    #[test]
+    fn ide_edit_exact_width_cursor_visible_and_scrollbar_reserved_wheel_only() {
+        let (flags, mut app) = ide_flags_app("ide-exact-width", &[("a.txt", "x")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let inner = app.last_layout.as_ref().unwrap().inner_pane(PaneId::Main);
+        let width = inner.width as usize;
+        std::fs::write(root.join("a.txt"), "a".repeat(width)).unwrap();
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert!(app.edit.is_some());
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let (cw, cursor, total) = {
+            let edit = app.edit.as_ref().unwrap();
+            (
+                edit_content_width(edit, inner),
+                edit_cursor_visual_for(edit, width),
+                edit_total_rows(&app.edit, width),
+            )
+        };
+        assert_eq!(cw, (width, false));
+        assert_eq!(cursor, (1, 0, 2));
+        assert_eq!(total, 2);
+        let terminal = draw_at(&mut app, 100, 30);
+        let cell = terminal
+            .backend()
+            .buffer()
+            .cell((inner.x, inner.y + 1))
+            .unwrap();
+        assert!(
+            cell.modifier.contains(Modifier::REVERSED),
+            "exact-width cursor row not rendered: {cell:?}"
+        );
+        assert_eq!(main_geometry(&mut app, inner).0, 2);
+        app.main_end();
+        assert_eq!(app.main_scroll, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.edit.is_none());
+
+        let long_line = "b".repeat(width);
+        let content = vec![long_line.as_str(); 20].join("\n");
+        std::fs::write(root.join("a.txt"), content).unwrap();
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = draw_at(&mut app, 100, 30);
+        let (content_width, reserve) = {
+            let edit = app.edit.as_ref().unwrap();
+            edit_content_width(edit, inner)
+        };
+        assert_eq!((content_width, reserve), (width - 1, true));
+        let total = {
+            let edit = app.edit.as_ref().unwrap();
+            edit_cursor_visual_for(edit, content_width).2
+        };
+        assert_eq!(main_geometry(&mut app, inner).0, total);
+        let terminal = draw_at(&mut app, 100, 30);
+        let last_cell = terminal
+            .backend()
+            .buffer()
+            .cell((inner.x + inner.width - 1, inner.y))
+            .unwrap();
+        assert!(
+            matches!(last_cell.symbol(), "█" | "│"),
+            "missing reserved scrollbar column: {:?}",
+            last_cell.symbol()
+        );
+        let before = app.main_scroll;
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::ScrollDown, inner.x + 1, inner.y + 1),
+            &flags,
+            0,
+        );
+        assert!(app.main_scroll > before, "wheel did not scroll edit");
+        let scrolled = app.main_scroll;
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                inner.x + inner.width - 1,
+                inner.y + 1,
+            ),
+            &flags,
+            0,
+        );
+        assert!(
+            app.scroll_drag.is_none(),
+            "edit scrollbar must be wheel-only"
+        );
+        assert_eq!(app.main_scroll, scrolled);
+        app.main_end();
+        assert_eq!(app.main_scroll, total.saturating_sub(inner.height as usize));
+        let layout = app.last_layout.clone().unwrap();
+        apply_scrollbar_top(&mut app, &layout, PaneId::Main, 0);
+        assert_eq!(app.main_scroll, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
     }
 
     #[test]

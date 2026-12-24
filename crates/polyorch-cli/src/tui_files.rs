@@ -238,7 +238,10 @@ impl FileTree {
         let binary = bounded.bytes.iter().take(8192).any(|b| *b == 0);
         let invalid_utf8 = std::str::from_utf8(&bounded.bytes).is_err();
         let text = String::from_utf8_lossy(&bounded.bytes).into_owned();
-        let lines = text.split('\n').map(|line| line.to_string()).collect();
+        let lines = text
+            .split('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line).to_string())
+            .collect();
         Ok(FilePreview {
             rel: rel.to_string(),
             bytes: if bounded.truncated {
@@ -382,6 +385,22 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn file_preview_strips_crlf_display_suffix() {
+        let dir = temp_ws("preview-crlf");
+        std::fs::write(dir.join("crlf"), b"a\r\nb\r\n").unwrap();
+        std::fs::write(dir.join("lone"), b"x\ry").unwrap();
+        std::fs::write(dir.join("mixed"), b"a\r\r\n").unwrap();
+        let tree = FileTree::open(&dir).unwrap();
+        let preview = tree.preview("crlf").unwrap();
+        assert_eq!(preview.lines, vec!["a", "b", ""]);
+        assert_eq!(preview.bytes, 6);
+        assert!(!preview.truncated && !preview.binary && !preview.invalid_utf8);
+        assert_eq!(tree.preview("lone").unwrap().lines, vec!["x\ry"]);
+        assert_eq!(tree.preview("mixed").unwrap().lines, vec!["a\r", ""]);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

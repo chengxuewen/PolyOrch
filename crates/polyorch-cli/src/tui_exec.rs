@@ -1,7 +1,9 @@
 //! TUI execution command parsing, safety gating, line classification, and
 //! streaming child execution over the existing CLI engine.
 
+#[cfg(test)]
 use std::cell::Cell;
+#[cfg(test)]
 use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
