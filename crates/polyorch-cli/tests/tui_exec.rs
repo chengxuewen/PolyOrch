@@ -2777,7 +2777,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("Targets (3)", Duration::from_secs(5));
         session.expect_screen_for("selector: target:app", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (35/35)", Duration::from_secs(5));
         session.expect_screen_for("Build target", Duration::from_secs(5));
         session.send("q/j/r");
         session.expect_screen_for("> q/j/r_", Duration::from_secs(5));
@@ -2793,14 +2793,14 @@ manifest = "alpha.toml"
         );
         session.send("\x15");
         session.send("refresh");
-        session.expect_screen_for("Actions (1/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/35)", Duration::from_secs(5));
         session.expect_screen_for("Refresh workspace", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("refreshed", Duration::from_secs(5));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
         session.send(":");
-        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (35/35)", Duration::from_secs(5));
         session.send("follow");
         session.send("\r");
         session.expect_screen_for("[paused]", Duration::from_secs(5));
@@ -2814,7 +2814,7 @@ manifest = "alpha.toml"
         session.send("cancel");
         session.expect_screen_for("(disabled: no running execution)", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (1/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/35)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_for(
             "action disabled: no running execution",
@@ -2822,10 +2822,10 @@ manifest = "alpha.toml"
         );
         session.send("\x10");
         session.send("zz");
-        session.expect_screen_for("Actions (0/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/35)", Duration::from_secs(5));
         session.expect_screen_for("No matching actions", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (0/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/35)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
@@ -2841,7 +2841,7 @@ manifest = "alpha.toml"
 
         // Click outside the palette closes it without selecting the outline row underneath.
         session.send("\x10");
-        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (35/35)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
@@ -2850,7 +2850,7 @@ manifest = "alpha.toml"
         // Click the first filtered action row (popup inner row 1 -> y=7 in 100x30).
         session.send("\x10");
         session.send("refresh");
-        session.expect_screen_for("Actions (1/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/35)", Duration::from_secs(5));
         session.send(&mouse_down(14, 7));
         session.send(&mouse_up(14, 7));
         session.expect_screen_for("refreshed", Duration::from_secs(5));
@@ -2865,7 +2865,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("selector: task:prep", Duration::from_secs(5));
         session.send("\x10");
         session.send("run task");
-        session.expect_screen_for("Actions (1/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/35)", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("run task:prep exited 0", Duration::from_secs(15));
         session.expect_screen_for("prep [ok]", Duration::from_secs(5));
@@ -2880,11 +2880,11 @@ manifest = "alpha.toml"
         let mut session = spawn_tui(&ws, &["tui", "--no-mouse"], &[]);
         session.expect_screen_for("Targets (2)", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (35/35)", Duration::from_secs(5));
         session.expect_screen_for("mouse:off (--no-mouse)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
-        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (35/35)", Duration::from_secs(5));
         session.send("\x15");
         session.send("refresh");
         session.send("\r");
@@ -2952,7 +2952,7 @@ manifest = "alpha.toml"
         );
 
         session.send(":");
-        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (35/35)", Duration::from_secs(5));
         session.send("\x03");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
         assert!(
@@ -3281,6 +3281,55 @@ manifest = "alpha.toml"
         session.send("\x1b[C");
         session.send("\r");
         session.expect_screen_for("build target:alpha exited 0", Duration::from_secs(15));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_logs_actions_mouse_clear_wrap_and_focus() {
+        let ws = fs_workspace("ide-pty-logs-actions");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        for token in [
+            "[Clear l]",
+            "[Follow f]",
+            "[Wrap w]",
+            "[Top g]",
+            "[Bottom G]",
+        ] {
+            session.expect_screen_for(token, Duration::from_secs(5));
+        }
+        session.send("b");
+        session.expect_screen_for("build target:alpha exited 0", Duration::from_secs(15));
+        assert!(ws.join(".polyorch/runs").is_dir());
+        let runs_before = fs::read_dir(ws.join(".polyorch/runs")).unwrap().count();
+        assert!(runs_before > 0);
+        let panes = ide_rect(100, 30, "Workspace", IdeState::normal());
+        let logs_inner = ide_inner(panes[3]);
+        // Full Logs bar offsets: Clear 0, Follow 10, Wrap 21, Top 30, Bottom 38.
+        session.send(&mouse_down(logs_inner.0 + 23, logs_inner.1));
+        session.send(&mouse_up(logs_inner.0 + 23, logs_inner.1));
+        session.expect_screen_for("log wrap off", Duration::from_secs(5));
+        session.expect_screen_for("[nowrap]", Duration::from_secs(5));
+        session.send(&mouse_down(logs_inner.0 + 2, logs_inner.1));
+        session.send(&mouse_up(logs_inner.0 + 2, logs_inner.1));
+        session.expect_screen_for("logs cleared", Duration::from_secs(5));
+        session.expect_screen_for("Logs (0 lines)", Duration::from_secs(5));
+        assert_eq!(
+            fs::read_dir(ws.join(".polyorch/runs")).unwrap().count(),
+            runs_before,
+            "clear logs must not delete run artifacts"
+        );
+        // Clicking Clear focused the disabled Clear button; Enter reports the
+        // disabled reason, Esc clears focus without leaving Logs.
+        session.send("\r");
+        session.expect_screen_for("action disabled: no logs to clear", Duration::from_secs(5));
+        session.send("\x1b");
+        session.expect_screen_for("▸ Logs", Duration::from_secs(5));
+        session.send("w");
+        session.expect_screen_for("log wrap on", Duration::from_secs(5));
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());

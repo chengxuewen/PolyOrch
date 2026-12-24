@@ -1333,3 +1333,20 @@ Left -> last; clamped), Enter activates the focused button, and Esc clears butto
 before normal navigation. Scrollable content and scrollbar geometry reserve the action
 row; in-memory UI state only, no schema or dependency changes.
 
+
+## D91: Logs action bar with clear, follow, wrap, top, and bottom (2026-12-24)
+
+User chose option A for Logs after noticing no IDE-like clear/action controls. Logs now
+renders a fixed one-row action bar above scrollable log content, derived from `ACTIONS`:
+`[Clear l]`, `[Follow f]`, `[Wrap w]`, `[Top g]`, `[Bottom G]` (compact `[l] [f] [w] [g] [G]`
+in narrow panes). Mouse clicks focus Logs and activate through the same enablement/
+dispatch path; focused in Logs, Left/Right moves focus, Enter activates, and Esc clears
+button focus before normal Logs behavior; direct Logs keys `l`, `g`, `G` mirror the
+buttons, and `f`/`w`/`Home`/`End` remain. `Logs` Clear empties only the in-memory log
+buffer (and resets follow/anchor/scroll) with status `logs cleared`; it never deletes
+`.polyorch/runs/<run-id>/events.ndjson` or other provenance/run artifacts. Clear is
+disabled with `action disabled: no logs to clear` when empty; Top/Bottom are disabled
+with `action disabled: no logs` when empty. Log viewport/scrollbar geometry and drag
+mapping reserve the action row (also generalized for Details content row). In-memory UI
+state only; no schema or dependency changes.
+

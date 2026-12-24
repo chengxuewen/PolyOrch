@@ -460,7 +460,10 @@ action bar (`[Build b]` ... `[Clean c]`, task `[Run r]`, running `[Cancel x]`); 
 button or press `Left`/`Right` to focus one and `Enter` to run it (`Esc` clears focus;
 narrow panes use compact `[b] [t] ...`). Disabled buttons keep the same reason as the
 palette, Clean still requires confirmation, and no Configure button is shown (v1 has no
-configure execution verb). Files keys: `n` new file,
+configure execution verb). Logs also show a fixed action bar (`[Clear l]`, `[Follow f]`,
+`[Wrap w]`, `[Top g]`, `[Bottom G]`; compact `[l] [f] [w] [g] [G]` when narrow): click a
+button or use `Left`/`Right` focus plus `Enter`, with `l`/`g`/`G` direct keys; Clear
+empties only the in-memory log view and keeps `.polyorch/runs` artifacts. Files keys: `n` new file,
 `N` new folder, `F2` rename, `Delete` delete (with confirmation), `e` edit, `a` Show all.
 Edit keys: printable text, `Enter` newline, `Tab` spaces, arrows/Home/End/PgUp/PgDn,
 `Ctrl-S` save, `Ctrl-Z`/`Ctrl-Y` undo/redo, `Esc` exit with unsaved guard. Resize events
@@ -470,7 +473,7 @@ In Orca terminals, rendered file labels and preview titles prepend a blank brail
 character so Orca's host file-link popup does not intercept TUI clicks; normal terminals
 render labels unchanged. Mouse: click visible panes/rows and expander glyphs (Files directory clicks toggle
 expand/collapse; double-clicking a file row previews it in Main without external tools), pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail,
-reference jumps, Details action buttons, wheel hovered
+reference jumps, Details and Logs action buttons, wheel hovered
 panes, scrollbar thumb drag/track click on overflowing panes, underlined footer action
 hints or `Actions`, and confirm/prompt popup controls; hidden/zoomed-sibling rects
 are ignored, Edit swallows clicks except Main wheel scroll, and every mouse action has

@@ -2,7 +2,7 @@
 
 > Plan: [`../plans/tui-ide-layout/PLAN.md`](../plans/tui-ide-layout/PLAN.md)
 > Design: [`../plans/tui-ide-layout/DESIGN.md`](../plans/tui-ide-layout/DESIGN.md)
-> Decisions: D86/D87/D88/D89/D90 (layout, panel-response, collapse/zoom, hidden directories, and Details action bar; `.agents/memorys/decisions.md`)
+> Decisions: D86/D87/D88/D89/D90/D91 (layout, panel-response, collapse/zoom, hidden directories, Details and Logs action bars; `.agents/memorys/decisions.md`)
 > Scope: implemented locally on branch `next` (no push, public release, or remote CI claim).
 
 ## Implemented Surface
@@ -38,6 +38,12 @@
   `ide_details_action_bar_mouse_keyboard_clean_and_compact`,
   `ide_details_action_bar_selection_matrix_running_disabled_and_cancel`, and
   `tty_fullscreen_details_actions_mouse_clean_and_keyboard_build`.
+- D91 Logs action bar: fixed one-row `[Clear l] [Follow f] [Wrap w] [Top g] [Bottom G]`
+  (compact `[l] [f] [w] [g] [G]`), mouse + Left/Right focus + Enter + Esc, direct
+  `l`/`g`/`G` keys, disabled reasons when empty, view-only clear (keeps `.polyorch/runs`
+  artifacts), and reserved viewport/scrollbar/drag geometry. Covered by
+  `ide_logs_action_bar_mouse_keyboard_clear_follow_wrap_top_bottom_and_compact` and
+  `tty_fullscreen_logs_actions_mouse_clear_wrap_and_focus`.
 - D88 panel-level controls: per-pane collapse stubs (`PanelState.collapsed`), 1-col W/F
   sidebar recovery rail, temporary `zoomed` state with `z` toggle, `h` fold/expand,
   `Enter`/`Space` on focused stubs, clickable title buttons `[▾/▸]`/`[□/▣]` (Main zoom
@@ -67,13 +73,13 @@ bash scripts/check.sh --strict
 
 Observed 2026-12-23/24 (local host):
 
-- `cargo test --workspace --locked`: rc=0; 528 passed, 0 failed, 0 ignored (50 result
+- `cargo test --workspace --locked`: rc=0; 530 passed, 0 failed, 0 ignored (50 result
   groups, 2026-12-24).
-- `tui_fullscreen` unit tests: 121 passed (including all Task 4/5 `ide_*`, keymap,
-  mouse/modal/title-button/stub/rail, Details action bar, footer/status/palette,
-  help/no-mouse tests).
+- `tui_fullscreen` unit tests: 122 passed (including all Task 4/5 `ide_*`, keymap,
+  mouse/modal/title-button/stub/rail, Details and Logs action bars,
+  footer/status/palette, help/no-mouse tests).
 - `tui_layout` 13 passed; `tui_files` 12 passed; `tui_edit` 12 passed.
-- `tui_exec`: 63 passed (existing PTY/unit contract plus
+- `tui_exec`: 64 passed (existing PTY/unit contract plus
   `tty_fullscreen_ide_layout_navigation_preview_mouse_and_toggles`,
   `tty_fullscreen_edit_save_new_rename_delete_and_unsaved_guard`,
   `tty_fullscreen_frozen_edit_lock_and_no_mouse_tiny_modal_fallback`,
@@ -81,7 +87,8 @@ Observed 2026-12-23/24 (local host):
   `tty_fullscreen_relative_and_symlinked_manifest_root`,
   `tty_fullscreen_files_mouse_expand_collapse`,
   `tty_fullscreen_files_double_click_opens_preview_in_main`,
-  `tty_fullscreen_details_actions_mouse_clean_and_keyboard_build`).
+  `tty_fullscreen_details_actions_mouse_clean_and_keyboard_build`,
+  `tty_fullscreen_logs_actions_mouse_clear_wrap_and_focus`).
 - `tui_view`: 5 passed; `bash scripts/check-entry.sh` and `--self-test` rc=0.
 - `cargo fmt --all -- --check` rc=0; `cargo clippy --workspace --all-targets --locked
   -- -D warnings` rc=0.
@@ -116,6 +123,7 @@ captured locally under `/tmp/opencode/proofs.log`, `/tmp/opencode/p4b-*.log`, an
 | repeat policy | `repeat_allowed` kind check -> always true | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::repeat_normal_commands_ignored_nav_repeat_allowed_modals_ignore_repeat_edit_text_repeat -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
 | execution context sharing | `execution_context` focus check -> always true | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::execution_context_focus_and_selection_verb_reasons_shared_by_keys_palette_footer -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
 | Details action bar height | `details_action_bar_height` -> 0 | `cargo test --locked -p polyorch-cli --bin polyorch ide_details_action_bar -- --test-threads=1` | rc=101, 0/2 failed | rc=0, 2 passed |
+| Logs clear action | `clear_logs` body -> no-op (`logs.clear()` removed) | `cargo test --locked -p polyorch-cli --bin polyorch ide_logs_action_bar -- --test-threads=1` | rc=101, 0/1 failed | rc=0, 1 passed |
 | wrapper help contract | replace `pane zoom` with `pane z` in `polyorch.sh` | `bash scripts/check-entry.sh` | rc=1 (`FAIL tui-help-content (missing: pane zoom)`) | rc=0 |
 | no new dependency | `git diff --quiet 4371be2..HEAD -- Cargo.toml Cargo.lock` | expect 0 | n/a | rc=0 |
 | no new `#[ignore]` | `git diff 4371be2..HEAD -- '*.rs' \| grep '^+' \| grep -q '#\[ignore\]'` | expect ok | n/a | ok |

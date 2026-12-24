@@ -108,3 +108,4 @@
 | D88 | TUI panel-level collapse, zoom, and mouse title controls (2026-12-24) | [active](../decisions.md) |
 | D89 | Show hidden directories in TUI Files by default (2026-12-24) | [active](../decisions.md) |
 | D90 | Details action bar with mouse clicks and keyboard focus (2026-12-24) | [active](../decisions.md) |
+| D91 | Logs action bar with clear, follow, wrap, top, and bottom (2026-12-24) | [active](../decisions.md) |

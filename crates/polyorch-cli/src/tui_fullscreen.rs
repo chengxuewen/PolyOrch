@@ -1308,6 +1308,15 @@ impl LogBuffer {
         self.entries.len()
     }
 
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+        self.layout.line_rows.clear();
+        self.layout.total_rows = 0;
+        self.layout.generation = self.layout.generation.saturating_add(1);
+        self.wrap_counter += 1;
+    }
+
     fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -2181,6 +2190,12 @@ static ACTIONS: &[ActionDef] = &[
         shortcut: Some("/"),
     },
     ActionDef {
+        id: "logs.clear",
+        title: "Clear logs",
+        footer_label: "Clear",
+        shortcut: Some("l"),
+    },
+    ActionDef {
         id: "logs.toggle_follow",
         title: "Toggle log follow",
         footer_label: "Follow",
@@ -2191,6 +2206,18 @@ static ACTIONS: &[ActionDef] = &[
         title: "Toggle log wrap",
         footer_label: "Wrap",
         shortcut: Some("w"),
+    },
+    ActionDef {
+        id: "logs.top",
+        title: "Scroll logs to top",
+        footer_label: "Top",
+        shortcut: Some("g"),
+    },
+    ActionDef {
+        id: "logs.bottom",
+        title: "Scroll logs to bottom",
+        footer_label: "Bottom",
+        shortcut: Some("G"),
     },
     ActionDef {
         id: "outline.expand_selected",
@@ -2361,7 +2388,14 @@ fn context_order(focus: PaneId, action_id: &str) -> usize {
             "view.filter",
             "view.refresh",
         ],
-        PaneId::Logs => &["logs.toggle_follow", "logs.toggle_wrap", "execution.cancel"],
+        PaneId::Logs => &[
+            "logs.clear",
+            "logs.toggle_follow",
+            "logs.toggle_wrap",
+            "logs.top",
+            "logs.bottom",
+            "execution.cancel",
+        ],
         PaneId::Workspace => &[],
     };
     list.iter()
@@ -2577,6 +2611,8 @@ struct App {
     pane_hits: Vec<PaneHit>,
     detail_action_hits: Vec<DetailActionHit>,
     details_action_focus: Option<usize>,
+    log_action_hits: Vec<DetailActionHit>,
+    log_action_focus: Option<usize>,
     files_last_click: Option<(String, u64)>,
     orca_file_link_guard: bool,
 }
@@ -2675,6 +2711,8 @@ impl App {
             pane_hits: Vec::new(),
             detail_action_hits: Vec::new(),
             details_action_focus: None,
+            log_action_hits: Vec::new(),
+            log_action_focus: None,
             files_last_click: None,
             orca_file_link_guard: orca_file_link_guard_from_env(),
         };
@@ -2972,6 +3010,20 @@ impl App {
                     Ok(())
                 }
             }
+            "logs.clear" => {
+                if self.logs.is_empty() {
+                    Err("no logs to clear")
+                } else {
+                    Ok(())
+                }
+            }
+            "logs.top" | "logs.bottom" => {
+                if self.logs.is_empty() {
+                    Err("no logs")
+                } else {
+                    Ok(())
+                }
+            }
             "view.filter" | "logs.toggle_follow" | "logs.toggle_wrap" | "help.show" => Ok(()),
             "outline.expand_selected" | "outline.collapse_selected" => match &self.selection {
                 Selection::Section(_) => Ok(()),
@@ -3089,8 +3141,11 @@ impl App {
             "view.toggle_pane_collapse" => self.toggle_collapse_focused(),
             "view.toggle_sidebar" => self.toggle_sidebar(),
             "view.toggle_logs" => self.toggle_logs(),
+            "logs.clear" => self.clear_logs(),
             "logs.toggle_follow" => self.toggle_log_follow(),
             "logs.toggle_wrap" => self.toggle_log_wrap(),
+            "logs.top" => self.log_home(),
+            "logs.bottom" => self.log_end(),
             "outline.expand_selected" => self.set_selected_expansion(true),
             "outline.collapse_selected" => self.set_selected_expansion(false),
             "outline.expand_all" => {
@@ -3604,7 +3659,7 @@ impl App {
     fn log_viewport_h(&self) -> usize {
         self.last_layout
             .as_ref()
-            .map(|layout| layout.inner_pane(PaneId::Logs).height as usize)
+            .map(|layout| logs_content_inner(layout.inner_pane(PaneId::Logs)).height as usize)
             .unwrap_or(10)
             .max(1)
     }
@@ -3702,6 +3757,59 @@ impl App {
         if let Some(anchor) = self.log_anchor {
             let row = self.logs.row_index_for_anchor(anchor).min(max_top);
             self.log_anchor = self.logs.anchor_at_row(row);
+        }
+    }
+
+    fn clear_logs(&mut self) {
+        self.cancel_drag();
+        self.logs.clear();
+        self.log_anchor = None;
+        self.log_follow = true;
+        self.set_status_info("logs cleared");
+    }
+
+    fn move_log_action_focus(&mut self, delta: isize) {
+        if self.focus != PaneId::Logs || self.edit.is_some() {
+            return;
+        }
+        let ids = logs_action_ids();
+        let next = match self.log_action_focus {
+            None if delta < 0 => ids.len() - 1,
+            None => 0,
+            Some(index) => (index as isize + delta).clamp(0, ids.len() as isize - 1) as usize,
+        };
+        self.log_action_focus = Some(next);
+        if let Err(reason) = self.palette_action_enabled(ids[next]) {
+            self.set_status_error(format!("action disabled: {reason}"));
+        } else if self.status.starts_with("action disabled:") {
+            self.status.clear();
+            self.status_kind = StatusKind::Info;
+        }
+    }
+
+    fn activate_focused_log_action(&mut self, flags: &Flags, now_ms: u64) {
+        if self.focus != PaneId::Logs || self.edit.is_some() {
+            return;
+        }
+        let Some(index) = self.log_action_focus else {
+            return;
+        };
+        self.activate_log_action_at(index, flags, now_ms);
+    }
+
+    fn activate_log_action_at(&mut self, index: usize, flags: &Flags, now_ms: u64) {
+        let ids = logs_action_ids();
+        let Some(action_id) = ids.get(index).copied() else {
+            return;
+        };
+        self.log_action_focus = Some(index);
+        self.dispatch_log_action(action_id, flags, now_ms);
+    }
+
+    fn dispatch_log_action(&mut self, action_id: &'static str, flags: &Flags, now_ms: u64) {
+        match self.palette_action_enabled(action_id) {
+            Err(reason) => self.set_status_error(format!("action disabled: {reason}")),
+            Ok(()) => self.dispatch_palette_action(action_id, flags, now_ms),
         }
     }
 
@@ -4032,6 +4140,7 @@ impl App {
         let pane = normalize_focus(pane, mode, self.panel);
         if self.focus != pane {
             self.details_action_focus = None;
+            self.log_action_focus = None;
         }
         if matches!(pane, PaneId::Workspace | PaneId::Files) {
             self.panel.last_sidebar_focus = pane;
@@ -5041,7 +5150,7 @@ fn help_content() -> Vec<&'static str> {
         "Workspace: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand or jump; Left/Right collapse/expand; / filter",
         "Files: j/k select; Enter/Space or double-click file previews in Main; Right/Left or click toggles dirs; n new file; N new folder; F2 rename; Delete delete; e edit; a Show all; / filter",
         "Main: j/k/PgUp/PgDn/Home/End scroll; w wrap; e edit previewed file; Details Left/Right focus action buttons, Enter run, Esc leave focus; Esc back to last navigator; / filter workspace",
-        "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; x cancel running execution",
+        "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; l clear; g/G top/bottom; Left/Right focus action buttons, Enter run; x cancel running execution",
         "Edit: type text; Enter newline; Tab spaces; arrows/Home/End/PgUp/PgDn; Ctrl-S save; Ctrl-Z undo; Ctrl-Y redo; Esc exit with unsaved guard",
         "Edit gate: Ctrl-E toggles editing (default off); --dry-run/--frozen lock editing off; writes refused while off",
         "Hidden directories such as .pixi/.polyorch/.git are visible by default (protected dirs stay read-only); Show all reveals hidden dotfiles",
@@ -5602,6 +5711,28 @@ fn details_action_ids(app: &App) -> Vec<&'static str> {
     ids
 }
 
+const LOGS_ACTION_IDS: &[&str] = &[
+    "logs.clear",
+    "logs.toggle_follow",
+    "logs.toggle_wrap",
+    "logs.top",
+    "logs.bottom",
+];
+
+fn logs_action_ids() -> &'static [&'static str] {
+    LOGS_ACTION_IDS
+}
+
+fn logs_content_inner(inner: Rect) -> Rect {
+    let bar_height = u16::from(inner.height > 0);
+    Rect::new(
+        inner.x,
+        inner.y + bar_height,
+        inner.width,
+        inner.height.saturating_sub(bar_height),
+    )
+}
+
 fn details_action_bar_height(app: &App, inner_height: u16) -> u16 {
     if inner_height > 0 && !details_action_ids(app).is_empty() {
         1
@@ -5649,8 +5780,7 @@ fn detail_action_button_label(action: ActionDef, compact: bool) -> String {
     }
 }
 
-fn details_action_buttons(app: &App, inner: Rect) -> Vec<DetailActionButton> {
-    let ids = details_action_ids(app);
+fn action_bar_buttons(app: &App, ids: &[&'static str], inner: Rect) -> Vec<DetailActionButton> {
     if ids.is_empty() || inner.width == 0 || inner.height == 0 {
         return Vec::new();
     }
@@ -5698,6 +5828,51 @@ fn details_action_buttons(app: &App, inner: Rect) -> Vec<DetailActionButton> {
         }
     }
     buttons
+}
+
+fn details_action_buttons(app: &App, inner: Rect) -> Vec<DetailActionButton> {
+    action_bar_buttons(app, &details_action_ids(app), inner)
+}
+
+fn render_action_bar_buttons(
+    frame: &mut Frame,
+    buttons: &[DetailActionButton],
+    focus: Option<usize>,
+    hits: &mut Vec<DetailActionHit>,
+) {
+    for button in buttons {
+        let mut style = Style::default();
+        if !button.enabled {
+            style = style.add_modifier(Modifier::DIM);
+        }
+        if focus == Some(button.index) {
+            style = Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD);
+        }
+        frame.render_widget(
+            Paragraph::new(Line::styled(button.label.clone(), style)),
+            button.rect,
+        );
+        hits.push(DetailActionHit {
+            rect: button.rect,
+            action_id: button.action.id,
+            index: button.index,
+        });
+    }
+}
+
+fn logs_action_buttons(app: &App, inner: Rect) -> Vec<DetailActionButton> {
+    action_bar_buttons(app, logs_action_ids(), inner)
+}
+
+fn pane_scroll_content_inner(app: &App, layout: &LayoutAreas, pane: PaneId) -> Rect {
+    let inner = layout.inner_pane(pane);
+    match pane {
+        PaneId::Main if app.edit.is_none() && matches!(app.main_view, MainView::Details) => {
+            details_content_inner(app, inner)
+        }
+        PaneId::Logs => logs_content_inner(inner),
+        _ => inner,
+    }
 }
 
 fn prepare_log_view(app: &mut App, inner: Rect) -> (usize, usize, usize, Option<ScrollbarGeom>) {
@@ -6026,8 +6201,9 @@ fn pane_scrollbar_geom(app: &mut App, layout: &LayoutAreas, pane: PaneId) -> Opt
             scrollbar_geom(scroll_inner, total, viewport, offset)
         }
         PaneId::Logs => {
-            let (_width, viewport, top, _) = prepare_log_view(app, inner);
-            scrollbar_geom(inner, app.logs.total_rows(), viewport, top)
+            let content = logs_content_inner(inner);
+            let (_width, viewport, top, _) = prepare_log_view(app, content);
+            scrollbar_geom(content, app.logs.total_rows(), viewport, top)
         }
     }
 }
@@ -6093,15 +6269,16 @@ fn apply_scrollbar_top(app: &mut App, layout: &LayoutAreas, pane: PaneId, desire
             }
         }
         PaneId::Logs => {
-            let (_width, _viewport, _top, _) = prepare_log_view(app, inner);
+            let content = logs_content_inner(inner);
+            let (_width, log_viewport, _top, _) = prepare_log_view(app, content);
             let total = app.logs.total_rows();
-            let Some(base) = scrollbar_geom(inner, total, viewport, 0) else {
+            let Some(base) = scrollbar_geom(content, total, log_viewport, 0) else {
                 return;
             };
-            let max_offset = total.saturating_sub(viewport);
+            let max_offset = total.saturating_sub(log_viewport);
             let offset = scrollbar_offset_from_top(
                 desired_top,
-                viewport,
+                log_viewport,
                 base.thumb.height as usize,
                 max_offset,
             );
@@ -6401,7 +6578,7 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             MouseEventKind::Drag(MouseButton::Left) => {
                 if let Some(layout) = app.last_layout.clone() {
                     if point_in(layout.body, column, row) {
-                        let inner = layout.inner_pane(drag.pane);
+                        let inner = pane_scroll_content_inner(app, &layout, drag.pane);
                         if inner.height > 0 && inner.width > 0 {
                             let thumb_h = pane_scrollbar_geom(app, &layout, drag.pane)
                                 .map(|geom| geom.thumb.height as usize)
@@ -6473,6 +6650,19 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             return;
         }
     }
+    if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+        if let Some(hit) = app
+            .log_action_hits
+            .iter()
+            .find(|hit| point_in(hit.rect, column, row))
+            .copied()
+        {
+            app.cancel_drag();
+            app.focus_pane(PaneId::Logs);
+            app.activate_log_action_at(hit.index, flags, now_ms);
+            return;
+        }
+    }
     let Some(layout) = app.last_layout.clone() else {
         return;
     };
@@ -6493,7 +6683,9 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
                 PaneId::Files => app.move_files_selection(-1),
                 PaneId::Main => app.scroll_main_by(-3),
                 PaneId::Logs => {
-                    let viewport = layout.inner_pane(PaneId::Logs).height as usize;
+                    let viewport = logs_content_inner(layout.inner_pane(PaneId::Logs))
+                        .height
+                        .max(1) as usize;
                     app.scroll_logs_by(-3, viewport);
                 }
             }
@@ -6505,7 +6697,9 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
                 PaneId::Files => app.move_files_selection(1),
                 PaneId::Main => app.scroll_main_by(3),
                 PaneId::Logs => {
-                    let viewport = layout.inner_pane(PaneId::Logs).height as usize;
+                    let viewport = logs_content_inner(layout.inner_pane(PaneId::Logs))
+                        .height
+                        .max(1) as usize;
                     app.scroll_logs_by(3, viewport);
                 }
             }
@@ -6597,6 +6791,7 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             app.focus_pane(PaneId::Main);
         }
         PaneId::Logs => {
+            app.log_action_focus = None;
             app.focus_pane(PaneId::Logs);
         }
     }
@@ -6696,6 +6891,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
     app.modal_popup = None;
     app.pane_hits.clear();
     app.detail_action_hits.clear();
+    app.log_action_hits.clear();
     let Some(mut layout) = layout_areas(area, app.focus, app.panel) else {
         return;
     };
@@ -6818,26 +7014,12 @@ fn draw(frame: &mut Frame, app: &mut App) {
             let viewport = content_inner.height as usize;
             frame_pane(frame, app, &layout, PaneId::Main, Vec::new());
             let buttons = details_action_buttons(app, inner);
-            if !buttons.is_empty() {
-                for button in &buttons {
-                    let mut style = Style::default();
-                    if !button.enabled {
-                        style = style.add_modifier(Modifier::DIM);
-                    }
-                    if app.details_action_focus == Some(button.index) {
-                        style = Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD);
-                    }
-                    frame.render_widget(
-                        Paragraph::new(Line::styled(button.label.clone(), style)),
-                        button.rect,
-                    );
-                    app.detail_action_hits.push(DetailActionHit {
-                        rect: button.rect,
-                        action_id: button.action.id,
-                        index: button.index,
-                    });
-                }
-            }
+            render_action_bar_buttons(
+                frame,
+                &buttons,
+                app.details_action_focus,
+                &mut app.detail_action_hits,
+            );
             if content_inner.width > 0 && content_inner.height > 0 {
                 let mut rows;
                 if content_inner.width >= 2
@@ -6867,13 +7049,30 @@ fn draw(frame: &mut Frame, app: &mut App) {
         if app.panel.is_collapsed(PaneId::Logs) && layout.pane(PaneId::Logs).height == 1 {
             draw_pane_stub(frame, app, PaneId::Logs, layout.pane(PaneId::Logs));
         } else {
+            if app
+                .log_action_focus
+                .is_some_and(|index| index >= logs_action_ids().len())
+            {
+                app.log_action_focus = None;
+            }
             let inner = layout.inner_pane(PaneId::Logs);
-            let (_width, viewport, top, geom) = prepare_log_view(app, inner);
-            let rows = app.logs.visible_rows(top, viewport);
-            let lines = event_lines(app, rows, viewport);
-            frame_pane(frame, app, &layout, PaneId::Logs, lines);
-            if let Some(geom) = geom {
-                render_scrollbar(frame, &geom, app.color);
+            let content_inner = logs_content_inner(inner);
+            frame_pane(frame, app, &layout, PaneId::Logs, Vec::new());
+            let buttons = logs_action_buttons(app, inner);
+            render_action_bar_buttons(
+                frame,
+                &buttons,
+                app.log_action_focus,
+                &mut app.log_action_hits,
+            );
+            if content_inner.width > 0 && content_inner.height > 0 {
+                let (_width, viewport, top, geom) = prepare_log_view(app, content_inner);
+                let rows = app.logs.visible_rows(top, viewport);
+                let lines = event_lines(app, rows, viewport);
+                frame.render_widget(Paragraph::new(lines), content_inner);
+                if let Some(geom) = geom {
+                    render_scrollbar(frame, &geom, app.color);
+                }
             }
         }
     }
@@ -7560,6 +7759,10 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         return KeyOutcome::Continue;
     }
     if key.code == KeyCode::Esc {
+        if app.focus == PaneId::Logs && app.log_action_focus.is_some() {
+            app.log_action_focus = None;
+            return KeyOutcome::Continue;
+        }
         if app.focus == PaneId::Main && app.details_action_focus.is_some() {
             app.details_action_focus = None;
             if matches!(app.main_view, MainView::Details) {
@@ -7766,8 +7969,14 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             }
             KeyCode::Home => app.log_home(),
             KeyCode::End => app.log_end(),
+            KeyCode::Left => app.move_log_action_focus(-1),
+            KeyCode::Right => app.move_log_action_focus(1),
+            KeyCode::Enter => app.activate_focused_log_action(flags, now_ms),
             KeyCode::Char('f') => app.toggle_log_follow(),
             KeyCode::Char('w') => app.toggle_log_wrap(),
+            KeyCode::Char('l') => app.dispatch_log_action("logs.clear", flags, now_ms),
+            KeyCode::Char('g') => app.dispatch_log_action("logs.top", flags, now_ms),
+            KeyCode::Char('G') => app.dispatch_log_action("logs.bottom", flags, now_ms),
             _ => {}
         },
     }
@@ -10701,7 +10910,7 @@ exec_binding = "host"
         let _ = draw_at(&mut app, 100, 30);
         assert!(app.log_follow);
         let layout = app.last_layout.clone().unwrap();
-        let inner = layout.inner_pane(PaneId::Logs);
+        let inner = logs_content_inner(layout.inner_pane(PaneId::Logs));
         let viewport = inner.height as usize;
         let total = app.logs.total_rows();
         let top = app.log_top_offset(viewport);
@@ -10731,7 +10940,7 @@ exec_binding = "host"
         let click_top = (target_row - geom.track.y) as usize;
         let expected_offset = scrollbar_offset_from_top(
             click_top,
-            inner.height as usize,
+            viewport,
             geom.thumb.height as usize,
             total.saturating_sub(viewport),
         );
@@ -11331,8 +11540,11 @@ exec_binding = "host"
             "execution.cancel",
             "view.refresh",
             "view.filter",
+            "logs.clear",
             "logs.toggle_follow",
             "logs.toggle_wrap",
+            "logs.top",
+            "logs.bottom",
             "outline.expand_selected",
             "outline.collapse_selected",
             "outline.expand_all",
@@ -11385,6 +11597,12 @@ exec_binding = "host"
         );
         assert_eq!(app.palette_action_enabled("view.refresh"), Ok(()));
         assert_eq!(app.palette_action_enabled("view.filter"), Ok(()));
+        assert_eq!(
+            app.palette_action_enabled("logs.clear"),
+            Err("no logs to clear")
+        );
+        assert_eq!(app.palette_action_enabled("logs.top"), Err("no logs"));
+        assert_eq!(app.palette_action_enabled("logs.bottom"), Err("no logs"));
         assert_eq!(app.palette_action_enabled("logs.toggle_follow"), Ok(()));
         assert_eq!(app.palette_action_enabled("logs.toggle_wrap"), Ok(()));
         assert_eq!(
@@ -11537,14 +11755,14 @@ exec_binding = "host"
         assert_eq!(app.input_mode(), InputMode::Palette);
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (32/32)"), "{text}");
+        assert!(text.contains("Actions (35/35)"), "{text}");
         assert!(text.contains("Build target"), "{text}");
         assert!(text.contains("[b]"), "{text}");
         assert!(!text.contains("No matching actions"));
         type_text(&mut app, &flags, "refresh");
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (1/32)"), "{text}");
+        assert!(text.contains("Actions (1/35)"), "{text}");
         assert!(text.contains("Refresh workspace"), "{text}");
         let _ = handle_key(
             &mut app,
@@ -11561,7 +11779,7 @@ exec_binding = "host"
         let text = buffer_text(&terminal);
         assert!(text.contains("Run task"), "{text}");
         assert!(text.contains("(disabled: select a task)"), "{text}");
-        assert!(text.contains("Actions (1/32)"), "{text}");
+        assert!(text.contains("Actions (1/35)"), "{text}");
         let _ = handle_key(
             &mut app,
             key_event(KeyCode::Enter, KeyModifiers::NONE),
@@ -11583,7 +11801,7 @@ exec_binding = "host"
         type_text(&mut app, &flags, "zzzz");
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (0/32)"), "{text}");
+        assert!(text.contains("Actions (0/35)"), "{text}");
         assert!(text.contains("No matching actions"), "{text}");
         let before_status = app.status.clone();
         let _ = handle_key(
@@ -11617,7 +11835,7 @@ exec_binding = "host"
         type_text(&mut app, &flags, "F5");
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (1/32)"), "{text}");
+        assert!(text.contains("Actions (1/35)"), "{text}");
         assert!(text.contains("Refresh workspace"), "{text}");
         let _ = handle_key(
             &mut app,
@@ -15105,6 +15323,145 @@ exec_binding = "host"
     }
 
     #[test]
+    fn ide_logs_action_bar_mouse_keyboard_clear_follow_wrap_top_bottom_and_compact() {
+        let flags = Flags::default();
+        let mut app = sample_app();
+        for i in 0..30 {
+            app.logs.push(format!("line-{i}"));
+        }
+        app.focus_pane(PaneId::Logs);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        for token in [
+            "[Clear l]",
+            "[Follow f]",
+            "[Wrap w]",
+            "[Top g]",
+            "[Bottom G]",
+        ] {
+            assert!(text.contains(token), "missing {token:?} in:\n{text}");
+        }
+        assert_eq!(
+            app.log_action_hits
+                .iter()
+                .map(|hit| hit.action_id)
+                .collect::<Vec<_>>(),
+            vec![
+                "logs.clear",
+                "logs.toggle_follow",
+                "logs.toggle_wrap",
+                "logs.top",
+                "logs.bottom",
+            ]
+        );
+        let logs_inner = app.last_layout.as_ref().unwrap().inner_pane(PaneId::Logs);
+        assert!(app
+            .log_action_hits
+            .iter()
+            .all(|hit| hit.rect.y == logs_inner.y && hit.rect.height == 1));
+
+        // Mouse clear resets the in-memory view and follow state.
+        let clear = *app
+            .log_action_hits
+            .iter()
+            .find(|hit| hit.action_id == "logs.clear")
+            .expect("clear button");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                clear.rect.x + 1,
+                clear.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(app.logs.len(), 0);
+        assert_eq!(app.status, "logs cleared");
+        assert!(app.log_follow);
+        assert!(app.log_anchor.is_none());
+        assert_eq!(app.focus, PaneId::Logs);
+        let _ = draw_at(&mut app, 100, 30);
+        let clear = *app
+            .log_action_hits
+            .iter()
+            .find(|hit| hit.action_id == "logs.clear")
+            .expect("clear button");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                clear.rect.x + 1,
+                clear.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(app.status, "action disabled: no logs to clear");
+        assert_eq!(app.log_action_focus, Some(0));
+
+        // Keyboard focus + Enter walks Clear/Follow/Wrap/Top/Bottom.
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.log_action_focus, None);
+        assert_eq!(app.focus, PaneId::Logs);
+        for i in 0..30 {
+            app.logs.push(format!("line-{i}"));
+        }
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(&mut app, key(KeyCode::Right), &flags, 0);
+        assert_eq!(app.log_action_focus, Some(0));
+        let _ = handle_key(&mut app, key(KeyCode::Right), &flags, 0);
+        assert_eq!(app.log_action_focus, Some(1));
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(!app.log_follow);
+        let _ = handle_key(&mut app, key(KeyCode::Right), &flags, 0);
+        assert_eq!(app.log_action_focus, Some(2));
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(!app.log_wrap);
+        assert_eq!(app.status, "log wrap off");
+        let _ = handle_key(&mut app, key(KeyCode::Right), &flags, 0);
+        assert_eq!(app.log_action_focus, Some(3));
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(!app.log_follow);
+        assert_eq!(app.log_anchor.unwrap().row_in_line, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Right), &flags, 0);
+        assert_eq!(app.log_action_focus, Some(4));
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.log_follow);
+        assert!(app.log_anchor.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.log_action_focus, None);
+        assert_eq!(app.focus, PaneId::Logs);
+
+        // Direct Logs keys: l clears, g/G jump top/bottom.
+        let _ = handle_key(&mut app, key(KeyCode::Char('l')), &flags, 0);
+        assert_eq!(app.logs.len(), 0);
+        assert_eq!(app.status, "logs cleared");
+        for i in 0..30 {
+            app.logs.push(format!("line-{i}"));
+        }
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(&mut app, key(KeyCode::Char('g')), &flags, 0);
+        assert!(!app.log_follow);
+        assert_eq!(app.log_anchor.unwrap().row_in_line, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('G')), &flags, 0);
+        assert!(app.log_follow);
+        assert!(app.log_anchor.is_none());
+
+        // Narrow layouts use compact shortcut buttons.
+        let mut compact = sample_app();
+        compact.focus_pane(PaneId::Logs);
+        let text = buffer_text(&draw_at(&mut compact, 70, 20));
+        for token in ["[l]", "[f]", "[w]", "[g]", "[G]"] {
+            assert!(
+                text.contains(token),
+                "missing compact {token:?} in:\n{text}"
+            );
+        }
+        assert!(!text.contains("[Clear l]"), "{text}");
+        assert_eq!(compact.log_action_hits.len(), 5);
+    }
+
+    #[test]
     fn ide_orca_file_link_guard_keeps_file_labels_clickable() {
         let expected_orca = [
             "ORCA_TERMINAL_HANDLE",
@@ -15233,8 +15590,15 @@ exec_binding = "host"
             .map(|i| ACTIONS[i].id)
             .collect();
         assert_eq!(
-            &ids[..3],
-            &["logs.toggle_follow", "logs.toggle_wrap", "execution.cancel"]
+            &ids[..6],
+            &[
+                "logs.clear",
+                "logs.toggle_follow",
+                "logs.toggle_wrap",
+                "logs.top",
+                "logs.bottom",
+                "execution.cancel",
+            ]
         );
         app.focus_pane(PaneId::Workspace);
         app.set_selection(

@@ -117,7 +117,9 @@ Main, `Right`/`Left` expand/collapse, `n` new file draft, `N` new folder, `F2` r
 Details `Left`/`Right` move keyboard focus across the action bar buttons, `Enter`
 activates the focused button, and `Esc` clears button focus before normal Main-Esc
 returns to the last navigator (else clears filter/status). Logs keys: `j/k`/`PgUp`/`PgDn`/
-`Home`/`End` scroll, `f` follow, `w` wrap, `x` cancel running execution. Tool panes collapse
+`Home`/`End` scroll, `f` follow, `w` wrap, `l` clear in-memory logs, `g`/`G` top/bottom,
+`Left`/`Right` focus the Logs action buttons and `Enter` activates the focused button
+(`Esc` clears button focus before normal Logs-Esc), `x` cancels running execution. Tool panes collapse
 to a one-line clickable stub when expanded; clicking pane title buttons or collapsed
 stubs also folds/expands or zooms, and collapsing both Workspace and Files leaves a
 one-column W/F rail to restore them; Main is never collapsed and only supports zoom.
@@ -147,7 +149,13 @@ they remain disabled and `[Cancel x]` is enabled; narrow panes fall back to comp
 `[b] [t] [p] [r] [c]` shortcut buttons. Clicking a button focuses Main and runs the same
 enablement/dispatch path as keys and palette (disabled buttons report
 `action disabled: <reason>`, Clean keeps its confirmation); there is no Configure button
-because v1 has no configure execution verb. The full-screen UI
+because v1 has no configure execution verb. Logs show a fixed action bar
+(`[Clear l]`, `[Follow f]`, `[Wrap w]`, `[Top g]`, `[Bottom G]`; compact
+`[l] [f] [w] [g] [G]` in narrow panes) using the same mouse/Left-Right/Enter/Esc path;
+Clear is view-only (it empties the in-memory log buffer and resets follow/scroll but
+never deletes `.polyorch/runs` artifacts) and is disabled with
+`action disabled: no logs to clear` when empty; Top/Bottom are disabled with
+`action disabled: no logs` when empty. The full-screen UI
 also clones safe flags with `no_subprocess_probes` so read-only queries never launch tool
 version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`, and
 `describe` reports effective `platforms`/`platformSet`, resolved bindings, and a
@@ -159,7 +167,7 @@ clicks to the TUI mouse protocol instead of showing its host file-link popup; th
 character has zero display width and is only added under Orca. Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
 click rows/panes/expander glyphs (clicking a Files directory row toggles expand/collapse; double-clicking a file row opens its preview in Main and never launches external tools),
 pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail, reference
-jump, Details action buttons, wheel hovered panes, scrollbar thumb drag/track click on overflowing panes, and
+jump, Details and Logs action buttons, wheel hovered panes, scrollbar thumb drag/track click on overflowing panes, and
 clickable underlined footer action hints plus
 the `Actions` entry. `--no-mouse` disables capture for
 keyboard-only use and terminal copy-paste/clipboard selection (mouse capture intercepts

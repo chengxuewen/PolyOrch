@@ -512,6 +512,18 @@ Enter activates the focused button, and Esc clears button focus before leaving M
 No Configure action is shown (no v1 configure execution verb); no schema/dependency
 changes.
 
+## D91 Logs Action Bar Addendum (2026-12-24)
+
+Logs renders a fixed one-row action bar above scrollable log content (content viewport,
+scrollbar geometry, and drag mapping reserve the row): `[Clear l]`, `[Follow f]`,
+`[Wrap w]`, `[Top g]`, `[Bottom G]`, with compact `[l] [f] [w] [g] [G]` fallback. Actions
+come from `ACTIONS` and `palette_action_enabled`; mouse clicks and Left/Right + Enter
+share that path, Esc clears button focus first, and direct Logs keys `l`/`g`/`G` mirror
+Clear/Top/Bottom while `f`/`w`/Home/End remain. Clear empties the in-memory log buffer
+and resets follow/anchor/scroll with status `logs cleared`, but never deletes
+`.polyorch/runs` artifacts; Clear/Top/Bottom are disabled with explicit reasons when
+logs are empty. No schema/dependency changes.
+
 ## Sources
 
 - Repo anchors: `crates/polyorch-cli/src/tui_fullscreen.rs:1549-1716,2072-2076,2299-2333,2359-2480,3542-3562,3589-3695,4676-4704,4858-4869,5048-5057`;
