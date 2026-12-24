@@ -8659,7 +8659,9 @@ fn event_loop(
             }
             if first_draw {
                 first_draw = false;
-                if debug_hook_enabled("POLYORCH_TUI_TEST_PANIC") {
+                if debug_hook_enabled("POLYORCH_TUI_TEST_PANIC")
+                    && std::env::var("POLYORCH_TUI_TEST_PANIC").ok().as_deref() == Some("1")
+                {
                     panic!("POLYORCH_TUI_TEST_PANIC");
                 }
                 if debug_hook_enabled("POLYORCH_TUI_TEST_DRAW_ERROR") {
