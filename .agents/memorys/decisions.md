@@ -1466,6 +1466,7 @@ answered by the user one by one; none skipped:
    update duplicate-draft test.
 4. **A** — Unsaved modal adaptive buttons: full labels >=33 inner cols, compact
    27-32, text-only keyboard hint <27; per-frame hit rects; only Unsaved.
+   (Superseded by Round 2 item 3: compact single-space 25-32, text-only <25.)
 5. **A** — precise stream/cancel tests in-process with fake reader/worker; PTY
    only observable behavior; force order abort -> drop receiver -> join; no
    product debug subcommand.
