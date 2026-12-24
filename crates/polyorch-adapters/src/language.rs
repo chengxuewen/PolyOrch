@@ -227,17 +227,22 @@ impl LanguageAdapter {
     fn lock_candidates(&self) -> Vec<String> {
         let names = self.lock_names();
         let mut out = Vec::new();
-        for name in names {
-            if let Some(sibling) = sibling_rel(&self.manifest, name) {
-                if !out.contains(&sibling) {
-                    out.push(sibling);
+        let mut dir = manifest_dir(&self.manifest);
+        loop {
+            for name in names {
+                let rel = if dir == "." {
+                    (*name).to_string()
+                } else {
+                    format!("{dir}/{name}")
+                };
+                if !out.contains(&rel) {
+                    out.push(rel);
                 }
             }
-        }
-        for name in names {
-            if !out.iter().any(|path| path == name) {
-                out.push((*name).to_string());
+            if dir == "." {
+                break;
             }
+            dir = parent_dir_rel(&dir);
         }
         out
     }
@@ -1495,19 +1500,18 @@ fn parse_manifest(
                 .and_then(Value::as_object)
                 .map(|map| map.keys().cloned().collect())
                 .unwrap_or_default();
-            let mut workspace_patterns = node_workspace_patterns(&value);
             let manager = selector.package_manager.as_deref().unwrap_or("pnpm");
-            if manager == "pnpm" {
-                if let Some(sibling) = sibling_rel(manifest, "pnpm-workspace.yaml") {
-                    if let Ok(yaml) = fs::read_to_string(workspace_root.join(&sibling)) {
-                        workspace_patterns.extend(pnpm_workspace_patterns(&yaml));
-                    }
-                }
-            }
+            let (node_root_rel, workspace_patterns) =
+                node_workspace_context(workspace_root, manifest, manager, &value);
             let workspace_members =
-                discover_node_members(workspace_root, manifest, &workspace_patterns);
+                discover_node_members(workspace_root, &node_root_rel, &workspace_patterns);
             let mut members = vec![name.clone()];
             let mut member_dirs = vec![".".to_string()];
+            let manifest_from_root =
+                relative_to_workspace_dir(&node_root_rel, &manifest_dir(manifest));
+            if manifest_from_root != "." && !member_dirs.contains(&manifest_from_root) {
+                member_dirs.push(manifest_from_root);
+            }
             for (member, dir) in workspace_members {
                 if !members.contains(&member) {
                     members.push(member);
@@ -1808,18 +1812,110 @@ fn pnpm_workspace_patterns(text: &str) -> Vec<String> {
     out
 }
 
-fn discover_node_members(
+fn node_lock_names(manager: &str) -> &'static [&'static str] {
+    match manager {
+        "npm" => &["npm-shrinkwrap.json", "package-lock.json"],
+        "yarn" => &["yarn.lock"],
+        _ => &["pnpm-lock.yaml"],
+    }
+}
+
+fn node_workspace_context(
     workspace_root: &Path,
     manifest: &str,
-    patterns: &[String],
-) -> Vec<(String, String)> {
-    let base = {
-        let dir = manifest_dir(manifest);
-        if dir == "." {
+    manager: &str,
+    manifest_value: &Value,
+) -> (String, Vec<String>) {
+    let manifest_dir_rel = manifest_dir(manifest);
+    let own_patterns = node_workspace_patterns(manifest_value);
+    let mut patterns = own_patterns.clone();
+    let mut own_marker = !patterns.is_empty();
+    if manager == "pnpm" {
+        if let Some(sibling) = sibling_rel(manifest, "pnpm-workspace.yaml") {
+            let path = workspace_root.join(&sibling);
+            if path.is_file() {
+                own_marker = true;
+                if let Ok(yaml) = fs::read_to_string(path) {
+                    patterns.extend(pnpm_workspace_patterns(&yaml));
+                }
+            }
+        }
+    }
+    let own_lock = node_lock_names(manager).iter().any(|name| {
+        sibling_rel(manifest, name)
+            .map(|rel| workspace_root.join(rel).is_file())
+            .unwrap_or(false)
+    });
+    if own_marker || own_lock {
+        return (manifest_dir_rel, patterns);
+    }
+    let mut dir = manifest_dir_rel.clone();
+    while dir != "." {
+        dir = parent_dir_rel(&dir);
+        let abs = if dir == "." {
             workspace_root.to_path_buf()
         } else {
-            workspace_root.join(dir)
+            workspace_root.join(&dir)
+        };
+        let mut root_patterns = Vec::new();
+        if let Ok(text) = fs::read_to_string(abs.join("package.json")) {
+            if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                root_patterns.extend(node_workspace_patterns(&value));
+            }
         }
+        let mut marker = !root_patterns.is_empty();
+        if manager == "pnpm" {
+            let yaml_path = abs.join("pnpm-workspace.yaml");
+            if yaml_path.is_file() {
+                marker = true;
+                if let Ok(yaml) = fs::read_to_string(yaml_path) {
+                    root_patterns.extend(pnpm_workspace_patterns(&yaml));
+                }
+            }
+        }
+        if !marker
+            && node_lock_names(manager)
+                .iter()
+                .any(|name| abs.join(name).is_file())
+        {
+            marker = true;
+        }
+        if marker {
+            return (dir, root_patterns);
+        }
+    }
+    (manifest_dir_rel, patterns)
+}
+
+fn relative_to_workspace_dir(base_rel: &str, path_rel: &str) -> String {
+    if base_rel == "." || path_rel == "." {
+        return path_rel.to_string();
+    }
+    if base_rel == path_rel {
+        return ".".to_string();
+    }
+    let prefix = format!("{base_rel}/");
+    path_rel
+        .strip_prefix(&prefix)
+        .unwrap_or(path_rel)
+        .to_string()
+}
+
+fn parent_dir_rel(dir: &str) -> String {
+    dir.rsplit_once('/')
+        .map(|(parent, _)| parent.to_string())
+        .unwrap_or_else(|| ".".to_string())
+}
+
+fn discover_node_members(
+    workspace_root: &Path,
+    base_rel: &str,
+    patterns: &[String],
+) -> Vec<(String, String)> {
+    let base = if base_rel == "." {
+        workspace_root.to_path_buf()
+    } else {
+        workspace_root.join(base_rel)
     };
     let mut members: Vec<(String, String)> = Vec::new();
     for pattern in patterns {

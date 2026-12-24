@@ -1056,3 +1056,40 @@ fn node_root_package_commands_and_npm_shrinkwrap_precedence() {
         );
     }
 }
+
+#[test]
+fn nested_node_manifest_falls_back_to_workspace_root_lock() {
+    let workspace = fixture_workspace(LanguageKind::Node);
+    let nested = LanguageAdapter::new(
+        LanguageKind::Node,
+        "nested_node",
+        "node/packages/core/package.json",
+        LanguageSelector {
+            package: Some("@fixture/core".into()),
+            ..LanguageSelector::default()
+        },
+    )
+    .expect("nested node adapter");
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Locked);
+    let probe = nested.probe_readonly(&ctx).expect("nested probe");
+    assert_eq!(
+        probe
+            .native_identity
+            .as_ref()
+            .and_then(|identity| identity["native_lock"].as_str()),
+        Some("node/pnpm-lock.yaml"),
+        "{probe:?}"
+    );
+    let plan = nested.plan(&ctx, Verb::Build).expect("nested plan");
+    assert_eq!(plan.commands[0].cwd, "node/packages/core");
+
+    fs::write(
+        workspace.path.join("node/pnpm-lock.yaml"),
+        "lockfileVersion: '9.0'\nimporters:\n  .: {}\n  packages/core: {}\n  packages/other: {}\n",
+    )
+    .unwrap();
+    let error = nested
+        .probe_readonly(&ctx)
+        .expect_err("unknown root lock importer must fail");
+    assert_eq!(error.code(), "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID");
+}
