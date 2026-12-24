@@ -216,6 +216,18 @@
                 "adapter": {
                   "type": "string"
                 },
+                "verbs": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "build",
+                      "test",
+                      "pack",
+                      "clean",
+                      "run"
+                    ]
+                  }
+                },
                 "needs": {
                   "type": "array",
                   "items": {

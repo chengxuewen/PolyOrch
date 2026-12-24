@@ -1370,6 +1370,17 @@ User-adjudicated one by one (three items):
    capability source before/with tree work so tree, action bar, palette, and shortcuts
    agree; no schema change is implied.
 
-Implementation is pending explicit authorization after this adjudication; no code changed
-in the adjudication turn.
+Implementation landed after explicit authorization (2026-12-24): `describe` now
+projects an additive `verbs` capability list from the adapter capability card (process
+uses its per-verb manifest tables; other built-in adapters use their capability card);
+the query schema/fixture/golden were updated. Workspace target rows always expose a
+default-collapsed `Actions` group with the five verbs (`ActionGroup`/`TargetAction`
+selection rows); unsupported verbs render `(disabled)` in the tree and report
+`action disabled: <reason>` on selection/click/Enter/Palette/footer/shortcut paths.
+Selecting an action row keeps parent target Details and highlights its action-bar
+button; Enter/click runs `target:<id>#<verb>` with existing Clean confirmation/guards;
+`b/t/p/r/c` still act on the parent target. Implementation covered by
+`ide_target_actions_group_tree_selection_capability_and_mouse`,
+`tty_fullscreen_target_actions_group_keyboard_mouse_and_capability`, and
+`describe_target_reports_supported_verbs`.
 

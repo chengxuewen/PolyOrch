@@ -743,3 +743,33 @@ fn doctor_no_subprocess_probes_in_tui_mode() {
     assert!(!ws.join("polyorch.lock").exists());
     assert!(!ws.join(".polyorch").exists());
 }
+
+#[test]
+fn describe_target_reports_supported_verbs() {
+    let ws = tmp("describe-verbs");
+    write_pixi_files(&ws);
+    write_base_config(&ws, "");
+    let (code, described, _) = run_json(&ws, &["describe", "target:t", "--json"], "");
+    assert_eq!(code, 0, "{described}");
+    assert_eq!(described["data"]["adapter"], "process");
+    assert_eq!(described["data"]["verbs"], serde_json::json!(["build"]));
+
+    fs::write(
+        ws.join("process.toml"),
+        "[build]\ncommand = [\"/bin/true\"]\n[test]\ncommand = [\"/bin/true\"]\n[clean]\ncommand = [\"/bin/true\"]\n",
+    )
+    .unwrap();
+    let (code, described, _) = run_json(&ws, &["describe", "target:t", "--json"], "");
+    assert_eq!(code, 0, "{described}");
+    assert_eq!(
+        described["data"]["verbs"],
+        serde_json::json!(["build", "test", "clean"])
+    );
+
+    let (code, described, _) = run_json(&ws, &["describe", "target:c", "--json"], "");
+    assert_eq!(code, 0, "{described}");
+    assert_eq!(
+        described["data"]["verbs"],
+        serde_json::json!(["build", "test", "pack", "clean", "run"])
+    );
+}

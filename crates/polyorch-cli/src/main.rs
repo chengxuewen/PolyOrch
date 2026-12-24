@@ -220,6 +220,37 @@ pub(crate) fn workspace_root(flags: &Flags) -> Result<PathBuf, PolyError> {
     Ok(manifest.parent().unwrap_or(Path::new(".")).to_path_buf())
 }
 
+fn target_verb_names(
+    root: &Path,
+    cfg: &Config,
+    target_id: &str,
+    adapter: &str,
+    manifest: &str,
+) -> Option<Vec<&'static str>> {
+    fn verb_name(verb: polyorch_adapters::Verb) -> &'static str {
+        match verb {
+            polyorch_adapters::Verb::Build => "build",
+            polyorch_adapters::Verb::Test => "test",
+            polyorch_adapters::Verb::Pack => "pack",
+            polyorch_adapters::Verb::Clean => "clean",
+            polyorch_adapters::Verb::Run => "run",
+        }
+    }
+    if adapter == "process" {
+        let manifest = polyorch_adapters::ProcessManifest::load(&root.join(manifest)).ok()?;
+        return Some(manifest.verbs().into_iter().map(verb_name).collect());
+    }
+    let adapter = make_adapter(target_id, cfg).ok()?;
+    Some(
+        adapter
+            .capability()
+            .verbs
+            .into_iter()
+            .map(verb_name)
+            .collect(),
+    )
+}
+
 pub(crate) fn load_config(flags: &Flags) -> Result<(PathBuf, PathBuf, Config), PolyError> {
     let manifest = find_manifest(flags.manifest.as_deref())?;
     let manifest = fs::canonicalize(&manifest).unwrap_or(manifest);
@@ -496,7 +527,7 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
         }
         "list-targets" => Ok(Value::Null),
         "describe" => {
-            let (_root, _m, cfg) = load_config(flags)?;
+            let (root, _m, cfg) = load_config(flags)?;
             let selector = arg.unwrap();
             let sel = cfg.resolve_selector(selector).map_err(config_err)?;
             match sel.kind {
@@ -510,6 +541,11 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                     obj.insert("kind".into(), json!("target"));
                     obj.insert("id".into(), json!(sel.id));
                     obj.insert("adapter".into(), json!(t.adapter));
+                    if let Some(verbs) =
+                        target_verb_names(&root, &cfg, &sel.id, &t.adapter, &t.manifest)
+                    {
+                        obj.insert("verbs".into(), json!(verbs));
+                    }
                     obj.insert("needs".into(), json!(t.needs));
                     obj.insert("env".into(), json!(env_id));
                     obj.insert("exec".into(), json!(exec_id));

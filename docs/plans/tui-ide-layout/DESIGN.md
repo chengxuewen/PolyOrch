@@ -524,6 +524,20 @@ and resets follow/anchor/scroll with status `logs cleared`, but never deletes
 `.polyorch/runs` artifacts; Clear/Top/Bottom are disabled with explicit reasons when
 logs are empty. No schema/dependency changes.
 
+## D92 Workspace Target Actions Group Addendum (2026-12-24)
+
+Decision D92 adds an optional secondary tree entry without replacing the Details action
+bar: every target row is expandable and shows a default-collapsed `Actions` group with
+Build/Test/Pack/Run/Clean (`ActionGroup`/`TargetAction` rows). Selecting an action row
+keeps parent target Details and highlights the matching action-bar button; Enter or
+mouse click runs `target:<id>#<verb>` with existing Clean confirmation/guards; direct
+`b/t/p/r/c` keys still act on the parent target, and target-level state stays on the
+parent row. Supported verbs come from an additive `describe` field projected from
+adapter capability cards (process uses per-verb manifest tables), stored in the query
+schema/fixture/golden; unsupported verbs stay listed as `(disabled)` and report
+`action disabled: <reason>` consistently across tree selection, action bar, Palette,
+footer, and shortcuts. No config schema or dependency changes.
+
 ## Sources
 
 - Repo anchors: `crates/polyorch-cli/src/tui_fullscreen.rs:1549-1716,2072-2076,2299-2333,2359-2480,3542-3562,3589-3695,4676-4704,4858-4869,5048-5057`;

@@ -366,11 +366,12 @@ pub(crate) fn render_query(cmd: &str, data: &Value) -> String {
                 }
             };
             format!(
-                "describe selector={} kind={} id={} adapter={} needs={} platforms={} platformSet={} env={} exec={} deps={}",
+                "describe selector={} kind={} id={} adapter={} verbs={} needs={} platforms={} platformSet={} env={} exec={} deps={}",
                 clean(data["selector"].as_str().unwrap_or("?")),
                 clean(data["kind"].as_str().unwrap_or("?")),
                 clean(data["id"].as_str().unwrap_or("?")),
                 clean(data["adapter"].as_str().unwrap_or("-")),
+                render_array_or_dash(data, "verbs"),
                 render_array_or_dash(data, "needs"),
                 mark_default("platforms", render_array_or_dash(data, "platforms")),
                 mark_default(
@@ -627,12 +628,16 @@ mod tests {
         });
         let line = render_query("describe", &described);
         assert!(line.contains("adapter=cargo"));
+        assert!(line.contains("verbs=-"), "{line}");
         assert!(line.contains("needs=task:t"), "{line}");
         assert!(line.contains("platforms=linux-x64 (default)"), "{line}");
         assert!(line.contains("platformSet=linux (default)"), "{line}");
         let missing = json!({"selector": "target:a", "kind": "target", "id": "a"});
         let line = render_query("describe", &missing);
-        assert!(line.contains("needs=- platforms=- platformSet=-"), "{line}");
+        assert!(
+            line.contains("verbs=- needs=- platforms=- platformSet=-"),
+            "{line}"
+        );
     }
 
     #[test]

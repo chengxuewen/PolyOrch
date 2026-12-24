@@ -851,12 +851,12 @@ mod pty {
     fn write_fs_workspace(ws: &Path) {
         fs::write(
             ws.join("alpha.toml"),
-            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf alpha > alpha.txt\"]\n",
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf alpha > alpha.txt\"]\n[test]\ncommand = [\"/bin/true\"]\n[pack]\ncommand = [\"/bin/true\"]\n[run]\ncommand = [\"/bin/true\"]\n[clean]\ncommand = [\"/bin/true\"]\n",
         )
         .unwrap();
         fs::write(
             ws.join("beta.toml"),
-            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf beta > beta.txt\"]\n",
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf beta > beta.txt\"]\n[test]\ncommand = [\"/bin/true\"]\n[pack]\ncommand = [\"/bin/true\"]\n[run]\ncommand = [\"/bin/true\"]\n[clean]\ncommand = [\"/bin/true\"]\n",
         )
         .unwrap();
         fs::write(
@@ -894,7 +894,7 @@ needs = ["target:alpha"]
             fs::write(
                 ws.join(format!("{name}.toml")),
                 format!(
-                    "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf {text} > {name}.txt\"]\n"
+                    "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf {text} > {name}.txt\"]\n[test]\ncommand = [\"/bin/true\"]\n[pack]\ncommand = [\"/bin/true\"]\n[run]\ncommand = [\"/bin/true\"]\n[clean]\ncommand = [\"/bin/true\"]\n"
                 ),
             )
             .unwrap();
@@ -2587,21 +2587,22 @@ exec_binding = "host"
         session.send(&mouse_down(1, 5));
         session.send(&mouse_up(1, 5));
         session.expect_screen_for("Needs", Duration::from_secs(5));
-        // Reference row target:core at row 3 -> y=7.
+        // Rows now: 0 Targets, 1 app, 2 Actions, 3 Needs, 4 target:core, 5 task:prep,
+        // 6 core, 7 tool, 8 Tasks, 9 prep.
+        session.send(&mouse_down(10, 8));
+        session.send(&mouse_up(10, 8));
+        session.expect_screen_for("selector: target:core", Duration::from_secs(5));
+        // Display-only Needs group at row 3 -> y=7 is a no-op.
         session.send(&mouse_down(10, 7));
         session.send(&mouse_up(10, 7));
         session.expect_screen_for("selector: target:core", Duration::from_secs(5));
-        // Display-only group at row 2 -> y=6 is a no-op.
-        session.send(&mouse_down(10, 6));
-        session.send(&mouse_up(10, 6));
-        session.expect_screen_for("selector: target:core", Duration::from_secs(5));
-        // Core node row 5 -> y=9; expander toggles Used by.
-        session.send(&mouse_down(1, 9));
-        session.send(&mouse_up(1, 9));
+        // Core node row 6 -> y=10; expander toggles Used by.
+        session.send(&mouse_down(1, 10));
+        session.send(&mouse_up(1, 10));
         session.expect_screen_for("Used by", Duration::from_secs(5));
-        // Reference row target:tool at row 8 -> y=12 jumps to tool.
-        session.send(&mouse_down(10, 12));
-        session.send(&mouse_up(10, 12));
+        // Reference row target:tool at row 10 -> y=14 jumps to tool.
+        session.send(&mouse_down(10, 14));
+        session.send(&mouse_up(10, 14));
         session.expect_screen_for("selector: target:tool", Duration::from_secs(5));
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
@@ -3338,6 +3339,52 @@ manifest = "alpha.toml"
     }
 
     #[test]
+    fn tty_fullscreen_target_actions_group_keyboard_mouse_and_capability() {
+        let ws = fs_workspace("ide-pty-target-actions");
+        fs::write(
+            ws.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf alpha > alpha.txt\"]\n",
+        )
+        .unwrap();
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Actions", Duration::from_secs(5));
+        session.send("j");
+        session.send("\r");
+        session.expect_screen_for("Test t (disabled)", Duration::from_secs(5));
+        session.expect_screen_for("Build b", Duration::from_secs(5));
+        // Actions group -> Build -> Test; Enter reports disabled reason.
+        session.send("jj");
+        session.send("\r");
+        session.expect_screen_for(
+            "action disabled: adapter does not support verb `test`",
+            Duration::from_secs(5),
+        );
+        // Up to Build; Enter runs target:alpha#build.
+        session.send("k");
+        session.send("\r");
+        session.expect_screen_for("build target:alpha exited 0", Duration::from_secs(15));
+        // Collapse alpha, expand beta Actions, click Test row (row 5 -> y=9).
+        session.send("kk");
+        session.send("\r");
+        session.send("j");
+        session.send("\r");
+        session.send("j");
+        session.send("\r");
+        session.expect_screen_for("Clean c", Duration::from_secs(5));
+        session.send(&mouse_down(7, 9));
+        session.send(&mouse_up(7, 9));
+        session.expect_screen_for("test target:beta exited 0", Duration::from_secs(15));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
     fn tty_fullscreen_edit_save_new_rename_delete_and_unsaved_guard() {
         let ws = fs_workspace("ide-pty-edit");
         let mut session = spawn_tui(&ws, &["tui"], &[]);
@@ -3419,7 +3466,7 @@ manifest = "alpha.toml"
         session.expect_screen_not_for("unsaved changes", Duration::from_secs(5));
         assert_eq!(
             fs::read_to_string(ws.join("beta.toml")).unwrap(),
-            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf beta > beta.txt\"]\n"
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf beta > beta.txt\"]\n[test]\ncommand = [\"/bin/true\"]\n[pack]\ncommand = [\"/bin/true\"]\n[run]\ncommand = [\"/bin/true\"]\n[clean]\ncommand = [\"/bin/true\"]\n"
         );
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));

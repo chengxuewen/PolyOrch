@@ -104,12 +104,21 @@ preview, or editor) on the right, and Logs below Main; narrower terminals fall b
 Compact, Stacked, or Single layouts with Files hidden. The status row shows
 `ready focus:<Pane>` plus `edit:<on|off>  all:<on|off>  zoom:<Pane|none>` (compact
 `e:/a:/z:` suffix below width 60). Workspace Outline unifies `Targets (N)`, `Tasks (M)`,
-`Environments (N)`, `Dependencies (N)`, and `Execution (N)` nodes; expanded target/task
-nodes show `Needs` and direct `Used by` references (direct graph edges, not the CLI
-transitive `dependents` query); config nodes are leaf rows (active env rows carry
-`[active]`, empty sections show an inert `-` row). Workspace keys: `j/k`/arrows select,
-`PgUp`/`PgDn`/`Home`/`End` navigate, `Enter`/`Space`/`Right`/`Left` expand/collapse or
-jump references, `/` filters id/selector/kind/provider, `F5`/`Ctrl-R` refresh atomically.
+`Environments (N)`, `Dependencies (N)`, and `Execution (N)` nodes; expanded target nodes
+show a default-collapsed `Actions` group (Build/Test/Pack/Run/Clean) plus `Needs` and
+direct `Used by` references (direct graph edges, not the CLI transitive `dependents`
+query); tasks show `Needs`/`Used by`; config nodes are leaf rows (active env rows carry
+`[active]`, empty sections show an inert `-` row). Unsupported adapter verbs stay listed
+in `Actions` as `(disabled)` and report `action disabled: <reason>` when selected,
+clicked, focused in the action bar, or invoked via Palette/footer/shortcut; `describe`
+reports the target's supported `verbs` from the adapter capability source (additive
+field). Workspace keys: `j/k`/arrows select, `PgUp`/`PgDn`/`Home`/`End` navigate,
+`Enter`/`Space` expand/collapse or jump, and run a selected action row; `Right`/`Left`
+expand/collapse sections, targets, `Actions`, and references; `/` filters
+id/selector/kind/provider, `F5`/`Ctrl-R` refresh atomically. Selecting an action row
+keeps the parent target Details visible and highlights the matching Details action-bar
+button; Enter or mouse click executes the parent `target:<id>#<verb>` (Clean keeps its
+confirmation).
 Files keys: `j/k` select, `Enter`/`Space` toggle directories or open a file preview in
 Main, `Right`/`Left` expand/collapse, `n` new file draft, `N` new folder, `F2` rename,
 `Delete` delete with confirmation, `e` edit, `a` Show all, `/` files filter. Main keys:
@@ -158,14 +167,16 @@ never deletes `.polyorch/runs` artifacts) and is disabled with
 `action disabled: no logs` when empty. The full-screen UI
 also clones safe flags with `no_subprocess_probes` so read-only queries never launch tool
 version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`, and
-`describe` reports effective `platforms`/`platformSet`, resolved bindings, and a
-`defaulted` field-name list so inherited values can be marked `(default)`.
+`describe` reports effective `platforms`/`platformSet`, resolved bindings, a
+`defaulted` field-name list so inherited values can be marked `(default)`, and for
+targets the supported `verbs` list (process uses per-verb manifest tables; other
+built-in adapters use their capability card).
 
 In Orca terminals (`ORCA_VERSION`/`ORCA_APP_VERSION`/`ORCA_USER_DATA`/`ORCA_WORKSPACE_ID` or handle present), file-row and
 preview-title labels carry a leading blank braille-cell guard U+2800 so Orca's file-tap detector routes
 clicks to the TUI mouse protocol instead of showing its host file-link popup; the
 character has zero display width and is only added under Orca. Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
-click rows/panes/expander glyphs (clicking a Files directory row toggles expand/collapse; double-clicking a file row opens its preview in Main and never launches external tools),
+click rows/panes/expander glyphs (clicking a Files directory row toggles expand/collapse; double-clicking a file row opens its preview in Main and never launches external tools; clicking a target `Actions` group toggles it and clicking an action row runs its verb),
 pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail, reference
 jump, Details and Logs action buttons, wheel hovered panes, scrollbar thumb drag/track click on overflowing panes, and
 clickable underlined footer action hints plus

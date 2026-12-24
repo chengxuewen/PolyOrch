@@ -6,6 +6,13 @@
     "kind": "target",
     "id": "host",
     "adapter": "cargo",
+    "verbs": [
+      "build",
+      "test",
+      "pack",
+      "clean",
+      "run"
+    ],
     "platforms": [
       "linux-x64"
     ],

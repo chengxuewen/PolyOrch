@@ -2,7 +2,7 @@
 
 > Plan: [`../plans/tui-ide-layout/PLAN.md`](../plans/tui-ide-layout/PLAN.md)
 > Design: [`../plans/tui-ide-layout/DESIGN.md`](../plans/tui-ide-layout/DESIGN.md)
-> Decisions: D86/D87/D88/D89/D90/D91 (layout, panel-response, collapse/zoom, hidden directories, Details and Logs action bars; `.agents/memorys/decisions.md`)
+> Decisions: D86/D87/D88/D89/D90/D91/D92 (layout, panel-response, collapse/zoom, hidden directories, Details/Logs action bars, target Actions group; `.agents/memorys/decisions.md`)
 > Scope: implemented locally on branch `next` (no push, public release, or remote CI claim).
 
 ## Implemented Surface
@@ -44,6 +44,17 @@
   artifacts), and reserved viewport/scrollbar/drag geometry. Covered by
   `ide_logs_action_bar_mouse_keyboard_clear_follow_wrap_top_bottom_and_compact` and
   `tty_fullscreen_logs_actions_mouse_clear_wrap_and_focus`.
+- D92 Workspace target `Actions` group (A+C): semantic tree plus default-collapsed
+  `Actions` group per target with five verbs (`ActionGroup`/`TargetAction` rows);
+  `describe` exposes additive `verbs` capability from adapter cards (process per-verb
+  manifest tables); unsupported verbs render `(disabled)`, report
+  `action disabled: <reason>`, and stay blocked for Palette/footer/keys; selecting an
+  action row keeps parent target Details and highlights its action-bar button; Enter or
+  mouse click runs `target:<id>#<verb>` with existing Clean confirmation/guards; direct
+  `b/t/p/r/c` still act on the parent target; target-level state stays on parent row.
+  Covered by `ide_target_actions_group_tree_selection_capability_and_mouse`,
+  `tty_fullscreen_target_actions_group_keyboard_mouse_and_capability`, and
+  `describe_target_reports_supported_verbs`.
 - D88 panel-level controls: per-pane collapse stubs (`PanelState.collapsed`), 1-col W/F
   sidebar recovery rail, temporary `zoomed` state with `z` toggle, `h` fold/expand,
   `Enter`/`Space` on focused stubs, clickable title buttons `[▾/▸]`/`[□/▣]` (Main zoom
@@ -73,13 +84,13 @@ bash scripts/check.sh --strict
 
 Observed 2026-12-23/24 (local host):
 
-- `cargo test --workspace --locked`: rc=0; 530 passed, 0 failed, 0 ignored (50 result
+- `cargo test --workspace --locked`: rc=0; 533 passed, 0 failed, 0 ignored (50 result
   groups, 2026-12-24).
-- `tui_fullscreen` unit tests: 122 passed (including all Task 4/5 `ide_*`, keymap,
-  mouse/modal/title-button/stub/rail, Details and Logs action bars,
+- `tui_fullscreen` unit tests: 123 passed (including all Task 4/5 `ide_*`, keymap,
+  mouse/modal/title-button/stub/rail, Details/Logs action bars, target Actions group,
   footer/status/palette, help/no-mouse tests).
 - `tui_layout` 13 passed; `tui_files` 12 passed; `tui_edit` 12 passed.
-- `tui_exec`: 64 passed (existing PTY/unit contract plus
+- `tui_exec`: 65 passed (existing PTY/unit contract plus
   `tty_fullscreen_ide_layout_navigation_preview_mouse_and_toggles`,
   `tty_fullscreen_edit_save_new_rename_delete_and_unsaved_guard`,
   `tty_fullscreen_frozen_edit_lock_and_no_mouse_tiny_modal_fallback`,
@@ -88,7 +99,8 @@ Observed 2026-12-23/24 (local host):
   `tty_fullscreen_files_mouse_expand_collapse`,
   `tty_fullscreen_files_double_click_opens_preview_in_main`,
   `tty_fullscreen_details_actions_mouse_clean_and_keyboard_build`,
-  `tty_fullscreen_logs_actions_mouse_clear_wrap_and_focus`).
+  `tty_fullscreen_logs_actions_mouse_clear_wrap_and_focus`,
+  `tty_fullscreen_target_actions_group_keyboard_mouse_and_capability`).
 - `tui_view`: 5 passed; `bash scripts/check-entry.sh` and `--self-test` rc=0.
 - `cargo fmt --all -- --check` rc=0; `cargo clippy --workspace --all-targets --locked
   -- -D warnings` rc=0.
@@ -124,6 +136,7 @@ captured locally under `/tmp/opencode/proofs.log`, `/tmp/opencode/p4b-*.log`, an
 | execution context sharing | `execution_context` focus check -> always true | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::execution_context_focus_and_selection_verb_reasons_shared_by_keys_palette_footer -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
 | Details action bar height | `details_action_bar_height` -> 0 | `cargo test --locked -p polyorch-cli --bin polyorch ide_details_action_bar -- --test-threads=1` | rc=101, 0/2 failed | rc=0, 2 passed |
 | Logs clear action | `clear_logs` body -> no-op (`logs.clear()` removed) | `cargo test --locked -p polyorch-cli --bin polyorch ide_logs_action_bar -- --test-threads=1` | rc=101, 0/1 failed | rc=0, 1 passed |
+| Target verb capability | `target_verb_enabled` -> always `Ok(())` | `cargo test --locked -p polyorch-cli --bin polyorch ide_target_actions_group_tree_selection_capability_and_mouse -- --test-threads=1` | rc=101, 0/1 failed | rc=0, 1 passed |
 | wrapper help contract | replace `pane zoom` with `pane z` in `polyorch.sh` | `bash scripts/check-entry.sh` | rc=1 (`FAIL tui-help-content (missing: pane zoom)`) | rc=0 |
 | no new dependency | `git diff --quiet 4371be2..HEAD -- Cargo.toml Cargo.lock` | expect 0 | n/a | rc=0 |
 | no new `#[ignore]` | `git diff 4371be2..HEAD -- '*.rs' \| grep '^+' \| grep -q '#\[ignore\]'` | expect ok | n/a | ok |

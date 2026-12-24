@@ -430,8 +430,11 @@ then a responsive IDE shell at width >= 100 and body height >= 18: Workspace (to
 and Files (bottom-left) sidebar, Main (context Details, file preview, or editor) on the
 right, and Logs below Main; narrow terminals fall back to Compact/Stacked/Single with
 Files hidden. Workspace Outline (`Targets (N)`, `Tasks (M)`, `Environments (N)`,
-`Dependencies (N)`, `Execution (N)`; expanded target/task nodes show `Needs` and
-`Used by`; active env rows show `[active]`), Details (`selector`, `kind`, `adapter`,
+`Dependencies (N)`, `Execution (N)`; expanded target nodes show a default-collapsed
+`Actions` group with Build/Test/Pack/Run/Clean plus `Needs`/`Used by`; unsupported
+verbs stay listed `(disabled)` with `action disabled: <reason>`; action rows keep
+parent target Details highlighted in the action bar and run on Enter/click; tasks show
+`Needs`/`Used by`; active env rows show `[active]`), Details (`selector`, `kind`, `adapter`,
 `needs`, direct `dependents`, effective `platforms`/`platformSet`, resolved
 `env`/`exec`/`deps` with `(default)` markers, doctor `tool`/`tool hint`; config nodes
 show `provider`, `manifest`, `lockfile`, `environment`, `prefix`, `active`, `hint`),
@@ -449,7 +452,8 @@ Pane title bars expose clickable fold and zoom buttons. Keys: `Tab`/`BackTab` cy
 visible panes; `z` toggles pane zoom; `h` folds or expands the focused tool pane;
 `Enter`/`Space` expands a focused collapsed stub; `Ctrl-E` toggles the edit gate
 (default off); `↑↓`/`j k` select or scroll, `PgUp`/`PgDn`/`Home`/`End` navigate,
-`Enter`/`Space` open/toggle or jump, `Left`/`Right` collapse/expand, `/` filters the
+`Enter`/`Space` open/toggle or jump or run a selected target action row,
+`Left`/`Right` collapse/expand, `/` filters the
 focused navigator, `F5`/`Ctrl-R` refreshes read-only queries, `x`/Ctrl-C cancels a
 running execution (idle Ctrl-C exits 0), `Ctrl-Z` suspends outside Edit, `?` toggles
 the scrollable `Keybindings` help overlay, `Esc` handles modal/filter/Main-back/status
@@ -460,7 +464,11 @@ action bar (`[Build b]` ... `[Clean c]`, task `[Run r]`, running `[Cancel x]`); 
 button or press `Left`/`Right` to focus one and `Enter` to run it (`Esc` clears focus;
 narrow panes use compact `[b] [t] ...`). Disabled buttons keep the same reason as the
 palette, Clean still requires confirmation, and no Configure button is shown (v1 has no
-configure execution verb). Logs also show a fixed action bar (`[Clear l]`, `[Follow f]`,
+configure execution verb). In the Workspace tree, expanding a target reveals a
+collapsed `Actions` group; its action rows execute the parent target verb on Enter or
+mouse click while unsupported adapter verbs remain listed disabled with the same
+`action disabled: <reason>` wording (`describe` now exposes the supported `verbs`).
+Logs also show a fixed action bar (`[Clear l]`, `[Follow f]`,
 `[Wrap w]`, `[Top g]`, `[Bottom G]`; compact `[l] [f] [w] [g] [G]` when narrow): click a
 button or use `Left`/`Right` focus plus `Enter`, with `l`/`g`/`G` direct keys; Clear
 empties only the in-memory log view and keeps `.polyorch/runs` artifacts. Files keys: `n` new file,
@@ -473,7 +481,7 @@ In Orca terminals, rendered file labels and preview titles prepend a blank brail
 character so Orca's host file-link popup does not intercept TUI clicks; normal terminals
 render labels unchanged. Mouse: click visible panes/rows and expander glyphs (Files directory clicks toggle
 expand/collapse; double-clicking a file row previews it in Main without external tools), pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail,
-reference jumps, Details and Logs action buttons, wheel hovered
+reference jumps, target `Actions` group/action rows, Details and Logs action buttons, wheel hovered
 panes, scrollbar thumb drag/track click on overflowing panes, underlined footer action
 hints or `Actions`, and confirm/prompt popup controls; hidden/zoomed-sibling rects
 are ignored, Edit swallows clicks except Main wheel scroll, and every mouse action has

@@ -786,6 +786,7 @@ struct DescribeInfo {
     kind: String,
     id: String,
     adapter: Option<String>,
+    verbs: Option<Vec<String>>,
     needs: Option<Vec<String>>,
     platforms: Vec<String>,
     platform_set: Option<String>,
@@ -825,6 +826,13 @@ impl DescribeInfo {
                 .map(str::to_string)
                 .unwrap_or_else(|| "-".to_string()),
             adapter,
+            verbs: data.get("verbs").and_then(Value::as_array).map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            }),
             needs,
             platforms: string_list(data, "platforms"),
             platform_set: data
@@ -1973,6 +1981,13 @@ enum Row {
         filtered: bool,
     },
     Node(NodeKey),
+    ActionGroup {
+        target: NodeKey,
+    },
+    Action {
+        target: NodeKey,
+        action_id: &'static str,
+    },
     ReferenceGroup {
         from: NodeKey,
         group: RefGroup,
@@ -1990,7 +2005,11 @@ impl Row {
     fn focusable(&self) -> bool {
         matches!(
             self,
-            Row::Section { .. } | Row::Node(_) | Row::Reference { .. }
+            Row::Section { .. }
+                | Row::Node(_)
+                | Row::ActionGroup { .. }
+                | Row::Action { .. }
+                | Row::Reference { .. }
         )
     }
 }
@@ -1999,6 +2018,13 @@ impl Row {
 enum Selection {
     Section(NodeKind),
     Node(NodeKey),
+    ActionGroup {
+        target: NodeKey,
+    },
+    TargetAction {
+        target: NodeKey,
+        action_id: &'static str,
+    },
     Reference {
         from: NodeKey,
         group: RefGroup,
@@ -2006,10 +2032,34 @@ enum Selection {
     },
 }
 
+fn selection_parent_target(selection: &Selection) -> Option<&NodeKey> {
+    match selection {
+        Selection::Node(key) if key.kind == NodeKind::Target => Some(key),
+        Selection::ActionGroup { target } | Selection::TargetAction { target, .. } => Some(target),
+        _ => None,
+    }
+}
+
+fn normalize_selection_for_execution(selection: &Selection) -> Selection {
+    match selection {
+        Selection::ActionGroup { target } | Selection::TargetAction { target, .. } => {
+            Selection::Node(target.clone())
+        }
+        other => other.clone(),
+    }
+}
+
 fn selection_for_row(row: &Row) -> Option<Selection> {
     match row {
         Row::Section { kind, .. } => Some(Selection::Section(*kind)),
         Row::Node(key) => Some(Selection::Node(key.clone())),
+        Row::ActionGroup { target } => Some(Selection::ActionGroup {
+            target: target.clone(),
+        }),
+        Row::Action { target, action_id } => Some(Selection::TargetAction {
+            target: target.clone(),
+            action_id,
+        }),
         Row::Reference {
             from, group, raw, ..
         } => Some(Selection::Reference {
@@ -2069,6 +2119,10 @@ enum PendingAction {
     Quit,
     ExitEdit,
     SelectWorkspaceNode(Selection),
+    ExecuteTargetAction {
+        selection: Selection,
+        action_id: &'static str,
+    },
     SelectFile(String),
     Refresh,
     FileOp(FileOpKind),
@@ -2347,6 +2401,43 @@ static ACTIONS: &[ActionDef] = &[
     },
 ];
 
+const TARGET_ACTION_IDS: [&str; 5] = [
+    "target.build",
+    "target.test",
+    "target.pack",
+    "target.run",
+    "target.clean",
+];
+
+fn action_def(action_id: &str) -> Option<ActionDef> {
+    ACTIONS
+        .iter()
+        .find(|action| action.id == action_id)
+        .copied()
+}
+
+fn target_action_verb(action_id: &str) -> Option<&'static str> {
+    match action_id {
+        "target.build" => Some("build"),
+        "target.test" => Some("test"),
+        "target.pack" => Some("pack"),
+        "target.run" => Some("run"),
+        "target.clean" => Some("clean"),
+        _ => None,
+    }
+}
+
+fn target_unsupported_verb_reason(verb: &str) -> &'static str {
+    match verb {
+        "build" => "adapter does not support verb `build`",
+        "test" => "adapter does not support verb `test`",
+        "pack" => "adapter does not support verb `pack`",
+        "run" => "adapter does not support verb `run`",
+        "clean" => "adapter does not support verb `clean`",
+        _ => "adapter does not support this verb",
+    }
+}
+
 fn palette_filtered_indices(query: &str) -> Vec<usize> {
     let query = query.to_lowercase();
     ACTIONS
@@ -2456,6 +2547,13 @@ fn palette_context_priority(app: &App, action_id: &str) -> u8 {
                     1
                 }
             }
+            Selection::ActionGroup { .. } | Selection::TargetAction { .. } => {
+                if action_id.starts_with("target.") {
+                    0
+                } else {
+                    1
+                }
+            }
             _ => {
                 if matches!(action_id, "view.refresh" | "view.filter" | "help.show") {
                     0
@@ -2491,6 +2589,9 @@ fn parent_rel(rel: &str) -> &str {
 fn selection_selector(selection: &Selection) -> String {
     match selection {
         Selection::Node(key) => key.selector(),
+        Selection::ActionGroup { target } | Selection::TargetAction { target, .. } => {
+            target.selector()
+        }
         Selection::Section(kind) => kind.title().to_string(),
         Selection::Reference { raw, .. } => raw.clone(),
     }
@@ -2551,6 +2652,7 @@ struct App {
     states: HashMap<NodeKey, NodeState>,
     details: HashMap<NodeKey, Result<DescribeInfo, String>>,
     expanded: HashMap<NodeKey, bool>,
+    actions_expanded: HashMap<NodeKey, bool>,
     targets_section_expanded: bool,
     tasks_section_expanded: bool,
     env_section_expanded: bool,
@@ -2645,6 +2747,7 @@ impl App {
             states: HashMap::new(),
             details: HashMap::new(),
             expanded: HashMap::new(),
+            actions_expanded: HashMap::new(),
             targets_section_expanded: true,
             tasks_section_expanded: true,
             env_section_expanded: true,
@@ -2735,7 +2838,18 @@ impl App {
     }
 
     fn ensure_selected_describe(&mut self, flags: &Flags) {
-        if let Selection::Node(key) = self.selection.clone() {
+        self.ensure_describe_for_selection(&self.selection.clone(), flags);
+    }
+
+    fn ensure_describe_for_selection(&mut self, selection: &Selection, flags: &Flags) {
+        let key = match selection {
+            Selection::Node(key) => Some(key.clone()),
+            Selection::ActionGroup { target } | Selection::TargetAction { target, .. } => {
+                Some(target.clone())
+            }
+            _ => None,
+        };
+        if let Some(key) = key {
             self.ensure_describe(&key, flags);
         }
     }
@@ -2896,13 +3010,20 @@ impl App {
                     let selection = execution_context(self)?;
                     match &selection {
                         Selection::Node(key) => match key.kind {
-                            NodeKind::Target => Ok(()),
+                            NodeKind::Target => {
+                                let verb = target_action_verb(action_id)
+                                    .ok_or("adapter does not support this verb")?;
+                                self.target_verb_enabled(key, verb)
+                            }
                             NodeKind::Task => Err("task supports run only (r)"),
                             NodeKind::Env | NodeKind::Deps | NodeKind::Exec => {
                                 Err("read-only config node selected")
                             }
                         },
                         Selection::Section(_) => Err("no target selected"),
+                        Selection::ActionGroup { .. } | Selection::TargetAction { .. } => {
+                            Err("no target selected")
+                        }
                         Selection::Reference { .. } => {
                             Err("reference row not executable (Enter jumps)")
                         }
@@ -3026,7 +3147,7 @@ impl App {
             }
             "view.filter" | "logs.toggle_follow" | "logs.toggle_wrap" | "help.show" => Ok(()),
             "outline.expand_selected" | "outline.collapse_selected" => match &self.selection {
-                Selection::Section(_) => Ok(()),
+                Selection::Section(_) | Selection::ActionGroup { .. } => Ok(()),
                 Selection::Node(key) if self.has_children(key) => Ok(()),
                 _ => Err("selection has no expandable children"),
             },
@@ -3234,12 +3355,10 @@ impl App {
             }
             Ok(()) => {
                 if action.id == "target.clean" {
-                    if let Selection::Node(key) = &self.selection {
-                        if key.kind == NodeKind::Target {
-                            let target = Selection::Node(key.clone());
-                            self.close_palette();
-                            self.confirm = Some(ConfirmKind::Clean { target });
-                        }
+                    if let Some(key) = selection_parent_target(&self.selection) {
+                        let target = Selection::Node(key.clone());
+                        self.close_palette();
+                        self.confirm = Some(ConfirmKind::Clean { target });
                     }
                 } else {
                     self.dispatch_palette_action(action.id, flags, now_ms);
@@ -3294,7 +3413,27 @@ impl App {
     }
 
     fn has_children(&self, key: &NodeKey) -> bool {
-        !self.model.needs(key).is_empty() || !self.model.dependents(key).is_empty()
+        key.kind == NodeKind::Target
+            || !self.model.needs(key).is_empty()
+            || !self.model.dependents(key).is_empty()
+    }
+
+    fn actions_group_expanded(&self, key: &NodeKey) -> bool {
+        *self.actions_expanded.get(key).unwrap_or(&false)
+    }
+
+    fn target_verb_enabled(&self, key: &NodeKey, verb: &str) -> Result<(), &'static str> {
+        if key.kind != NodeKind::Target {
+            return Ok(());
+        }
+        if let Some(Ok(info)) = self.details.get(key) {
+            if let Some(verbs) = &info.verbs {
+                if !verbs.iter().any(|supported| supported == verb) {
+                    return Err(target_unsupported_verb_reason(verb));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn node_expanded(&self, key: &NodeKey) -> bool {
@@ -3358,6 +3497,19 @@ impl App {
                 if !self.node_expanded(&key) || !self.has_children(&key) {
                     continue;
                 }
+                if key.kind == NodeKind::Target {
+                    rows.push(Row::ActionGroup {
+                        target: key.clone(),
+                    });
+                    if self.actions_group_expanded(&key) {
+                        for action_id in TARGET_ACTION_IDS {
+                            rows.push(Row::Action {
+                                target: key.clone(),
+                                action_id,
+                            });
+                        }
+                    }
+                }
                 let mut seen = HashSet::new();
                 let mut need_refs = Vec::new();
                 for raw in self.model.needs(&key) {
@@ -3404,6 +3556,16 @@ impl App {
         rows.iter().position(|row| match (&self.selection, row) {
             (Selection::Section(kind), Row::Section { kind: row_kind, .. }) => kind == row_kind,
             (Selection::Node(key), Row::Node(row_key)) => key == row_key,
+            (Selection::ActionGroup { target }, Row::ActionGroup { target: row_target }) => {
+                target == row_target
+            }
+            (
+                Selection::TargetAction { target, action_id },
+                Row::Action {
+                    target: row_target,
+                    action_id: row_action,
+                },
+            ) => target == row_target && action_id == row_action,
             (
                 Selection::Reference { from, group, raw },
                 Row::Reference {
@@ -3445,8 +3607,13 @@ impl App {
         self.main_view = MainView::Details;
         self.details_action_focus = None;
         self.cancel_drag();
-        if let Selection::Node(key) = self.selection.clone() {
-            self.ensure_describe(&key, flags);
+        self.ensure_describe_for_selection(&self.selection.clone(), flags);
+        if let Selection::TargetAction { target, action_id } = &self.selection {
+            if let Some(verb) = target_action_verb(action_id) {
+                if let Err(reason) = self.target_verb_enabled(target, verb) {
+                    self.set_status_error(format!("action disabled: {reason}"));
+                }
+            }
         }
     }
 
@@ -3540,6 +3707,9 @@ impl App {
         match &self.selection {
             Selection::Section(_) => vec!["no node selected".to_string()],
             Selection::Node(key) => detail_lines_for_node(key, self.details.get(key), &self.model),
+            Selection::ActionGroup { target } | Selection::TargetAction { target, .. } => {
+                detail_lines_for_node(target, self.details.get(target), &self.model)
+            }
             Selection::Reference { raw, .. } => {
                 let resolved = normalize_reference(raw, &self.model.nodes);
                 vec![
@@ -3582,7 +3752,7 @@ impl App {
         }
     }
 
-    fn toggle_expand_selected(&mut self, flags: &Flags) {
+    fn toggle_expand_selected(&mut self, flags: &Flags, now_ms: u64) {
         match self.selection.clone() {
             Selection::Section(kind) => {
                 let expanded = self.section_expanded(kind);
@@ -3594,6 +3764,15 @@ impl App {
                     self.expanded.insert(key, !expanded);
                     self.cancel_drag();
                 }
+            }
+            Selection::ActionGroup { target } => {
+                let expanded = self.actions_group_expanded(&target);
+                self.actions_expanded.insert(target, !expanded);
+                self.cancel_drag();
+            }
+            Selection::TargetAction { target, action_id } => {
+                let selection = Selection::TargetAction { target, action_id };
+                self.activate_target_action(selection, action_id, flags, now_ms);
             }
             Selection::Reference { raw, .. } => {
                 self.jump_reference(&raw, flags);
@@ -3612,7 +3791,27 @@ impl App {
                     // leaf has no children
                 }
             }
-            Selection::Reference { .. } => {}
+            Selection::ActionGroup { target } => {
+                self.actions_expanded.insert(target, expanded);
+                self.cancel_drag();
+            }
+            Selection::TargetAction { .. } | Selection::Reference { .. } => {}
+        }
+    }
+
+    fn activate_target_action(
+        &mut self,
+        selection: Selection,
+        action_id: &'static str,
+        flags: &Flags,
+        now_ms: u64,
+    ) {
+        let pending = PendingAction::ExecuteTargetAction {
+            selection,
+            action_id,
+        };
+        if self.guard_edit(pending.clone()) {
+            let _ = self.execute_pending(pending, flags, now_ms);
         }
     }
 
@@ -3846,7 +4045,15 @@ impl App {
         {
             return;
         }
-        let Some(index) = self.details_action_focus else {
+        let index = self.details_action_focus.or_else(|| match &self.selection {
+            Selection::TargetAction { target, action_id } if target.kind == NodeKind::Target => {
+                details_action_ids(self)
+                    .iter()
+                    .position(|candidate| *candidate == *action_id)
+            }
+            _ => None,
+        });
+        let Some(index) = index else {
             return;
         };
         self.activate_details_action_at(index, flags, now_ms);
@@ -3866,11 +4073,9 @@ impl App {
             Err(reason) => self.set_status_error(format!("action disabled: {reason}")),
             Ok(()) => {
                 if action_id == "target.clean" {
-                    if let Selection::Node(key) = &self.selection {
-                        if key.kind == NodeKind::Target {
-                            let target = Selection::Node(key.clone());
-                            self.confirm = Some(ConfirmKind::Clean { target });
-                        }
+                    if let Some(key) = selection_parent_target(&self.selection) {
+                        let target = Selection::Node(key.clone());
+                        self.confirm = Some(ConfirmKind::Clean { target });
                     }
                 } else {
                     self.dispatch_palette_action(action_id, flags, now_ms);
@@ -3897,7 +4102,8 @@ impl App {
         selection: &Selection,
         mut verb: &'static str,
     ) -> Result<ExecPlan, &'static str> {
-        match selection {
+        let selection = normalize_selection_for_execution(selection);
+        match &selection {
             Selection::Node(key) => match key.kind {
                 NodeKind::Task if verb == "run" => Ok(ExecPlan {
                     verb,
@@ -3912,6 +4118,7 @@ impl App {
                     if !matches!(verb, "build" | "test" | "pack" | "run" | "clean") {
                         verb = "run";
                     }
+                    self.target_verb_enabled(key, verb)?;
                     Ok(ExecPlan {
                         verb,
                         selector: key.selector(),
@@ -3919,6 +4126,9 @@ impl App {
                     })
                 }
             },
+            Selection::ActionGroup { .. } | Selection::TargetAction { .. } => {
+                Err("no target selected")
+            }
             Selection::Reference { .. } => Err("reference row not executable (Enter jumps)"),
             Selection::Section(_) => {
                 if verb == "run" {
@@ -4039,13 +4249,15 @@ impl App {
             .collect();
         self.expanded
             .retain(|key, _| new_model.nodes.contains_key(key));
+        self.actions_expanded
+            .retain(|key, _| new_model.nodes.contains_key(key));
         self.model = new_model;
         self.details.clear();
         let rows = self.flatten_rows();
         if self.selected_row_index(&rows).is_none() {
             self.select_first_visible(flags);
-        } else if let Selection::Node(key) = self.selection.clone() {
-            self.ensure_describe(&key, flags);
+        } else {
+            self.ensure_selected_describe(flags);
         }
         self.outline_scroll = self.outline_scroll.min(rows.len().saturating_sub(1));
         self.refresh_files();
@@ -4609,6 +4821,16 @@ impl App {
                 self.focus_pane(PaneId::Workspace);
                 KeyOutcome::Continue
             }
+            PendingAction::ExecuteTargetAction {
+                selection,
+                action_id,
+            } => {
+                self.close_edit_session();
+                self.set_selection(selection, flags);
+                self.focus_pane(PaneId::Workspace);
+                self.dispatch_details_action(action_id, flags, now_ms);
+                KeyOutcome::Continue
+            }
             PendingAction::SelectFile(rel) => {
                 self.close_edit_session();
                 self.main_view = MainView::File(rel.clone());
@@ -4971,12 +5193,9 @@ impl App {
                 KeyOutcome::Continue
             }
             ConfirmKind::Clean { target } => {
-                let current = match &self.selection {
-                    Selection::Node(key) if key.kind == NodeKind::Target => {
-                        Selection::Node(key.clone())
-                    }
-                    _ => Selection::Section(NodeKind::Target),
-                };
+                let current = selection_parent_target(&self.selection)
+                    .map(|key| Selection::Node(key.clone()))
+                    .unwrap_or(Selection::Section(NodeKind::Target));
                 if target == current && self.palette_action_enabled("target.clean").is_ok() {
                     self.confirm = None;
                     self.palette_open = false;
@@ -5128,7 +5347,7 @@ fn execution_context(app: &App) -> Result<Selection, &'static str> {
     if app.focus == PaneId::Workspace
         || (app.focus == PaneId::Main && matches!(app.main_view, MainView::Details))
     {
-        Ok(app.selection.clone())
+        Ok(normalize_selection_for_execution(&app.selection))
     } else {
         Err("execution needs a Workspace target")
     }
@@ -5147,7 +5366,7 @@ fn help_content() -> Vec<&'static str> {
         "Layout: IDE at width >= 100 and body >= 18; otherwise Compact/Stacked/Single fallback (Files hidden)",
         "Panes: Workspace and Files sidebar; Main Details/preview/edit; Logs below Main",
         "Layout: z toggles pane zoom; h folds/expands focused tool pane; click title buttons or collapsed stubs; rail restores hidden sidebar",
-        "Workspace: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand or jump; Left/Right collapse/expand; / filter",
+        "Workspace: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand/run or jump; Left/Right collapse/expand; target Actions lists Build/Test/Pack/Run/Clean (unsupported disabled with reason); / filter",
         "Files: j/k select; Enter/Space or double-click file previews in Main; Right/Left or click toggles dirs; n new file; N new folder; F2 rename; Delete delete; e edit; a Show all; / filter",
         "Main: j/k/PgUp/PgDn/Home/End scroll; w wrap; e edit previewed file; Details Left/Right focus action buttons, Enter run, Esc leave focus; Esc back to last navigator; / filter workspace",
         "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; l clear; g/G top/bottom; Left/Right focus action buttons, Enter run; x cancel running execution",
@@ -5648,6 +5867,35 @@ fn outline_lines(app: &App) -> Vec<Line<'static>> {
                     Span::styled(state.label(), style),
                 ]));
             }
+            Row::ActionGroup { target } => {
+                let glyph = if app.actions_group_expanded(target) {
+                    "▾"
+                } else {
+                    "▸"
+                };
+                lines.push(Line::styled(format!("  {glyph} Actions"), base));
+            }
+            Row::Action { target, action_id } => {
+                let action = action_def(action_id);
+                let label = match action {
+                    Some(action) => match action.shortcut {
+                        Some(shortcut) => {
+                            format!("{} {}", action.footer_label, shortcut)
+                        }
+                        None => action.footer_label.to_string(),
+                    },
+                    None => action_id.to_string(),
+                };
+                let enabled = target_action_verb(action_id)
+                    .map(|verb| app.target_verb_enabled(target, verb).is_ok())
+                    .unwrap_or(false);
+                let suffix = if enabled { "" } else { " (disabled)" };
+                let mut style = base;
+                if !enabled {
+                    style = style.add_modifier(Modifier::DIM);
+                }
+                lines.push(Line::styled(format!("      {label}{suffix}"), style));
+            }
             Row::ReferenceGroup { group, .. } => {
                 lines.push(Line::styled(format!("    {}", group.title()), base));
             }
@@ -5694,13 +5942,12 @@ fn details_action_ids(app: &App) -> Vec<&'static str> {
     let mut ids = Vec::new();
     match &app.selection {
         Selection::Node(key) if key.kind == NodeKind::Target => {
-            ids.extend([
-                "target.build",
-                "target.test",
-                "target.pack",
-                "target.run",
-                "target.clean",
-            ]);
+            ids.extend(TARGET_ACTION_IDS);
+        }
+        Selection::ActionGroup { target } | Selection::TargetAction { target, .. }
+            if target.kind == NodeKind::Target =>
+        {
+            ids.extend(TARGET_ACTION_IDS);
         }
         Selection::Node(key) if key.kind == NodeKind::Task => ids.push("task.run"),
         _ => {}
@@ -5846,7 +6093,7 @@ fn render_action_bar_buttons(
             style = style.add_modifier(Modifier::DIM);
         }
         if focus == Some(button.index) {
-            style = Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD);
+            style = style.add_modifier(Modifier::REVERSED | Modifier::BOLD);
         }
         frame.render_widget(
             Paragraph::new(Line::styled(button.label.clone(), style)),
@@ -6309,6 +6556,7 @@ fn outline_click(
     row: u16,
     flags: &Flags,
     keep_filter: bool,
+    now_ms: u64,
 ) {
     let inner = layout.inner_pane(PaneId::Workspace);
     if !point_in(inner, column, row) {
@@ -6320,6 +6568,30 @@ fn outline_click(
     let Some(row_data) = rows.get(row_index).cloned() else {
         return;
     };
+    if let Row::ActionGroup { target } = &row_data {
+        app.focus = PaneId::Workspace;
+        app.set_selection(
+            Selection::ActionGroup {
+                target: target.clone(),
+            },
+            flags,
+        );
+        let expanded = app.actions_group_expanded(target);
+        app.actions_expanded.insert(target.clone(), !expanded);
+        app.cancel_drag();
+        app.ensure_selection_visible_layout();
+        return;
+    }
+    if let Row::Action { target, action_id } = &row_data {
+        app.focus = PaneId::Workspace;
+        let selection = Selection::TargetAction {
+            target: target.clone(),
+            action_id,
+        };
+        app.activate_target_action(selection, action_id, flags, now_ms);
+        app.ensure_selection_visible_layout();
+        return;
+    }
     let col_in = column - inner.x;
     let expander_hit = col_in < 2;
     let expandable = match &row_data {
@@ -6363,6 +6635,15 @@ fn outline_click(
                     app.execute_pending(PendingAction::SelectWorkspaceNode(selection), flags, 0);
                 app.ensure_selection_visible_layout();
             }
+        }
+        Row::ActionGroup { target } => {
+            app.focus = PaneId::Workspace;
+            app.set_selection(Selection::ActionGroup { target }, flags);
+        }
+        Row::Action { target, action_id } => {
+            app.focus = PaneId::Workspace;
+            let selection = Selection::TargetAction { target, action_id };
+            app.activate_target_action(selection, action_id, flags, now_ms);
         }
         Row::Reference { raw, .. } => {
             app.focus = PaneId::Workspace;
@@ -6423,12 +6704,10 @@ fn handle_palette_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, now_ms
                 }
                 Ok(()) => {
                     if action.id == "target.clean" {
-                        if let Selection::Node(key) = &app.selection {
-                            if key.kind == NodeKind::Target {
-                                let target = Selection::Node(key.clone());
-                                app.close_palette();
-                                app.confirm = Some(ConfirmKind::Clean { target });
-                            }
+                        if let Some(key) = selection_parent_target(&app.selection) {
+                            let target = Selection::Node(key.clone());
+                            app.close_palette();
+                            app.confirm = Some(ConfirmKind::Clean { target });
                         }
                     } else {
                         app.dispatch_palette_action(action.id, flags, now_ms);
@@ -6461,7 +6740,14 @@ fn handle_confirm_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, now_ms
     }
 }
 
-fn handle_filter_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, column: u16, row: u16) {
+fn handle_filter_mouse(
+    app: &mut App,
+    mouse: &MouseEvent,
+    flags: &Flags,
+    column: u16,
+    row: u16,
+    now_ms: u64,
+) {
     let Some(layout) = app.last_layout.clone() else {
         return;
     };
@@ -6504,7 +6790,7 @@ fn handle_filter_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, column:
                 if point_in(layout.pane(PaneId::Workspace), column, row) =>
             {
                 let _ = inner;
-                outline_click(app, &layout, column, row, flags, true);
+                outline_click(app, &layout, column, row, flags, true, now_ms);
                 app.focus_pane(PaneId::Workspace);
                 app.filter_active = false;
                 app.cancel_drag();
@@ -6570,7 +6856,7 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
         return;
     }
     if app.filter_active || app.files_filter_active {
-        handle_filter_mouse(app, &mouse, flags, column, row);
+        handle_filter_mouse(app, &mouse, flags, column, row, now_ms);
         return;
     }
     if let Some(drag) = app.scroll_drag {
@@ -6731,7 +7017,7 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
         }
     }
     match pane {
-        PaneId::Workspace => outline_click(app, &layout, column, row, flags, false),
+        PaneId::Workspace => outline_click(app, &layout, column, row, flags, false, now_ms),
         PaneId::Files => {
             if point_in(inner, column, row) {
                 let index = app.files_scroll + (row - inner.y) as usize;
@@ -7014,12 +7300,14 @@ fn draw(frame: &mut Frame, app: &mut App) {
             let viewport = content_inner.height as usize;
             frame_pane(frame, app, &layout, PaneId::Main, Vec::new());
             let buttons = details_action_buttons(app, inner);
-            render_action_bar_buttons(
-                frame,
-                &buttons,
-                app.details_action_focus,
-                &mut app.detail_action_hits,
-            );
+            let action_focus = app.details_action_focus.or_else(|| match &app.selection {
+                Selection::TargetAction { action_id, .. } => buttons
+                    .iter()
+                    .find(|button| button.action.id == *action_id)
+                    .map(|button| button.index),
+                _ => None,
+            });
+            render_action_bar_buttons(frame, &buttons, action_focus, &mut app.detail_action_hits);
             if content_inner.width > 0 && content_inner.height > 0 {
                 let mut rows;
                 if content_inner.width >= 2
@@ -7850,7 +8138,7 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             KeyCode::PageDown => app.page_selection(1, flags),
             KeyCode::Home => app.select_edge(false, flags),
             KeyCode::End => app.select_edge(true, flags),
-            KeyCode::Enter | KeyCode::Char(' ') => app.toggle_expand_selected(flags),
+            KeyCode::Enter | KeyCode::Char(' ') => app.toggle_expand_selected(flags, now_ms),
             KeyCode::Right => app.set_selected_expansion(true),
             KeyCode::Left => app.set_selected_expansion(false),
             _ => {}
@@ -8630,7 +8918,11 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         for name in ["alpha.toml", "beta.toml"] {
-            std::fs::write(dir.join(name), "[build]\ncommand = [\"/bin/true\"]\n").unwrap();
+            std::fs::write(
+                dir.join(name),
+                "[build]\ncommand = [\"/bin/true\"]\n[test]\ncommand = [\"/bin/true\"]\n[pack]\ncommand = [\"/bin/true\"]\n[run]\ncommand = [\"/bin/true\"]\n[clean]\ncommand = [\"/bin/true\"]\n",
+            )
+            .unwrap();
         }
         let toml = format!(
             r#"[workspace]
@@ -8816,15 +9108,16 @@ manifest = "beta.toml"
             .iter()
             .position(|row| row == &Row::Node(b.clone()))
             .unwrap();
+        assert_eq!(rows[node_index + 1], Row::ActionGroup { target: b.clone() });
         assert_eq!(
-            rows[node_index + 1],
+            rows[node_index + 2],
             Row::ReferenceGroup {
                 from: b.clone(),
                 group: RefGroup::Needs
             }
         );
         assert_eq!(
-            rows[node_index + 2],
+            rows[node_index + 3],
             Row::Reference {
                 from: b.clone(),
                 group: RefGroup::Needs,
@@ -8846,15 +9139,16 @@ manifest = "beta.toml"
             .iter()
             .position(|row| row == &Row::Node(a.clone()))
             .unwrap();
+        assert_eq!(rows[a_index + 1], Row::ActionGroup { target: a.clone() });
         assert_eq!(
-            rows[a_index + 1],
+            rows[a_index + 2],
             Row::ReferenceGroup {
                 from: a.clone(),
                 group: RefGroup::UsedBy
             }
         );
         assert_eq!(
-            rows[a_index + 2],
+            rows[a_index + 3],
             Row::Reference {
                 from: a.clone(),
                 group: RefGroup::UsedBy,
@@ -8958,6 +9252,7 @@ manifest = "beta.toml"
                 kind: "target".into(),
                 id: "alpha".into(),
                 adapter: Some("quirkcraft".into()),
+                verbs: None,
                 needs: Some(Vec::new()),
                 platforms: Vec::new(),
                 platform_set: None,
@@ -9128,6 +9423,7 @@ manifest = "beta.toml"
             kind: "target".into(),
             id: "demo".into(),
             adapter: Some("process".into()),
+            verbs: None,
             needs: Some(vec!["task:secret".into(), "target:alpha".into()]),
             platforms: Vec::new(),
             platform_set: None,
@@ -9160,6 +9456,7 @@ manifest = "beta.toml"
             kind: "task".into(),
             id: "secret".into(),
             adapter: None,
+            verbs: None,
             needs: Some(vec!["target:demo".into()]),
             platforms: Vec::new(),
             platform_set: None,
@@ -10860,7 +11157,7 @@ exec_binding = "host"
         let beta = NodeKey::new(NodeKind::Target, "beta");
         expand.selection = Selection::Node(beta);
         expand.scroll_drag = seed();
-        expand.toggle_expand_selected(&Flags::default());
+        expand.toggle_expand_selected(&Flags::default(), 0);
         assert!(expand.scroll_drag.is_none());
     }
 
@@ -11621,10 +11918,15 @@ exec_binding = "host"
             app.palette_action_enabled("outline.expand_selected"),
             Ok(())
         );
-        let leaf = app_for(
-            list_json(&["leaf"], &[]),
-            graph_json(&[("target", "leaf", &[])], &[]),
+        let mut leaf = app_for(
+            list_json(&["leaf"], &["leaf-task"]),
+            graph_json(&[("target", "leaf", &[]), ("task", "leaf-task", &[])], &[]),
         );
+        assert_eq!(
+            leaf.palette_action_enabled("outline.expand_selected"),
+            Ok(())
+        );
+        leaf.selection = Selection::Node(NodeKey::new(NodeKind::Task, "leaf-task"));
         assert_eq!(
             leaf.palette_action_enabled("outline.expand_selected"),
             Err("selection has no expandable children")
@@ -12769,6 +13071,7 @@ exec_binding = "host"
                 kind: "target".into(),
                 id: "alpha".into(),
                 adapter: Some("cmake".into()),
+                verbs: None,
                 needs: Some(Vec::new()),
                 platforms: Vec::new(),
                 platform_set: None,
@@ -12806,6 +13109,7 @@ exec_binding = "host"
                 kind: "target".into(),
                 id: "alpha".into(),
                 adapter: Some("cmake".into()),
+                verbs: None,
                 needs: Some(Vec::new()),
                 platforms: vec!["linux-x64".into()],
                 platform_set: Some("linux".into()),
@@ -15320,6 +15624,236 @@ exec_binding = "host"
         let _ = handle_key(&mut running, key(KeyCode::Enter), &flags, 0);
         assert_eq!(running.status, "cancelling build target:alpha");
         running.running = None;
+    }
+
+    #[test]
+    fn ide_target_actions_group_tree_selection_capability_and_mouse() {
+        let flags = workspace_flags("ide-target-actions", "");
+        let root = std::path::PathBuf::from(flags.manifest.clone().unwrap())
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        std::fs::write(
+            root.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        app.ensure_selected_describe(&flags);
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        let beta = NodeKey::new(NodeKind::Target, "beta");
+        assert_eq!(
+            app.details
+                .get(&alpha)
+                .and_then(|result| result.as_ref().ok())
+                .and_then(|info| info.verbs.clone()),
+            Some(vec!["build".to_string()])
+        );
+        assert_eq!(app.palette_action_enabled("target.build"), Ok(()));
+        assert_eq!(
+            app.palette_action_enabled("target.test"),
+            Err("adapter does not support verb `test`")
+        );
+
+        // Target rows are expandable; Actions starts collapsed.
+        assert!(app
+            .flatten_rows()
+            .iter()
+            .any(|row| row == &Row::Node(alpha.clone())));
+        assert!(!app
+            .flatten_rows()
+            .iter()
+            .any(|row| matches!(row, Row::ActionGroup { .. })));
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.node_expanded(&alpha));
+        let rows = app.flatten_rows();
+        assert!(rows.contains(&Row::ActionGroup {
+            target: alpha.clone()
+        }));
+        assert!(!rows.iter().any(|row| matches!(row, Row::Action { .. })));
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("Actions"), "{text}");
+
+        // Expand Actions: all five verbs show, unsupported ones marked disabled.
+        let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+        assert_eq!(
+            app.selection,
+            Selection::ActionGroup {
+                target: alpha.clone()
+            }
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.actions_group_expanded(&alpha));
+        let rows = app.flatten_rows();
+        let action_ids: Vec<&str> = rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Action { target, action_id } if target == &alpha => Some(*action_id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            action_ids,
+            vec![
+                "target.build",
+                "target.test",
+                "target.pack",
+                "target.run",
+                "target.clean",
+            ]
+        );
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        for token in [
+            "Build b",
+            "Test t (disabled)",
+            "Pack p (disabled)",
+            "Run r (disabled)",
+            "Clean c (disabled)",
+        ] {
+            assert!(text.contains(token), "missing {token:?}:\n{text}");
+        }
+
+        // Selecting disabled Test keeps parent target Details and highlights
+        // the matching action-bar button; Enter/direct key report the reason.
+        let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+        assert_eq!(
+            app.selection,
+            Selection::TargetAction {
+                target: alpha.clone(),
+                action_id: "target.test",
+            }
+        );
+        assert_eq!(
+            app.status,
+            "action disabled: adapter does not support verb `test`"
+        );
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        assert!(text.contains("selector: target:alpha"), "{text}");
+        let test_hit = *app
+            .detail_action_hits
+            .iter()
+            .find(|hit| hit.action_id == "target.test")
+            .expect("test action bar button");
+        let cell = terminal
+            .backend()
+            .buffer()
+            .cell((test_hit.rect.x + 1, test_hit.rect.y))
+            .unwrap();
+        assert!(cell.modifier.contains(Modifier::REVERSED), "highlighted");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.running.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Char('t')), &flags, 0);
+        assert!(app.running.is_none());
+        assert_eq!(app.status, "adapter does not support verb `test`");
+
+        // Build row Enter runs the parent target verb.
+        let _ = handle_key(&mut app, key(KeyCode::Char('k')), &flags, 0);
+        assert_eq!(
+            app.selection,
+            Selection::TargetAction {
+                target: alpha.clone(),
+                action_id: "target.build",
+            }
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let job = app.running.as_ref().expect("build started from action row");
+        assert_eq!(job.verb, "build");
+        assert_eq!(job.selector, "target:alpha");
+        drain_running(&mut app);
+
+        // Mouse click on beta's Test row executes test target:beta.
+        app.focus_pane(PaneId::Workspace);
+        app.expanded.insert(alpha.clone(), false);
+        app.set_selection(Selection::Node(beta.clone()), &flags);
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.actions_group_expanded(&beta));
+        assert_eq!(app.palette_action_enabled("target.test"), Ok(()));
+        // Actions group row toggles on mouse click; Clean keeps confirmation.
+        app.set_selection(
+            Selection::ActionGroup {
+                target: beta.clone(),
+            },
+            &flags,
+        );
+        app.outline_scroll = 0;
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner_pane(PaneId::Workspace);
+        let group_row_index = app
+            .flatten_rows()
+            .iter()
+            .position(|row| matches!(row, Row::ActionGroup { target } if target == &beta))
+            .unwrap();
+        for expected_open in [false, true] {
+            handle_mouse_at(
+                &mut app,
+                mouse_event(
+                    MouseEventKind::Down(MouseButton::Left),
+                    inner.x + 4,
+                    inner.y + group_row_index as u16,
+                ),
+                &flags,
+                0,
+            );
+            assert_eq!(app.actions_group_expanded(&beta), expected_open);
+        }
+        app.set_selection(
+            Selection::TargetAction {
+                target: beta.clone(),
+                action_id: "target.clean",
+            },
+            &flags,
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+        assert!(app.running.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.confirm.is_none());
+
+        app.outline_scroll = 0;
+        let _ = draw_at(&mut app, 100, 30);
+        let rows = app.flatten_rows();
+        let test_row_index = rows
+            .iter()
+            .position(|row| {
+                matches!(row, Row::Action { target, action_id } if target == &beta && *action_id == "target.test")
+            })
+            .unwrap();
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner_pane(PaneId::Workspace);
+        assert!(test_row_index < inner.height as usize);
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                inner.x + 6,
+                inner.y + test_row_index as u16,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            app.selection,
+            Selection::TargetAction {
+                target: beta.clone(),
+                action_id: "target.test",
+            }
+        );
+        let job = app
+            .running
+            .as_ref()
+            .expect("test started from action click");
+        assert_eq!(job.verb, "test");
+        assert_eq!(job.selector, "target:beta");
+        drain_running(&mut app);
     }
 
     #[test]
