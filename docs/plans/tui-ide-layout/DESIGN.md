@@ -165,10 +165,12 @@ Header/footer rows keep D81 formulas; `LayoutMode::{Ide, Compact, Stacked, Singl
   `28/30/42`; Files hidden (historical D86; D93 adds full-body Files).
 - **Stacked** (`w < 64 && body_h >= 9`): vertical rows Workspace/Main/Logs `30/30/40`;
   Files hidden (historical D86; D93 adds full-body Files).
-- **Single** otherwise: focused visible pane full body; Files visible only Ide. In
-  fallback modes Tab still cycles visible Workspace/Main/Logs as before; in Single only
-  focus-visible cycle is used but focus itself still cycles among visible panes (no
-  trap).
+- **Single** otherwise: focused visible pane full body; Files visible only Ide
+  (historical D86; D93 adds full-body Files and four-view Tab order
+  Workspace/Files/Main/Logs with a footer Files/Back toggle). In fallback modes Tab
+  still cycles visible Workspace/Main/Logs as before (historical D86; superseded by
+  the four-view Tab order above); in Single only focus-visible cycle is used but focus
+  itself still cycles among visible panes (no trap).
 - `w == 0 || h == 0`: no layout/draw.
 
 ## Core FsRoot Additions (Task 0, P2)

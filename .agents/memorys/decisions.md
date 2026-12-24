@@ -1360,7 +1360,7 @@ User-adjudicated one by one (three items):
    the same action definitions/enablement/dispatch.
 2. **Action selection (A):** selecting an action row selects a target+verb entry but keeps
    Details showing the parent target's details and highlights the matching action-bar
-   button; Enter or mouse click runs that verb on the parent target (`target:<id>#<verb>`).
+   button; Enter or mouse click runs that verb on the parent target (`target:<id>` with verb `<verb>`).
    Direct `b/t/p/r/c` keys still act on the parent target; target-level state remains on
    the parent row; Clean keeps its two-step confirmation; unsaved/running/mode guards
    stay unchanged.
