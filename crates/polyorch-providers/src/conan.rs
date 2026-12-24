@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::dependency::{
-    read_workspace_file, resolve_tool, run_native_tool, snapshot_unchanged,
-    validate_dependency_manifest, DependencyProvider, ProviderExplanation, ResolvedDependencies,
+    dependency_prefix_rel, read_workspace_file, resolve_tool, run_native_tool, snapshot_unchanged,
+    validate_dependency_binding_id, validate_dependency_manifest, DependencyProvider,
+    ProviderExplanation, ResolvedDependencies,
 };
 use crate::{
     absolute_workspace_root, merge_contributions, CapabilityCard, ContributionKind, Face,
@@ -24,6 +25,7 @@ const VERIFY_FAILED: &str = "POLYORCH_PROVIDER_CONAN_VERIFY_FAILED";
 
 #[derive(Debug, Clone)]
 pub struct ConanProvider {
+    binding_id: String,
     manifest: String,
     lockfile: String,
     profile: Option<String>,
@@ -46,11 +48,13 @@ struct ConanState {
 
 impl ConanProvider {
     pub fn from_binding(
+        binding_id: &str,
         manifest: Option<&str>,
         lockfile: Option<&str>,
         profile: Option<&str>,
         triplet: Option<&str>,
     ) -> Result<Self, ProviderError> {
+        validate_dependency_binding_id(PROVIDER_ID, binding_id)?;
         if triplet.is_some() {
             return Err(ProviderError::new(
                 "POLYORCH_CONFIG_INVALID_VALUE",
@@ -67,6 +71,7 @@ impl ConanProvider {
             None => None,
         };
         Ok(Self {
+            binding_id: binding_id.to_string(),
             manifest,
             lockfile,
             profile,
@@ -178,7 +183,7 @@ impl ConanProvider {
     }
 
     fn prefix_rel(&self) -> String {
-        ".polyorch/deps/conan".into()
+        dependency_prefix_rel(PROVIDER_ID, &self.binding_id)
     }
 
     fn toolchain_rel(&self) -> String {

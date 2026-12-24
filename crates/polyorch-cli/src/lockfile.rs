@@ -573,11 +573,13 @@ pub(crate) fn process_exec_providers(
 }
 
 fn make_dependency_provider(
+    id: &str,
     binding: &DepBinding,
 ) -> Result<Box<dyn DependencyProvider>, PolyError> {
     match binding.provider.as_str() {
         "vcpkg" => {
             let provider = VcpkgProvider::from_binding(
+                id,
                 binding.manifest.as_deref(),
                 binding.lockfile.as_deref(),
                 binding.profile.as_deref(),
@@ -588,6 +590,7 @@ fn make_dependency_provider(
         }
         "conan" => {
             let provider = ConanProvider::from_binding(
+                id,
                 binding.manifest.as_deref(),
                 binding.lockfile.as_deref(),
                 binding.profile.as_deref(),
@@ -633,8 +636,8 @@ fn validate_providers_readonly(
         let provider = make_provider(binding)?;
         provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
     }
-    for binding in config.deps.values() {
-        let provider = make_dependency_provider(binding)?;
+    for (id, binding) in &config.deps {
+        let provider = make_dependency_provider(id, binding)?;
         provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
     }
     for binding in config.exec.values() {
@@ -1266,7 +1269,7 @@ pub(crate) fn process_dependencies(
 ) -> Result<Vec<ProviderRunResult>, PolyError> {
     let mut results = Vec::new();
     for (id, binding) in &config.deps {
-        let provider = make_dependency_provider(binding)?;
+        let provider = make_dependency_provider(id, binding)?;
         let ctx = provider_context(root, platform, mode);
         let probe = provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
         let merged = polyorch_providers::merge_contributions(&probe.contributions)
@@ -1319,8 +1322,9 @@ pub(crate) fn process_dependencies(
             }
         }
         let prefix = match binding.provider.as_str() {
-            "vcpkg" => Some(root.join(".polyorch/deps/vcpkg")),
-            "conan" => Some(root.join(".polyorch/deps/conan")),
+            "vcpkg" | "conan" => Some(root.join(
+                polyorch_providers::dependency::dependency_prefix_rel(&binding.provider, id),
+            )),
             _ => None,
         };
         results.push(ProviderRunResult {

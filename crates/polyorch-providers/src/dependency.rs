@@ -17,6 +17,30 @@ use crate::{
 pub const NATIVE_FILE_MUTATED: &str = "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED";
 pub const TOOL_MISSING: &str = "POLYORCH_TOOL_MISSING";
 
+/// Binding-scoped local materialization prefix for vcpkg/Conan providers.
+pub fn dependency_prefix_rel(provider: &str, binding_id: &str) -> String {
+    format!(".polyorch/deps/{provider}/{binding_id}")
+}
+
+pub(crate) fn validate_dependency_binding_id(
+    provider: &str,
+    binding_id: &str,
+) -> Result<(), ProviderError> {
+    let mut chars = binding_id.chars();
+    let valid = chars.next().is_some_and(|ch| ch.is_ascii_lowercase())
+        && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_' || ch == '-');
+    if valid {
+        Ok(())
+    } else {
+        Err(ProviderError::new(
+            "POLYORCH_CONFIG_INVALID_VALUE",
+            format!(
+                "provider `{provider}` binding id must match ^[a-z][a-z0-9_-]*$: `{binding_id}`"
+            ),
+        ))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResolvedDependencies {
     pub provider: String,

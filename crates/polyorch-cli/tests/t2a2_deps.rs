@@ -114,7 +114,7 @@ outputs = ["deps-env.txt"]
     write_executable(
         &fakebin.join("vcpkg"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nenv | sort >> '{}'\nmkdir -p .polyorch/deps/vcpkg\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nenv | sort >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && mkdir -p \"$root\"\nexit 0\n",
             trace.display(),
             trace.display()
         ),
@@ -155,7 +155,10 @@ fn vcpkg_dependency_provider_end_to_end_and_lock_contract() {
         String::from_utf8_lossy(&out.stderr)
     );
     let deps_env = fs::read_to_string(ws.join("deps-env.txt")).unwrap();
-    assert!(deps_env.ends_with("/.polyorch/deps/vcpkg"), "{deps_env}");
+    assert!(
+        deps_env.ends_with("/.polyorch/deps/vcpkg/cpp"),
+        "{deps_env}"
+    );
     let trace_text = fs::read_to_string(&trace).unwrap();
     assert!(trace_text.contains("install --triplet=x64-linux"));
     assert!(trace_text.contains("--x-manifest-root="));
@@ -211,7 +214,7 @@ fn vcpkg_dependency_provider_end_to_end_and_lock_contract() {
     assert_eq!(trace_before, fs::read_to_string(&trace).unwrap());
 
     // Missing prefix fails frozen verification; missing tool fails default/locked.
-    fs::remove_dir_all(ws.join(".polyorch/deps/vcpkg")).unwrap();
+    fs::remove_dir_all(ws.join(".polyorch/deps/vcpkg/cpp")).unwrap();
     let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--frozen", "--json"]);
     assert_eq!(out.status.code(), Some(2));
     let v = json_output(&out);
@@ -263,7 +266,7 @@ fn missing_vcpkg_fails_without_silent_fallback() {
         .filter_map(|d| d["code"].as_str())
         .collect();
     assert!(codes.contains(&"POLYORCH_TOOL_MISSING"), "{codes:?}");
-    assert!(!ws.join(".polyorch/deps/vcpkg").exists());
+    assert!(!ws.join(".polyorch/deps/vcpkg/cpp").exists());
     let _ = fs::remove_dir_all(&ws);
 }
 
@@ -338,7 +341,7 @@ outputs = ["conan-env.txt"]
     write_executable(
         &fakebin.join("conan"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/conan.trace'\nmkdir -p .polyorch/deps/conan\ntouch .polyorch/deps/conan/conan_toolchain.cmake\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/conan.trace'\nmkdir -p .polyorch/deps/conan/cpp\ntouch .polyorch/deps/conan/cpp/conan_toolchain.cmake\nexit 0\n",
             ws.display()
         ),
     );
@@ -356,10 +359,13 @@ outputs = ["conan-env.txt"]
     assert!(trace_text.contains("--profile:host conan-profile"));
     let conan_env = fs::read_to_string(ws.join("conan-env.txt")).unwrap();
     assert!(
-        conan_env.contains(".polyorch/deps/conan/conan_toolchain.cmake"),
+        conan_env.contains(".polyorch/deps/conan/cpp/conan_toolchain.cmake"),
         "{conan_env}"
     );
-    assert!(conan_env.contains(".polyorch/deps/conan"), "{conan_env}");
+    assert!(
+        conan_env.contains(".polyorch/deps/conan/cpp"),
+        "{conan_env}"
+    );
     let lock: Value =
         serde_json::from_str(&fs::read_to_string(ws.join("polyorch.lock")).unwrap()).unwrap();
     let deps = lock["platforms"]["linux-x64"]["providers"]["deps"]
@@ -518,5 +524,95 @@ outputs = ["conda-env.txt"]
         .find(|c| c["name"] == "env:dev")
         .expect("doctor env item");
     assert_eq!(item["status"], "ok", "{item}");
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn multiple_vcpkg_bindings_use_distinct_prefixes_and_env() {
+    let (ws, fakebin, trace) = setup_vcpkg("multi");
+    fs::copy(ws.join("vcpkg.json"), ws.join("vcpkg-a.json")).unwrap();
+    fs::write(
+        ws.join("vcpkg-b.json"),
+        r#"{"name":"acme-cpp-b","version-string":"1.0.0","builtin-baseline":"0000000000000000000000000000000000000000","dependencies":[]}"#,
+    )
+    .unwrap();
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "deps-multi"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.a]
+provider = "vcpkg"
+manifest = "vcpkg-a.json"
+triplet = "x64-linux"
+
+[deps.b]
+provider = "vcpkg"
+manifest = "vcpkg-b.json"
+triplet = "x64-linux"
+
+[exec.host]
+provider = "host"
+
+[tasks.show_a]
+kind = "exec"
+command = ["/bin/sh", "-c", "printf '%s' \"$VCPKG_INSTALLED_DIR\" > deps-a.txt"]
+env_binding = "dev"
+exec_binding = "host"
+deps_binding = "a"
+outputs = ["deps-a.txt"]
+
+[tasks.show_b]
+kind = "exec"
+command = ["/bin/sh", "-c", "printf '%s' \"$VCPKG_INSTALLED_DIR\" > deps-b.txt"]
+env_binding = "dev"
+exec_binding = "host"
+deps_binding = "b"
+outputs = ["deps-b.txt"]
+"#,
+    )
+    .unwrap();
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    for (task, id) in [("show_a", "a"), ("show_b", "b")] {
+        let out = run_with_path(&ws, &path, &["run", &format!("task:{task}"), "--json"]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let value = fs::read_to_string(ws.join(format!("deps-{id}.txt"))).unwrap();
+        assert!(
+            value.ends_with(&format!("/.polyorch/deps/vcpkg/{id}")),
+            "binding {id}: {value}"
+        );
+    }
+    assert!(ws.join(".polyorch/deps/vcpkg/a").is_dir());
+    assert!(ws.join(".polyorch/deps/vcpkg/b").is_dir());
+    let trace_text = fs::read_to_string(&trace).unwrap();
+    assert!(trace_text.contains(".polyorch/deps/vcpkg/a"));
+    assert!(trace_text.contains(".polyorch/deps/vcpkg/b"));
+    let lock: Value =
+        serde_json::from_str(&fs::read_to_string(ws.join("polyorch.lock")).unwrap()).unwrap();
+    let ids: Vec<&str> = lock["platforms"]["linux-x64"]["providers"]["deps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry["id"].as_str())
+        .collect();
+    assert_eq!(ids, vec!["a", "b"]);
     let _ = fs::remove_dir_all(&ws);
 }

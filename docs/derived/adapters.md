@@ -155,12 +155,18 @@ optional profile authoritative. Probe/plan reads native files only; materializat
 the native tool with a clean environment (ambient credentials excluded) and fails
 `POLYORCH_TOOL_MISSING` without fallback; native files are snapshotted and rejected if
 mutated. `--locked` materializes native lock state; `--frozen` verifies existing
-prefix/toolchain outputs without invoking tools or network. Providers return typed
-namespaced contributions (env deltas, toolchain file paths, prefixes, lock snapshot
-identity) consumed by adapters/tasks; multiple contributions to same key match or produce
-`POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT` (never silent overwrite). Lock records logical
-provider identity plus native manifest/lock digest; host paths stay out of the portable
-lock. No raw flags in `polyorch.toml`. Xrepo is on-demand only in Phase 2b with a recorded
+prefix/toolchain outputs without invoking tools or network. Local materialization is
+binding-scoped under `.polyorch/deps/<provider>/<binding-id>` so multiple bindings of the
+same provider never share installed state. vcpkg's CMake prefix contribution points at
+the effective triplet directory (`<prefix>/<triplet>`), while `VCPKG_INSTALLED_DIR`
+remains the binding root; Conan contributes its output prefix and generated toolchain
+file. Providers return typed namespaced contributions (env deltas, toolchain file paths,
+prefixes, lock snapshot identity) consumed by adapters/tasks; multiple contributions to
+same key match or produce `POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT` (never silent
+overwrite). Lock records logical provider identity plus native manifest/lock digest;
+host paths stay out of the portable lock. No raw flags in `polyorch.toml`. Real vcpkg
+and Conan CMake examples live in `examples/cpp-deps/README.md` with optional smoke
+`scripts/ci/test-deps-real.sh`. Xrepo is on-demand only in Phase 2b with a recorded
 demand record; rosdep/system later candidates.
 
 ## ExecutionProvider

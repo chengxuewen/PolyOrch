@@ -213,7 +213,11 @@ transcription into `polyorch.toml`, no second package lock. Materialization uses
 tool environment and locked/frozen modes match env-provider rules (frozen verify-only, no
 tool invocation/network). Providers return typed contributions (env deltas/toolchain
 files/prefixes/lock identity) consumed by adapters/tasks; independent namespaces and
-conflict diagnostics, never raw flags in TOML. Conda is an EnvironmentProvider (`[env.<id>] provider = "conda"`, default manifest
+conflict diagnostics, never raw flags in TOML. Dependency materialization is binding-scoped
+at `.polyorch/deps/<provider>/<binding-id>`; vcpkg exposes the effective triplet directory
+as its CMake prefix while keeping `VCPKG_INSTALLED_DIR` at the binding root, and Conan
+exposes its output prefix plus `conan_toolchain.cmake`. A real dual-provider CMake example
+is documented in `examples/cpp-deps/README.md`. Conda is an EnvironmentProvider (`[env.<id>] provider = "conda"`, default manifest
 `environment.yml`, optional native lockfile, prefix `.polyorch/envs/conda/<env>`) with
 read-only probe, clean-env native materialization, frozen verify-only, and snapshot
 mutation detection; no second package lock. Xrepo is Phase 2b on-demand only (recorded

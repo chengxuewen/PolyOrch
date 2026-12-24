@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::dependency::{
-    read_workspace_file, resolve_tool, run_native_tool, snapshot_unchanged,
-    validate_dependency_manifest, validate_optional_triplet, DependencyProvider,
-    ProviderExplanation, ResolvedDependencies,
+    dependency_prefix_rel, read_workspace_file, resolve_tool, run_native_tool, snapshot_unchanged,
+    validate_dependency_binding_id, validate_dependency_manifest, validate_optional_triplet,
+    DependencyProvider, ProviderExplanation, ResolvedDependencies,
 };
 use crate::{
     absolute_workspace_root, merge_contributions, CapabilityCard, ContributionKind, Face,
@@ -24,6 +24,7 @@ const VERIFY_FAILED: &str = "POLYORCH_PROVIDER_VCPKG_VERIFY_FAILED";
 
 #[derive(Debug, Clone)]
 pub struct VcpkgProvider {
+    binding_id: String,
     manifest: String,
     triplet: Option<String>,
     program: String,
@@ -42,11 +43,13 @@ struct VcpkgState {
 
 impl VcpkgProvider {
     pub fn from_binding(
+        binding_id: &str,
         manifest: Option<&str>,
         lockfile: Option<&str>,
         profile: Option<&str>,
         triplet: Option<&str>,
     ) -> Result<Self, ProviderError> {
+        validate_dependency_binding_id(PROVIDER_ID, binding_id)?;
         if lockfile.is_some() {
             return Err(ProviderError::new(
                 "POLYORCH_CONFIG_INVALID_VALUE",
@@ -62,6 +65,7 @@ impl VcpkgProvider {
         validate_optional_triplet(PROVIDER_ID, triplet)?;
         let manifest = validate_dependency_manifest(manifest, "vcpkg.json")?;
         Ok(Self {
+            binding_id: binding_id.to_string(),
             manifest,
             triplet: triplet.map(str::to_string),
             program: "vcpkg".into(),
@@ -154,11 +158,17 @@ impl VcpkgProvider {
     }
 
     fn prefix_rel(&self) -> String {
-        ".polyorch/deps/vcpkg".into()
+        dependency_prefix_rel(PROVIDER_ID, &self.binding_id)
     }
 
     fn prefix_abs(&self, ctx: &RunContext) -> PathBuf {
         absolute_workspace_root(&ctx.workspace_root).join(self.prefix_rel())
+    }
+
+    fn effective_triplet(&self, ctx: &RunContext) -> String {
+        self.triplet
+            .clone()
+            .unwrap_or_else(|| default_triplet_for_platform(&ctx.platform).to_string())
     }
 
     fn identity_value(&self, state: &VcpkgState) -> Value {
@@ -173,6 +183,7 @@ impl VcpkgProvider {
 
     fn contributions(&self, ctx: &RunContext, state: &VcpkgState) -> Vec<ProviderContribution> {
         let prefix_rel = self.prefix_rel();
+        let installed_prefix_rel = format!("{prefix_rel}/{}", self.effective_triplet(ctx));
         let prefix_abs = self.prefix_abs(ctx);
         let mut env = std::collections::BTreeMap::new();
         env.insert(
@@ -186,7 +197,7 @@ impl VcpkgProvider {
             },
             ProviderContribution::Prefix {
                 provider: PROVIDER_ID.into(),
-                path: prefix_rel,
+                path: installed_prefix_rel,
             },
             ProviderContribution::LockIdentity {
                 provider: PROVIDER_ID.into(),
@@ -231,9 +242,7 @@ impl VcpkgProvider {
             )
         })?;
         let mut args = vec!["install".to_string()];
-        if let Some(triplet) = &self.triplet {
-            args.push(format!("--triplet={triplet}"));
-        }
+        args.push(format!("--triplet={}", self.effective_triplet(ctx)));
         args.push(format!("--x-manifest-root={}", manifest_root.display()));
         args.push(format!("--x-install-root={}", prefix.display()));
         let output = run_native_tool(PROVIDER_ID, INSTALL_FAILED, &program, &args, ctx, &root)?;
@@ -379,6 +388,19 @@ impl DependencyProvider for VcpkgProvider {
                 "dependencyCount": state.dependencies,
             })),
         })
+    }
+}
+
+fn default_triplet_for_platform(platform: &str) -> &'static str {
+    match platform {
+        "linux-x64" => "x64-linux",
+        "linux-arm64" => "arm64-linux",
+        "macos-x64" => "x64-osx",
+        "macos-arm64" => "arm64-osx",
+        "windows-x64" => "x64-windows",
+        "android-arm64" => "arm64-android",
+        "ios-arm64" => "arm64-ios",
+        _ => "x64-linux",
     }
 }
 

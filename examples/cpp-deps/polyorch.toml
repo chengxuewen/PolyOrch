@@ -1,0 +1,41 @@
+[workspace]
+name = "cpp-deps-example"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "system"
+exec = "host"
+platform_set = "linux"
+
+[platform_sets.linux]
+platforms = ["linux-x64"]
+
+[env.system]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[deps.fmt]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+
+[deps.zlib]
+provider = "conan"
+manifest = "conanfile.py"
+lockfile = "conan.lock"
+profile = "conan-profile"
+
+[targets.cpp_vcpkg]
+adapter = "cmake"
+manifest = "vcpkg/CMakePresets.json"
+preset = "release"
+deps = "fmt"
+
+[targets.cpp_conan]
+adapter = "cmake"
+manifest = "conan/CMakePresets.json"
+preset = "release"
+deps = "zlib"

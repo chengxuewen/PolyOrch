@@ -20,7 +20,9 @@ manifest fails closed. The manifests are invoked directly by `.github/workflows/
 
 Lane prerequisites: Rust toolchain (rustup + pinned channel/MSRV), Python 3.8+, C compiler,
 `timeout`, and (for `system` clean smoke) `bwrap` plus network access to the pinned
-rustup/toolchain sources. CI workloads run on the pinned `ubuntu-24.04` runner label with
+rustup/toolchain sources. Optional real-tool smoke: `scripts/ci/test-deps-real.sh`
+exercises `examples/cpp-deps` with host `vcpkg` and `conan` (not part of hermetic lanes;
+may use the network on first run). CI workloads run on the pinned `ubuntu-24.04` runner label with
 `submodules: recursive` checkout; because the approved AgentsKit carry policy keeps pin
 `8002e14` local-only, a fresh remote CI clone cannot fetch that commit until the pin is
 pushed (local lane evidence only; no CI-green claim).
