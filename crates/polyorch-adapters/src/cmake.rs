@@ -21,6 +21,7 @@ const BINARY_DIR_CODE: &str = "POLYORCH_ADAPTER_CMAKE_BINARY_DIR_IN_SOURCE";
 const SELECTOR_CODE: &str = "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID";
 const CONFIGURE_CODE: &str = "POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED";
 const BUILD_CODE: &str = "POLYORCH_ADAPTER_CMAKE_BUILD_FAILED";
+const PACK_EMPTY_CODE: &str = "POLYORCH_ADAPTER_CMAKE_PACK_EMPTY";
 const LOCATOR_CODE: &str = "POLYORCH_ADAPTER_ARTIFACT_LOCATOR_INVALID";
 const CAPABILITY_CODE: &str = "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE";
 
@@ -723,21 +724,41 @@ impl BuildAdapter for CmakeAdapter {
                 let staging = Self::staging_rel(&preset);
                 let spec = self.install_spec(ctx, &preset, &staging);
                 let run = self.execute_native(&spec, ctx, BUILD_CODE)?;
+                if !run.success {
+                    return Ok(self.outcome_from_native(ctx, verb, run, BUILD_CODE, Vec::new()));
+                }
                 let staging_abs = preset.workspace_root.join(&staging);
-                let artifacts = if run.success && staging_abs.is_dir() {
-                    let mut found = self.file_api_artifacts(ctx, &preset);
-                    if found.is_empty() {
-                        found = scan_build_artifacts(
-                            &preset.workspace_root,
-                            &staging_abs,
-                            &staging,
-                            &self.selector.preset,
-                        );
-                    }
-                    found
+                let artifacts = if staging_abs.is_dir() {
+                    scan_build_artifacts(
+                        &preset.workspace_root,
+                        &staging_abs,
+                        &staging,
+                        &self.selector.preset,
+                    )
                 } else {
                     Vec::new()
                 };
+                let manifest_rel = format!("{}/install_manifest.txt", preset.binary_dir_rel);
+                let manifest_nonempty =
+                    fs::read_to_string(preset.binary_dir_abs.join("install_manifest.txt"))
+                        .map(|text| !text.trim().is_empty())
+                        .unwrap_or(false);
+                if !staging_abs.is_dir() || !manifest_nonempty || artifacts.is_empty() {
+                    return Err(AdapterError::new(
+                        PACK_EMPTY_CODE,
+                        format!(
+                            "CMake pack installed no files into `{staging}`; declare install() rules in the CMake project"
+                        ),
+                    )
+                    .with_target(self.target.clone())
+                    .with_detail(json!({
+                        "staging": staging,
+                        "install_manifest": manifest_rel,
+                        "staging_exists": staging_abs.is_dir(),
+                        "manifest_nonempty": manifest_nonempty,
+                        "artifact_count": artifacts.len(),
+                    })));
+                }
                 let mut outcome = self.outcome_from_native(ctx, verb, run, BUILD_CODE, artifacts);
                 outcome.outputs.push(staging);
                 Ok(outcome)

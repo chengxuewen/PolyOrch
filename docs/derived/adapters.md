@@ -53,7 +53,7 @@ into bridged source directories.
 
 | Phase | Adapter | Notes |
 |---|---|---|
-| v1 | `cmake` | CMakePresets + File API (configure explicit; readonly probe reads presets/pre-generated replies) + `compile_commands.json`; adapter-owned out-of-tree build root under declared output/state; rejects source-tree `binaryDir`; native `preset`/`native_target` selectors; build/test/clean via native CMake; pack = native install to declared staging; artifact locators reported; native parallelism/jobserver preserved |
+| v1 | `cmake` | CMakePresets + File API (configure explicit; readonly probe reads presets/pre-generated replies) + `compile_commands.json`; adapter-owned out-of-tree build root under declared output/state; rejects source-tree `binaryDir`; native `preset`/`native_target` selectors; build/test/clean via native CMake; pack = native install to declared staging (fails closed when no files are installed); installed artifact locators reported; native parallelism/jobserver preserved |
 | v1 | `cargo` | `cargo metadata --format-version 1` with `--locked`/`--offline` mapping; native `package`/`profile`/`features` selectors validated from metadata (no raw rustc flags); `--message-format=json` stable diagnostics/artifacts mapping; test outcome exit/log (no nightly test JSON dependence); owns Cargo.lock/deps |
 | v1 | `process` | Manifest reuses task schema subset (per-verb tables with exec command/script, env/pass_env/secrets, inputs/outputs/artifacts); same validation/security; no second config language |
 | Phase 2b | `python` (PEP 517/uv) -> `node`/pnpm -> `dotnet`/NuGet -> `gradle`/Android -> `flutter`/Dart -> `swiftpm`/xcodebuild -> `colcon`/ROS 2 | Order by real fixture; every adapter needs representative fixture + contract tests before mainline |

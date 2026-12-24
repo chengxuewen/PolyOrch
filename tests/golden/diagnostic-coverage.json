@@ -51,6 +51,13 @@
     },
     {
       "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_CMAKE_PACK_EMPTY",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_CMAKE_PACK_EMPTY"
+    },
+    {
+      "area": "ADAPTER",
       "code": "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
       "ownerTask": "T1A-6",
       "severity": "error",

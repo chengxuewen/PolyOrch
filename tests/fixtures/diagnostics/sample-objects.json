@@ -44,6 +44,12 @@
       "help": "Native CMake configure failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
+      "code": "POLYORCH_ADAPTER_CMAKE_PACK_EMPTY",
+      "severity": "error",
+      "message": "CMake pack installed no files into the staging prefix.",
+      "help": "Declare at least one install() rule in the CMake project (or fix the preset's install rules) before running pack; PolyOrch refuses to report an empty staging directory as an artifact."
+    },
+    {
       "code": "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
       "severity": "error",
       "message": "Native lockfile is missing or does not identify the project.",

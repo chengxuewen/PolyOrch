@@ -362,6 +362,14 @@
       "help": "Native CMake build failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
+      "code": "POLYORCH_ADAPTER_CMAKE_PACK_EMPTY",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "CMake pack installed no files into the staging prefix.",
+      "explanation": "CMake pack installed no files into the staging prefix. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Declare at least one install() rule in the CMake project (or fix the preset's install rules) before running pack; PolyOrch refuses to report an empty staging directory as an artifact."
+    },
+    {
       "code": "POLYORCH_ADAPTER_CARGO_METADATA_FAILED",
       "severity": "error",
       "area": "ADAPTER",

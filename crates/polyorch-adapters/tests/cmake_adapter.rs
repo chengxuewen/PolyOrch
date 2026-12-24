@@ -117,9 +117,47 @@ fn configure_build_pack_test_clean_and_shared_library_artifact() {
     assert!(plan.outputs[0].ends_with("/install"));
     let pack = adapter.run(&ctx, Verb::Pack).expect("pack");
     assert!(pack.success, "pack failed: {}", pack.logs);
+    let staging = workspace.path.join(&pack.outputs[0]);
+    assert!(staging.join("lib/libengine.so").exists());
+    assert!(
+        !pack.artifacts.is_empty(),
+        "pack must discover installed artifacts"
+    );
+    assert!(pack
+        .artifacts
+        .iter()
+        .all(|artifact| artifact.locator.path.starts_with(&pack.outputs[0])));
+    assert!(pack
+        .artifacts
+        .iter()
+        .any(|artifact| artifact.locator.path.ends_with("lib/libengine.so")));
 
     let clean = adapter.run(&ctx, Verb::Clean).expect("clean");
     assert!(clean.success, "clean failed: {}", clean.logs);
+}
+
+#[test]
+fn pack_fails_closed_when_no_install_rules_install_nothing() {
+    let workspace = cmake_workspace("cmake-empty-pack");
+    fs::write(
+        workspace.path.join("native/CMakeLists.txt"),
+        "cmake_minimum_required(VERSION 3.16)\nproject(acme_native C)\nadd_library(engine SHARED main.c)\n",
+    )
+    .unwrap();
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let error = adapter()
+        .run(&ctx, Verb::Pack)
+        .expect_err("pack without install rules must fail");
+    assert_eq!(error.code(), "POLYORCH_ADAPTER_CMAKE_PACK_EMPTY");
+    assert!(
+        error.diagnostic.message.contains("install"),
+        "unexpected message: {}",
+        error.diagnostic.message
+    );
+    assert!(!workspace
+        .path
+        .join(".polyorch/build/cpp_core/release/install")
+        .exists());
 }
 
 #[test]

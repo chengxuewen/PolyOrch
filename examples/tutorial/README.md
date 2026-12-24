@@ -45,6 +45,7 @@ land under `.polyorch/build/` inside the example workspace):
 ```bash
 polyorch --manifest examples/tutorial/polyorch.toml build target:cpp
 polyorch --manifest examples/tutorial/polyorch.toml test target:cpp
+polyorch --manifest examples/tutorial/polyorch.toml pack target:cpp
 polyorch --manifest examples/tutorial/polyorch.toml build target:rust
 polyorch --manifest examples/tutorial/polyorch.toml test target:rust
 polyorch --manifest examples/tutorial/polyorch.toml build target:dotnet
