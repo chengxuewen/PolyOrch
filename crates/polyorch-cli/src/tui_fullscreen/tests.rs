@@ -4042,6 +4042,7 @@ fn debug_env_hook_gate_is_disabled_when_not_debug() {
 
 #[test]
 fn force_cancel_drops_receiver_before_join_without_deadlock() {
+    let _serial = crate::tui_exec::test_serial_lock();
     let flags = workspace_flags("force-cancel-order", "");
     let mut app = App::from_queries(
         &flags,

@@ -7,7 +7,27 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+static PTY_SERIAL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+thread_local! {
+    static PTY_SERIAL_GUARD: std::cell::RefCell<Option<std::sync::MutexGuard<'static, ()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn pty_serial_guard() {
+    PTY_SERIAL_GUARD.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(
+                PTY_SERIAL_LOCK
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            );
+        }
+    });
+}
+
 fn temp_ws(tag: &str) -> PathBuf {
+    pty_serial_guard();
     let dir = std::env::temp_dir().join(format!(
         "polyorch-tui-exec-{tag}-{}-{}",
         std::process::id(),
@@ -2582,11 +2602,13 @@ exec_binding = "host"
         session.send(&mouse_up(12, 29));
         session.expect_screen_for("Actions (", Duration::from_secs(5));
         session.send("\x1b");
+        session.expect_screen_not_for("Actions (", Duration::from_secs(5));
         session.expect_screen_for("Targets (2)", Duration::from_secs(5));
         session.send(&mouse_down(70, 29));
         session.send(&mouse_up(70, 29));
         session.expect_screen_for("filter: _", Duration::from_secs(5));
         session.send("\x1b");
+        session.expect_screen_not_for("filter:", Duration::from_secs(5));
         session.expect_screen_for("Targets (2)", Duration::from_secs(5));
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
@@ -3344,8 +3366,10 @@ manifest = "alpha.toml"
         session.expect_screen_for("▸ Details", Duration::from_secs(5));
         session.send("\x1b[C");
         session.send("\x1b");
+        std::thread::sleep(Duration::from_millis(50));
         session.expect_screen_for("▸ Details", Duration::from_secs(5));
         session.send("\x1b[C");
+        std::thread::sleep(Duration::from_millis(20));
         session.send("\r");
         session.expect_screen_for("build target:alpha exited 0", Duration::from_secs(15));
         session.send("q");
