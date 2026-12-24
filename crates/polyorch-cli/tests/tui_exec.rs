@@ -2254,7 +2254,10 @@ exec_binding = "host"
     #[test]
     fn tty_fullscreen_draw_error_after_start_aborts_child_group() {
         let (ws, _) = python_workspace("draw-error-after-start", "");
-        let body = basic_uv_script(&ws);
+        let body = uv_pid_script(
+            &ws,
+            "#!/bin/sh\nprintf '%s' \"$$\" > __PID__\ntrap '' TERM HUP INT\necho \"fake uv started\" >&2\nexec sleep 30\n",
+        );
         write_executable(&ws.join("fakebin/uv"), &body);
         let path_env = format!(
             "{}:{}",
@@ -2271,11 +2274,11 @@ exec_binding = "host"
         );
         session.expect_screen_for("Targets (1)", Duration::from_secs(5));
         session.send("b");
+        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(5));
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(1), "screen:\n{}", session.screen());
-        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(5));
         assert!(
-            wait_pid_gone(pid, Duration::from_secs(5)),
+            wait_pid_gone(pid, Duration::from_millis(100)),
             "uv pid {pid} alive after draw error"
         );
         let raw = session.snapshot();
@@ -2287,7 +2290,10 @@ exec_binding = "host"
     #[test]
     fn tty_fullscreen_poll_error_after_start_aborts_child_group() {
         let (ws, _) = python_workspace("poll-error-after-start", "");
-        let body = basic_uv_script(&ws);
+        let body = uv_pid_script(
+            &ws,
+            "#!/bin/sh\nprintf '%s' \"$$\" > __PID__\ntrap '' TERM HUP INT\necho \"fake uv started\" >&2\nexec sleep 30\n",
+        );
         write_executable(&ws.join("fakebin/uv"), &body);
         let path_env = format!(
             "{}:{}",
@@ -2304,11 +2310,11 @@ exec_binding = "host"
         );
         session.expect_screen_for("Targets (1)", Duration::from_secs(5));
         session.send("b");
+        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(5));
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(1), "screen:\n{}", session.screen());
-        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(5));
         assert!(
-            wait_pid_gone(pid, Duration::from_secs(5)),
+            wait_pid_gone(pid, Duration::from_millis(100)),
             "uv pid {pid} alive after poll error"
         );
         let raw = session.snapshot();

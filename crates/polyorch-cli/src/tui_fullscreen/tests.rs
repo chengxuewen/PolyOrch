@@ -2855,11 +2855,13 @@ fn ide_refresh_hydrates_expanded_targets_from_batch_map() {
     );
     let alpha = NodeKey::new(NodeKind::Target, "alpha");
     let beta = NodeKey::new(NodeKind::Target, "beta");
+    app.capabilities.insert(
+        alpha.clone(),
+        crate::tui_action::TargetCapability::Known(all_verbs()),
+    );
+    app.capabilities
+        .insert(beta.clone(), crate::tui_action::TargetCapability::Unknown);
     for key in [&alpha, &beta] {
-        app.capabilities.insert(
-            key.clone(),
-            crate::tui_action::TargetCapability::Known(all_verbs()),
-        );
         app.expanded.insert(key.clone(), true);
         app.actions_expanded.insert(key.clone(), true);
     }
