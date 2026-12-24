@@ -17,7 +17,7 @@ fn schema_freeze_golden_versions_and_fixtures_match() {
     .unwrap();
     assert_eq!(golden["schemaVersion"], 1);
     assert_eq!(golden["totalFixtures"], 85);
-    assert_eq!(golden["registry"]["codes"], 122);
+    assert_eq!(golden["registry"]["codes"], 123);
     for stem in [
         "polyorch",
         "polyorch-lock",
