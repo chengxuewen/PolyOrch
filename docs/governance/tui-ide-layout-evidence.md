@@ -1,0 +1,105 @@
+# TUI IDE Layout Evidence
+
+> Plan: [`../plans/tui-ide-layout/PLAN.md`](../plans/tui-ide-layout/PLAN.md)
+> Design: [`../plans/tui-ide-layout/DESIGN.md`](../plans/tui-ide-layout/DESIGN.md)
+> Decisions: D86/D87 (layout and panel-response adjudications; `.agents/memorys/decisions.md`)
+> Scope: implemented locally on branch `next` (no push, public release, or remote CI claim).
+
+## Implemented Surface
+
+- Strict bounded core primitives in `crates/polyorch-core/src/fs.rs` (`read_dir_strict`,
+  `read_file_bounded`, `stat_strict`, `create_file_exclusive`, `write_file_exact_mode`,
+  `rename_noreplace`, `mkdir_strict`, `remove_strict`, `remove_dir_all_strict`) with
+  no-symlink `openat2` and forced fallback tests.
+- Pure layout state/geometry in `crates/polyorch-cli/src/tui_layout.rs`; Files model,
+  preview, protected-directory checks and mutations in
+  `crates/polyorch-cli/src/tui_files.rs`; bounded split/join edit session in
+  `crates/polyorch-cli/src/tui_edit.rs`.
+- Four-pane IDE integration in `crates/polyorch-cli/src/tui_fullscreen.rs`:
+  Workspace + Files sidebar, context Main (Details/preview/edit), Logs below Main;
+  region-preserving maximize/collapse; `Ctrl-E` edit gate default off; `Show all`;
+  protected `.git`/`.polyorch`/`.pixi` view-only; delete/rename/unsaved guards; strict
+  `FsRoot` writes only; sanitize-first render and cursor mapping; preview cache; tiny
+  modal fallback; final keymap, execution context, palette/footer/help parity; mouse and
+  scrollbar drag cancellation matrix.
+- `workspace_root(flags)` in `crates/polyorch-cli/src/main.rs` shared by TUI App and
+  manifest resolution.
+- PTY migration and five IDE PTY scenarios in `crates/polyorch-cli/tests/tui_exec.rs`
+  (resize-aware screen parser, local `ide_rect`), doc marker migration in
+  `crates/polyorch-cli/tests/tui_view.rs`, wrapper/in-app help, and product docs.
+
+## Positive Verification Commands
+
+```bash
+cargo test --locked -p polyorch-core --lib fs::tests -- --test-threads=1
+cargo test --locked -p polyorch-cli --bin polyorch tui_layout -- --test-threads=1
+cargo test --locked -p polyorch-cli --bin polyorch tui_files -- --test-threads=1
+cargo test --locked -p polyorch-cli --bin polyorch tui_edit -- --test-threads=1
+cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1
+cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1
+cargo test --locked -p polyorch-cli --test tui_view -- --test-threads=1
+bash scripts/check-entry.sh --self-test
+bash scripts/check-entry.sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+bash scripts/check.sh --strict
+```
+
+Observed 2026-12-23/24 (local host):
+
+- `cargo test --workspace --locked`: rc=0; 519 passed, 0 failed, 0 ignored (50 result
+  groups).
+- `tui_fullscreen` unit tests: 115 passed (including all Task 4/5 `ide_*`, keymap,
+  mouse/modal, footer/status/palette, help/no-mouse tests).
+- `tui_layout` 13 passed; `tui_files` 12 passed; `tui_edit` 12 passed.
+- `tui_exec`: 60 passed (existing PTY/unit contract plus
+  `tty_fullscreen_ide_layout_navigation_preview_mouse_and_toggles`,
+  `tty_fullscreen_edit_save_new_rename_delete_and_unsaved_guard`,
+  `tty_fullscreen_frozen_edit_lock_and_no_mouse_tiny_modal_fallback`,
+  `tty_fullscreen_resize_ide_compact_back_focus_and_single_tab_cycle`,
+  `tty_fullscreen_relative_and_symlinked_manifest_root`).
+- `tui_view`: 5 passed; `bash scripts/check-entry.sh` and `--self-test` rc=0.
+- `cargo fmt --all -- --check` rc=0; `cargo clippy --workspace --all-targets --locked
+  -- -D warnings` rc=0.
+- `bash scripts/check.sh --strict`: rc=0; `ok=38 skip=0 optional_skip=0 fail=0`
+  (2026-12-24).
+- Six CI lanes (`fast`, `msrv`, `integration`, `security`, `system`, `perf`):
+  each rc=0 (2026-12-24).
+
+## Negative Proofs (plant -> observe red -> restore -> observe green)
+
+Each proof below edited a committed source file, ran the exact command, observed a
+non-zero test result, restored with `git checkout -- <file>`, and reran green. Logs
+captured locally under `/tmp/opencode/proofs.log`, `/tmp/opencode/p4b-*.log`, and
+`/tmp/opencode/p14-*.log`.
+
+| Rule | Plant mutation | Exact command | Red | Green |
+| :--- | :--- | :--- | :--- | :--- |
+| strict paths/fallback | `RESOLVE_NO_SYMLINKS` `0x04` -> `0x00` in `core/src/fs.rs` | `cargo test --locked -p polyorch-core --lib fs::tests::strict_paths_reject_intermediate_relative_and_absolute_and_leaf_symlinks -- --exact` | rc=101, 0 passed/1 failed | rc=0, 1 passed |
+| bounded prefix/FIFO/truncated | `read_file_bounded` `truncated = data.len() > limit` -> `false` | `cargo test --locked -p polyorch-core --lib fs::tests::read_file_bounded_returns_prefix_truncated_and_rejects_fifo_other_and_growth -- --exact` | rc=101, 0/1 failed | rc=0 |
+| escaped non-UTF8 names | `escape_name` `\xNN` formatter -> constant `\x00` | `cargo test --locked -p polyorch-core --lib fs::tests::read_dir_strict_stops_at_limit_and_escapes_non_utf8_names_without_collision -- --exact` | rc=101, 0/1 failed | rc=0 |
+| exclusive create | remove `O_EXCL` from `create_file_exclusive` | `cargo test --locked -p polyorch-core --lib fs::tests::create_file_exclusive_refuses_existing_atomically -- --exact` | rc=101, 0/1 failed | rc=0 |
+| exact mode | second `fchmod(..., mode & 0o777)` -> `mode` in `write_file_exact_mode` | `cargo test --locked -p polyorch-core --lib fs::tests::write_file_exact_mode_preserves_0444_0600_0755_and_strips_special_bits -- --exact` | rc=101, 0/1 failed | rc=0 |
+| no-replace rename | `SYS_renameat2` -> `SYS_renameat` in `rename_noreplace` | `cargo test --locked -p polyorch-core --lib fs::tests::rename_noreplace_refuses_existing_files_and_dirs_without_replace_fallback -- --exact` | rc=101, 0/1 failed | rc=0 |
+| protected ancestor/nested dirs | `is_protected_path` predicate -> `false` | `cargo test --locked -p polyorch-cli --bin polyorch tui_files -- --test-threads=1` | rc=101, 3 failed | rc=0, 12 passed |
+| new draft/EOL/UTF8/mode | `EditSession::new_file` `new_file: true` -> `false` | `cargo test --locked -p polyorch-cli --bin polyorch tui_edit -- --test-threads=1` | rc=101, 3 failed | rc=0, 12 passed |
+| edit gates & mode locks | `can_edit` gate check -> always `Ok(())` | `cargo test --locked -p polyorch-cli --bin polyorch ide_edit_gate_ -- --test-threads=1` | rc=101, 1 failed | rc=0, 2 passed |
+| sanitizer | preview `sanitize_terminal_text(line)` -> `line.clone()` | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::sanitize_preview_edit_and_filename_render_controls -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
+| guard save conflict | conflict byte check -> `if false` in `EditSession::save` | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::ide_guard_save_conflict_retains_buffer_and_modal -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
+| root helper | `workspace_root` returns manifest file path instead of parent | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::ide_workspace_root_matches_relative_positional_and_symlinked_manifest -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
+| layout geometry/maximize | Workspace height `55%` -> `50%` | `cargo test --locked -p polyorch-cli --bin polyorch tui_layout -- --test-threads=1` | rc=101, 3 failed | rc=0, 13 passed |
+| repeat policy | `repeat_allowed` kind check -> always true | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::repeat_normal_commands_ignored_nav_repeat_allowed_modals_ignore_repeat_edit_text_repeat -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
+| execution context sharing | `execution_context` focus check -> always true | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen::tests::execution_context_focus_and_selection_verb_reasons_shared_by_keys_palette_footer -- --test-threads=1` | rc=101, 0/1 failed | rc=0 |
+| wrapper help contract | replace `Ctrl-B` with `Ctrl-X` in `polyorch.sh` | `bash scripts/check-entry.sh` | rc=1 (`FAIL tui-help-content (missing: Ctrl-B)`) | rc=0 |
+| no new dependency | `git diff --quiet 4371be2..HEAD -- Cargo.toml Cargo.lock` | expect 0 | n/a | rc=0 |
+| no new `#[ignore]` | `git diff 4371be2..HEAD -- '*.rs' \| grep '^+' \| grep -q '#\[ignore\]'` | expect ok | n/a | ok |
+
+## Proof Coverage Notes
+
+- `--dry-run` full-screen is line-mode gated by D80; App-unit tests cover the dry-run
+  edit lock and palette/footer refusal; PTY covers the `--frozen` lock.
+- Privacy canary test (`ide_preview_edit_content_privacy_canary_not_in_logs_status_events_provenance`)
+  verifies selected file contents are absent from logs/status/events/provenance; preview/edit
+  rendering sanitizer proofs cover raw controls/bidi in preview, editor, and filenames.
+- `git diff 4371be2..HEAD -- Cargo.toml Cargo.lock` remains empty; no dependencies added.

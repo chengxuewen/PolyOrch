@@ -118,7 +118,7 @@
   fallback per-component `O_NOFOLLOW|O_DIRECTORY` + leaf `O_NOFOLLOW`, with test-only
   resolver/rename fallback injection.
 
-- [ ] **Step 1: Write failing core tests**
+- [x] **Step 1: Write failing core tests**
 
 Add `strict_paths_reject_intermediate_relative_and_absolute_and_leaf_symlinks`,
 `read_file_bounded_returns_prefix_truncated_and_rejects_fifo_other_and_growth`,
@@ -137,7 +137,7 @@ unsupported error); strict fallback path tested via injected mode.
 Run: `cargo test --locked -p polyorch-core --lib fs::tests:: -- --test-threads=1`
 Expected: compile/test failure.
 
-- [ ] **Step 2: Implement strict primitives in `fs.rs`; keep old APIs compatible**
+- [x] **Step 2: Implement strict primitives in `fs.rs`; keep old APIs compatible**
 
 Use strict resolver, `O_NONBLOCK`, regular-file fstat check, bounded loops, raw name
 escaping, exclusive create, exact mode fchmod `& 0o777`, renameat2/link+unlink fallback,
@@ -146,7 +146,7 @@ strict mkdir/remove/remove_dir_all; add test-only fallback injection helpers.
 Run: `cargo test --locked -p polyorch-core --lib fs::tests:: -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 `git add crates/polyorch-core/src/fs.rs && git commit -s -m "feat(fs): add strict bounded workspace primitives"`
 
@@ -169,7 +169,7 @@ Expected: PASS.
   `layout_areas(area, focus, state)`, `normalize_focus(focus, mode, state)`,
   `PaneId::is_visible(mode, state)`, `cycle_visible(mode, state, forward)`.
 
-- [ ] **Step 1: Write failing geometry/state tests**
+- [x] **Step 1: Write failing geometry/state tests**
 
 Add `ide_layout_geometry_at_100x30`, `ide_layout_boundary_requires_100x23_or_higher`,
 `ide_layout_hides_files_in_compact_stacked_single`,
@@ -188,7 +188,7 @@ state; 1x1/0x0 safe.
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_layout -- --test-threads=1`
 Expected: failure.
 
-- [ ] **Step 2: Implement layout module and migrate `Focus` to `PaneId`**
+- [x] **Step 2: Implement layout module and migrate `Focus` to `PaneId`**
 
 Exact formulas/rules; update inline `tui_fullscreen.rs` compile references and old
 inline layout/focus tests in this task (old `Focus::Targets/Details`, `LayoutMode::Wide`,
@@ -198,7 +198,7 @@ coordinate tests migrate in Task 6.
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_layout -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 `git add crates/polyorch-cli/src/tui_layout.rs crates/polyorch-cli/src/main.rs crates/polyorch-cli/src/tui_fullscreen.rs && git commit -s -m "feat(tui): add IDE layout and panel state"`
 
@@ -224,7 +224,7 @@ Expected: PASS.
   `FileRowKind::{Dir,File,Symlink,Other,Truncated,Error}`,
   `FilePreview { rel,bytes,lines,binary,truncated,invalid_utf8 }`.
 
-- [ ] **Step 1: Write failing files tests**
+- [x] **Step 1: Write failing files tests**
 
 Add `file_tree_sorts_dirs_before_files_and_skips_all_dot_entries_by_default`,
 `file_tree_show_all_includes_state_dirs_dotfiles_but_protected_mutations_refused`,
@@ -245,7 +245,7 @@ binary/invalid UTF-8 markers; names validated; rename/delete protections.
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_files -- --test-threads=1`
 Expected: failure.
 
-- [ ] **Step 2: Implement `tui_files.rs`**
+- [x] **Step 2: Implement `tui_files.rs`**
 
 Use only Task 0 strict primitives; implement protected component check and recursive
 descendant scan for delete/rename dirs; show_all all dotfiles; escaped names; no file
@@ -254,7 +254,7 @@ creation; mutations update rows/expansion; preview memory-only; errors sanitized
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_files -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 `git add crates/polyorch-cli/src/tui_files.rs crates/polyorch-cli/src/main.rs && git commit -s -m "feat(tui): add files tree, preview, and operations"`
 
@@ -276,7 +276,7 @@ Expected: PASS.
   methods, `undo/redo`, `text`, `save(root)`, `is_dirty`, `rename_target(new_rel)`.
 - Lines are exact split preserving trailing empty elements; serialization `join(eol)`.
 
-- [ ] **Step 1: Write failing edit tests**
+- [x] **Step 1: Write failing edit tests**
 
 Add `edit_open_rejects_protected_binary_oversized_invalid_utf8_mixed_eol_and_fifo`,
 `edit_new_draft_discard_creates_no_file`,
@@ -297,7 +297,7 @@ protected refused.
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_edit -- --test-threads=1`
 Expected: failure.
 
-- [ ] **Step 2: Implement `tui_edit.rs`**
+- [x] **Step 2: Implement `tui_edit.rs`**
 
 Implement split/join line model, strict UTF-8/EOL detection, mode capture, protected
 path check on open/new/save/rename_target, `read_file_bounded` conflict compare,
@@ -307,7 +307,7 @@ rename_target.
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_edit -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 `git add crates/polyorch-cli/src/tui_edit.rs crates/polyorch-cli/src/main.rs && git commit -s -m "feat(tui): add bounded edit session"`
 
@@ -331,7 +331,7 @@ Expected: PASS.
   `resolve_unsaved(pending)`; render pipeline sanitize-first/display-width wrap/cursor
   cell mapping; `workspace_root(flags)` reused by `build_file_tree`.
 
-- [ ] **Step 1: Write failing render/state/guard tests**
+- [x] **Step 1: Write failing render/state/guard tests**
 
 Add `ide_render_four_panes_titles_and_state_indicators_100x30`,
 `ide_workspace_details_and_file_preview_switch_main`,
@@ -360,7 +360,7 @@ tiny fallback, repeat ignore.
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1`
 Expected: failures.
 
-- [ ] **Step 2: Implement state/render/modals/root/cache/guards**
+- [x] **Step 2: Implement state/render/modals/root/cache/guards**
 
 Extract `workspace_root(flags)` from `load_config` in `main.rs`; compute `edit_lock`
 from flags; single `can_edit` gate; render exact panes/state/tiny fallback; sanitize
@@ -371,7 +371,7 @@ updates; privacy (no contents in logs/status/provenance).
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 `git add crates/polyorch-cli/src/tui_fullscreen.rs crates/polyorch-cli/src/main.rs && git commit -s -m "feat(tui): add IDE state, gates, guards, and modals"`
 
@@ -390,7 +390,7 @@ Expected: PASS.
   `edit.save/undo/redo` (Edit palette blocked); deterministic status/footer tables and
   disabled reason strings from DESIGN; complete keymap/repeat/mouse matrix.
 
-- [ ] **Step 1: Write failing interaction tests**
+- [x] **Step 1: Write failing interaction tests**
 
 Add `ide_complete_normal_workspace_files_main_logs_edit_keymaps`,
 `ide_ctrl_e_ctrl_b_ctrl_j_plus_underscore_and_fallback_layout_status`,
@@ -411,7 +411,7 @@ palette edit actions, `--no-mouse` complete.
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1`
 Expected: failure.
 
-- [ ] **Step 2: Implement dispatch/context/actions/help/mouse/footer**
+- [x] **Step 2: Implement dispatch/context/actions/help/mouse/footer**
 
 Implement exact keymap/repeat/modal precedence/execution_context; update ACTIONS/help/
 footer tables/palette order/reasons; Edit mouse swallow + wheel Main scroll; Confirm
@@ -422,7 +422,7 @@ Task 6).
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 `git add crates/polyorch-cli/src/tui_fullscreen.rs && git commit -s -m "feat(tui): add complete IDE keymap and parity"`
 
@@ -445,7 +445,7 @@ Expected: PASS.
 - Produces migrated integration/inline tests, updated static/in-app help, evidence with
   exact commands/proofs.
 
-- [ ] **Step 1: Migrate old tests and add failing PTY/doc/wrapper tests**
+- [x] **Step 1: Migrate old tests and add failing PTY/doc/wrapper tests**
 
 Add PTY `tty_fullscreen_ide_layout_navigation_preview_mouse_and_toggles`,
 `tty_fullscreen_edit_save_new_rename_delete_and_unsaved_guard`,
@@ -465,7 +465,7 @@ Run:
 `bash scripts/check-entry.sh`
 Expected: red until docs/help/wrapper/tests aligned.
 
-- [ ] **Step 2: Update docs/help and record proof matrix with exact commands**
+- [x] **Step 2: Update docs/help and record proof matrix with exact commands**
 
 Update `docs/derived/cli.md` TUI contract (layout/gates/protected dirs/dry-run/frozen/
 credential wording both occurrences: no task/provider/plugin credentials; selected
@@ -498,7 +498,7 @@ protected descendant scan, alter status/footer token), run exact test/command, e
 non-zero; `git checkout -- <planted file>`, rerun expect 0; log exact command/output in
 evidence.
 
-- [ ] **Step 3: Full gates and commit**
+- [x] **Step 3: Full gates and commit**
 
 ```bash
 cargo fmt --all -- --check

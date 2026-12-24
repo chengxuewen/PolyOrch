@@ -12606,7 +12606,7 @@ exec_binding = "host"
     #[test]
     fn ide_edit_cursor_wrap_auto_scroll_after_sanitized_cjk_emoji_combining_tab_bidi_controls() {
         let content =
-            "\t世🙂e\u{0301}\x1b[31m\u{202e}tail\nshort\n".to_string() + &"line\n".repeat(40);
+            "\t\u{4e16}🙂e\u{0301}\x1b[31m\u{202e}tail\nshort\n".to_string() + &"line\n".repeat(40);
         let (flags, mut app) = ide_flags_app("ide-cursor", &[("long.txt", &content)]);
         let _ = draw_at(&mut app, 100, 30);
         let _ = handle_key(
