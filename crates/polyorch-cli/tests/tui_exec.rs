@@ -3607,6 +3607,8 @@ manifest = "alpha.toml"
         session.expect_screen_not_for("delete alpha.toml?", Duration::from_secs(5));
         assert!(ws.join("alpha.toml").exists());
         session.resize(100, 30);
+        session.expect_screen_for("Tab focus", Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(50));
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
