@@ -33,7 +33,7 @@
   only), Main collapse refusal, Action Palette commands, and `zoom:` status suffix;
   double-click Files file rows to preview in Main (500 ms threshold; in-TUI, no
   external tools); optional Orca host-link guard (variation selector-15 on file labels and
-  preview titles only when `ORCA_TERMINAL_HANDLE`/`ORCA_PANE_KEY` is set);
+  preview titles only when Orca terminal environment markers are present);
   `Ctrl-B`/`Ctrl-J`/`+`/`_` removed from primary keymap.
 
 ## Positive Verification Commands

@@ -2075,8 +2075,16 @@ enum ConfirmKind {
 }
 
 fn orca_file_link_guard_from_env() -> bool {
-    std::env::var_os("ORCA_TERMINAL_HANDLE").is_some()
-        || std::env::var_os("ORCA_PANE_KEY").is_some()
+    [
+        "ORCA_TERMINAL_HANDLE",
+        "ORCA_PANE_KEY",
+        "ORCA_APP_VERSION",
+        "ORCA_VERSION",
+        "ORCA_USER_DATA",
+        "ORCA_WORKSPACE_ID",
+    ]
+    .iter()
+    .any(|key| std::env::var_os(key).is_some())
 }
 
 fn guarded_host_label(label: &str, guard: bool) -> String {
@@ -14629,6 +14637,17 @@ exec_binding = "host"
 
     #[test]
     fn ide_orca_file_link_guard_keeps_file_labels_clickable() {
+        let expected_orca = [
+            "ORCA_TERMINAL_HANDLE",
+            "ORCA_PANE_KEY",
+            "ORCA_APP_VERSION",
+            "ORCA_VERSION",
+            "ORCA_USER_DATA",
+            "ORCA_WORKSPACE_ID",
+        ]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some());
+        assert_eq!(orca_file_link_guard_from_env(), expected_orca);
         assert_eq!(guarded_host_label("pixi.toml", true), "pixi.toml\u{fe0e}");
         assert_eq!(guarded_host_label("pixi.toml", false), "pixi.toml");
         let (_flags, mut app) = ide_flags_app("ide-orca-guard", &[("a.txt", "hello")]);

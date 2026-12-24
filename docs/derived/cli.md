@@ -144,7 +144,7 @@ version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`,
 `describe` reports effective `platforms`/`platformSet`, resolved bindings, and a
 `defaulted` field-name list so inherited values can be marked `(default)`.
 
-In Orca terminals (`ORCA_TERMINAL_HANDLE`/`ORCA_PANE_KEY` present), file-row and
+In Orca terminals (`ORCA_VERSION`/`ORCA_APP_VERSION`/`ORCA_USER_DATA`/`ORCA_WORKSPACE_ID` or handle present), file-row and
 preview-title labels carry a trailing variation selector-15 so Orca's file-tap detector routes
 clicks to the TUI mouse protocol instead of showing its host file-link popup; the
 character has zero display width and is only added under Orca. Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
