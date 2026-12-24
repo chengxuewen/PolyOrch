@@ -174,7 +174,7 @@ impl FileTree {
                 });
                 continue;
             }
-            if !self.show_all && entry.name.starts_with('.') {
+            if !self.show_all && entry.name.starts_with('.') && entry.kind != FileKind::Dir {
                 continue;
             }
             let child_rel = join_rel(rel, &entry.name);
@@ -385,24 +385,26 @@ mod tests {
     }
 
     #[test]
-    fn file_tree_sorts_dirs_before_files_and_skips_all_dot_entries_by_default() {
+    fn file_tree_sorts_dirs_before_files_and_shows_dot_dirs_by_default() {
         let dir = temp_ws("sort");
         std::fs::create_dir_all(dir.join("zdir")).unwrap();
         std::fs::write(dir.join("a.txt"), b"a").unwrap();
         std::fs::write(dir.join(".env"), b"secret").unwrap();
         std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::create_dir_all(dir.join(".pixi")).unwrap();
         let mut tree = FileTree::open(&dir).unwrap();
         assert_eq!(
             tree.rows()
                 .iter()
                 .map(|r| r.label.as_str())
                 .collect::<Vec<_>>(),
-            vec!["zdir", "a.txt"]
+            vec![".git", ".pixi", "zdir", "a.txt"]
         );
         tree.set_show_all(true).unwrap();
         let labels: Vec<_> = tree.rows().iter().map(|r| r.label.as_str()).collect();
         assert!(labels.contains(&".env"));
         assert!(labels.contains(&".git"));
+        assert!(labels.contains(&".pixi"));
         std::fs::remove_dir_all(&dir).ok();
     }
 

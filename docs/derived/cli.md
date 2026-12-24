@@ -165,6 +165,7 @@ Esc/`Ctrl-P`, has no quit action, and requires a two-step confirmation for destr
 clean; it never accepts arbitrary shell or parameters.
 The Files browser and editor cover protected state directories and use only the core strict `FsRoot` primitives (no
 `std::fs` writes): symlinks are inert/rejected, non-UTF-8 names render escaped and inert,
+leading-dot directories such as `.pixi`/`.polyorch`/`.git` are shown in Files by default;
 protected state directories `.git`/`.polyorch`/`.pixi` are view-only even with Show all and edit enabled (target,
 ancestors, and recursive descendants checked), and `--dry-run`/`--frozen` lock editing
 off while default/`--locked` allow the explicit gate. Edits stay memory-only until

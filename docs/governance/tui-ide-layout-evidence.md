@@ -27,6 +27,9 @@
 - PTY migration and five IDE PTY scenarios in `crates/polyorch-cli/tests/tui_exec.rs`
   (resize-aware screen parser, local `ide_rect`), doc marker migration in
   `crates/polyorch-cli/tests/tui_view.rs`, wrapper/in-app help, and product docs.
+- D89 hidden-directory display: Files shows leading-dot directories such as `.pixi`,
+  `.polyorch`, and `.git` by default (protected dirs stay read-only); hidden dotfiles
+  still require `Show all`. Covered by `tui_files` and `ide_show_all_*` tests.
 - D88 panel-level controls: per-pane collapse stubs (`PanelState.collapsed`), 1-col W/F
   sidebar recovery rail, temporary `zoomed` state with `z` toggle, `h` fold/expand,
   `Enter`/`Space` on focused stubs, clickable title buttons `[▾/▸]`/`[□/▣]` (Main zoom

@@ -4963,7 +4963,7 @@ fn help_content() -> Vec<&'static str> {
         "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; x cancel running execution",
         "Edit: type text; Enter newline; Tab spaces; arrows/Home/End/PgUp/PgDn; Ctrl-S save; Ctrl-Z undo; Ctrl-Y redo; Esc exit with unsaved guard",
         "Edit gate: Ctrl-E toggles editing (default off); --dry-run/--frozen lock editing off; writes refused while off",
-        "Protected directories .git/.polyorch/.pixi are view-only; Show all displays dotfiles but protected dirs stay read-only",
+        "Hidden directories such as .pixi/.polyorch/.git are visible by default (protected dirs stay read-only); Show all reveals hidden dotfiles",
         "Execution: b/t/p/r/c from Workspace or Main Details; task supports run only (r); x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z suspend outside Edit",
         "Action Palette: Ctrl-P or : opens; type to filter; Up/Down select; Enter run; Esc close; clean requires confirmation",
         "Help: ? toggles; Esc closes; j/k/PgUp/PgDn/Home/End scroll",
@@ -12747,9 +12747,13 @@ exec_binding = "host"
             .map(|row| row.rel.clone())
             .collect();
         assert!(rows.iter().any(|r| r == "visible.txt"));
-        assert!(!rows
-            .iter()
-            .any(|r| r.contains(".env") || r.contains(".git")));
+        for expected in [".git", ".polyorch", ".pixi"] {
+            assert!(
+                rows.iter().any(|r| r == expected),
+                "hidden directory {expected} must be visible by default: {rows:?}"
+            );
+        }
+        assert!(!rows.iter().any(|r| r.contains(".env")));
         let _ = handle_key(&mut app, key(KeyCode::Char('a')), &flags, 0);
         assert!(app.show_all);
         let rows: Vec<String> = app

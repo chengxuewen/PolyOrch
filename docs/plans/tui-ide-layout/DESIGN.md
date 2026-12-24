@@ -491,6 +491,12 @@ reject `z`/`h` with `layout controls require wide layout` and retain state. Base
 Toggle Maximized Panel command), JetBrains Tool Windows (header hide button and
 persistent tool window bar), tmux(1) (`z` zoom toggle); details in D88.
 
+## D89 Hidden Directories Addendum (2026-12-24)
+
+Files displays leading-dot directories (including `.pixi`, `.polyorch`, `.git`) by
+default even with `show_all=false`; hidden leading-dot files still require `Show all`
+(`a`). Protected state directories remain view-only and mutation checks are unchanged.
+
 ## Sources
 
 - Repo anchors: `crates/polyorch-cli/src/tui_fullscreen.rs:1549-1716,2072-2076,2299-2333,2359-2480,3542-3562,3589-3695,4676-4704,4858-4869,5048-5057`;

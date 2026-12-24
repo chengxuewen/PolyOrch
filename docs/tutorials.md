@@ -477,8 +477,9 @@ The Action Palette opens with `Ctrl-P` or `:`, orders context actions first, fil
 title/id/shortcut, supports Up/Down and Enter/Esc, shows disabled reasons, has no quit
 action, and requires confirmation for `clean`.
 
-File management and editing are guarded: protected state directories `.git`/`.polyorch`/`.pixi` stay view-only even
-with Show all and edit enabled, `--dry-run`/`--frozen` lock editing off (default/`--locked`
+File management and editing are guarded: leading-dot directories such as `.pixi`/`.polyorch`/`.git` are visible in Files by
+default, while protected state directories stay view-only even with Show all and edit
+enabled, `--dry-run`/`--frozen` lock editing off (default/`--locked`
 allow the explicit edit gate), all reads/writes use strict `FsRoot` primitives (no
 symlink traversal), new files are memory-only drafts until exclusive first save, existing
 files preserve LF/CRLF and final newline, binary/non-UTF-8/oversized/mixed-EOL files are

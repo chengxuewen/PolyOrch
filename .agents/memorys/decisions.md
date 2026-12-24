@@ -1305,3 +1305,12 @@ Binding changes:
 
 No code dependencies or schema changes; docs, help, tests, and evidence updated.
 
+
+## D89: Show hidden directories in TUI Files by default (2026-12-24)
+
+User requested `.pixi` and similar dot-directories be visible in the Files pane. Files now
+shows all leading-dot directories by default (including protected `.git`/`.polyorch`/
+`.pixi`, still view-only/read-only for mutations); leading-dot files (`.env` etc.) remain
+hidden until the existing `Show all` (`a`) toggle. Normal files/dirs sorting keeps
+directories first. In-memory display policy only; no schema or security-boundary changes.
+
