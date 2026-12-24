@@ -1449,3 +1449,36 @@ adjudication and a plan document. Rulings recorded in
     change; leave broader App/render split for v2; every change TDD + negative
     proof + full gates + rebuild `target/debug/polyorch`; record evidence in
     `docs/governance/tui-hardening-evidence.md`.
+
+### D93 addendum: user-adjudicated walkthrough (2026-12-24, one by one)
+
+All eight adjudication items raised by the 2026-12-24 five-role plan review were
+answered by the user one by one; none skipped:
+
+1. **B** — add `view.focus_files` action (footer/palette mouse reachable; Ide
+   expands collapsed Files; fallback full-body Files; Tab order Workspace ->
+   Files -> Main -> Logs; no new shortcut).
+2. **B** — Files marks read-only/unwritable files `[ro]`; `files.edit`/
+   `main.edit` enablement returns `action disabled: file is read-only`;
+   `EditSession::open` remains final guard.
+3. **B** — NewFile prompt submit checks `stat_strict` existence (`file already
+   exists` prompt error); first save exclusive create remains TOCTOU guard;
+   update duplicate-draft test.
+4. **A** — Unsaved modal adaptive buttons: full labels >=33 inner cols, compact
+   27-32, text-only keyboard hint <27; per-frame hit rects; only Unsaved.
+5. **A** — precise stream/cancel tests in-process with fake reader/worker; PTY
+   only observable behavior; force order abort -> drop receiver -> join; no
+   product debug subcommand.
+6. **C** — refresh computes batch target-capability map from one loaded config
+   via internal helper (no query schema change); selected details still use
+   describe; cached-Err retry explicit.
+7. **B** — Linux strict parent-dir fsync with `fchmod` before `sync_all`;
+   `EINVAL/ENOTSUP/EOPNOTSUPP` degrade as unsupported filesystem; other errors
+   fail; `EditSession::save` reconciles post-rename durability-unconfirmed state;
+   failpoint/spy tests.
+8. **B** — split Task 1 into 1a (registry/verbs/dispatch/shared surfaces/Clean)
+   and 1b (key map/modifier/modal discipline), each independently green.
+
+Recorded in `docs/plans/tui-hardening/DESIGN.md` and
+`docs/plans/tui-hardening/PLAN.md`. Remaining five-role review findings still
+need the plan-text revision before implementation; no code changed.

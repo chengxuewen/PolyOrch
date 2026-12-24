@@ -10,6 +10,26 @@
 
 **Spec:** [`./DESIGN.md`](./DESIGN.md) (D93 adjudications R1-R12 and exact behavioral contracts).
 
+## Adjudication Walkthrough Results (2026-12-24, user-adjudicated one by one)
+
+| # | Ruling | Key note |
+|---|---|---|
+| 1 | **B** | Add `view.focus_files` action reachable from footer/palette mouse; Ide expands collapsed Files; fallback opens full-body Files; no new shortcut; Tab order Workspace -> Files -> Main -> Logs. |
+| 2 | **B** | Files rows mark read-only/unwritable files `[ro]`; `files.edit`/`main.edit` enablement returns `action disabled: file is read-only`; `EditSession::open` remains final guard. |
+| 3 | **B** | NewFile prompt submit checks `stat_strict` existence and shows `file already exists` error in prompt; first save exclusive create remains final TOCTOU guard; update existing duplicate-draft test. |
+| 4 | **A** | Unsaved modal buttons adapt: full `[ Save ]  [ Discard ]  [ Cancel ]` at inner width >=33, compact `[Save] [Discard] [Cancel]` at 27-32, text-only keyboard hint below 27; per-frame hit rects; only Unsaved uses three buttons. |
+| 5 | **A** | Precise stream/cancel/idle tests in-process (fake reader/child, unit worker); PTY only observable behavior; force order abort -> drop receiver -> join; no product debug subcommand. |
+| 6 | **C** | Refresh computes a batch target-capability map from one loaded config via internal helper (no query schema change); selected details still use describe; define cached-Err retry. |
+| 7 | **B** | Linux strict parent-dir fsync with `fchmod` before `sync_all`; `EINVAL/ENOTSUP/EOPNOTSUPP` degrade as unsupported FS; other errors fail; `EditSession::save` reconciles post-rename fsync failure; failpoint/spy tests. |
+| 8 | **B** | Split Task 1 into 1a (registry/verb/list + dispatch + shared surfaces + Clean) and 1b (key map/modifiers/modal discipline), each independently green and committed. |
+
+> **Status of this revision:** the eight adjudications above are recorded; the
+> earlier five-role plan review findings (test-fixture migration matrix, exact
+> key-to-action mapping, per-file commands, fsync failpoint, docs/Orca/D92
+> wording, full negative-proof matrix, and Task 1a/1b split) still require a
+> plan-text revision before implementation. No item was skipped; implementation
+> has not started.
+
 ## Global Constraints
 
 - Branch `next`; no push, public tag/release, or remote CI claim; commits use `git commit -s` and C9 shape `type(scope): lowercase imperative`, subject <=72 chars, bullets <=72 chars; artifacts are English (C4).

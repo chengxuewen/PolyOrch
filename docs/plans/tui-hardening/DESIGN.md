@@ -59,6 +59,58 @@ primary-source observations checked 2026-12-24:
 | R11 | Docs and evidence | Sync DESIGN/PLAN statuses and mark superseded D86 sections; update `polyorch.sh tui -h` and marker gates for D89-D92; correct Orca claims (`U+2800` occupies one cell, Edit title is guarded, exact marker names) and make env detection injectable for tests; fix the evidence `#[ignore]` negative proof; describe execution as `target:<id>` + verb rather than literal `target:<id>#<verb>`; clarify D92's query-schema wording. Real Orca GUI acceptance remains an open item. |
 | R12 | Structure | Extract `tui_action.rs` (action/verb descriptor) and `tui_terminal.rs` (terminal/session/panic/signal/suspend); move inline fullscreen tests to `tui_fullscreen/tests.rs` without behavior change. Leave broader App/render split for v2. |
 
+## User-Adjudicated Walkthrough Addendum (2026-12-24, user-adjudicated one by one)
+
+These eight rulings refine R1-R12 and supersede conflicting task text until the
+next plan revision folds every panel finding into the task bodies. All eight
+items were answered by the user; none were skipped.
+
+| # | Ruling | Key note |
+|---|---|---|
+| 1 | **B** | Add `view.focus_files` action reachable from footer/palette mouse; Ide expands collapsed Files; fallback opens full-body Files; no new shortcut; Tab order Workspace -> Files -> Main -> Logs. |
+| 2 | **B** | Files rows mark read-only/unwritable files `[ro]`; `files.edit`/`main.edit` enablement returns `action disabled: file is read-only`; `EditSession::open` remains final guard. |
+| 3 | **B** | NewFile prompt submit checks `stat_strict` existence and shows `file already exists` error in prompt; first save exclusive create remains final TOCTOU guard; update existing duplicate-draft test. |
+| 4 | **A** | Unsaved modal buttons adapt: full `[ Save ]  [ Discard ]  [ Cancel ]` at inner width >=33, compact `[Save] [Discard] [Cancel]` at 27-32, text-only keyboard hint below 27; per-frame hit rects; only Unsaved uses three buttons. |
+| 5 | **A** | Precise stream/cancel/idle tests in-process (fake reader/child, unit worker); PTY only observable behavior; force order abort -> drop receiver -> join; no product debug subcommand. |
+| 6 | **C** | Refresh computes a batch target-capability map from one loaded config via internal helper (no query schema change); selected details still use describe; define cached-Err retry. |
+| 7 | **B** | Linux strict parent-dir fsync with `fchmod` before `sync_all`; `EINVAL/ENOTSUP/EOPNOTSUPP` degrade as unsupported FS; other errors fail; `EditSession::save` reconciles post-rename fsync failure; failpoint/spy tests. |
+| 8 | **B** | Split Task 1 into 1a (registry/verb/list + dispatch + shared surfaces + Clean) and 1b (key map/modifiers/modal discipline), each independently green and committed. |
+
+Additional contract clarifications:
+
+- `view.focus_files` is a registry action with no new keyboard shortcut: in Ide it
+  focuses Files (expanding a collapsed Files pane first); in fallback it focuses
+  the full-body Files view. Footer hint and palette row click use the same
+  `dispatch_action` path and are blocked by modal precedence like other actions.
+- `FileRow` carries read-only state from the strict directory listing; protected
+  paths and files with `mode & 0o222 == 0` render `[ro]`. Enablement checks the
+  current stat/row state and reports `action disabled: file is read-only`; cached
+  mode changes are rechecked by `EditSession::open`/save.
+- NewFile prompt submit performs `stat_strict(rel)` before creating the memory
+  draft and keeps the prompt open with `file already exists` on collision; new
+  folder/rename validation errors render with the same prompt-error path when
+  applicable. Exclusive first save still decides concurrent races.
+- Unsaved modal renders/registers all three hit rects per frame only for
+  `ConfirmKind::Unsaved`; Delete/Clean keep existing two-button geometry. Text-
+  only below 27 inner columns uses the one-line keyboard hint and no mouse rects.
+- Stream/cancel tests use in-process fake readers/workers for EOF duplicate,
+  read-error partial line, early-pipe wait, and saturated-channel force-cancel;
+  PTY tests assert only observable output/exit/terminal restoration. Test hooks
+  are `#[cfg(test)]`/`cfg!(debug_assertions)` only.
+- Target capability batch helper is internal (`main.rs`/`cli` crate), reads the
+  config once per refresh, and does not change wire/schema shape; `Unknown`
+  remains fail-closed and a cached `Err` is retried on explicit selection/refresh.
+- Parent-directory fsync is Linux-specific durability hardening: `fchmod` runs
+  before `sync_all`; `EINVAL/ENOTSUP/EOPNOTSUPP` from directory fsync mean this
+  filesystem does not support directory durability and are non-fatal; all other
+  errors fail. If rename already succeeded before a failing parent fsync,
+  `EditSession::save` records the replacement as saved with the documented
+  durability-unconfirmed boundary so the next save does not self-conflict.
+  Failpoint/spy tests cover call and error paths; rename/delete/mkdir fsync and
+  metadata/xattr/hardlink residuals remain documented limitations.
+- Task 1 is split into 1a and 1b as listed above; plan task numbering keeps
+  `1a`/`1b` labels and subsequent tasks unchanged.
+
 ## Exact Behavioral Contracts
 
 ### Actions and verbs
