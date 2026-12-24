@@ -1,7 +1,8 @@
 # TUI Hardening Design and Adjudications
 
 > **Status: adjudicated by delegated ruling and two user-adjudicated walkthrough
-> rounds (D93, 2026-12-24); plan revised 2026-12-24; implementation not started.**
+> rounds (D93, 2026-12-24); implemented locally 2026-12-24; final gates and
+> negative proofs passed.**
 > D80/D81/D82/D86-D92 remain the implemented TUI baseline. This document and
 > [`./PLAN.md`](./PLAN.md) are the executable hardening contract.
 

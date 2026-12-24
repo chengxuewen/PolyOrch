@@ -10,11 +10,13 @@
 
 **Spec:** [`./DESIGN.md`](./DESIGN.md) (D93 R1-R12 plus both user-adjudicated walkthrough rounds, exact contracts and messages).
 
-> **Status: adjudicated D93 + two user-adjudicated walkthrough rounds (2026-12-24);
-> plan revised 2026-12-24; implementation not started.** All 16 walkthrough
-> adjudications and the prior plan-review B1-B8 findings are folded into the
-> task bodies, interfaces, test names, migration matrix, acceptance matrix, and
-> negative-proof matrix below.
+> **Status: implemented locally 2026-12-24; final gates and negative proofs passed.**
+> Adjudicated D93 + two user-adjudicated walkthrough rounds (2026-12-24); all 16
+> walkthrough adjudications and prior plan-review findings are folded into the task
+> bodies, interfaces, test names, migration matrix, acceptance matrix, and
+> negative-proof matrix below. Evidence:
+> [`../governance/tui-hardening-evidence.md`](../../governance/tui-hardening-evidence.md).
+> No push, public release, or remote CI claim; real Orca GUI acceptance remains open.
 
 ## Global Constraints
 
@@ -100,7 +102,7 @@
 - Produces in `tui_action.rs`: `#[derive(Clone,Copy,Debug,PartialEq,Eq)] pub(crate) ActionDef { pub(crate) id, title: &'static str, shortcut: Option<&'static str>, footer_label: &'static str }`; same derives/visibility `TargetVerbDef { verb, action_id, title, shortcut, footer_label, unsupported_reason: &'static str }`; `TARGET_VERBS` (build/test/pack/run/clean order), `all_actions() -> Vec<ActionDef>`, `action_def(id)`, `target_action_verb(id)`, `target_unsupported_verb_reason(verb)` from `unsupported_reason`, `target_action_ids() -> &'static [&'static str]`; `all_actions()` yields the 5 target ActionDefs derived from TARGET_VERBS first (existing order), then existing non-target actions in existing order, then `view.focus_files` last (36 total).
 - Produces on `App`: `dispatch_action(action_id, flags, now_ms) -> KeyOutcome` and `execute_action(action_id, flags, now_ms)`; `view.focus_files` enablement/execution in Ide (focus Files; expand if collapsed); palette closes before Clean confirm; tree action rows call `set_selection`/`focus_pane(Workspace)` before dispatch; all disabled statuses use `action disabled: <reason>`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Add/update in `tui_fullscreen.rs`:
 - `action_registry_covers_36_actions_and_derives_target_verbs`: `all_actions()` ids equal existing 35 plus `view.focus_files`; target action shortcut/label/reason equals `TARGET_VERBS` fields; all ids unique; no quit/shell entries.
@@ -114,14 +116,14 @@ Add/update in `tui_fullscreen.rs`:
 Run: `cargo test --locked -p polyorch-cli --bin polyorch action_registry_covers_36_actions -- --test-threads=1`
 Expected: FAIL (missing module/action/new behavior).
 
-- [ ] **Step 2: Implement registry and shared dispatch**
+- [x] **Step 2: Implement registry and shared dispatch**
 
 Create `tui_action.rs` as specified; target metadata lives only in `TARGET_VERBS`; `all_actions()` yields target actions derived from `TARGET_VERBS` first (build/test/pack/run/clean), then existing non-target actions in existing order, then `view.focus_files` last. Remove duplicated definitions from `tui_fullscreen.rs` and import `tui_action`. Implement `dispatch_action`: `palette_action_enabled` Err -> status `action disabled: {reason}`; `target.clean` -> close palette, set `ConfirmKind::Clean` target from `selection_parent_target`, return; otherwise `execute_action`. Implement `execute_action` with existing dispatch body (including `view.focus_files`); route palette key/mouse, footer `FooterAction::Action`, Details/Logs action bars, tree action rows through it; remove unreachable footer Clean special branch; in tree action row set selection and focus before dispatch. `confirm_accept` Clean validates current target/enablement and calls `execute_action("target.clean")`. Update palette ordering for `view.focus_files`.
 
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add crates/polyorch-cli/src/tui_action.rs crates/polyorch-cli/src/tui_fullscreen.rs crates/polyorch-cli/src/main.rs crates/polyorch-cli/tests/tui_exec.rs
@@ -140,7 +142,7 @@ git commit -s -m "feat(tui): add action registry and shared dispatch"
 - Consumes Task 1a `dispatch_action`, `target_action_ids`, `action_def`.
 - Produces `fn bare_key_allowed(key: &KeyEvent) -> bool` (no CONTROL/ALT), `fn direct_action_id(app: &App, key: KeyEvent) -> Option<&'static str>`; exact map: `b/t/p/c` target verbs; `r` -> `task.run` when `Selection::Node(Task)` else `target.run`; `x` -> `execution.cancel`; `f/w/l/g/G` -> Logs actions only in Logs focus, `w` -> `main.toggle_wrap` in Main, `/` -> `files.filter` in Files else `view.filter`; `?` -> `help.show`, `z` -> `view.toggle_zoom`, `h` -> `view.toggle_pane_collapse`, `Ctrl-E` -> `view.toggle_edit`, `Ctrl-R`/`F5` -> `view.refresh`; `e` -> `files.edit` in Files / `main.edit` in Main; `n/N/F2/Delete/e/a` in Files; `Ctrl-P`/`:` palette; `q` quit. Navigation/Enter/Space/Tab/Esc/q are not `ActionDef` entries and stay direct but modifier-gated.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 - `ide_normal_ctrl_and_alt_bare_keys_do_not_dispatch`: in Workspace with logs populated, send Ctrl-B/T/L/H/Q and Alt-B/T/L/H/Q; assert no build/test, no log clear, no fold change, no quit, `KeyOutcome::Continue` for Ctrl-Q; send Ctrl-P separately and assert palette opens/only palette.
 - `ide_direct_key_action_map_context_matrix`: target b/t/p/c map target verbs; task `r` maps `task.run` and starts run; target `r` maps `target.run`; `e` in Files maps `files.edit`, `e` in Main preview maps `main.edit`; `w` Main maps wrap, `w` Logs maps log wrap; `/` Files maps files filter, `/` Workspace maps workspace filter; `x` idle reports `action disabled: no running execution`; `z/h/?` work only unmodified.
@@ -151,14 +153,14 @@ git commit -s -m "feat(tui): add action registry and shared dispatch"
 Run: `cargo test --locked -p polyorch-cli --bin polyorch ide_normal_ctrl_and_alt_bare_keys -- --test-threads=1`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement Normal key routing and modifier gate**
+- [x] **Step 2: Implement Normal key routing and modifier gate**
 
 In `handle_key` Normal path: gate all bare shortcuts with `bare_key_allowed`; keep explicit Ctrl-C/Ctrl-Z/Ctrl-E/Ctrl-P/Ctrl-R/Ctrl-U branches; map keys through `direct_action_id` and call `dispatch_action`; keep navigation/Enter/Space/Tab/Esc/q explicit with no Ctrl/Alt acceptance; remove raw `request_execution` calls from Normal keys. Do not modify Confirm/Prompt handlers or modal key precedence (Task 4 owns these). Update existing keymap tests per Migration Matrix.
 
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add crates/polyorch-cli/src/tui_fullscreen.rs
@@ -179,7 +181,7 @@ git commit -s -m "fix(tui): enforce normal key map and modifiers"
 - Consumes `load_config`, `target_verb_names`, `Config`, `NodeKey`, `DescribeInfo`.
 - Produces `enum TargetCapability { Known(Vec<String>), Unknown }`; `pub(crate) fn target_capabilities(flags: &Flags) -> Result<HashMap<NodeKey, TargetCapability>, String>` (single `load_config` then `build_target_capabilities_from_config(&root, &cfg)`; `NodeKey`/`NodeKind` are `pub(crate)`); `App.capabilities: HashMap<NodeKey, TargetCapability>`; `App::hydrate_capabilities(&mut self, flags: &Flags)`; `App::apply_capability_result(&mut self, result: Result<HashMap<NodeKey, TargetCapability>, String>)` (Err clears/initializes all model targets Unknown and appends sanitized error); `App::retry_selected_capability(&mut self, flags: &Flags)`; `target_verb_enabled` reads only `capabilities` (target missing/Unknown -> Err exact message). `#[cfg(test)]` `load_config` thread-local counter helper in `main.rs` for batch-load test.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 - `target_capabilities_batch_maps_mixed_targets_and_reads_config_once` (in `main.rs` test module): temp workspace with process target build-only, process target all verbs, and cargo target; call `target_capabilities(flags)`; assert map entries Known with exact verb lists, unsupported/adapter-failure target Unknown, and load counter delta is exactly 1.
 - `ide_capability_batch_error_clears_stale_known_entries`: App seeded Known; `apply_capability_result(Err("config failed"))` clears all target entries to Unknown, appends sanitized error, all surfaces fail closed (no stale Known execution).
@@ -192,7 +194,7 @@ git commit -s -m "fix(tui): enforce normal key map and modifiers"
 Run: `cargo test --locked -p polyorch-cli --bin polyorch target_capabilities_batch -- --test-threads=1`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement batch map and single-source enablement**
+- [x] **Step 2: Implement batch map and single-source enablement**
 
 Add `target_capabilities` (NodeKey-keyed) and pure helper in `main.rs` with test load-count helper; in `App` store `capabilities`, hydrate at startup/refresh through `apply_capability_result` (Err clears all target entries Unknown + logs sanitized error), make `target_verb_enabled` read only map, selected describe Some(verbs)->Known / None or Err->Unknown, implement explicit selection/refresh retry once (never draw), `expand_all` triggers batch hydration when map empty otherwise uses existing map without per-target retry. `DescribeInfo.verbs` display-only. Migrate Task1b test seed and fixtures per Migration Matrix.
 
@@ -200,7 +202,7 @@ Run: `cargo test --locked -p polyorch-cli --bin polyorch target_capabilities_bat
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add crates/polyorch-cli/src/tui_action.rs crates/polyorch-cli/src/main.rs crates/polyorch-cli/src/tui_fullscreen.rs
@@ -221,7 +223,7 @@ git commit -s -m "feat(tui): batch target capabilities fail closed"
 - Consumes `PaneId`, `PanelState`, `LayoutMode`, `LayoutAreas`, `FooterAction`, `view.focus_files`, `footer_token_plan`, `footer_render`, `clamp_help_scroll`, `palette_viewport_rows`, `ensure_palette_selected_visible`, `palette_activate`.
 - Produces: `PaneId::is_visible` true for all four in fallback; `cycle_visible` order Workspace/Files/Main/Logs; `layout_areas` non-Ide focus Files -> `LayoutMode::Single` with only Files rect; Compact iff `w>=64 && body_h>=5`, Stacked iff `w<64 && body_h>=12`, Single otherwise; disjoint rects all branches; `pane_title` Single indices Workspace=1/Files=2/Main=3/Logs=4; `App.last_non_files_focus: PaneId`; fallback footer required order `Tab`, `Files`/`Back`, `Acts`, `?`, `q`; tiny Help/Palette fallback line: Help current wrapped row; Palette `Actions: <sanitized query> > <selected title>` truncated to width (or `Actions: > <title>` if query empty), Up/Down changes, Esc closes, Enter activates, no mouse rects.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 - `ide_both_sidebar_collapsed_logs_and_main_zoom_rects_disjoint`: both sidebar collapsed + zoom Logs and separately zoom Main; assert pane rects pairwise disjoint or zero; click center of zoomed pane focuses it and retains zoom; rail still clickable.
 - `ide_fallback_files_focus_full_body_and_tab_cycle`: 80x24, 60x14, 40x10: Tab order Workspace->Files->Main->Logs; focus Files yields Single mode, only Files rect body, title `Files [2/4]`; other titles `[1/4]`, `[3/4]`, `[4/4]`; Enter on file opens preview and focuses Main; Esc keeps filter/status-clear semantics.
@@ -236,7 +238,7 @@ Run: `cargo test --locked -p polyorch-cli --bin polyorch ide_both_sidebar_collap
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_layout -- --test-threads=1`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement layout/fallback/footer/tiny behavior**
+- [x] **Step 2: Implement layout/fallback/footer/tiny behavior**
 
 Refactor `layout_areas` right-region rect computation so both Main/Logs are cleared before every branch and both zoom and rail paths produce disjoint rects. Add `last_non_files_focus` updates in `focus_pane`; preserve retained zoom in fallback; implement fallback Files focus Single view, 4-pane visibility/cycle, title indices; Compact `w>=64 && body_h>=5`, Stacked threshold 12; gate title button registration/collapse intercept to Ide and skip fallback stubs; add footer `Files`/`Back` hint with required token order (`Tab`, `Files`/`Back`, `Acts`, `?`, `q`) via `view.focus_files`; implement tiny Help/Palette fallback line/scroll/selection/activation with query+selected palette text and no mouse hits; update PTY helper and old tests per Migration Matrix.
 
@@ -247,7 +249,7 @@ Run: `cargo test --locked -p polyorch-cli --bin polyorch ide_tiny_help_palette_f
 Run: `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add crates/polyorch-cli/src/tui_layout.rs crates/polyorch-cli/src/tui_fullscreen.rs crates/polyorch-cli/tests/tui_exec.rs
@@ -268,7 +270,7 @@ git commit -s -m "fix(tui): fallback files view and layout rects"
 - Consumes `FilePrompt`, `ConfirmKind`, `prompt_input`, `FsRoot::stat_strict`, existing prompt submit logic.
 - Produces `FsRoot::path_exists_strict(&self, rel: &str) -> Result<bool>` (`Ok(true)` exists, `Ok(false)` only ENOENT, other errors Err); `App.modal_error: Option<String>`, `App.confirm_save_hit: Option<Rect>`, `App.confirm_discard_hit: Option<Rect>`; exact modal labels/key behavior from DESIGN; `confirm_save_hit`/`discard_hit` reset every draw; only Unsaved populates them; Delete/Clean buttons drawn at inner width >=23; popup/fallback row priority and modal_error clear lifecycle exact from DESIGN.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 - `path_exists_strict_distinguishes_missing_exists_and_other_errors` (core fs): missing -> Ok(false); existing file/dir -> Ok(true); `"file/child"` where `file` is a regular file -> Err; empty/escape path error.
 - `ide_new_file_prompt_duplicate_and_check_errors_stay_open_and_clear`: NewFile validation order: empty/invalid name -> `invalid file name`; protected name/path -> `protected state directory is read-only` before existence check; existing valid name -> prompt stays open, `modal_error`/rendered popup has `error:` + `file already exists`, no draft created; missing -> draft created; `cannot check file:` via ENOTDIR path; NewFolder/Rename validation/existing errors visible; tiny 20x4/10x3 footer/header shows `error:` first even when prompt would truncate; typing/Backspace/Ctrl-U/Esc/Ctrl-C clears error and respects open/close semantics; opening/switching modal clears old error.
@@ -283,7 +285,7 @@ Run: `cargo test --locked -p polyorch-core --lib path_exists_strict -- --test-th
 Run: `cargo test --locked -p polyorch-cli --bin polyorch ide_unsaved_modal -- --test-threads=1`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement core helper and modal changes**
+- [x] **Step 2: Implement core helper and modal changes**
 
 Add `path_exists_strict` in `core/fs.rs` using strict parent/openat/fstatat with exact ENOENT classification; test. In `tui_fullscreen.rs`: implement single `modal_error` lifecycle/row priority and footer/header fallback error-first rendering; validate NewFile component/protected before `path_exists_strict`; implement adaptive Unsaved widths 33/25-32/<25, Delete/Clean button threshold 23, per-frame hit reset/kind gating; display confirm save-error in modal error row; add modal key matrices/Ctrl-C-running/Ctrl-Z/Ctrl-U semantics and clear lifecycle; update prompt copy/footer tokens/tests and PTY Clean/conflict expectations.
 
@@ -291,7 +293,7 @@ Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --tes
 Run: `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add crates/polyorch-core/src/fs.rs crates/polyorch-cli/src/tui_fullscreen.rs crates/polyorch-cli/tests/tui_exec.rs
@@ -311,7 +313,7 @@ git commit -s -m "fix(tui): modal prompts and adaptive unsaved controls"
 - Consumes `RunningJob`, `UiEvent`, `EventWriter`, `service_running`, `CancelAction`, `abort_active_child`, `run_stream_with_mode`, `App.disabled`, `start_execution`, `spawn_execution`.
 - Produces `enum StreamEvent { Data(Vec<u8>), Eof, Pending }`, `trait StreamSource { fn poll_read(&mut self, timeout: Duration) -> io::Result<StreamEvent>; }` (outer Err is single poll/read error channel), production `FdStreamSource<R: Read + AsRawFd>` and cfg(test) `ScriptedStreamSource`; `read_bounded_lines<S: StreamSource>` emits final partial data once on EOF or outer Err; `enum StreamPoll { Item(StreamLine), Idle, Disconnected }` + `fn poll_stream_rx(rx: &mut Option<Receiver<StreamLine>>, rx_closed: &mut bool, timeout: Duration) -> StreamPoll`; `fn stream_idle_wait_step(bump: &mut impl FnMut(), sleep: &mut impl FnMut(Duration))` sleeps 20 ms and bumps `#[cfg(test)]` thread-local `IDLE_WAIT_COUNT`; `RunningJob.rx: Option<Receiver<UiEvent>>`; force order abort -> take/drop rx -> join; run error paths call abort; `debug_hook_enabled_with(name, debug_build, lookup)` + `debug_hook_enabled(name)` routing all `POLYORCH_TUI_TEST_*` checks (incl moved `POLYORCH_TUI_TEST_MOUSE_FAIL`) under `cfg!(debug_assertions)`; disabled gate all start paths; cancel allowed iff running (idle cancel `no running execution`, disabled gate only for Clean not Delete/Unsaved).
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 - `read_bounded_lines_emits_unterminated_final_line_once_eof_and_error` (tui_exec unit): script `Data(b"x"), Eof` emits one `"x"`; script `Data(b"y"), Err(...)` emits one `"y"` (and truncation marker where applicable); long line truncation preserved.
 - `poll_stream_rx_idle_on_closed_receiver_and_increments_wait_counter`: closed receiver/rx_closed=true returns `Idle` without recv; fresh disconnected receiver sets rx_closed=true returns `Disconnected`; data returns Item; empty receiver times out.
@@ -325,7 +327,7 @@ git commit -s -m "fix(tui): modal prompts and adaptive unsaved controls"
 Run: `cargo test --locked -p polyorch-cli --bin polyorch read_bounded_lines_emits_unterminated_final_line_once_eof_and_error -- --test-threads=1`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement stream/cancel/cleanup/gate**
+- [x] **Step 2: Implement stream/cancel/cleanup/gate**
 
 Implement StreamEvent Data/Eof/Pending + outer Err single flush (EOF and Err each emit partial once); implement poll_stream_rx/stream_idle_wait_step + thread-local IDLE_WAIT_COUNT + 20 ms wait; RunningJob.rx Option and force order abort -> drop rx -> join; route all POLYORCH_TUI_TEST_* checks through debug_hook_enabled_with; abort child all run error paths; disabled gate all start paths, cancel iff running, idle cancel no running execution, disabled gate only Clean; update tests/migrations.
 
@@ -334,7 +336,7 @@ Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --tes
 Run: `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add crates/polyorch-cli/src/tui_exec.rs crates/polyorch-cli/src/tui_fullscreen.rs crates/polyorch-cli/tests/tui_exec.rs
@@ -355,7 +357,7 @@ git commit -s -m "fix(tui): harden streams cancel and execution gate"
 - Consumes `EditSession`, `EDIT_LIMIT_BYTES`, `FilePreview`, `preview_rows_for`, `edit_sanitized_rows`, `edit_cursor_visual_for`, `edit_total_rows`, `ensure_edit_cursor_visible`, `main_geometry`, `pane_scrollbar_geom`, `scroll_main_by`, `main_end`, `apply_scrollbar_top`.
 - Produces: `EditSession::open` and non-new `EditSession::save` read-only stat check; `insert_char/insert_newline/insert_tab -> Result<(), &'static str>` enforcing serialized disk-EOL bytes leaving lines/cursor/dirty/undo/redo/grouping unchanged on Err; `EditSession` fields `undo: Vec<UndoEntry>, redo: Vec<UndoEntry>, insert_group_open: bool`, `UndoEntry { lines, cursor_row, cursor_col }`; `FileTree::preview` line strip; pure `edit_content_width(edit, inner)`/`main_content_width(app, inner)`; `edit_cursor_visual_for`/`edit_total_rows` include synthesized exact-width row; clean non-new `save_current_edit` no I/O (direct `EditSession::save` still writes); wheel-only edit scrollbar.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 - `edit_open_rejects_read_only_0444_and_preserves_writable_modes`: 0444 Err `"file is read-only"`; 0644/0600/0755 open/edit/save preserve mode; replace old 0444 test per Migration Matrix.
 - `edit_save_refuses_external_read_only_mode_after_open`: open 0644, externally chmod 0444, save -> Err `"file is read-only"`, bytes unchanged, dirty/buffer retained.
@@ -371,7 +373,7 @@ git commit -s -m "fix(tui): harden streams cancel and execution gate"
 Run: `cargo test --locked -p polyorch-cli --bin polyorch edit_insert_limit_counts_disk_eol_bytes -- --test-threads=1`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement edit/preview/width fixes**
+- [x] **Step 2: Implement edit/preview/width fixes**
 
 Implement open/save read-only stat guard; byte_len/disk EOL checks with unchanged state on Err; UndoEntry/grouping/redo cursor fields + insert_tab/Err status wiring; clean non-new save early return only in save_current_edit; preview strip; pure edit_content_width/main_content_width and total-row helper incl synthesized row used by all render/cursor/scroll/scrollbar consumers; keep Edit mouse early-return wheel path; update type_text Result and tests/migrations.
 
@@ -381,7 +383,7 @@ Run: `cargo test --locked -p polyorch-cli --bin polyorch ide_edit -- --test-thre
 Run: `cargo test --locked -p polyorch-cli --bin polyorch ide_clean_save_skips_io_and_reports_no_changes -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add crates/polyorch-cli/src/tui_edit.rs crates/polyorch-cli/src/tui_files.rs crates/polyorch-cli/src/tui_fullscreen.rs
@@ -402,7 +404,7 @@ git commit -s -m "fix(tui): edit limits undo and width geometry"
 - Consumes `StrictDirEntry.mode`, `stat_strict`, `read_dir_strict`, `FILE_ENTRY_LIMIT`, `dispatch_action`, `focus_pane`.
 - Produces `FileRow.read_only` mode-only for regular files; `FileTree::is_read_only(&self, rel) -> Result<bool, String>` protected OR current regular-file no-write-bit; stat Err `cannot check file: <reason>`; non-regular `file is not a regular file`; enablement order can_edit (preserve dry-run/frozen `editing disabled in this mode` vs `editing is off (Ctrl-E)`) -> protected -> read-only; protected scan exact order (depth -> remaining==0 -> read max_per_dir -> truncated -> entries > remaining -> non-UTF-8 -> recurse) constants 100_000/64/FILE_ENTRY_LIMIT exact errors; rename/delete stat_strict kind reject, ordinary 0444 allowed via parent; sanitizer exact ranges.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 - `file_tree_marks_read_only_and_protected_priority`: ordinary 0444 file row.read_only true, 0644 false, directory 0555 row.read_only false, protected path is_read_only true regardless mode; is_read_only uses current stat.
 - `ide_readonly_markers_precedence_and_early_disabled_errors`: Files renders `[ro]` for protected and 0444 files; palette/footer/Enter/click/key files.edit/main.edit errors: dry-run/frozen -> action disabled: editing disabled in this mode; gate off -> action disabled: editing is off (Ctrl-E); protected gate on -> action disabled: protected state directory is read-only; 0444 -> action disabled: file is read-only; 0644/0755 enabled; main.edit current stat Err -> action disabled: cannot check file: ...; non-regular reasons; stale mode caught by open/save.
@@ -418,7 +420,7 @@ git commit -s -m "fix(tui): edit limits undo and width geometry"
 Run: `cargo test --locked -p polyorch-cli --bin polyorch file_tree_protected_scan -- --test-threads=1`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement files/security/focus/sanitizer**
+- [x] **Step 2: Implement files/security/focus/sanitizer**
 
 Add mode-only regular-file read_only/is_read_only; render [ro]; exact enablement order/lock wording/stat error mapping; route F2/Delete dispatch; exact scan order/limits/errors; stat_strict rename/delete allowing 0444 via parent; focus_pane all branches incl blank inner; focused-only Esc filter order; sanitizer ranges; update tests/migrations.
 
@@ -427,7 +429,7 @@ Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --tes
 Run: `cargo test --locked -p polyorch-cli --bin polyorch sanitize_escapes_extended -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add crates/polyorch-cli/src/tui_files.rs crates/polyorch-cli/src/tui_fullscreen.rs crates/polyorch-cli/src/tui.rs
@@ -448,7 +450,7 @@ git commit -s -m "fix(tui): files read-only gates and protected scan"
 - Consumes `OwnedFd`, `finalize_replace`, `fchmod`, `sync_all`, `EditSession`, `save_current_edit`.
 - Produces `pub enum WriteOutcome { Synced, DurabilityUnsupported, DurabilityUnconfirmed }`; `pub fn write_file_exact_mode(&self, rel, data, mode) -> Result<WriteOutcome>`; `pub fn create_file_exclusive(&self, rel, data, mode) -> Result<WriteOutcome>`; internal `sync_parent_dir(parent: &OwnedFd) -> io::Result<()>`; core-internal `#[cfg(test)]` thread-local parent-sync override/call counter, file-sync mode observer, pre-commit write failpoint; Linux mapping; file fchmod before sync_all; committed file never unlinked; `EditSession::save -> Result<WriteOutcome, String>` calls `pub(crate) fn apply_save_result(&mut self, outcome: WriteOutcome, rel: String, data: Vec<u8>)` updating rel/parent/name/new_file/dirty/original_bytes; fullscreen `pub(crate) fn save_status_text(rel: &str, outcome: WriteOutcome) -> String`; CLI tests pure on apply_save_result/save_status_text + real Synced save.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 - `write_file_exact_mode_fchmod_before_sync_and_returns_synced`: use the test-only file-sync observer to capture the file mode at `sync_all`; assert the requested `mode & 0o777` is already set before sync, the returned outcome is `Synced`, the parent sync call count is 1, and final file mode is preserved.
 - `write_file_exact_mode_maps_parent_sync_outcomes_and_records_calls`: parent sync override EINVAL/ENOTSUP/EOPNOTSUPP -> Ok(DurabilityUnsupported); EIO/EACCES -> Ok(DurabilityUnconfirmed); success -> Ok(Synced); calls count 1 each; file content replaced and mode preserved in all cases.
@@ -460,7 +462,7 @@ git commit -s -m "fix(tui): files read-only gates and protected scan"
 Run: `cargo test --locked -p polyorch-core --lib write_file_exact_mode_maps_parent_sync_outcomes -- --test-threads=1`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement WriteOutcome/fsync/save reconciliation**
+- [x] **Step 2: Implement WriteOutcome/fsync/save reconciliation**
 
 Reorder file ops: write, fchmod, sync_all; replace/rename; Linux parent fsync mapping; non-Linux DurabilityUnsupported; create/write unlink only on pre-commit Err; add core test hooks override/counter/mode observer/pre-commit failpoint reset per test; implement apply_save_result and save_status_text; change EditSession::save/fullscreen save_current_edit; update docs Task 8; migrate tests.
 
@@ -470,7 +472,7 @@ Run: `cargo test --locked -p polyorch-cli --bin polyorch edit_apply_save_result_
 Run: `cargo test --locked -p polyorch-cli --bin polyorch save_status_text_maps_three_outcomes -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add crates/polyorch-core/src/fs.rs crates/polyorch-cli/src/tui_edit.rs crates/polyorch-cli/src/tui_fullscreen.rs
@@ -491,7 +493,7 @@ git commit -s -m "fix(fs): typed write outcomes and parent fsync"
 - Consumes `orca_file_link_guard_from_env`, `help_content`, wrapper help, `check-entry.sh` marker checks, `tui_view` markers, docs.
 - Produces `orca_file_link_guard_from_vars(lookup: impl FnMut(&str) -> bool) -> bool`; production env wrapper preserves `var_os(k).is_some()` semantics; exact six marker test; Preview+Edit title guard tests with explicit app guard (no ambient env reads); exact wrapper/check-entry/tui_view marker strings `Actions group`, `Details action bar`, `Logs action bar`, `Clear l`, `default-visible dot directories`, `Files/Back`; `tui_view` reads `polyorch.sh` directly; docs/Orca/address/selector scope/D92 clarification updated; evidence skeleton with open real-Orca acceptance.
 
-- [ ] **Step 1: Write failing marker/tests**
+- [x] **Step 1: Write failing marker/tests**
 
 - Update `scripts/check-entry.sh` required strings with the exact six markers and self-test fixture/missing-marker negative case; add `tui_wrapper_help_contains_required_hardening_markers` in `tui_view.rs` reading `polyorch.sh` and asserting exact strings; update `tui_contract_docs_match_implemented_markers` for new docs terms; add `tui_docs_forbid_stale_fallback_hidden_and_zero_width_claims` negative assertions.
 - Add `ide_orca_guard_detection_uses_injected_six_markers`: lookup closure per each of six env names (`ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY`, `ORCA_APP_VERSION`, `ORCA_VERSION`, `ORCA_USER_DATA`, `ORCA_WORKSPACE_ID`) returns true individually, all-false false, empty-value presence true via injected closure; production wrapper uses `std::env::var_os(k).is_some()`.
@@ -503,7 +505,7 @@ Expected: FAIL on new markers (valid red step).
 Run: `cargo test --locked -p polyorch-cli --test tui_view -- --test-threads=1`
 Expected: FAIL on missing new doc/wrapper markers (valid red step).
 
-- [ ] **Step 2: Implement help/Orca/docs/evidence sync**
+- [x] **Step 2: Implement help/Orca/docs/evidence sync**
 
 Update wrapper help/marker gates/self-test fixture to exact strings; update `tui_view` markers + stale-claim negative assertions; refactor Orca injection/all six markers; set every test App fixture guard=false explicitly; update docs/help/footer for all behavior changes; mark D86 stale sections historical; update Orca one-cell/Preview+Edit/six markers; scope `target:<id>` prose to TUI execution prose lines in cli/tutorials/plans/evidence and D92 `decisions.md:1363,1381` (leave grammar lines untouched); update stale `Files hidden`/`zero display width` text; append D92 clarification under D93; annotate historical `#[ignore]` row corrected + exact predicate; evidence skeleton acceptance matrix/open real Orca GUI; README D93 wording. Run `bash scripts/check-entry.sh --self-test` as part of verification.
 
@@ -512,7 +514,7 @@ Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --tes
 Run: `cargo test --locked -p polyorch-cli --test tui_view -- --test-threads=1`
 Expected: PASS.
 
-- [ ] **Step 3: Sync generated layers and commit**
+- [x] **Step 3: Sync generated layers and commit**
 
 ```bash
 python3 scripts/decisions_archive.py --write-index
@@ -535,19 +537,19 @@ git commit -s -m "docs(tui): sync help docs orca claims and evidence"
 **Interfaces:**
 - Moves exact terminal items: `TERMINATE_REQUESTED`, `PANIC_ACTIVE/PANIC_RAW/PANIC_ALT/PANIC_MOUSE`, `PANIC_HOOK`, `ORIGINAL_TERMIOS`, `SUSPEND_REQUESTED`, `IS_UI_THREAD`, `TERM_*`, `MOUSE_*`, `TerminalOps`, `RealOps`, `write_stdout`, `TerminalSession` + Drop, `emergency_restore`, `install_panic_hook`, `request_terminate`, `request_suspend`, `SignalGuard` (unix/non-unix), `SuspendOutcome`, `perform_suspend`, `report_suspend_error`. Make moved items `pub(crate)` for production use by `event_loop`/`run` (e.g. `TERMINATE_REQUESTED`, `SUSPEND_REQUESTED`, `IS_UI_THREAD`, `install_panic_hook`, `SignalGuard`, `TerminalSession`, `RealOps`, `SuspendOutcome`, `perform_suspend`, `report_suspend_error`) and tests; dependencies only `tui::sanitize_terminal_text` and `tui_exec::signal_active_child`; no App/draw/event loop. `event_loop`, `poll_event`, `should_redraw`, `run` stay fullscreen; terminal tests import `crate::tui_terminal::*`.
 
-- [ ] **Step 1: Record baseline immediately before move**
+- [x] **Step 1: Record baseline immediately before move**
 
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1 > /tmp/opencode/tui-before.log 2>&1; grep -oE '[0-9]+ passed' /tmp/opencode/tui-before.log | head -1 | tee /tmp/opencode/tui-before.count`
 Expected: PASS; `/tmp/opencode/tui-before.count` contains the exact passed count (includes Tasks 1-8 additions; not old 123).
 
-- [ ] **Step 2: Move terminal code and tests mechanically**
+- [x] **Step 2: Move terminal code and tests mechanically**
 
 Create `tui_terminal.rs` with moved items and imports; create `tui_fullscreen/tests.rs` moving the entire inline tests module body; replace inline module with `#[cfg(test)] mod tests;`; fix imports/visibility (`crate::tui_terminal::*` where needed); no behavior changes.
 
 Run: `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1 > /tmp/opencode/tui-after.log 2>&1; grep -oE '[0-9]+ passed' /tmp/opencode/tui-after.log | head -1 > /tmp/opencode/tui-after.count; test "$(cat /tmp/opencode/tui-before.count)" = "$(cat /tmp/opencode/tui-after.count)"`
 Expected: PASS with exact passed count equal to baseline; 0 failed/ignored.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add crates/polyorch-cli/src/tui_terminal.rs crates/polyorch-cli/src/tui_fullscreen/tests.rs crates/polyorch-cli/src/tui_fullscreen.rs crates/polyorch-cli/src/main.rs
@@ -566,7 +568,7 @@ git commit -s -m "refactor(tui): split terminal module and move tests"
 **Interfaces:**
 - Consumes all Tasks 1a-9; produces final evidence and verified workspace state.
 
-- [ ] **Step 1: Run full gate chain (fail-fast, logs under `/tmp/opencode`)**
+- [x] **Step 1: Run full gate chain (fail-fast, logs under `/tmp/opencode`)**
 
 Run:
 ```bash
@@ -583,7 +585,7 @@ stat -c '%y' target/debug/polyorch
 ```
 Expected: all rc=0; `check.sh --strict` output `fail=0`; six lanes PASS; debug binary timestamp newer than source changes; record exact test totals/groups, lane results, and every Acceptance and Test Coverage Matrix row with pass/command/evidence in `docs/governance/tui-hardening-evidence.md`.
 
-- [ ] **Step 2: Run exact repo checks and all negative proofs**
+- [x] **Step 2: Run exact repo checks and all negative proofs**
 
 Repo checks:
 ```bash
@@ -645,7 +647,7 @@ Plant each mutation, run exact command, record non-zero red, restore committed s
 
 Expected: every planted mutation observed red (non-zero test/gate), restored green; evidence records mutation, exact command, redness, restore, greenness.
 
-- [ ] **Step 3: Sync generated layers, update plan/README, final gate**
+- [x] **Step 3: Sync generated layers, update plan/README, final gate**
 
 Run:
 ```bash
@@ -656,9 +658,21 @@ bash scripts/check.sh --strict
 ```
 Update all checkboxes and verification notes in `PLAN.md`; update `docs/plans/README.md` row to implemented locally with evidence link; keep real Orca GUI acceptance as explicit open item; no push/public release/remote CI claim.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/governance/tui-hardening-evidence.md docs/plans/tui-hardening/DESIGN.md docs/plans/tui-hardening/PLAN.md docs/plans/README.md .agents/memorys/decisions/INDEX.md AGENTS.md docs/governance/CONTEXT-BUDGET.md
 git commit -s -m "test(tui): add hardening evidence and final verification"
 ```
+
+## Final Verification (2026-12-24)
+
+- `cargo fmt --all -- --check` rc=0; `cargo clippy --workspace --all-targets --locked -- -D warnings` rc=0.
+- `cargo test --workspace --locked` rc=0: 50 groups, 596 passed, 0 failed, 0 ignored.
+- `bash scripts/check.sh --strict` rc=0: `ok=38 skip=0 optional_skip=0 fail=0`.
+- Six CI lanes (`fast`, `msrv`, `integration`, `security`, `system`, `perf`) all rc=0.
+- `cargo build --locked -p polyorch-cli --bin polyorch` rc=0; debug binary rebuilt.
+- Exact checks: `git diff --quiet 59b446c..HEAD -- Cargo.toml Cargo.lock` rc=0; added
+  `#[ignore]` count 0; all 48 negative-proof mutations observed red then restored green.
+- Task 9 `tui_fullscreen` count preserved 162/162; Task 10 evidence and proof matrix in
+  [`../../governance/tui-hardening-evidence.md`](../../governance/tui-hardening-evidence.md).
