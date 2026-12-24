@@ -1293,8 +1293,11 @@ Binding changes:
 4. **Mouse:** pane title borders expose right-aligned `[▾/▸]` fold and `[□/▣]` zoom
    buttons (Main zoom only); clicking a collapsed stub or W/F rail expands that pane;
    double-clicking a Files file row opens its preview in Main inside TUI (500 ms
-   threshold; never launches external tools). Edit/modal mouse precedence and
-   scrollbar drag cancels are unchanged.
+   threshold; never launches external tools). Under Orca terminals
+   (`ORCA_TERMINAL_HANDLE`/`ORCA_PANE_KEY`), rendered file labels and preview titles append
+   a variation selector-15 so Orca's host file-tap detector does not intercept clicks before
+   the TUI mouse protocol; normal terminals are unchanged. Edit/modal mouse precedence
+   and scrollbar drag cancels are unchanged.
 5. **Status/state:** footer suffix is `edit:<on|off>  all:<on|off>  zoom:<Pane|none>`
    (compact `e:/a:/z:`); layout/edit state remains in-memory only, no schema changes.
 6. **Fallback:** Compact/Stacked/Single reject `z`/`h` with

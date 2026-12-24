@@ -481,7 +481,9 @@ temporary within-region zoom is separate via `zoomed: Option<PaneId>` toggled by
 (replaces `+/_`). `h` folds/expands the focused tool pane; Enter/Space expands a focused
 collapsed stub. Pane title borders expose clickable `[▾/▸]` fold and `[□/▣]` zoom
 buttons (Main only zoom). Double-clicking a Files file row opens its preview in Main
-inside TUI (500 ms threshold; never launches external tools). `Ctrl-B`/`Ctrl-J` are removed from the primary keymap; layout
+inside TUI (500 ms threshold; never launches external tools); under Orca terminals
+(`ORCA_TERMINAL_HANDLE`/`ORCA_PANE_KEY`) file labels and preview titles append a
+variation-selector-15 guard so Orca's host file-tap popup does not steal clicks. `Ctrl-B`/`Ctrl-J` are removed from the primary keymap; layout
 commands remain in Action Palette. Status suffix is
 `edit:<on|off>  all:<on|off>  zoom:<Pane|none>` (compact `e:/a:/z:`). Fallback modes
 reject `z`/`h` with `layout controls require wide layout` and retain state. Based on

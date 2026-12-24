@@ -2074,6 +2074,21 @@ enum ConfirmKind {
     Clean { target: Selection },
 }
 
+fn orca_file_link_guard_from_env() -> bool {
+    std::env::var_os("ORCA_TERMINAL_HANDLE").is_some()
+        || std::env::var_os("ORCA_PANE_KEY").is_some()
+}
+
+fn guarded_host_label(label: &str, guard: bool) -> String {
+    if guard {
+        // Trailing variation selector-15 stays in the grapheme and makes Orca classify
+        // the label as a guess instead of a click-stealing host file link.
+        format!("{label}\u{fe0e}")
+    } else {
+        label.to_string()
+    }
+}
+
 fn can_edit(app: &App) -> Result<(), &'static str> {
     if app.edit_lock.is_some() {
         Err("editing disabled in this mode")
@@ -2536,6 +2551,7 @@ struct App {
     confirm_ok_hit: Option<Rect>,
     pane_hits: Vec<PaneHit>,
     files_last_click: Option<(String, u64)>,
+    orca_file_link_guard: bool,
 }
 
 impl App {
@@ -2631,6 +2647,7 @@ impl App {
             confirm_ok_hit: None,
             pane_hits: Vec::new(),
             files_last_click: None,
+            orca_file_link_guard: orca_file_link_guard_from_env(),
         };
         match crate::workspace_root(flags) {
             Ok(root) => match FileTree::open(root) {
@@ -5555,16 +5572,18 @@ fn pane_title(app: &App, layout: &LayoutAreas, pane: PaneId) -> (String, Style) 
                 let rel = edit.current_rel().unwrap_or_default();
                 let dirty = if edit.is_dirty() { " *" } else { "" };
                 format!(
-                    "{prefix}Edit: {}{}{single}",
-                    sanitize_terminal_text(&rel),
-                    dirty
+                    "{prefix}Edit: {}{}{}",
+                    guarded_host_label(&sanitize_terminal_text(&rel), app.orca_file_link_guard),
+                    dirty,
+                    single
                 )
             } else {
                 match &app.main_view {
                     MainView::Details => format!("{prefix}Details{single}"),
-                    MainView::File(rel) => {
-                        format!("{prefix}Preview: {}{single}", sanitize_terminal_text(rel))
-                    }
+                    MainView::File(rel) => format!(
+                        "{prefix}Preview: {}{single}",
+                        guarded_host_label(&sanitize_terminal_text(rel), app.orca_file_link_guard)
+                    ),
                 }
             }
         }
@@ -6387,7 +6406,10 @@ fn files_lines(app: &App) -> Vec<Line<'static>> {
             FileRowKind::Truncated => "",
             FileRowKind::Error => "! ",
         };
-        let label = sanitize_terminal_text(&row.label);
+        let label = guarded_host_label(
+            &sanitize_terminal_text(&row.label),
+            app.orca_file_link_guard,
+        );
         let ro = if is_protected_path(&row.rel) {
             " [ro]"
         } else {
@@ -14603,6 +14625,25 @@ exec_binding = "host"
         }
         assert_eq!(app.focus, PaneId::Files);
         assert_eq!(app.main_view, MainView::Details);
+    }
+
+    #[test]
+    fn ide_orca_file_link_guard_keeps_file_labels_clickable() {
+        assert_eq!(guarded_host_label("pixi.toml", true), "pixi.toml\u{fe0e}");
+        assert_eq!(guarded_host_label("pixi.toml", false), "pixi.toml");
+        let (_flags, mut app) = ide_flags_app("ide-orca-guard", &[("a.txt", "hello")]);
+        app.orca_file_link_guard = true;
+        app.focus_pane(PaneId::Files);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("a.txt\u{fe0e}"), "{text}");
+        app.orca_file_link_guard = false;
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(!text.contains('\u{fe0e}'), "{text}");
+        app.orca_file_link_guard = true;
+        app.main_view = MainView::File("a.txt".into());
+        app.focus_pane(PaneId::Main);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("Preview: a.txt\u{fe0e}"), "{text}");
     }
 
     #[test]

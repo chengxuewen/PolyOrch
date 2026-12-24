@@ -144,7 +144,10 @@ version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`,
 `describe` reports effective `platforms`/`platformSet`, resolved bindings, and a
 `defaulted` field-name list so inherited values can be marked `(default)`.
 
-Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
+In Orca terminals (`ORCA_TERMINAL_HANDLE`/`ORCA_PANE_KEY` present), file-row and
+preview-title labels carry a trailing variation selector-15 so Orca's file-tap detector routes
+clicks to the TUI mouse protocol instead of showing its host file-link popup; the
+character has zero display width and is only added under Orca. Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
 click rows/panes/expander glyphs (clicking a Files directory row toggles expand/collapse; double-clicking a file row opens its preview in Main and never launches external tools),
 pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail, reference
 jump, wheel hovered panes, scrollbar thumb drag/track click on overflowing panes, and

@@ -32,7 +32,9 @@
   `Enter`/`Space` on focused stubs, clickable title buttons `[▾/▸]`/`[□/▣]` (Main zoom
   only), Main collapse refusal, Action Palette commands, and `zoom:` status suffix;
   double-click Files file rows to preview in Main (500 ms threshold; in-TUI, no
-  external tools); `Ctrl-B`/`Ctrl-J`/`+`/`_` removed from primary keymap.
+  external tools); optional Orca host-link guard (variation selector-15 on file labels and
+  preview titles only when `ORCA_TERMINAL_HANDLE`/`ORCA_PANE_KEY` is set);
+  `Ctrl-B`/`Ctrl-J`/`+`/`_` removed from primary keymap.
 
 ## Positive Verification Commands
 
@@ -54,9 +56,9 @@ bash scripts/check.sh --strict
 
 Observed 2026-12-23/24 (local host):
 
-- `cargo test --workspace --locked`: rc=0; 524 passed, 0 failed, 0 ignored (50 result
+- `cargo test --workspace --locked`: rc=0; 525 passed, 0 failed, 0 ignored (50 result
   groups, 2026-12-24).
-- `tui_fullscreen` unit tests: 118 passed (including all Task 4/5 `ide_*`, keymap,
+- `tui_fullscreen` unit tests: 119 passed (including all Task 4/5 `ide_*`, keymap,
   mouse/modal/title-button/stub/rail, footer/status/palette, help/no-mouse tests).
 - `tui_layout` 13 passed; `tui_files` 12 passed; `tui_edit` 12 passed.
 - `tui_exec`: 62 passed (existing PTY/unit contract plus
