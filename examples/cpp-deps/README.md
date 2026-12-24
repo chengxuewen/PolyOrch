@@ -14,7 +14,21 @@ provider):
 - `cmake`, `ninja`, and host C/C++ compilers
 
 The committed Conan profile pins the settings used to resolve the fixture lock; adjust
-`conan-profile` if your host compiler version differs.
+`conan-profile` if your host compiler version differs. PolyOrch materializes dependencies
+under `.polyorch/deps/` but does not download or install the `vcpkg` or `conan`
+executables themselves (v1 keeps provider tools host-provided; the managed tool store is
+limited to `pixi`/optional `uv`). Both the CLI and full-screen TUI inherit the shell
+`PATH`, so export a `PATH` containing `vcpkg`, `conan`, `cmake`, `ninja`, and a C/C++
+compiler before launching them. For example, when host `g++` is absent, reuse the
+tutorial Pixi toolchain:
+
+```bash
+export PATH="$PWD/examples/tutorial/.pixi/envs/default/bin:/path/to/vcpkg:/path/to/conan/bin:$PATH"
+```
+
+If a provider tool is missing, the run fails closed with
+`POLYORCH_TOOL_MISSING: provider `<name>` requires executable `<name>` on PATH`; if the
+C++ compiler is missing, `doctor`/TUI reports `missing C++ compiler in env system`.
 
 ## Commands
 
@@ -25,6 +39,7 @@ From the repository root:
 ./polyorch.sh cli --manifest examples/cpp-deps/polyorch.toml build target:cpp_conan
 ./polyorch.sh cli --manifest examples/cpp-deps/polyorch.toml build target:cpp_vcpkg --locked
 ./polyorch.sh cli --manifest examples/cpp-deps/polyorch.toml build target:cpp_conan --locked
+./polyorch.sh tui examples/cpp-deps
 ```
 
 The first default-mode run materializes:

@@ -123,6 +123,7 @@ data/
 /.polyorch/
 /examples/tutorial/polyorch.lock
 /examples/tutorial/.polyorch/
+/examples/cpp-deps/.polyorch/
 /examples/tutorial/dotnet/bin/
 /examples/tutorial/dotnet/obj/
 tests/.scratch
