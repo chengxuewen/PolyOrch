@@ -2450,6 +2450,7 @@ struct App {
     main_wrap: bool,
     edit: Option<EditSession>,
     last_navigator: PaneId,
+    last_non_files_focus: PaneId,
     file_prompt: Option<FilePrompt>,
     prompt_input: String,
     confirm: Option<ConfirmKind>,
@@ -2576,6 +2577,7 @@ impl App {
             main_wrap: true,
             edit: None,
             last_navigator: PaneId::Workspace,
+            last_non_files_focus: PaneId::Workspace,
             file_prompt: None,
             prompt_input: String::new(),
             confirm: None,
@@ -2646,12 +2648,15 @@ impl App {
     }
 
     fn clamp_help_scroll(&mut self) {
-        let Some(geom) = popup_geometry(self.last_area).or(self.help_popup) else {
-            return;
-        };
-        let rows = help_wrapped_rows(geom.inner.width);
-        let max_top = rows.len().saturating_sub(geom.inner.height as usize);
-        self.help_scroll = self.help_scroll.min(max_top);
+        if let Some(geom) = popup_geometry(self.last_area).or(self.help_popup) {
+            let rows = help_wrapped_rows(geom.inner.width);
+            let max_top = rows.len().saturating_sub(geom.inner.height as usize);
+            self.help_scroll = self.help_scroll.min(max_top);
+        } else if self.last_area.width > 0 {
+            let rows = help_wrapped_rows(self.last_area.width);
+            let max_top = rows.len().saturating_sub(1);
+            self.help_scroll = self.help_scroll.min(max_top);
+        }
     }
 
     fn set_status(&mut self, text: impl Into<String>, kind: StatusKind) {
@@ -3019,12 +3024,17 @@ impl App {
             "view.refresh" => self.refresh(flags),
             "view.filter" => self.open_filter(),
             "view.focus_files" => {
-                if self.current_layout_mode() == LayoutMode::Ide
-                    && self.panel.is_collapsed(PaneId::Files)
-                {
-                    self.panel.set_collapsed(PaneId::Files, false);
+                if self.current_layout_mode() == LayoutMode::Ide {
+                    if self.panel.is_collapsed(PaneId::Files) {
+                        self.panel.set_collapsed(PaneId::Files, false);
+                    }
+                    self.focus_pane(PaneId::Files);
+                } else if self.focus != PaneId::Files {
+                    self.focus_pane(PaneId::Files);
+                } else {
+                    let target = self.last_non_files_focus;
+                    self.focus_pane(target);
                 }
-                self.focus_pane(PaneId::Files);
             }
             "files.open" => {
                 if let Some(row) = self.selected_file_row() {
@@ -3124,13 +3134,11 @@ impl App {
             self.palette_popup
                 .or_else(|| popup_geometry(self.last_area))
         };
-        let Some(geom) = geom else {
-            self.set_status_error("terminal too small for action palette");
-            return;
-        };
-        if geom.inner.height <= 1 {
-            self.set_status_error("terminal too small for action palette");
-            return;
+        if let Some(geom) = geom {
+            if geom.inner.height <= 1 {
+                self.set_status_error("terminal too small for action palette");
+                return;
+            }
         }
         let filtered = palette_visible_indices(self, &self.palette_query);
         if filtered.is_empty() {
@@ -4159,16 +4167,21 @@ impl App {
         if pane != PaneId::Files {
             self.files_last_click = None;
         }
-        if let Some(zoom) = self.panel.zoomed {
-            if zoom != pane && zoom.region() == pane.region() {
-                self.panel.zoomed = None;
+        let mode = self.current_layout_mode();
+        if mode == LayoutMode::Ide {
+            if let Some(zoom) = self.panel.zoomed {
+                if zoom != pane && zoom.region() == pane.region() {
+                    self.panel.zoomed = None;
+                }
             }
         }
-        let mode = self.current_layout_mode();
         let pane = normalize_focus(pane, mode, self.panel);
         if self.focus != pane {
             self.details_action_focus = None;
             self.log_action_focus = None;
+        }
+        if pane != PaneId::Files {
+            self.last_non_files_focus = pane;
         }
         if matches!(pane, PaneId::Workspace | PaneId::Files) {
             self.panel.last_sidebar_focus = pane;
@@ -5488,8 +5501,9 @@ fn footer_token_plan(
 ) -> (Vec<FooterHint>, Vec<FooterHint>, Option<String>) {
     let width = layout.footer_hints.map(|area| area.width).unwrap_or(0);
     let compact = width < 48;
+    let fallback = layout.mode != LayoutMode::Ide;
     let leading =
-        if layout.footer_status.is_some() {
+        if layout.footer_status.is_some() || fallback {
             None
         } else {
             Some(modal_prompt(app).unwrap_or_else(|| {
@@ -5571,7 +5585,26 @@ fn footer_token_plan(
             leading,
         );
     }
-    let required = if compact {
+    let required = if fallback {
+        let files_hint = if app.focus == PaneId::Files {
+            FooterHint {
+                text: "Back".to_string(),
+                action: Some(FooterAction::Action("view.focus_files")),
+            }
+        } else {
+            footer_action_hint("view.focus_files")
+        };
+        vec![
+            FooterHint::plain("Tab"),
+            files_hint,
+            FooterHint {
+                text: "Acts".to_string(),
+                action: Some(FooterAction::Palette),
+            },
+            FooterHint::plain("?"),
+            FooterHint::plain("q"),
+        ]
+    } else if compact {
         vec![
             FooterHint::plain("Tab"),
             FooterHint {
@@ -6002,11 +6035,11 @@ fn pane_title(app: &App, layout: &LayoutAreas, pane: PaneId) -> (String, Style) 
     let single = if layout.mode == LayoutMode::Single {
         let index = match pane {
             PaneId::Workspace => 1,
-            PaneId::Main => 2,
-            PaneId::Logs => 3,
-            PaneId::Files => 0,
+            PaneId::Files => 2,
+            PaneId::Main => 3,
+            PaneId::Logs => 4,
         };
-        format!(" [{index}/3]")
+        format!(" [{index}/4]")
     } else {
         String::new()
     };
@@ -6033,7 +6066,7 @@ fn pane_title(app: &App, layout: &LayoutAreas, pane: PaneId) -> (String, Style) 
             }
         }
         PaneId::Logs => format!(
-            "{prefix}Logs ({} lines) [{}] [{}]{single}",
+            "{prefix}Logs{single} ({} lines) [{}] [{}]",
             app.logs.len(),
             if app.log_follow { "follow" } else { "paused" },
             if app.log_wrap { "wrap" } else { "nowrap" }
@@ -6066,20 +6099,22 @@ fn frame_pane(
     }
     let (title, border_style) = pane_title(app, layout, pane);
     let mut buttons: Vec<(String, PaneControl)> = Vec::new();
-    if pane != PaneId::Main {
-        let glyph = if app.panel.is_collapsed(pane) {
-            "▸"
+    if layout.mode == LayoutMode::Ide {
+        if pane != PaneId::Main {
+            let glyph = if app.panel.is_collapsed(pane) {
+                "▸"
+            } else {
+                "▾"
+            };
+            buttons.push((format!("[{glyph}]"), PaneControl::Collapse));
+        }
+        let zoom_glyph = if app.panel.zoomed == Some(pane) {
+            "▣"
         } else {
-            "▾"
+            "□"
         };
-        buttons.push((format!("[{glyph}]"), PaneControl::Collapse));
+        buttons.push((format!("[{zoom_glyph}]"), PaneControl::Zoom));
     }
-    let zoom_glyph = if app.panel.zoomed == Some(pane) {
-        "▣"
-    } else {
-        "□"
-    };
-    buttons.push((format!("[{zoom_glyph}]"), PaneControl::Zoom));
     let total_width: u16 = buttons
         .iter()
         .map(|(label, _)| display_width(label) as u16)
@@ -6966,6 +7001,45 @@ fn files_lines(app: &App) -> Vec<Line<'static>> {
     lines
 }
 
+fn tiny_overlay_line(app: &App, area: Rect) -> Option<String> {
+    if popup_geometry(area).is_some() {
+        return None;
+    }
+    let width = area.width as usize;
+    if width == 0 {
+        return None;
+    }
+    if app.help_open && !app.palette_open && app.confirm.is_none() && app.file_prompt.is_none() {
+        let rows = help_wrapped_rows(area.width);
+        if rows.is_empty() {
+            return Some(String::new());
+        }
+        let index = app.help_scroll.min(rows.len() - 1);
+        return Some(truncate_display_width(
+            &sanitize_terminal_text(&rows[index]),
+            width,
+        ));
+    }
+    if app.palette_open && app.confirm.is_none() && app.file_prompt.is_none() {
+        let filtered = palette_visible_indices(app, &app.palette_query);
+        let actions = all_actions();
+        let title = if filtered.is_empty() {
+            String::new()
+        } else {
+            let selected = app.palette_selected.min(filtered.len() - 1);
+            actions[filtered[selected]].title.to_string()
+        };
+        let query = sanitize_terminal_text(&app.palette_query);
+        let line = if query.is_empty() {
+            format!("Actions: > {title}")
+        } else {
+            format!("Actions: {query} > {title}")
+        };
+        return Some(truncate_display_width(&line, width));
+    }
+    None
+}
+
 fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     app.last_area = area;
@@ -7017,7 +7091,10 @@ fn draw(frame: &mut Frame, app: &mut App) {
     frame.render_widget(Paragraph::new(header_lines), layout.header);
 
     if layout.pane(PaneId::Workspace).width > 0 && layout.pane(PaneId::Workspace).height > 0 {
-        if app.panel.is_collapsed(PaneId::Workspace) && layout.pane(PaneId::Workspace).height == 1 {
+        if layout.mode == LayoutMode::Ide
+            && app.panel.is_collapsed(PaneId::Workspace)
+            && layout.pane(PaneId::Workspace).height == 1
+        {
             draw_pane_stub(
                 frame,
                 app,
@@ -7038,7 +7115,10 @@ fn draw(frame: &mut Frame, app: &mut App) {
         }
     }
     if layout.pane(PaneId::Files).width > 0 && layout.pane(PaneId::Files).height > 0 {
-        if app.panel.is_collapsed(PaneId::Files) && layout.pane(PaneId::Files).height == 1 {
+        if layout.mode == LayoutMode::Ide
+            && app.panel.is_collapsed(PaneId::Files)
+            && layout.pane(PaneId::Files).height == 1
+        {
             draw_pane_stub(frame, app, PaneId::Files, layout.pane(PaneId::Files));
         } else {
             app.ensure_files_selection_visible();
@@ -7131,7 +7211,10 @@ fn draw(frame: &mut Frame, app: &mut App) {
         }
     }
     if layout.pane(PaneId::Logs).width > 0 && layout.pane(PaneId::Logs).height > 0 {
-        if app.panel.is_collapsed(PaneId::Logs) && layout.pane(PaneId::Logs).height == 1 {
+        if layout.mode == LayoutMode::Ide
+            && app.panel.is_collapsed(PaneId::Logs)
+            && layout.pane(PaneId::Logs).height == 1
+        {
             draw_pane_stub(frame, app, PaneId::Logs, layout.pane(PaneId::Logs));
         } else {
             if app
@@ -7187,9 +7270,32 @@ fn draw(frame: &mut Frame, app: &mut App) {
         frame.render_widget(paragraph, status_area);
     }
     app.footer_hits.clear();
-    if let Some(hints_area) = layout.footer_hints {
+    if let Some(line) = tiny_overlay_line(app, area) {
+        let target = layout.footer_hints.or_else(|| {
+            if layout.header.height > 0 {
+                Some(Rect::new(
+                    area.x,
+                    area.y + layout.header.height - 1,
+                    area.width,
+                    1,
+                ))
+            } else {
+                None
+            }
+        });
+        if let Some(rect) = target {
+            if rect.width > 0 && rect.height > 0 {
+                frame.render_widget(ratatui::widgets::Clear, rect);
+                frame.render_widget(Paragraph::new(Line::from(line)), rect);
+            }
+        }
+    } else if let Some(hints_area) = layout.footer_hints {
         let (required, optional, leading) = footer_token_plan(app, &layout);
-        let label = footer_mouse_label(hints_area.width, app.mouse_requested, app.mouse_failed);
+        let label = if layout.mode != LayoutMode::Ide && hints_area.width < 24 {
+            None
+        } else {
+            footer_mouse_label(hints_area.width, app.mouse_requested, app.mouse_failed)
+        };
         let render = footer_render(hints_area, &required, &optional, leading.as_deref(), label);
         app.footer_hits = render.hits;
         let clickable = app.mouse_requested && !app.mouse_failed;
@@ -7928,7 +8034,9 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         app.cycle_focus(false);
         return KeyOutcome::Continue;
     }
-    if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) && app.panel.is_collapsed(app.focus)
+    if matches!(key.code, KeyCode::Enter | KeyCode::Char(' '))
+        && app.current_layout_mode() == LayoutMode::Ide
+        && app.panel.is_collapsed(app.focus)
     {
         app.toggle_collapse_focused();
         return KeyOutcome::Continue;
@@ -11336,6 +11444,396 @@ exec_binding = "host"
         assert!(!app.capabilities.is_empty());
     }
 
+    fn pane_rects_disjoint(app: &App) -> bool {
+        let layout = app.last_layout.as_ref().expect("layout");
+        let rects: Vec<Rect> = [PaneId::Workspace, PaneId::Files, PaneId::Main, PaneId::Logs]
+            .into_iter()
+            .map(|pane| layout.pane(pane))
+            .filter(|rect| rect.width > 0 && rect.height > 0)
+            .collect();
+        for i in 0..rects.len() {
+            for j in (i + 1)..rects.len() {
+                let a = rects[i];
+                let b = rects[j];
+                let x1 = a.x.max(b.x);
+                let y1 = a.y.max(b.y);
+                let x2 = (a.x + a.width).min(b.x + b.width);
+                let y2 = (a.y + a.height).min(b.y + b.height);
+                if x1 < x2 && y1 < y2 {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn footer_action_rect(app: &App, action: FooterAction) -> Option<Rect> {
+        app.footer_hits
+            .iter()
+            .find(|hit| hit.action == action)
+            .map(|hit| hit.rect)
+    }
+
+    #[test]
+    fn ide_both_sidebar_collapsed_logs_and_main_zoom_rects_disjoint() {
+        for zoomed in [PaneId::Logs, PaneId::Main, PaneId::Workspace, PaneId::Files] {
+            let (flags, mut app) = ide_flags_app("ide-overlap", &[("a.txt", "a")]);
+            let _ = draw_at(&mut app, 100, 30);
+            app.panel.set_collapsed(PaneId::Workspace, true);
+            app.panel.set_collapsed(PaneId::Files, true);
+            app.panel.zoomed = Some(zoomed);
+            app.focus_pane(zoomed);
+            let _ = draw_at(&mut app, 100, 30);
+            assert!(
+                pane_rects_disjoint(&app),
+                "overlapping panes for zoom {zoomed:?}: {:?}",
+                app.last_layout
+            );
+            let layout = app.last_layout.as_ref().unwrap();
+            assert!(layout.pane(zoomed).width > 0 && layout.pane(zoomed).height > 0);
+            if zoomed == PaneId::Logs {
+                assert_eq!(layout.pane(PaneId::Main), Rect::ZERO);
+                let center_x = layout.pane(PaneId::Logs).x + layout.pane(PaneId::Logs).width / 2;
+                let center_y = layout.pane(PaneId::Logs).y + 2;
+                handle_mouse_at(
+                    &mut app,
+                    mouse_event(MouseEventKind::Down(MouseButton::Left), center_x, center_y),
+                    &flags,
+                    0,
+                );
+                assert_eq!(app.focus, PaneId::Logs);
+                assert_eq!(app.panel.zoomed, Some(PaneId::Logs));
+                let _ = draw_at(&mut app, 100, 30);
+                let rail = app
+                    .pane_hits
+                    .iter()
+                    .find(|hit| hit.pane == PaneId::Workspace && hit.control == PaneControl::Rail)
+                    .copied()
+                    .expect("rail workspace hit");
+                handle_mouse_at(
+                    &mut app,
+                    mouse_event(
+                        MouseEventKind::Down(MouseButton::Left),
+                        rail.rect.x,
+                        rail.rect.y,
+                    ),
+                    &flags,
+                    0,
+                );
+                assert!(!app.panel.is_collapsed(PaneId::Workspace));
+                assert_eq!(app.focus, PaneId::Workspace);
+            }
+        }
+    }
+
+    #[test]
+    fn ide_fallback_files_focus_full_body_and_tab_cycle() {
+        let (flags, mut app) = ide_flags_app("ide-files-fallback", &[("a.txt", "hello")]);
+        let _ = draw_at(&mut app, 80, 24);
+        app.focus_pane(PaneId::Workspace);
+        for (w, h) in [(80, 24), (60, 14), (40, 10)] {
+            let _ = draw_at(&mut app, w, h);
+            app.focus_pane(PaneId::Workspace);
+            let _ = draw_at(&mut app, w, h);
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                seen.push(app.focus);
+                let _ = handle_key(&mut app, key(KeyCode::Tab), &flags, 0);
+            }
+            assert_eq!(
+                seen,
+                vec![PaneId::Workspace, PaneId::Files, PaneId::Main, PaneId::Logs],
+                "tab order at {w}x{h}"
+            );
+            assert_eq!(app.focus, PaneId::Workspace);
+            app.focus_pane(PaneId::Files);
+            let _ = draw_at(&mut app, w, h);
+            let layout = app.last_layout.as_ref().unwrap();
+            assert_eq!(layout.mode, LayoutMode::Single);
+            let files_rect = layout.pane(PaneId::Files);
+            assert_eq!(files_rect, layout.body);
+            for pane in [PaneId::Workspace, PaneId::Main, PaneId::Logs] {
+                assert_eq!(layout.pane(pane), Rect::ZERO);
+            }
+            let text = buffer_text(&draw_at(&mut app, w, h));
+            assert!(text.contains("Files [2/4]"), "{text}");
+            if w == 40 && h == 10 {
+                let mut texts = Vec::new();
+                for pane in [PaneId::Workspace, PaneId::Files, PaneId::Main, PaneId::Logs] {
+                    app.focus_pane(pane);
+                    texts.push(buffer_text(&draw_at(&mut app, w, h)));
+                }
+                assert!(texts[0].contains("Workspace [1/4]"), "{}", texts[0]);
+                assert!(texts[1].contains("Files [2/4]"), "{}", texts[1]);
+                assert!(texts[2].contains("Details [3/4]"), "{}", texts[2]);
+                assert!(texts[3].contains("Logs [4/4] (0 lines)"), "{}", texts[3]);
+            }
+        }
+        let _ = draw_at(&mut app, 80, 24);
+        app.focus_pane(PaneId::Files);
+        app.files.as_mut().unwrap().set_expanded("a.txt", true).ok();
+        let indices = app.filtered_file_indices();
+        let rows = app.files.as_ref().unwrap().rows();
+        app.files_selection = indices
+            .iter()
+            .position(|idx| {
+                rows.get(*idx)
+                    .map(|row| row.rel == "a.txt")
+                    .unwrap_or(false)
+            })
+            .expect("a.txt row");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.focus, PaneId::Main);
+        assert_eq!(app.main_view, MainView::File("a.txt".into()));
+        app.set_status_info("boom");
+        app.focus_pane(PaneId::Workspace);
+        let _ = draw_at(&mut app, 80, 24);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.status.is_empty());
+    }
+
+    #[test]
+    fn ide_fallback_focus_files_footer_toggle_and_previous_pane() {
+        for previous in [PaneId::Workspace, PaneId::Main] {
+            for (w, h) in [(80, 24), (60, 14)] {
+                let (flags, mut app) = ide_flags_app("ide-files-toggle", &[("a.txt", "hello")]);
+                let _ = draw_at(&mut app, w, h);
+                app.focus_pane(previous);
+                let _ = draw_at(&mut app, w, h);
+                assert!(
+                    buffer_text(&draw_at(&mut app, w, h)).contains("Files"),
+                    "footer files hint"
+                );
+                let files_hit = footer_action_rect(&app, FooterAction::Action("view.focus_files"))
+                    .expect("files footer hit");
+                handle_mouse_at(
+                    &mut app,
+                    mouse_event(
+                        MouseEventKind::Down(MouseButton::Left),
+                        files_hit.x + 1,
+                        files_hit.y,
+                    ),
+                    &flags,
+                    0,
+                );
+                assert_eq!(app.focus, PaneId::Files);
+                let text = buffer_text(&draw_at(&mut app, w, h));
+                let layout = app.last_layout.as_ref().unwrap();
+                assert_eq!(layout.mode, LayoutMode::Single);
+                assert_eq!(layout.pane(PaneId::Files), layout.body);
+                assert!(text.contains("Back"), "{text}");
+                let back_hit = footer_action_rect(&app, FooterAction::Action("view.focus_files"))
+                    .expect("back footer hit");
+                handle_mouse_at(
+                    &mut app,
+                    mouse_event(
+                        MouseEventKind::Down(MouseButton::Left),
+                        back_hit.x + 1,
+                        back_hit.y,
+                    ),
+                    &flags,
+                    0,
+                );
+                assert_eq!(app.focus, previous, "{w}x{h} previous {previous:?}");
+                app.focus_pane(previous);
+                let _ = draw_at(&mut app, w, h);
+                app.open_palette();
+                type_text(&mut app, &flags, "focus files");
+                let _ = handle_key(
+                    &mut app,
+                    key_event(KeyCode::Enter, KeyModifiers::NONE),
+                    &flags,
+                    0,
+                );
+                assert_eq!(app.focus, PaneId::Files);
+                let _ = draw_at(&mut app, w, h);
+                app.open_help();
+                let _ = draw_at(&mut app, w, h);
+                let saved_hit = footer_action_rect(&app, FooterAction::Action("view.focus_files"));
+                if let Some(hit) = saved_hit {
+                    handle_mouse_at(
+                        &mut app,
+                        mouse_event(MouseEventKind::Down(MouseButton::Left), hit.x + 1, hit.y),
+                        &flags,
+                        0,
+                    );
+                }
+                assert_eq!(app.focus, PaneId::Files);
+            }
+        }
+    }
+
+    #[test]
+    fn ide_stacked_requires_body_height_twelve() {
+        let state = PanelState::default();
+        for (h, expected) in [
+            (14, LayoutMode::Single),
+            (16, LayoutMode::Single),
+            (17, LayoutMode::Stacked),
+            (18, LayoutMode::Stacked),
+        ] {
+            let layout = layout_areas(Rect::new(0, 0, 60, h), PaneId::Workspace, state).unwrap();
+            assert_eq!(layout.mode, expected, "60x{h}");
+        }
+    }
+
+    #[test]
+    fn ide_fallback_ignores_retained_collapse_stub_buttons_and_preserves_zoom() {
+        let (flags, mut app) = ide_flags_app("ide-fallback-retained", &[("a.txt", "a")]);
+        let _ = draw_at(&mut app, 100, 30);
+        app.panel.set_collapsed(PaneId::Workspace, true);
+        app.panel.zoomed = Some(PaneId::Main);
+        let _ = draw_at(&mut app, 70, 20);
+        assert!(
+            app.pane_hits.is_empty(),
+            "fallback must not register pane controls: {:?}",
+            app.pane_hits
+        );
+        let text = buffer_text(&draw_at(&mut app, 70, 20));
+        assert!(!text.contains("collapsed"), "{text}");
+        app.focus_pane(PaneId::Workspace);
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha"))
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.node_expanded(&NodeKey::new(NodeKind::Target, "alpha")));
+        assert!(app.panel.is_collapsed(PaneId::Workspace));
+        let _ = handle_key(&mut app, key(KeyCode::Tab), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Tab), &flags, 0);
+        app.focus_pane(PaneId::Logs);
+        assert_eq!(app.panel.zoomed, Some(PaneId::Main));
+        assert!(app.panel.is_collapsed(PaneId::Workspace));
+        let _ = draw_at(&mut app, 100, 30);
+        assert_eq!(app.last_layout.as_ref().unwrap().mode, LayoutMode::Ide);
+        assert_eq!(app.panel.zoomed, Some(PaneId::Main));
+        assert!(app.panel.is_collapsed(PaneId::Workspace));
+        assert!(app
+            .pane_hits
+            .iter()
+            .any(|hit| hit.control == PaneControl::Collapse));
+    }
+
+    #[test]
+    fn ide_tiny_help_palette_footer_fallback() {
+        let (flags, mut app) = ide_flags_app("ide-tiny-help-palette", &[("a.txt", "a")]);
+        let _ = draw_at(&mut app, 40, 10);
+        app.open_palette();
+        let _ = draw_at(&mut app, 40, 10);
+        assert!(app.palette_popup.is_some());
+        app.close_palette();
+        app.open_help();
+        let _ = draw_at(&mut app, 40, 10);
+        assert!(app.help_popup.is_some());
+        app.close_help();
+
+        for (w, h) in [(20u16, 4u16), (10, 3)] {
+            app.open_help();
+            let _ = draw_at(&mut app, w, h);
+            assert!(app.help_popup.is_none());
+            let rows = help_wrapped_rows(w);
+            let expected0 = truncate_display_width(&sanitize_terminal_text(&rows[0]), w as usize);
+            let text = buffer_text(&draw_at(&mut app, w, h));
+            assert!(
+                text.contains(&expected0),
+                "missing {expected0:?} in:
+{text}"
+            );
+            let _ = handle_key(&mut app, key(KeyCode::Down), &flags, 0);
+            assert_eq!(app.help_scroll, 1);
+            if rows.len() > 1 {
+                let expected1 =
+                    truncate_display_width(&sanitize_terminal_text(&rows[1]), w as usize);
+                let text = buffer_text(&draw_at(&mut app, w, h));
+                assert!(
+                    text.contains(&expected1),
+                    "missing {expected1:?} in:
+{text}"
+                );
+            }
+            let _ = handle_key(&mut app, key(KeyCode::Up), &flags, 0);
+            assert_eq!(app.help_scroll, 0);
+            let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+            assert!(!app.help_open);
+            assert!(app.footer_hits.is_empty());
+        }
+
+        app.open_palette();
+        type_text(&mut app, &flags, "refresh");
+        let _ = draw_at(&mut app, 20, 4);
+        assert!(app.palette_popup.is_none());
+        let text = buffer_text(&draw_at(&mut app, 20, 4));
+        assert!(text.contains("Actions: refresh > R"), "{text}");
+        assert!(app.footer_hits.is_empty());
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        let _ = draw_at(&mut app, 20, 4);
+        let text = buffer_text(&draw_at(&mut app, 20, 4));
+        assert!(text.contains("Actions: > "), "{text}");
+        let second_before = app.palette_selected;
+        let _ = handle_key(&mut app, key(KeyCode::Down), &flags, 0);
+        let text = buffer_text(&draw_at(&mut app, 20, 4));
+        assert_ne!(second_before, app.palette_selected);
+        assert!(
+            text.contains("Test"),
+            "selected action title not shown:
+{text}"
+        );
+        app.palette_query_changed("help".to_string());
+        let _ = draw_at(&mut app, 20, 4);
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.help_open);
+        assert!(!app.palette_open);
+        app.close_help();
+        app.open_palette();
+        let _ = draw_at(&mut app, 20, 4);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(!app.palette_open);
+    }
+
+    #[test]
+    fn ide_fallback_footer_token_priority_keeps_files_back_hint() {
+        let (flags, mut app) = ide_flags_app("ide-fallback-footer", &[("a.txt", "a")]);
+        for (w, h) in [(80u16, 24u16), (60, 14)] {
+            app.focus_pane(PaneId::Workspace);
+            let _ = draw_at(&mut app, w, h);
+            let hints = row_text(&draw_at(&mut app, w, h), h - 1);
+            let positions: Vec<usize> = ["Tab", "Files", "Acts", "?", "q"]
+                .iter()
+                .map(|token| {
+                    hints
+                        .find(token)
+                        .unwrap_or_else(|| panic!("missing {token} in {hints:?}"))
+                })
+                .collect();
+            assert!(
+                positions.windows(2).all(|pair| pair[0] < pair[1]),
+                "{hints:?}"
+            );
+            app.focus_pane(PaneId::Files);
+            let _ = draw_at(&mut app, w, h);
+            let hints = row_text(&draw_at(&mut app, w, h), h - 1);
+            assert!(hints.contains("Back"), "{hints:?}");
+            assert!(
+                !hints.contains("Files"),
+                "Back replaces Files while focused: {hints:?}"
+            );
+        }
+        app.focus_pane(PaneId::Workspace);
+        let terminal = draw_at(&mut app, 20, 4);
+        let hints = row_text(&terminal, 3);
+        let tab = hints.find("Tab").expect("Tab");
+        let files = hints.find("Files").expect("Files");
+        let acts = hints.find("Acts").expect("Acts");
+        assert!(tab < files && files < acts, "{hints:?}");
+        assert!(!hints.contains("? help"), "{hints:?}");
+        let _ = flags;
+    }
+
     #[test]
     fn palette_orders_context_actions_first() {
         let mut app = app_for(
@@ -12155,10 +12653,10 @@ exec_binding = "host"
         assert!(app.palette_popup.is_none());
         let _ = draw_at(&mut app, 6, 5);
         assert!(app.palette_popup.is_none());
+        app.palette_query_changed("help".to_string());
         app.palette_activate(&Flags::default(), 0);
-        assert!(app.palette_open);
-        assert_eq!(app.status, "terminal too small for action palette");
-        app.help_open = true;
+        assert!(!app.palette_open);
+        assert!(app.help_open);
         app.palette_open = false;
         let _ = draw_at(&mut app, 1, 1);
         assert!(app.help_popup.is_none());
@@ -16987,12 +17485,15 @@ exec_binding = "host"
         }
         let text60 = buffer_text(&draw_at(&mut app, 60, 18));
         assert!(text60.contains("edit:off  all:off  zoom:none"), "{text60}");
-        assert!(text60.contains("Tab focus"), "{text60}");
-        assert!(text60.contains("Actions Ctrl-P"), "{text60}");
-        assert!(text60.contains("m:on"), "{text60}");
+        for token in ["Tab", "Files", "Acts", "?", "q", "m:on"] {
+            assert!(
+                text60.contains(token),
+                "missing {token:?} at 60x18:\n{text60}"
+            );
+        }
         let text40 = buffer_text(&draw_at(&mut app, 40, 10));
         assert!(text40.contains("e:off a:off z:none"), "{text40}");
-        for token in ["Tab", "Acts", "?", "q", "m:on"] {
+        for token in ["Tab", "Files", "Acts", "?", "q", "m:on"] {
             assert!(
                 text40.contains(token),
                 "missing {token:?} at 40x10:\n{text40}"
@@ -17095,6 +17596,7 @@ exec_binding = "host"
             app.palette_action_enabled("view.toggle_zoom"),
             Err("layout controls require wide layout")
         );
+        app.focus_pane(PaneId::Workspace);
         app.set_selection(
             Selection::Node(NodeKey::new(NodeKind::Task, "build")),
             &flags,

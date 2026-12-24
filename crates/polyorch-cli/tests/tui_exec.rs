@@ -1666,7 +1666,7 @@ provider = "host"
         session.expect_screen_for("Details", Duration::from_secs(5));
         session.expect_screen_for("m:on", Duration::from_secs(5));
         session.resize(40, 10);
-        session.expect_screen_for("[1/3]", Duration::from_secs(5));
+        session.expect_screen_for("[1/4]", Duration::from_secs(5));
         session.resize(100, 30);
         session.expect_screen_for("selector: target:beta", Duration::from_secs(5));
         session.send("q");
@@ -2494,7 +2494,7 @@ exec_binding = "host"
         session.resize(60, 18);
         session.expect_screen_for("m:on", Duration::from_secs(5));
         session.resize(40, 10);
-        session.expect_screen_for("[1/3]", Duration::from_secs(5));
+        session.expect_screen_for("[1/4]", Duration::from_secs(5));
         session.expect_screen_for("m:on", Duration::from_secs(5));
         session.resize(100, 30);
         session.expect_screen_for("mouse:on", Duration::from_secs(5));
@@ -3527,6 +3527,9 @@ manifest = "alpha.toml"
         session.expect_screen_not_for("┌Files", Duration::from_secs(5));
         session.expect_screen_for("Targets (2)", Duration::from_secs(5));
         session.send("\t");
+        session.expect_screen_for("Files [2/4]", Duration::from_secs(5));
+        session.expect_screen_for("Back", Duration::from_secs(5));
+        session.send("\t");
         session.expect_screen_for("▸ Details", Duration::from_secs(5));
         session.send("\t");
         session.expect_screen_for("▸ Logs (0 lines)", Duration::from_secs(5));
@@ -3539,12 +3542,56 @@ manifest = "alpha.toml"
         );
         session.resize(40, 10);
         session.expect_screen_for("Details", Duration::from_secs(5));
-        for _ in 0..3 {
+        for _ in 0..4 {
             session.send("\t");
             session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
         }
         session.resize(100, 30);
         session.expect_screen_for("┌Files", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_narrow_files_focus_footer_toggle_and_edit_entry() {
+        let ws = fs_workspace("ide-pty-narrow-files");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.resize(80, 24);
+        session.expect_screen_for("Files", Duration::from_secs(5));
+        session.send(&mouse_down(6, 23));
+        session.send(&mouse_up(6, 23));
+        session.expect_screen_for("Files [2/4]", Duration::from_secs(5));
+        session.expect_screen_for("alpha.toml", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for(
+            &format!("Preview:{}alpha.toml", oracle_guard_sep()),
+            Duration::from_secs(5),
+        );
+        session.send(&mouse_down(6, 23));
+        session.send(&mouse_up(6, 23));
+        session.expect_screen_for("Files [2/4]", Duration::from_secs(5));
+        session.send(&mouse_down(6, 23));
+        session.send(&mouse_up(6, 23));
+        session.expect_screen_for(
+            &format!("Preview:{}alpha.toml", oracle_guard_sep()),
+            Duration::from_secs(5),
+        );
+        session.send("\x05");
+        session.expect_screen_for("edit:on", Duration::from_secs(5));
+        session.send("e");
+        session.expect_screen_for(
+            &format!("Edit:{}alpha.toml", oracle_guard_sep()),
+            Duration::from_secs(5),
+        );
+        session.send("\x1b");
+        session.expect_screen_for(
+            &format!("Preview:{}alpha.toml", oracle_guard_sep()),
+            Duration::from_secs(5),
+        );
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());

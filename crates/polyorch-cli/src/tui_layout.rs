@@ -47,9 +47,7 @@ impl PaneId {
                 }
                 self == zoom
             }
-            LayoutMode::Compact | LayoutMode::Stacked | LayoutMode::Single => {
-                !matches!(self, PaneId::Files)
-            }
+            LayoutMode::Compact | LayoutMode::Stacked | LayoutMode::Single => true,
         }
     }
 
@@ -169,10 +167,7 @@ pub(crate) fn normalize_focus(focus: PaneId, mode: LayoutMode, state: PanelState
         return focus;
     }
     if mode != LayoutMode::Ide {
-        return match focus {
-            PaneId::Files => PaneId::Workspace,
-            other => other,
-        };
+        return focus;
     }
     if let Some(zoom) = state.zoomed {
         if focus.region() == zoom.region() {
@@ -226,10 +221,32 @@ pub(crate) fn layout_areas(area: Rect, focus: PaneId, state: PanelState) -> Opti
         let sidebar_zoom = state
             .zoomed
             .filter(|p| matches!(p, PaneId::Workspace | PaneId::Files));
+        let clear_right = |panes: &mut [Rect; 4]| {
+            panes[PaneId::Main.index()] = Rect::ZERO;
+            panes[PaneId::Logs.index()] = Rect::ZERO;
+        };
+        let fill_right = |panes: &mut [Rect; 4], x: u16, width: u16| {
+            panes[PaneId::Main.index()] = Rect::ZERO;
+            panes[PaneId::Logs.index()] = Rect::ZERO;
+            if let Some(p) = state
+                .zoomed
+                .filter(|p| matches!(p, PaneId::Main | PaneId::Logs))
+            {
+                panes[p.index()] = Rect::new(x, body.y, width, body_h);
+            } else if state.is_collapsed(PaneId::Logs) {
+                panes[PaneId::Main.index()] = Rect::new(x, body.y, width, body_h - 1);
+                panes[PaneId::Logs.index()] = Rect::new(x, body.y + body_h - 1, width, 1);
+            } else {
+                let main_h = (body_h as u32 * 60 / 100) as u16;
+                panes[PaneId::Main.index()] = Rect::new(x, body.y, width, main_h);
+                panes[PaneId::Logs.index()] = Rect::new(x, body.y + main_h, width, body_h - main_h);
+            }
+        };
         if sidebar_zoom.is_none() && state.sidebar_both_collapsed() {
             // Both sidebar panes collapsed: show a 1-column clickable recovery rail.
             rail = Some(Rect::new(area.x, body.y, 1, body_h));
-            panes[PaneId::Main.index()] = Rect::new(area.x + 1, body.y, w - 1, body_h);
+            clear_right(&mut panes);
+            fill_right(&mut panes, area.x + 1, w - 1);
         } else {
             if let Some(p) = sidebar_zoom {
                 panes[p.index()] = Rect::new(area.x, body.y, sidebar_w, body_h);
@@ -247,40 +264,13 @@ pub(crate) fn layout_areas(area: Rect, focus: PaneId, state: PanelState) -> Opti
                 panes[PaneId::Files.index()] =
                     Rect::new(area.x, body.y + workspace_h, sidebar_w, files_h);
             }
-            let right_x = area.x + sidebar_w;
-            let right_w = w - sidebar_w;
-            if let Some(p) = state
-                .zoomed
-                .filter(|p| matches!(p, PaneId::Main | PaneId::Logs))
-            {
-                panes[p.index()] = Rect::new(right_x, body.y, right_w, body_h);
-            } else if state.is_collapsed(PaneId::Logs) {
-                panes[PaneId::Main.index()] = Rect::new(right_x, body.y, right_w, body_h - 1);
-                panes[PaneId::Logs.index()] = Rect::new(right_x, body.y + body_h - 1, right_w, 1);
-            } else {
-                let main_h = (body_h as u32 * 60 / 100) as u16;
-                panes[PaneId::Main.index()] = Rect::new(right_x, body.y, right_w, main_h);
-                panes[PaneId::Logs.index()] =
-                    Rect::new(right_x, body.y + main_h, right_w, body_h - main_h);
-            }
-        }
-        if rail.is_some() {
-            if let Some(p) = state
-                .zoomed
-                .filter(|p| matches!(p, PaneId::Main | PaneId::Logs))
-            {
-                panes[p.index()] = Rect::new(area.x + 1, body.y, w - 1, body_h);
-            } else if state.is_collapsed(PaneId::Logs) {
-                panes[PaneId::Main.index()] = Rect::new(area.x + 1, body.y, w - 1, body_h - 1);
-                panes[PaneId::Logs.index()] = Rect::new(area.x + 1, body.y + body_h - 1, w - 1, 1);
-            } else {
-                let main_h = (body_h as u32 * 60 / 100) as u16;
-                panes[PaneId::Main.index()] = Rect::new(area.x + 1, body.y, w - 1, main_h);
-                panes[PaneId::Logs.index()] =
-                    Rect::new(area.x + 1, body.y + main_h, w - 1, body_h - main_h);
-            }
+            clear_right(&mut panes);
+            fill_right(&mut panes, area.x + sidebar_w, w - sidebar_w);
         }
         LayoutMode::Ide
+    } else if focus == PaneId::Files {
+        panes[PaneId::Files.index()] = body;
+        LayoutMode::Single
     } else if area.width >= 64 && body_h >= 5 {
         let chunks = Layout::default()
             .direction(Direction::Horizontal)
@@ -296,7 +286,7 @@ pub(crate) fn layout_areas(area: Rect, focus: PaneId, state: PanelState) -> Opti
             panes[PaneId::Logs.index()] = chunks[2];
         }
         LayoutMode::Compact
-    } else if area.width < 64 && body_h >= 9 {
+    } else if area.width < 64 && body_h >= 12 {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -427,8 +417,9 @@ mod tests {
                 .mode;
             assert_eq!(
                 PaneId::Workspace.cycle_visible(mode, state, true),
-                PaneId::Main
+                PaneId::Files
             );
+            assert_eq!(PaneId::Files.cycle_visible(mode, state, true), PaneId::Main);
             assert_eq!(PaneId::Main.cycle_visible(mode, state, true), PaneId::Logs);
             assert_eq!(
                 PaneId::Logs.cycle_visible(mode, state, true),
@@ -550,11 +541,11 @@ mod tests {
             .with_collapsed(PaneId::Files)
             .with_zoomed(PaneId::Main);
         let fallback = layout_areas(Rect::new(0, 0, 60, 20), PaneId::Files, state).unwrap();
-        assert_eq!(fallback.mode, LayoutMode::Stacked);
-        assert_eq!(fallback.pane(PaneId::Files), Rect::ZERO);
+        assert_eq!(fallback.mode, LayoutMode::Single);
+        assert_eq!(fallback.pane(PaneId::Files), fallback.body);
         assert_eq!(
-            normalize_focus(PaneId::Files, LayoutMode::Stacked, state),
-            PaneId::Workspace
+            normalize_focus(PaneId::Files, LayoutMode::Single, state),
+            PaneId::Files
         );
         let back = layout_areas(area(), PaneId::Main, state).unwrap();
         assert_eq!(back.mode, LayoutMode::Ide);
