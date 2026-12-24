@@ -83,10 +83,12 @@ release pixi, and TUI env/deps/exec nodes.
   time/memory gate, context mismatch advisory; evidence `docs/governance/t3-9-evidence.md`.
 - [ ] **Phase 3 T3-1..8**: trigger assessment (D83) found no trigger met; T3-1 needs
   real declared-input evidence; remaining require measured trigger + new ruling; G3 pending.
+- [x] **Roadmap follow-ups (2026-12-24)**: T1B-4 bootstrap package-manager matrix
+  verified (`test-bootstrap-matrix.sh`, 36 checks); Node nested-manifest workspace-root
+  lock fallback fixed; Phase 3 trigger refresh still shows no T3-1..8 trigger.
 - [ ] **Operational follow-ups**: GitHub release credentials/protected environment setup
-  (D71 backup policy); cutover date/migration guide; remote attestation UX/Docker-inner-
-  jobserver follow-ups; T1B-4 clean-container package-manager matrix; Node
-  nested-root-lock importer assumption follow-up.
+  (D71 backup policy); exact v0.1.0 cutover date (`migration.md` exists); real remote
+  attestation verification and Make 4.4/Ninja inner jobserver child semantics.
 
 ## History
 

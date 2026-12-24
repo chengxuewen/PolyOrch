@@ -107,3 +107,22 @@ regression over 1.5x baseline fails, context mismatch is advisory only, and base
 refreshes on environment/toolchain/harness/scenario changes. Implementation and negative
 proofs are recorded in [`t3-9-evidence.md`](./t3-9-evidence.md). T3-1..8 still have no
 trigger met; G3 remains pending for them.
+
+## Addendum (2026-12-24): local evidence refresh after TUI/pack work
+
+Re-ran the opt-in exporter on the updated local tutorial and root run ledgers
+(formula v2, action key includes `run.command`; cache-repeat F2-F5 require non-null
+`inputsDigest`):
+
+- `python3 tools/metrics/export.py examples/tutorial/.polyorch/runs/*`:
+  `runs=107`, `taskExecutions=104`, `nonSuccessTaskExecutions=3`,
+  `totalTaskDurationMs=68200`, `actionKeys=30`, all `inputsDigest=null`;
+  cache-eligible `repeatExecutions=0`, `repeatedKeyWallTimeShare=0.0`,
+  `sameInputsRepeatKeys=0`, `pluginExecutions=0`.
+- `python3 tools/metrics/export.py .polyorch/runs/*`:
+  `runs=3`, `taskExecutions=3`, `totalTaskDurationMs=60231`, all
+  `inputsDigest=null`, `sameInputsRepeatKeys=0`.
+
+T3-1..8 still have no measured trigger (T3-1 still lacks real declared-input
+evidence); T3-9 remains ruled and landed. G3 remains pending; no Phase 3 code or
+threshold is added.
