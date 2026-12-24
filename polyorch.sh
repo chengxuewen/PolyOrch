@@ -64,26 +64,44 @@ repo-root dogfood polyorch.toml (or an explicit --manifest / positional
 manifest file or directory path). On an interactive
 TTY with execution gates passing it opens the full-screen interactive
 ratatui/crossterm alternate-screen UI:
+- Layout: IDE four-pane shell (Workspace and Files sidebar, Main
+  Details/preview/edit, Logs below Main) when width >= 100 and body height >= 18;
+  otherwise Compact/Stacked/Single fallback hides Files. Tab/BackTab cycle
+  visible panes; Ctrl-B toggles sidebar; Ctrl-J toggles Logs; + maximizes the
+  focused region; _ restores layout.
 - Workspace Outline combines Targets (N), Tasks (M), Environments (N),
   Dependencies (N), and Execution (N) with expandable Needs and Used by
   references; j/k select, Enter jumps/expands, target keys b/t/p/r/c, task r
   runs, / filters, F5/Ctrl-R refreshes. Config nodes are read-only and details
   show provider, manifest, lockfile, prefix, active marker, and tool hints.
+- Files: j/k select, Enter preview or toggle, Right/Left expand/collapse,
+  n new file, N new folder, F2 rename, Delete delete, e edit, a Show all,
+  / filter. .git/.polyorch/.pixi stay view-only. Edits are memory-only until
+  Ctrl-S; new files are drafts until first exclusive save; existing files keep
+  LF/CRLF and final newline, reject binary/non-UTF-8/oversized/mixed-EOL, and
+  refuse save over external changes.
+- Edit gate: Ctrl-E toggles editing (default off); --dry-run and --frozen lock
+  editing off; --locked still allows the edit toggle. Main w toggles preview
+  wrap, e edits the previewed file, Esc returns to the last navigator. Logs
+  scroll with j/k/PgUp/PgDn/Home/End; f follow; w wrap; x/Ctrl-C cancels.
 - --env <binding-id> selects a declared [env.*] binding for the invocation
   (execution, doctor, and TUI display); unknown ids exit 2.
-- Mouse: click rows/panes and expander glyphs, wheel hovered panes, scrollbar
-  thumb drag, track click. --no-mouse disables capture for keyboard-only use;
-  mouse capture intercepts terminal selection, so use --no-mouse or the
-  terminal bypass modifier (Shift/Option) for copy-paste/clipboard selection.
-- Action Palette: Ctrl-P or : opens a filterable action list; Enter runs,
-  Esc closes, clean requires confirmation; there is no quit action.
-- Events/details scroll; w toggles log wrap; f toggles log follow; x/Ctrl-C
-  cancels; q quits after reaping; Ctrl-Z suspends when idle; ? shows
+- Mouse: click visible panes/rows and expander glyphs, wheel hovered panes,
+  scrollbar thumb drag, track click, clickable footer hints, and confirm
+  buttons. --no-mouse disables capture for keyboard-only use; mouse capture
+  intercepts terminal selection, so use --no-mouse or the terminal bypass
+  modifier (Shift/Option) for copy-paste/clipboard selection.
+- Action Palette: Ctrl-P or : opens a filterable context-aware action list;
+  Enter runs, Esc closes, clean requires confirmation; there is no quit
+  action. q quits after reaping; Ctrl-Z suspends outside Edit; ? shows
   Keybindings help.
 - --no-color or non-empty NO_COLOR disables colors; --plain, non-TTY/CI/TERM
   unavailable/dumb/--dry-run keep the line-oriented snapshot/REPL fallback.
-- Footer mouse labels: mouse:on, mouse:off (--no-mouse),
-  mouse:unavailable (keys).
+- Footer mouse labels: mouse:on, mouse:off (--no-mouse), mouse:unavailable
+  (keys).
+- Notes: Ctrl-E edit toggle; Show all a; protected state directories stay
+  read-only; --dry-run/--frozen lock editing; selected local file contents stay
+  memory-only and are never recorded.
 
 examples:
   ./polyorch.sh tui

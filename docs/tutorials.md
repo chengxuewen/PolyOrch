@@ -425,51 +425,62 @@ For the public example workspace from an interactive terminal, run
 `./polyorch.sh tui --manifest examples/tutorial/polyorch.toml`).
 
 The full-screen UI shows a header with `execution: enabled` (or
-`execution: disabled (<reason>)`) and counts such as `targets: 6  tasks: 0  envs: 1`, a
-responsive `Workspace Outline` pane (`Targets (N)`, `Tasks (M)`, `Environments (N)`,
-`Dependencies (N)`, and `Execution (N)` nodes; expanded target/task nodes show `Needs`
-and `Used by` references; active env rows show `[active]`), a `Details` pane (`selector`,
-`kind`, `adapter`, `needs`, direct `dependents`, effective `platforms`/`platformSet`,
-resolved `env`/`exec`/`deps` with inherited values marked `(default)`, and doctor
-`tool`/`tool hint`; config nodes show `status`,
-`provider`, `manifest`, `lockfile`, `environment`, `prefix`, `active`, `hint`), a live
-`Events (N lines)` pane (`[follow|paused] [wrap|nowrap]`), and a persistent status/hints
-footer showing the mouse state (`mouse:on`, `mouse:off (--no-mouse)`,
-`mouse:unavailable (keys)`). The footer shows 3-5 contextual action hints per focus
-(action name then key, e.g. `Build b`, `Test t`, `Actions Ctrl-P`); full key lists stay in
-`?` and Action Palette, and compact widths trim lower-priority hints. Underlined footer
-action hints are clickable, and clicking `Actions`/`Ctrl-P` opens the context-aware
-Action Palette with current-selection actions first. Config nodes are read-only: target
-actions and palette entries are disabled with `read-only config node selected`; `--env
+`execution: disabled (<reason>)`) and counts such as `targets: 6  tasks: 0  envs: 1`,
+then a responsive IDE shell at width >= 100 and body height >= 18: Workspace (top-left)
+and Files (bottom-left) sidebar, Main (context Details, file preview, or editor) on the
+right, and Logs below Main; narrow terminals fall back to Compact/Stacked/Single with
+Files hidden. Workspace Outline (`Targets (N)`, `Tasks (M)`, `Environments (N)`,
+`Dependencies (N)`, `Execution (N)`; expanded target/task nodes show `Needs` and
+`Used by`; active env rows show `[active]`), Details (`selector`, `kind`, `adapter`,
+`needs`, direct `dependents`, effective `platforms`/`platformSet`, resolved
+`env`/`exec`/`deps` with `(default)` markers, doctor `tool`/`tool hint`; config nodes
+show `provider`, `manifest`, `lockfile`, `environment`, `prefix`, `active`, `hint`),
+Files preview/edit, Logs (`[follow|paused] [wrap|nowrap]`), and a status/hints footer
+with mouse state (`mouse:on`, `mouse:off (--no-mouse)`, `mouse:unavailable (keys)`) and
+`edit:<on|off>  all:<on|off>  max:<Pane|none>` indicators. The footer shows clickable contextual
+action hints such as `Build b`, `Test t`, `Actions Ctrl-P`; underlined hints and
+`Actions`/`Ctrl-P` open the context-aware Action Palette with current-selection actions
+first. Config nodes are read-only (`read-only config node selected`). `--env
 <binding-id>` selects the active binding shown by the TUI.
 
-Keys: `↑↓`/`j k` select outline rows or scroll the focused pane, `Tab`/`BackTab` cycle
-Targets/Details/Logs focus, `PgUp`/`PgDn`/`Home`/`End` navigate, `Enter`/`Space`/`Right`
-expand/collapse or jump a reference, target keys `b`/`t`/`p`/`r`/`c`
-build/test/pack/run/clean, task `r` runs the task (`b/t/p/c` on a task are disabled;
-config nodes are read-only), `/` filters id/selector/kind/provider, `F5`/`Ctrl-R`
-refreshes read-only list/graph/doctor queries atomically, `x`/Ctrl-C cancel a
-running execution (idle Ctrl-C exits 0), `Ctrl-Z` suspends when idle, `?` toggles the
-scrollable `Keybindings` help overlay, `Esc` closes modals/clears filter or status, and
-`q` quits after cancelling/reaping any active child. Resize events redraw panes safely
-from wide three-column layouts down to compact, stacked, single-pane, and tiny/zero
-terminal areas.
+Keys: `Tab`/`BackTab` cycle visible panes; `Ctrl-B` toggles the sidebar; `Ctrl-J` toggles
+Logs; `+` maximizes the focused region; `_` restores layout; `Ctrl-E` toggles the edit
+gate (default off); `↑↓`/`j k` select or scroll, `PgUp`/`PgDn`/`Home`/`End` navigate,
+`Enter`/`Space` open/toggle or jump, `Left`/`Right` collapse/expand, `/` filters the
+focused navigator, `F5`/`Ctrl-R` refreshes read-only queries, `x`/Ctrl-C cancels a
+running execution (idle Ctrl-C exits 0), `Ctrl-Z` suspends outside Edit, `?` toggles
+the scrollable `Keybindings` help overlay, `Esc` handles modal/filter/Main-back/status
+precedence, and `q` quits after reaping any active child. Workspace execution keys
+`b`/`t`/`p`/`r`/`c` build/test/pack/run/clean from Workspace focus or Main Details
+(task supports run only (r); config nodes are read-only). Files keys: `n` new file,
+`N` new folder, `F2` rename, `Delete` delete (with confirmation), `e` edit, `a` Show all.
+Edit keys: printable text, `Enter` newline, `Tab` spaces, arrows/Home/End/PgUp/PgDn,
+`Ctrl-S` save, `Ctrl-Z`/`Ctrl-Y` undo/redo, `Esc` exit with unsaved guard. Resize events
+redraw safely from the IDE shell through Compact, Stacked, Single, and tiny/zero areas.
 
-Mouse: click outline rows/panes and expander glyphs, click references to jump, wheel
-hovered panes, use visible scrollbar thumb drag/track click on overflowing panes, and
-click underlined footer action hints or the `Actions` entry (left-click on outline rows
-still selects/expands/jumps; no double-click/right-click execution); every mouse action
-has a keyboard equivalent. Mouse capture intercepts terminal
-selection; use `--no-mouse` (keyboard-only, scrollbar indicators remain visible) or the
-terminal bypass modifier such as Shift/Option for copy-paste/clipboard selection.
-`--no-color` or non-empty `NO_COLOR` disables colors while keeping semantic tokens and
-bold error/success styling. The lightweight Action Palette opens with `Ctrl-P` or `:`,
-orders current-selection actions first, filters actions by title/id/shortcut, supports
-Up/Down and Enter/Esc, shows disabled reasons, has no quit action, and requires
-confirmation for `clean`. Full-screen-only
-features (mouse, Workspace Outline expansion/references, task execution via `r`, filter,
-palette, scrollbars, suspend/resume) are absent from line mode; task selectors remain
-available in the CLI and line mode.
+Mouse: click visible panes/rows and expander glyphs, reference jumps, wheel hovered
+panes, scrollbar thumb drag/track click on overflowing panes, underlined footer action
+hints or `Actions`, and confirm/prompt popup controls; hidden/maximized-sibling rects
+are ignored, Edit swallows clicks except Main wheel scroll, and every mouse action has
+a keyboard equivalent. Mouse capture intercepts terminal selection; use `--no-mouse`
+(keyboard-only; scrollbar indicators remain visible) or the terminal bypass modifier
+such as Shift/Option for copy-paste/clipboard selection. `--no-color` or non-empty
+`NO_COLOR` disables colors while keeping semantic tokens and bold error/success styling.
+The Action Palette opens with `Ctrl-P` or `:`, orders context actions first, filters by
+title/id/shortcut, supports Up/Down and Enter/Esc, shows disabled reasons, has no quit
+action, and requires confirmation for `clean`.
+
+File management and editing are guarded: protected state directories `.git`/`.polyorch`/`.pixi` stay view-only even
+with Show all and edit enabled, `--dry-run`/`--frozen` lock editing off (default/`--locked`
+allow the explicit edit gate), all reads/writes use strict `FsRoot` primitives (no
+symlink traversal), new files are memory-only drafts until exclusive first save, existing
+files preserve LF/CRLF and final newline, binary/non-UTF-8/oversized/mixed-EOL files are
+not editable, and saves refuse external changes/deletes (check-then-replace; no OS CAS).
+Preview/edit content is sanitized before rendering, selected local file contents stay
+memory-only and are never recorded in logs/status/events/provenance; no task, provider,
+or plugin credentials are read by the TUI. Full-screen-only features (mouse, outline
+expansion/references, task execution via `r`, filter, palette, scrollbars, suspend/resume)
+are absent from line mode; task selectors remain available in the CLI and line mode.
 
 Line mode (`--plain` or disabled fallback) prints the dashboard with `execution: enabled`
 (or `execution: disabled (<reason>)`), a `Targets (N)` dependency tree, and counts. In

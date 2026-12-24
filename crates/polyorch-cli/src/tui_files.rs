@@ -103,10 +103,6 @@ impl FileTree {
         self.error.as_deref()
     }
 
-    pub(crate) fn show_all(&self) -> bool {
-        self.show_all
-    }
-
     pub(crate) fn set_show_all(&mut self, show_all: bool) -> Result<(), String> {
         self.show_all = show_all;
         self.rebuild()

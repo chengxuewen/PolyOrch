@@ -91,32 +91,43 @@ rejects batches/malformed requests with standard JSON-RPC errors, and never spaw
 subprocesses or reads credentials. It is not a duplicate execution engine and does not
 expose build/test execution in this phase.
 
-Phase 2b adds the TUI `polyorch tui` (D78, extended by D80 and D81 to a full-screen
-interactive thin frontend over the existing query and CLI execution engine). On an
-interactive TTY when execution gates pass, `polyorch tui` (and `./polyorch.sh tui`, whose
-static `-h` help remains side-effect-free) starts a full-screen `ratatui 0.29`/
-`crossterm 0.28.1` alternate-screen UI: header counts (`targets: N  tasks: M  envs: K`)
-and `execution: enabled`, a responsive Workspace Outline, `Details`, and `Events (N
-lines)` panes with focus cycling (`Tab`/`BackTab`), status/hints footer, and a right-aligned
-mouse state label (`mouse:on`, `mouse:off (--no-mouse)`, `mouse:unavailable (keys)`).
-Workspace Outline unifies `Targets (N)`, `Tasks (M)`, `Environments (N)`,
-`Dependencies (N)`, and `Execution (N)` nodes; expanded target/task nodes show `Needs`
-and direct `Used by` references (direct graph edges, not the CLI transitive `dependents`
-query); config nodes are leaf rows (active env rows carry `[active]`, empty sections show
-an inert `-` row). Keys: `j/k`/arrows select, `PgUp`/`PgDn`/`Home`/`End` navigate,
-`Enter`/`Space`/`Right`/`Left` expand/collapse or jump references, target keys
-`b`/`t`/`p`/`r`/`c` build/test/pack/run/clean and task `r` runs the task (`b/t/p/c` on a
-task are disabled; config nodes are read-only), `/` filters id/selector/kind/provider,
-`F5`/`Ctrl-R` atomically refresh via read-only list/graph/doctor queries, `x`/Ctrl-C/`q`
-cancel/reap, `Ctrl-Z` suspends an idle UI, `?` toggles the scrollable `Keybindings` help
-overlay, and `Esc` clears filter/status/modals. The footer shows 3-5 contextual action
-hints per focus (action name then key, e.g. `Build b`, `Test t`, `Actions Ctrl-P`); full
-keyboards stay in `?` and the Action Palette, and compact widths trim lower-priority
-hints. Underlined footer action hints are clickable when mouse is active: clicking runs
-that action (disabled config/selection rules report the same reason), and clicking
-`Actions`/`Ctrl-P` opens the context-aware Action Palette with current-selection actions
-ordered first. Left-click on outline rows stays select/expand/jump; there is no direct
-left-click execution, right-click menu, or double-click execution.
+Phase 2b adds the TUI `polyorch tui` (D78, extended by D80/D81 and by the D86/D87
+IDE layout to a full-screen interactive thin frontend over the existing query and CLI
+execution engine). On an interactive TTY when execution gates pass, `polyorch tui` (and
+`./polyorch.sh tui`, whose static `-h` help remains side-effect-free) starts a full-screen
+`ratatui 0.29`/`crossterm 0.28.1` alternate-screen UI: header counts (`targets: N
+tasks: M  envs: K`) and `execution: enabled`, a responsive shell, status/hints footer,
+and a right-aligned mouse state label (`mouse:on`, `mouse:off (--no-mouse)`,
+`mouse:unavailable (keys)`). At width >= 100 and body height >= 18 the IDE layout shows
+Workspace (top-left) and Files (bottom-left) in the sidebar, Main (context Details, file
+preview, or editor) on the right, and Logs below Main; narrower terminals fall back to
+Compact, Stacked, or Single layouts with Files hidden. The status row shows
+`ready focus:<Pane>` plus `edit:<on|off>  all:<on|off>  max:<Pane|none>` (compact
+`e:/a:/m:` suffix below width 60). Workspace Outline unifies `Targets (N)`, `Tasks (M)`,
+`Environments (N)`, `Dependencies (N)`, and `Execution (N)` nodes; expanded target/task
+nodes show `Needs` and direct `Used by` references (direct graph edges, not the CLI
+transitive `dependents` query); config nodes are leaf rows (active env rows carry
+`[active]`, empty sections show an inert `-` row). Workspace keys: `j/k`/arrows select,
+`PgUp`/`PgDn`/`Home`/`End` navigate, `Enter`/`Space`/`Right`/`Left` expand/collapse or
+jump references, `/` filters id/selector/kind/provider, `F5`/`Ctrl-R` refresh atomically.
+Files keys: `j/k` select, `Enter`/`Space` toggle directories or open a file preview in
+Main, `Right`/`Left` expand/collapse, `n` new file draft, `N` new folder, `F2` rename,
+`Delete` delete with confirmation, `e` edit, `a` Show all, `/` files filter. Main keys:
+`j/k`/`PgUp`/`PgDn`/`Home`/`End` scroll, `w` wrap preview, `e` edit previewed file, `Esc`
+returns to the last navigator (else clears filter/status). Logs keys: `j/k`/`PgUp`/`PgDn`/
+`Home`/`End` scroll, `f` follow, `w` wrap, `x` cancel running execution. Global keys:
+`Tab`/`BackTab` cycle visible panes, `Ctrl-B` toggle sidebar, `Ctrl-J` toggle Logs, `+`
+maximize the focused region, `_` restore layout, `Ctrl-E` toggle the edit gate (default
+off), `b`/`t`/`p`/`r`/`c` execute only from Workspace focus or Main Details (task supports
+run only (r); config nodes are read-only), `x`/Ctrl-C cancel/reap, `q` quits via the
+unsaved guard, `Ctrl-Z` suspends outside Edit, `?` opens the scrollable `Keybindings`
+help overlay, and `:`/`Ctrl-P` opens the context-aware Action Palette. Edit mode owns printable text,
+`Enter`, `Tab` (two spaces), navigation keys, `Ctrl-S` save, `Ctrl-Z`/`Ctrl-Y` undo/redo,
+and `Esc` exit (unsaved guard); other control/function keys are ignored. The footer shows
+contextual action hints per focus (action name then key, e.g. `Build b`, `Test t`,
+`Actions Ctrl-P`), with compact width tokens and another pager-friendly `?` overlay;
+underlined footer action hints are clickable when mouse is active and disabled
+config/selection/edit-gate rules report the same reason as keyboard and palette.
 Target/task Details show `selector`, `kind`, `adapter`, `needs`, direct `dependents`,
 effective `platforms`/`platformSet` and resolved `env`/`exec`/`deps` (values inherited
 from `[defaults]`, including platforms resolved from `defaults.platform_set`, carry a
@@ -143,6 +154,22 @@ actions like refresh/filter/help, or Cancel while running), filters title/id/sho
 selects with Up/Down (including disabled rows with reasons), runs with Enter, closes with
 Esc/`Ctrl-P`, has no quit action, and requires a two-step confirmation for destructive
 clean; it never accepts arbitrary shell or parameters.
+The Files browser and editor cover protected state directories and use only the core strict `FsRoot` primitives (no
+`std::fs` writes): symlinks are inert/rejected, non-UTF-8 names render escaped and inert,
+protected state directories `.git`/`.polyorch`/`.pixi` are view-only even with Show all and edit enabled (target,
+ancestors, and recursive descendants checked), and `--dry-run`/`--frozen` lock editing
+off while default/`--locked` allow the explicit gate. Edits stay memory-only until
+`Ctrl-S`; new files exist only as drafts until exclusive first save (`0644`), existing
+files preserve LF/CRLF and final newline plus mode `& 0o777` (special bits stripped),
+binary/non-UTF-8/oversized/mixed-EOL files are not editable, previews truncate safely,
+and saves compare original bytes first and refuse on external change/delete (a
+concurrent-writer window between check and replace is a documented boundary, not OS CAS).
+Preview/edit content is sanitized before display and never written to logs/status/events
+or provenance; layout/edit gate state is memory-only with no schema changes. Deferred:
+copy/move/paste, delete undo/trash, multi-file tabs, syntax highlighting/formatting,
+search-replace, external editor, digit pane jumps, drag-resize/persisted layout, and
+arbitrary binary creation.
+
 `polyorch tui` also accepts an optional positional manifest path as shorthand for
 `--manifest`: a `polyorch.toml` file or a workspace directory containing it, relative to
 the invocation working directory or absolute (`./polyorch.sh tui examples/tutorial`).
@@ -153,7 +180,8 @@ usage error. Usage and help are documented in the UI footer, Help overlay, and
 The UI is thin: it renders `query_data` results, lazily describes selected nodes, spawns
 the current `polyorch` executable through the existing engine/scheduler with `--json`
 and forwarded mode flags (never `--plain`/`--no-mouse`/`--no-color` or `--dry-run`),
-reads no credentials, and never duplicates scheduler/redaction logic. Execution runs in
+never reads task, provider, or plugin credentials, keeps selected local file contents
+memory-only (not recorded), and never duplicates scheduler/redaction logic. Execution runs in
 a background worker over a bounded 256-item channel; `EventWriter` flushes lines before
 `Done`, logs are capped (5000 lines/8 MiB) with display-width wrapping/follow cache,
 and cancellation uses a pending latch (`0s SIGINT -> 1s SIGTERM -> 2s SIGKILL -> 5s
@@ -211,7 +239,8 @@ disables doctor subprocess probes. Client ordering is MCP (Phase 2a-2) -> TUI (P
 -> IDE (Phase 2c); Web is deferred (future loopback read-only serve + token for writes);
 no LSP/debugger/full Docker UI. MCP and IDE remain read-only clients that never own
 subprocesses or credentials; the TUI thin frontend launches only the current `polyorch`
-executable through the existing CLI engine, does not read credentials, and does not
+executable through the existing CLI engine, never reads task, provider, or plugin
+credentials, keeps selected local file contents memory-only (not recorded), and does not
 duplicate the scheduler or redaction.
 
 ## Run Logs, Events, and Provenance Paths

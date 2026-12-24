@@ -11,14 +11,10 @@ mod migrate;
 mod run;
 mod tool;
 mod tui;
-// Wired into the full-screen TUI in the Task 4-5 integration slice.
-#[allow(dead_code)]
 mod tui_edit;
 mod tui_exec;
-#[allow(dead_code)]
 mod tui_files;
 mod tui_fullscreen;
-#[allow(dead_code)]
 mod tui_layout;
 mod util;
 
@@ -216,6 +212,12 @@ pub(crate) fn find_manifest(flag: Option<&str>) -> Result<PathBuf, PolyError> {
         "POLYORCH_USAGE_MANIFEST_NOT_FOUND",
         "polyorch.toml not found in current directory or parents",
     )))
+}
+
+pub(crate) fn workspace_root(flags: &Flags) -> Result<PathBuf, PolyError> {
+    let manifest = find_manifest(flags.manifest.as_deref())?;
+    let manifest = fs::canonicalize(&manifest).unwrap_or(manifest);
+    Ok(manifest.parent().unwrap_or(Path::new(".")).to_path_buf())
 }
 
 pub(crate) fn load_config(flags: &Flags) -> Result<(PathBuf, PathBuf, Config), PolyError> {

@@ -19,7 +19,7 @@ use ratatui::crossterm::event::{
     MouseEventKind,
 };
 use ratatui::crossterm::terminal::{disable_raw_mode, enable_raw_mode};
-use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
@@ -28,9 +28,14 @@ use serde_json::Value;
 use unicode_width::UnicodeWidthChar;
 
 use crate::tui::{render_error, sanitize_terminal_text};
+use crate::tui_edit::EditSession;
 use crate::tui_exec::{
     abort_active_child, cancel_running_child, run_with_mode, signal_active_child, StreamSignalMode,
     TuiExecRequest,
+};
+use crate::tui_files::{is_protected_path, FilePreview, FileRow, FileRowKind, FileTree};
+use crate::tui_layout::{
+    layout_areas, normalize_focus, LayoutAreas, LayoutMode, PaneId, PanelState,
 };
 use crate::{query_data, Flags};
 
@@ -1546,25 +1551,6 @@ impl CancelState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LayoutMode {
-    Wide,
-    Compact,
-    Stacked,
-    Single,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct LayoutAreas {
-    header: Rect,
-    body: Rect,
-    footer_status: Option<Rect>,
-    footer_hints: Option<Rect>,
-    panes: [Rect; 3],
-    inner: [Rect; 3],
-    mode: LayoutMode,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PopupGeom {
     outer: Rect,
     inner: Rect,
@@ -1619,127 +1605,6 @@ fn display_width(text: &str) -> usize {
     text.chars().map(char_display_width).sum()
 }
 
-fn pane_inner(outer: Rect) -> Rect {
-    if outer.width < 2 || outer.height < 2 {
-        Rect::ZERO
-    } else {
-        Rect::new(outer.x + 1, outer.y + 1, outer.width - 2, outer.height - 2)
-    }
-}
-
-fn layout_areas(area: Rect, focus: Focus) -> Option<LayoutAreas> {
-    if area.width == 0 || area.height == 0 {
-        return None;
-    }
-    let header_rows = if area.height >= 12 {
-        3
-    } else if area.height >= 8 {
-        2
-    } else {
-        1
-    }
-    .min(area.height);
-    let remaining = area.height - header_rows;
-    let footer_rows = if remaining >= 4 {
-        2
-    } else if remaining >= 1 {
-        1
-    } else {
-        0
-    };
-    let body_h = remaining - footer_rows;
-    let header = Rect::new(area.x, area.y, area.width, header_rows);
-    let body = Rect::new(area.x, area.y + header_rows, area.width, body_h);
-    let footer_y = area.y + header_rows + body_h;
-    let (footer_status, footer_hints) = match footer_rows {
-        2 => (
-            Some(Rect::new(area.x, footer_y, area.width, 1)),
-            Some(Rect::new(area.x, footer_y + 1, area.width, 1)),
-        ),
-        1 => (None, Some(Rect::new(area.x, footer_y, area.width, 1))),
-        _ => (None, None),
-    };
-    let mut panes = [Rect::ZERO; 3];
-    let mode = if area.width >= 96 && body_h >= 6 {
-        let chunks = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([
-                Constraint::Percentage(24),
-                Constraint::Percentage(33),
-                Constraint::Percentage(43),
-            ])
-            .split(body);
-        if chunks.len() == 3 {
-            panes = [chunks[0], chunks[1], chunks[2]];
-        }
-        LayoutMode::Wide
-    } else if area.width >= 64 && body_h >= 5 {
-        let chunks = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([
-                Constraint::Percentage(28),
-                Constraint::Percentage(30),
-                Constraint::Percentage(42),
-            ])
-            .split(body);
-        if chunks.len() == 3 {
-            panes = [chunks[0], chunks[1], chunks[2]];
-        }
-        LayoutMode::Compact
-    } else if area.width < 64 && body_h >= 9 {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Percentage(30),
-                Constraint::Percentage(30),
-                Constraint::Percentage(40),
-            ])
-            .split(body);
-        if chunks.len() == 3 {
-            panes = [chunks[0], chunks[1], chunks[2]];
-        }
-        LayoutMode::Stacked
-    } else {
-        let index = focus_index(focus);
-        panes[index] = body;
-        LayoutMode::Single
-    };
-    let inner = panes.map(pane_inner);
-    Some(LayoutAreas {
-        header,
-        body,
-        footer_status,
-        footer_hints,
-        panes,
-        inner,
-        mode,
-    })
-}
-
-fn focus_index(focus: Focus) -> usize {
-    match focus {
-        Focus::Targets => 0,
-        Focus::Details => 1,
-        Focus::Logs => 2,
-    }
-}
-
-fn focus_from_index(index: usize) -> Focus {
-    match index % 3 {
-        0 => Focus::Targets,
-        1 => Focus::Details,
-        _ => Focus::Logs,
-    }
-}
-
-fn focus_name(focus: Focus) -> &'static str {
-    match focus {
-        Focus::Targets => "Targets",
-        Focus::Details => "Details",
-        Focus::Logs => "Logs",
-    }
-}
-
 fn popup_geometry(area: Rect) -> Option<PopupGeom> {
     let outer_w = area.width.saturating_sub(4).clamp(1, 78).min(area.width);
     let outer_h = area.height.saturating_sub(2).clamp(1, 20).min(area.height);
@@ -1766,7 +1631,7 @@ struct ScrollbarGeom {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ScrollDrag {
-    pane: usize,
+    pane: PaneId,
     grab_offset: usize,
 }
 
@@ -2035,7 +1900,14 @@ fn status_style(kind: StatusKind, color: bool) -> Style {
 
 fn log_style(kind: LogKind, color: bool) -> Style {
     match kind {
-        LogKind::Error => set_fg(Style::default(), color, Color::Red),
+        LogKind::Error => {
+            let style = set_fg(Style::default(), color, Color::Red);
+            if color {
+                style
+            } else {
+                style.add_modifier(Modifier::BOLD)
+            }
+        }
         LogKind::Stderr => set_fg(Style::default(), color, Color::Yellow),
         LogKind::Success => {
             let style = set_fg(Style::default(), color, Color::Green);
@@ -2066,13 +1938,6 @@ struct RunningJob {
     cancel: CancelState,
     retry_signal: Option<i32>,
     handle: Option<JoinHandle<()>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Focus {
-    Targets,
-    Details,
-    Logs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -2157,6 +2022,9 @@ fn section_heading(kind: NodeKind, total: usize, visible: usize, filtered: bool)
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InputMode {
+    Confirm,
+    Prompt,
+    Edit,
     Normal,
     Filter,
     Help,
@@ -2164,9 +2032,61 @@ enum InputMode {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct PaletteConfirm {
-    action_id: &'static str,
-    node: NodeKey,
+enum MainView {
+    Details,
+    File(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum FilePrompt {
+    NewFile { parent: String },
+    NewFolder { parent: String },
+    Rename { rel: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum FileOpKind {
+    NewFilePrompt(String),
+    NewFolderPrompt(String),
+    RenamePrompt(String),
+    DeletePrompt(String),
+    EditFile(String),
+    DeleteConfirmed(String),
+    RenameApply { rel: String, new_name: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PendingAction {
+    Quit,
+    ExitEdit,
+    SelectWorkspaceNode(Selection),
+    SelectFile(String),
+    Refresh,
+    FileOp(FileOpKind),
+    ExecutionStart(&'static str),
+    CloseEditByToggleOff,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ConfirmKind {
+    Delete { rel: String, recursive: bool },
+    Unsaved { pending: PendingAction },
+    Clean { target: Selection },
+}
+
+fn same_region(a: PaneId, b: PaneId) -> bool {
+    matches!(a, PaneId::Workspace | PaneId::Files) && matches!(b, PaneId::Workspace | PaneId::Files)
+        || matches!(a, PaneId::Main | PaneId::Logs) && matches!(b, PaneId::Main | PaneId::Logs)
+}
+
+fn can_edit(app: &App) -> Result<(), &'static str> {
+    if app.edit_lock.is_some() {
+        Err("editing disabled in this mode")
+    } else if !app.edit_enabled {
+        Err("editing is off (Ctrl-E)")
+    } else {
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2274,6 +2194,102 @@ static ACTIONS: &[ActionDef] = &[
         footer_label: "Help",
         shortcut: Some("?"),
     },
+    ActionDef {
+        id: "files.open",
+        title: "Open file preview",
+        footer_label: "Open",
+        shortcut: Some("Enter"),
+    },
+    ActionDef {
+        id: "files.new",
+        title: "New file",
+        footer_label: "New",
+        shortcut: Some("n"),
+    },
+    ActionDef {
+        id: "files.new_folder",
+        title: "New folder",
+        footer_label: "Folder",
+        shortcut: Some("N"),
+    },
+    ActionDef {
+        id: "files.rename",
+        title: "Rename selected",
+        footer_label: "Rename",
+        shortcut: Some("F2"),
+    },
+    ActionDef {
+        id: "files.delete",
+        title: "Delete selected",
+        footer_label: "Delete",
+        shortcut: Some("Del"),
+    },
+    ActionDef {
+        id: "files.edit",
+        title: "Edit selected file",
+        footer_label: "Edit",
+        shortcut: Some("e"),
+    },
+    ActionDef {
+        id: "files.toggle_show_all",
+        title: "Toggle Show all files",
+        footer_label: "All",
+        shortcut: Some("a"),
+    },
+    ActionDef {
+        id: "files.filter",
+        title: "Filter files",
+        footer_label: "Filter",
+        shortcut: Some("/"),
+    },
+    ActionDef {
+        id: "main.toggle_wrap",
+        title: "Toggle Main wrap",
+        footer_label: "Wrap",
+        shortcut: Some("w"),
+    },
+    ActionDef {
+        id: "main.edit",
+        title: "Edit current file",
+        footer_label: "Edit",
+        shortcut: Some("e"),
+    },
+    ActionDef {
+        id: "main.back",
+        title: "Back to navigator",
+        footer_label: "Back",
+        shortcut: Some("Esc"),
+    },
+    ActionDef {
+        id: "view.toggle_edit",
+        title: "Toggle edit mode",
+        footer_label: "Edit",
+        shortcut: Some("Ctrl-E"),
+    },
+    ActionDef {
+        id: "view.maximize_pane",
+        title: "Maximize focused pane",
+        footer_label: "Max",
+        shortcut: Some("+"),
+    },
+    ActionDef {
+        id: "view.restore_layout",
+        title: "Restore layout",
+        footer_label: "Restore",
+        shortcut: Some("_"),
+    },
+    ActionDef {
+        id: "view.toggle_sidebar",
+        title: "Toggle sidebar",
+        footer_label: "Sidebar",
+        shortcut: Some("Ctrl-B"),
+    },
+    ActionDef {
+        id: "view.toggle_logs",
+        title: "Toggle Logs",
+        footer_label: "Logs",
+        shortcut: Some("Ctrl-J"),
+    },
 ];
 
 fn palette_filtered_indices(query: &str) -> Vec<usize> {
@@ -2296,6 +2312,35 @@ fn palette_filtered_indices(query: &str) -> Vec<usize> {
         .collect()
 }
 
+fn context_order(focus: PaneId, action_id: &str) -> usize {
+    let list: &[&str] = match focus {
+        PaneId::Files => &[
+            "files.open",
+            "files.new",
+            "files.new_folder",
+            "files.rename",
+            "files.delete",
+            "files.edit",
+            "files.toggle_show_all",
+            "files.filter",
+            "view.refresh",
+            "help.show",
+        ],
+        PaneId::Main => &[
+            "main.toggle_wrap",
+            "main.edit",
+            "main.back",
+            "view.filter",
+            "view.refresh",
+        ],
+        PaneId::Logs => &["logs.toggle_follow", "logs.toggle_wrap", "execution.cancel"],
+        PaneId::Workspace => &[],
+    };
+    list.iter()
+        .position(|id| *id == action_id)
+        .unwrap_or(usize::MAX)
+}
+
 fn palette_context_priority(app: &App, action_id: &str) -> u8 {
     if app.running.is_some() {
         return if action_id == "execution.cancel" {
@@ -2304,40 +2349,96 @@ fn palette_context_priority(app: &App, action_id: &str) -> u8 {
             1
         };
     }
-    match &app.selection {
-        Selection::Node(key) if key.kind == NodeKind::Task => {
-            if action_id == "task.run" {
+    match app.focus {
+        PaneId::Files => {
+            if context_order(PaneId::Files, action_id) != usize::MAX {
                 0
-            } else if action_id.starts_with("target.") {
-                2
-            } else {
+            } else if action_id.starts_with("files.") {
                 1
+            } else {
+                2
             }
         }
-        Selection::Node(key) if key.kind == NodeKind::Target => 0,
-        _ => {
-            if matches!(action_id, "view.refresh" | "view.filter" | "help.show") {
+        PaneId::Main => {
+            if context_order(PaneId::Main, action_id) != usize::MAX {
                 0
-            } else if action_id.starts_with("target.") || action_id == "task.run" {
-                2
-            } else {
+            } else if action_id.starts_with("main.") {
                 1
+            } else {
+                2
             }
         }
+        PaneId::Logs => {
+            if context_order(PaneId::Logs, action_id) != usize::MAX {
+                0
+            } else if action_id.starts_with("logs.") || action_id == "execution.cancel" {
+                1
+            } else {
+                2
+            }
+        }
+        PaneId::Workspace => match &app.selection {
+            Selection::Node(key) if key.kind == NodeKind::Task => {
+                if action_id == "task.run" {
+                    0
+                } else if action_id.starts_with("target.") {
+                    2
+                } else {
+                    1
+                }
+            }
+            Selection::Node(key) if key.kind == NodeKind::Target => {
+                if action_id.starts_with("target.") {
+                    0
+                } else {
+                    1
+                }
+            }
+            _ => {
+                if matches!(action_id, "view.refresh" | "view.filter" | "help.show") {
+                    0
+                } else if action_id.starts_with("target.") || action_id == "task.run" {
+                    2
+                } else {
+                    1
+                }
+            }
+        },
     }
 }
 
 fn palette_visible_indices(app: &App, query: &str) -> Vec<usize> {
     let mut indices = palette_filtered_indices(query);
-    indices.sort_by_key(|index| (palette_context_priority(app, ACTIONS[*index].id), *index));
+    indices.sort_by_key(|index| {
+        let action = &ACTIONS[*index];
+        (
+            palette_context_priority(app, action.id),
+            context_order(app.focus, action.id),
+            *index,
+        )
+    });
     indices
+}
+fn parent_rel(rel: &str) -> &str {
+    match rel.rsplit_once('/') {
+        Some((parent, _)) => parent,
+        None => "",
+    }
+}
+
+fn selection_selector(selection: &Selection) -> String {
+    match selection {
+        Selection::Node(key) => key.selector(),
+        Selection::Section(kind) => kind.title().to_string(),
+        Selection::Reference { raw, .. } => raw.clone(),
+    }
 }
 
 fn palette_prompt(app: &App) -> String {
-    if let Some(confirm) = &app.palette_confirm {
+    if let Some(ConfirmKind::Clean { target }) = &app.confirm {
         format!(
             "Clean {}? Enter again to confirm, Esc cancel",
-            sanitize_terminal_text(&confirm.node.selector())
+            sanitize_terminal_text(&selection_selector(target))
         )
     } else {
         format!("> {}_", sanitize_terminal_text(&app.palette_query))
@@ -2360,7 +2461,7 @@ struct App {
     model: WorkspaceModel,
     disabled: Option<&'static str>,
     selection: Selection,
-    focus: Focus,
+    focus: PaneId,
     states: HashMap<NodeKey, NodeState>,
     details: HashMap<NodeKey, Result<DescribeInfo, String>>,
     expanded: HashMap<NodeKey, bool>,
@@ -2388,7 +2489,6 @@ struct App {
     palette_query: String,
     palette_selected: usize,
     palette_scroll: usize,
-    palette_confirm: Option<PaletteConfirm>,
     palette_popup: Option<PopupGeom>,
     footer_hits: Vec<FooterHit>,
     last_layout: Option<LayoutAreas>,
@@ -2400,6 +2500,28 @@ struct App {
     mouse_requested: bool,
     mouse_failed: bool,
     color: bool,
+    edit_enabled: bool,
+    edit_lock: Option<&'static str>,
+    show_all: bool,
+    panel: PanelState,
+    files: Option<FileTree>,
+    files_error: Option<String>,
+    files_selection: usize,
+    files_scroll: usize,
+    files_filter_query: String,
+    files_filter_active: bool,
+    preview_cache: Option<(String, Result<FilePreview, String>)>,
+    main_view: MainView,
+    main_scroll: usize,
+    main_wrap: bool,
+    edit: Option<EditSession>,
+    last_navigator: PaneId,
+    file_prompt: Option<FilePrompt>,
+    prompt_input: String,
+    confirm: Option<ConfirmKind>,
+    modal_popup: Option<PopupGeom>,
+    confirm_cancel_hit: Option<Rect>,
+    confirm_ok_hit: Option<Rect>,
 }
 
 impl App {
@@ -2426,7 +2548,7 @@ impl App {
             model,
             disabled: crate::tui_exec::disabled_reason(flags),
             selection,
-            focus: Focus::Targets,
+            focus: PaneId::Workspace,
             states: HashMap::new(),
             details: HashMap::new(),
             expanded: HashMap::new(),
@@ -2454,7 +2576,6 @@ impl App {
             palette_query: String::new(),
             palette_selected: 0,
             palette_scroll: 0,
-            palette_confirm: None,
             palette_popup: None,
             footer_hits: Vec::new(),
             last_layout: None,
@@ -2466,7 +2587,47 @@ impl App {
             mouse_requested: !flags.no_mouse,
             mouse_failed: false,
             color: color_enabled(flags.no_color, std::env::var_os("NO_COLOR").as_deref()),
+            edit_enabled: false,
+            edit_lock: if flags.dry_run {
+                Some("dry-run")
+            } else if flags.frozen {
+                Some("frozen")
+            } else {
+                None
+            },
+            show_all: false,
+            panel: PanelState::default(),
+            files: None,
+            files_error: None,
+            files_selection: 0,
+            files_scroll: 0,
+            files_filter_query: String::new(),
+            files_filter_active: false,
+            preview_cache: None,
+            main_view: MainView::Details,
+            main_scroll: 0,
+            main_wrap: true,
+            edit: None,
+            last_navigator: PaneId::Workspace,
+            file_prompt: None,
+            prompt_input: String::new(),
+            confirm: None,
+            modal_popup: None,
+            confirm_cancel_hit: None,
+            confirm_ok_hit: None,
         };
+        match crate::workspace_root(flags) {
+            Ok(root) => match FileTree::open(root) {
+                Ok(tree) => app.files = Some(tree),
+                Err(err) => app.files_error = Some(sanitize_terminal_text(&err)),
+            },
+            Err(err) => {
+                app.files_error = Some(sanitize_terminal_text(&format!(
+                    "workspace files unavailable: {}",
+                    err.diagnostic.message
+                )));
+            }
+        }
         if let Some(error) = graph_error {
             app.append_error_line(error);
         }
@@ -2512,11 +2673,17 @@ impl App {
     }
 
     fn input_mode(&self) -> InputMode {
-        if self.palette_open {
+        if self.confirm.is_some() {
+            InputMode::Confirm
+        } else if self.file_prompt.is_some() {
+            InputMode::Prompt
+        } else if self.edit.is_some() {
+            InputMode::Edit
+        } else if self.palette_open {
             InputMode::Palette
         } else if self.help_open {
             InputMode::Help
-        } else if self.filter_active {
+        } else if self.filter_active || self.files_filter_active {
             InputMode::Filter
         } else {
             InputMode::Normal
@@ -2526,9 +2693,10 @@ impl App {
     fn open_help(&mut self) {
         self.palette_open = false;
         self.filter_active = false;
+        self.files_filter_active = false;
         self.help_open = true;
         self.help_scroll = 0;
-        self.palette_confirm = None;
+        self.clear_palette_confirm();
         self.cancel_drag();
     }
 
@@ -2542,24 +2710,35 @@ impl App {
         self.palette_open = false;
         self.help_open = false;
         self.filter_active = true;
-        self.palette_confirm = None;
+        self.files_filter_active = false;
+        self.clear_palette_confirm();
+        self.cancel_drag();
+    }
+
+    fn open_files_filter(&mut self) {
+        self.palette_open = false;
+        self.help_open = false;
+        self.files_filter_active = true;
+        self.filter_active = false;
+        self.clear_palette_confirm();
         self.cancel_drag();
     }
 
     fn open_palette(&mut self) {
         self.help_open = false;
         self.filter_active = false;
+        self.files_filter_active = false;
         self.palette_open = true;
         self.palette_query.clear();
         self.palette_selected = 0;
         self.palette_scroll = 0;
-        self.palette_confirm = None;
+        self.clear_palette_confirm();
         self.cancel_drag();
     }
 
     fn close_palette(&mut self) {
         self.palette_open = false;
-        self.palette_confirm = None;
+        self.clear_palette_confirm();
         self.cancel_drag();
     }
 
@@ -2614,16 +2793,19 @@ impl App {
                 if running {
                     Err("execution already running")
                 } else {
-                    match &self.selection {
+                    let selection = execution_context(self)?;
+                    match &selection {
                         Selection::Node(key) => match key.kind {
                             NodeKind::Target => Ok(()),
-                            NodeKind::Task => Err("task selected (use task.run)"),
+                            NodeKind::Task => Err("task supports run only (r)"),
                             NodeKind::Env | NodeKind::Deps | NodeKind::Exec => {
                                 Err("read-only config node selected")
                             }
                         },
                         Selection::Section(_) => Err("no target selected"),
-                        Selection::Reference { .. } => Err("reference/section row selected"),
+                        Selection::Reference { .. } => {
+                            Err("reference row not executable (Enter jumps)")
+                        }
                     }
                 }
             }
@@ -2631,7 +2813,8 @@ impl App {
                 if running {
                     Err("execution already running")
                 } else {
-                    match &self.selection {
+                    let selection = execution_context(self)?;
+                    match &selection {
                         Selection::Node(key) if key.kind == NodeKind::Task => Ok(()),
                         Selection::Node(key) if key.kind.is_config() => {
                             Err("read-only config node selected")
@@ -2654,6 +2837,73 @@ impl App {
                     Ok(())
                 }
             }
+            "files.open" => match self.selected_file_row() {
+                Some(row) => match row.kind {
+                    FileRowKind::File => Ok(()),
+                    FileRowKind::Symlink | FileRowKind::Other | FileRowKind::Error => {
+                        Err("file is not a regular file")
+                    }
+                    FileRowKind::Dir => Err("no file selected"),
+                    FileRowKind::Truncated => Err("no file selected"),
+                },
+                None => Err("no file selected"),
+            },
+            "files.new" | "files.new_folder" => can_edit(self),
+            "files.rename" | "files.delete" => {
+                can_edit(self)?;
+                let row = self.selected_file_row().ok_or("no file selected")?;
+                if is_protected_path(&row.rel) {
+                    return Err("protected state directory is read-only");
+                }
+                match row.kind {
+                    FileRowKind::File | FileRowKind::Dir => Ok(()),
+                    _ => Err("file is not a regular file"),
+                }
+            }
+            "files.edit" => {
+                can_edit(self)?;
+                let row = self.selected_file_row().ok_or("no file selected")?;
+                if is_protected_path(&row.rel) {
+                    return Err("protected state directory is read-only");
+                }
+                match row.kind {
+                    FileRowKind::File => Ok(()),
+                    FileRowKind::Dir => Err("cannot edit a directory"),
+                    _ => Err("file is not a regular file"),
+                }
+            }
+            "files.toggle_show_all" | "files.filter" => Ok(()),
+            "main.toggle_wrap" | "main.back" => Ok(()),
+            "main.edit" => {
+                can_edit(self)?;
+                match &self.main_view {
+                    MainView::File(rel) => {
+                        if is_protected_path(rel) {
+                            Err("protected state directory is read-only")
+                        } else {
+                            Ok(())
+                        }
+                    }
+                    MainView::Details => Err("no file preview selected"),
+                }
+            }
+            "view.toggle_edit" => {
+                if self.edit_lock.is_some() {
+                    Err("editing disabled in this mode")
+                } else {
+                    Ok(())
+                }
+            }
+            "view.maximize_pane"
+            | "view.restore_layout"
+            | "view.toggle_sidebar"
+            | "view.toggle_logs" => {
+                if self.layout_controls_available() {
+                    Ok(())
+                } else {
+                    Err("layout controls require wide layout")
+                }
+            }
             "view.filter" | "logs.toggle_follow" | "logs.toggle_wrap" | "help.show" => Ok(()),
             "outline.expand_selected" | "outline.collapse_selected" => match &self.selection {
                 Selection::Section(_) => Ok(()),
@@ -2671,9 +2921,15 @@ impl App {
         }
     }
 
+    fn clear_palette_confirm(&mut self) {
+        if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
+            self.confirm = None;
+        }
+    }
+
     fn palette_move(&mut self, delta: isize) {
-        if self.palette_confirm.is_some() {
-            self.palette_confirm = None;
+        if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
+            self.clear_palette_confirm();
         }
         let filtered = palette_visible_indices(self, &self.palette_query);
         if filtered.is_empty() {
@@ -2689,17 +2945,27 @@ impl App {
         self.palette_query = query;
         self.palette_selected = 0;
         self.palette_scroll = 0;
-        self.palette_confirm = None;
+        self.clear_palette_confirm();
     }
 
     fn dispatch_palette_action(&mut self, action_id: &'static str, flags: &Flags, now_ms: u64) {
         self.close_palette();
         match action_id {
-            "target.build" => self.start_execution("build", flags),
-            "target.test" => self.start_execution("test", flags),
-            "target.pack" => self.start_execution("pack", flags),
-            "target.run" | "task.run" => self.start_execution("run", flags),
-            "target.clean" => self.start_execution("clean", flags),
+            "target.build" => {
+                let _ = self.request_execution("build", flags, now_ms);
+            }
+            "target.test" => {
+                let _ = self.request_execution("test", flags, now_ms);
+            }
+            "target.pack" => {
+                let _ = self.request_execution("pack", flags, now_ms);
+            }
+            "target.run" | "task.run" => {
+                let _ = self.request_execution("run", flags, now_ms);
+            }
+            "target.clean" => {
+                let _ = self.request_execution("clean", flags, now_ms);
+            }
             "execution.cancel" => {
                 if self.running.is_some() {
                     self.request_cancel(now_ms, false);
@@ -2707,6 +2973,54 @@ impl App {
             }
             "view.refresh" => self.refresh(flags),
             "view.filter" => self.open_filter(),
+            "files.open" => {
+                if let Some(row) = self.selected_file_row() {
+                    if row.kind == FileRowKind::File {
+                        let _ =
+                            self.execute_pending(PendingAction::SelectFile(row.rel), flags, now_ms);
+                    }
+                }
+            }
+            "files.new" => {
+                let parent = self.selected_parent_dir();
+                self.request_file_op(FileOpKind::NewFilePrompt(parent), flags, now_ms);
+            }
+            "files.new_folder" => {
+                let parent = self.selected_parent_dir();
+                self.request_file_op(FileOpKind::NewFolderPrompt(parent), flags, now_ms);
+            }
+            "files.rename" => {
+                if let Some(rel) = self.selected_file_rel() {
+                    self.request_file_op(FileOpKind::RenamePrompt(rel), flags, now_ms);
+                }
+            }
+            "files.delete" => {
+                if let Some(rel) = self.selected_file_rel() {
+                    self.request_file_op(FileOpKind::DeletePrompt(rel), flags, now_ms);
+                }
+            }
+            "files.edit" => {
+                if let Some(rel) = self.selected_file_rel() {
+                    self.request_file_op(FileOpKind::EditFile(rel), flags, now_ms);
+                }
+            }
+            "files.toggle_show_all" => self.toggle_show_all(),
+            "files.filter" => self.open_files_filter(),
+            "main.toggle_wrap" => self.toggle_main_wrap(),
+            "main.edit" => {
+                if let MainView::File(rel) = self.main_view.clone() {
+                    self.request_file_op(FileOpKind::EditFile(rel), flags, now_ms);
+                }
+            }
+            "main.back" => {
+                let target = self.last_navigator;
+                self.focus_pane(target);
+            }
+            "view.toggle_edit" => self.toggle_edit_gate(flags, now_ms),
+            "view.maximize_pane" => self.toggle_maximize(),
+            "view.restore_layout" => self.restore_layout(),
+            "view.toggle_sidebar" => self.toggle_sidebar(),
+            "view.toggle_logs" => self.toggle_logs(),
             "logs.toggle_follow" => self.toggle_log_follow(),
             "logs.toggle_wrap" => self.toggle_log_wrap(),
             "outline.expand_selected" => self.set_selected_expansion(true),
@@ -2765,19 +3079,23 @@ impl App {
         }
         let selected = self.palette_selected.min(filtered.len() - 1);
         let action = ACTIONS[filtered[selected]];
-        if let Some(confirm) = self.palette_confirm.clone() {
+        if let Some(ConfirmKind::Clean { target }) = self.confirm.clone() {
+            let current = Selection::Node(NodeKey::new(NodeKind::Target, String::new()));
             let current_target = match &self.selection {
-                Selection::Node(key) if key.kind == NodeKind::Target => Some(key.clone()),
-                _ => None,
+                Selection::Node(key) if key.kind == NodeKind::Target => {
+                    Selection::Node(key.clone())
+                }
+                _ => current,
             };
-            if confirm.action_id == action.id
-                && current_target.as_ref() == Some(&confirm.node)
+            if action.id == "target.clean"
+                && current_target == target
                 && self.palette_action_enabled(action.id).is_ok()
             {
+                self.confirm = None;
                 self.close_palette();
                 self.start_execution("clean", flags);
             } else {
-                self.palette_confirm = None;
+                self.clear_palette_confirm();
                 match self.palette_action_enabled(action.id) {
                     Err(reason) => {
                         self.set_status_error(format!("action disabled: {reason}"));
@@ -2795,10 +3113,9 @@ impl App {
                 if action.id == "target.clean" {
                     if let Selection::Node(key) = &self.selection {
                         if key.kind == NodeKind::Target {
-                            self.palette_confirm = Some(PaletteConfirm {
-                                action_id: "target.clean",
-                                node: key.clone(),
-                            });
+                            let target = Selection::Node(key.clone());
+                            self.close_palette();
+                            self.confirm = Some(ConfirmKind::Clean { target });
                         }
                     }
                 } else {
@@ -2997,8 +3314,13 @@ impl App {
 
     fn set_selection(&mut self, selection: Selection, flags: &Flags) {
         self.selection = selection;
-        self.palette_confirm = None;
+        self.clear_palette_confirm();
+        if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
+            self.confirm = None;
+        }
         self.detail_scroll = 0;
+        self.main_view = MainView::Details;
+        self.cancel_drag();
         if let Selection::Node(key) = self.selection.clone() {
             self.ensure_describe(&key, flags);
         }
@@ -3176,13 +3498,15 @@ impl App {
 
     fn on_resize(&mut self) {
         self.cancel_drag();
-        self.palette_confirm = None;
+        if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
+            self.confirm = None;
+        }
     }
 
     fn outline_viewport_h(&self) -> usize {
         self.last_layout
             .as_ref()
-            .map(|layout| layout.inner[0].height as usize)
+            .map(|layout| layout.inner_pane(PaneId::Workspace).height as usize)
             .unwrap_or(10)
             .max(1)
     }
@@ -3210,7 +3534,7 @@ impl App {
     fn log_viewport_h(&self) -> usize {
         self.last_layout
             .as_ref()
-            .map(|layout| layout.inner[2].height as usize)
+            .map(|layout| layout.inner_pane(PaneId::Logs).height as usize)
             .unwrap_or(10)
             .max(1)
     }
@@ -3324,17 +3648,21 @@ impl App {
         self.detail_scroll = next;
     }
 
-    fn exec_plan_for_selection(&self, mut verb: &'static str) -> Result<ExecPlan, String> {
-        match &self.selection {
+    fn exec_plan_for_selection_value(
+        &self,
+        selection: &Selection,
+        mut verb: &'static str,
+    ) -> Result<ExecPlan, &'static str> {
+        match selection {
             Selection::Node(key) => match key.kind {
                 NodeKind::Task if verb == "run" => Ok(ExecPlan {
                     verb,
                     selector: key.selector(),
                     node: key.clone(),
                 }),
-                NodeKind::Task => Err("task supports run only (r)".to_string()),
+                NodeKind::Task => Err("task supports run only (r)"),
                 NodeKind::Env | NodeKind::Deps | NodeKind::Exec => {
-                    Err("read-only config node selected".to_string())
+                    Err("read-only config node selected")
                 }
                 NodeKind::Target => {
                     if !matches!(verb, "build" | "test" | "pack" | "run" | "clean") {
@@ -3347,17 +3675,20 @@ impl App {
                     })
                 }
             },
-            Selection::Reference { .. } => {
-                Err("reference row not executable (Enter jumps)".to_string())
-            }
+            Selection::Reference { .. } => Err("reference row not executable (Enter jumps)"),
             Selection::Section(_) => {
                 if verb == "run" {
-                    Err("no target or task selected".to_string())
+                    Err("no target or task selected")
                 } else {
-                    Err("no target selected".to_string())
+                    Err("no target selected")
                 }
             }
         }
+    }
+
+    #[cfg(test)]
+    fn exec_plan_for_selection(&self, verb: &'static str) -> Result<ExecPlan, &'static str> {
+        self.exec_plan_for_selection_value(&self.selection, verb)
     }
 
     fn start_execution(&mut self, verb: &'static str, flags: &Flags) {
@@ -3365,7 +3696,17 @@ impl App {
             self.set_status_error("execution already running");
             return;
         }
-        match self.exec_plan_for_selection(verb) {
+        if !self.guard_edit(PendingAction::ExecutionStart(verb)) {
+            return;
+        }
+        let selection = match execution_context(self) {
+            Ok(selection) => selection,
+            Err(reason) => {
+                self.set_status_error(reason);
+                return;
+            }
+        };
+        match self.exec_plan_for_selection_value(&selection, verb) {
             Ok(plan) => self.spawn_execution(plan, flags),
             Err(status) => self.set_status_error(status),
         }
@@ -3445,7 +3786,7 @@ impl App {
 
     fn apply_refresh(&mut self, list: &Value, graph: Value, doctor: Value, flags: &Flags) {
         self.cancel_drag();
-        self.palette_confirm = None;
+        self.clear_palette_confirm();
         let (new_model, _) = WorkspaceModel::build_with_doctor(list, Ok(graph), Ok(doctor));
         let old_states = std::mem::take(&mut self.states);
         self.states = old_states
@@ -3463,6 +3804,7 @@ impl App {
             self.ensure_describe(&key, flags);
         }
         self.outline_scroll = self.outline_scroll.min(rows.len().saturating_sub(1));
+        self.refresh_files();
         self.set_status_success("refreshed");
     }
 
@@ -3517,6 +3859,9 @@ impl App {
     }
 
     fn refresh(&mut self, flags: &Flags) {
+        if !self.guard_edit(PendingAction::Refresh) {
+            return;
+        }
         let list = query_data("list", None, flags).map_err(|error| render_error("list", &error));
         let graph = if list.is_ok() {
             query_data("graph", None, flags).map_err(|error| render_error("graph", &error))
@@ -3530,6 +3875,925 @@ impl App {
         };
         self.refresh_from_queries_with_doctor(list, graph, doctor, flags);
     }
+
+    fn current_layout_mode(&self) -> LayoutMode {
+        self.last_layout
+            .as_ref()
+            .map(|layout| layout.mode)
+            .unwrap_or(LayoutMode::Ide)
+    }
+
+    fn focus_pane(&mut self, pane: PaneId) {
+        if let Some(max) = self.panel.maximized {
+            if max != pane && same_region(max, pane) {
+                self.panel.maximized = None;
+            }
+        }
+        let mode = self.current_layout_mode();
+        let pane = normalize_focus(pane, mode, self.panel);
+        if matches!(pane, PaneId::Workspace | PaneId::Files) {
+            self.panel.last_sidebar_focus = pane;
+            self.last_navigator = pane;
+        }
+        self.focus = pane;
+        self.cancel_drag();
+    }
+
+    fn cycle_focus(&mut self, forward: bool) {
+        let mode = self.current_layout_mode();
+        let next = self.focus.cycle_visible(mode, self.panel, forward);
+        self.focus_pane(next);
+    }
+
+    fn layout_controls_available(&self) -> bool {
+        self.current_layout_mode() == LayoutMode::Ide
+    }
+
+    fn toggle_sidebar(&mut self) {
+        if !self.layout_controls_available() {
+            self.set_status_error("layout controls require wide layout");
+            return;
+        }
+        if self.panel.sidebar_visible {
+            self.panel.sidebar_visible = false;
+            if matches!(
+                self.panel.maximized,
+                Some(PaneId::Workspace) | Some(PaneId::Files)
+            ) {
+                self.panel.maximized = None;
+            }
+            if matches!(self.focus, PaneId::Workspace | PaneId::Files) {
+                let mode = self.current_layout_mode();
+                self.focus = normalize_focus(PaneId::Main, mode, self.panel);
+                self.cancel_drag();
+            }
+            self.set_status_info("sidebar hidden");
+        } else {
+            self.panel.sidebar_visible = true;
+            let target = if matches!(
+                self.panel.last_sidebar_focus,
+                PaneId::Workspace | PaneId::Files
+            ) {
+                self.panel.last_sidebar_focus
+            } else {
+                PaneId::Workspace
+            };
+            self.focus_pane(target);
+            self.set_status_info("sidebar shown");
+        }
+    }
+
+    fn toggle_logs(&mut self) {
+        if !self.layout_controls_available() {
+            self.set_status_error("layout controls require wide layout");
+            return;
+        }
+        if self.panel.logs_visible {
+            self.panel.logs_visible = false;
+            if self.panel.maximized == Some(PaneId::Logs) {
+                self.panel.maximized = None;
+            }
+            if self.focus == PaneId::Logs {
+                let mode = self.current_layout_mode();
+                self.focus = normalize_focus(PaneId::Main, mode, self.panel);
+            }
+            self.cancel_drag();
+            self.set_status_info("logs hidden");
+        } else {
+            self.panel.logs_visible = true;
+            if self.panel.maximized == Some(PaneId::Main) {
+                self.panel.maximized = None;
+            }
+            self.focus_pane(PaneId::Logs);
+            self.set_status_info("logs shown");
+        }
+    }
+
+    fn toggle_maximize(&mut self) {
+        if !self.layout_controls_available() {
+            self.set_status_error("layout controls require wide layout");
+            return;
+        }
+        if self.panel.maximized == Some(self.focus) {
+            self.panel.maximized = None;
+            self.set_status_info("restored layout");
+        } else {
+            self.panel.maximized = Some(self.focus);
+            self.set_status_info(format!("maximized {}", self.focus.name()));
+        }
+        self.cancel_drag();
+    }
+
+    fn restore_layout(&mut self) {
+        if !self.layout_controls_available() {
+            self.set_status_error("layout controls require wide layout");
+            return;
+        }
+        self.panel.maximized = None;
+        self.set_status_info("restored layout");
+        self.cancel_drag();
+    }
+
+    fn edit_dirty(&self) -> bool {
+        self.edit
+            .as_ref()
+            .map(|edit| edit.is_dirty())
+            .unwrap_or(false)
+    }
+
+    fn open_unsaved(&mut self, pending: PendingAction) {
+        self.confirm = Some(ConfirmKind::Unsaved { pending });
+        self.palette_open = false;
+        self.help_open = false;
+        self.filter_active = false;
+        self.files_filter_active = false;
+        self.cancel_drag();
+    }
+
+    fn guard_edit(&mut self, pending: PendingAction) -> bool {
+        if self.edit_dirty() {
+            self.open_unsaved(pending);
+            false
+        } else {
+            true
+        }
+    }
+
+    fn close_edit_session(&mut self) {
+        if let Some(edit) = self.edit.take() {
+            let rel = edit.current_rel();
+            if !edit.new_file {
+                if let Some(rel) = rel {
+                    self.main_view = MainView::File(rel);
+                } else {
+                    self.main_view = MainView::Details;
+                }
+            } else {
+                self.main_view = MainView::Details;
+            }
+            self.preview_cache = None;
+            self.main_scroll = 0;
+            self.cancel_drag();
+        }
+    }
+
+    fn toggle_edit_gate(&mut self, flags: &Flags, now_ms: u64) {
+        self.cancel_drag();
+        if self.edit_lock.is_some() {
+            self.set_status_error("editing disabled in this mode");
+            return;
+        }
+        if self.edit_enabled {
+            if self.edit_dirty() {
+                self.open_unsaved(PendingAction::CloseEditByToggleOff);
+                return;
+            }
+            self.edit_enabled = false;
+            self.close_edit_session();
+            self.set_status_info("edit off");
+        } else {
+            self.edit_enabled = true;
+            self.set_status_info("edit on");
+        }
+        let _ = (flags, now_ms);
+    }
+
+    fn filtered_file_indices(&self) -> Vec<usize> {
+        let Some(tree) = &self.files else {
+            return Vec::new();
+        };
+        let query = self.files_filter_query.to_lowercase();
+        tree.rows()
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| {
+                query.is_empty()
+                    || row.label.to_lowercase().contains(&query)
+                    || row.rel.to_lowercase().contains(&query)
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    fn clamp_files_selection(&mut self) {
+        let count = self.filtered_file_indices().len();
+        if count == 0 {
+            self.files_selection = 0;
+            self.files_scroll = 0;
+        } else if self.files_selection >= count {
+            self.files_selection = count - 1;
+        }
+    }
+
+    fn selected_file_row(&self) -> Option<FileRow> {
+        let indices = self.filtered_file_indices();
+        if indices.is_empty() {
+            return None;
+        }
+        let pos = self.files_selection.min(indices.len() - 1);
+        let row_index = indices[pos];
+        self.files.as_ref()?.rows().get(row_index).cloned()
+    }
+
+    fn selected_file_rel(&self) -> Option<String> {
+        self.selected_file_row().map(|row| row.rel)
+    }
+
+    fn select_file_rel(&mut self, rel: &str) -> bool {
+        let indices = self.filtered_file_indices();
+        for (pos, row_index) in indices.into_iter().enumerate() {
+            if self
+                .files
+                .as_ref()
+                .and_then(|tree| tree.rows().get(row_index))
+                .map(|row| row.rel == rel)
+                .unwrap_or(false)
+            {
+                self.files_selection = pos;
+                return true;
+            }
+        }
+        self.clamp_files_selection();
+        false
+    }
+
+    fn files_viewport_h(&self) -> usize {
+        self.last_layout
+            .as_ref()
+            .map(|layout| layout.inner_pane(PaneId::Files).height as usize)
+            .unwrap_or(8)
+            .max(1)
+    }
+
+    fn ensure_files_selection_visible(&mut self) {
+        self.clamp_files_selection();
+        let viewport = self.files_viewport_h();
+        let count = self.filtered_file_indices().len();
+        let max_scroll = count.saturating_sub(viewport);
+        self.files_scroll = self.files_scroll.min(max_scroll);
+        if self.files_selection < self.files_scroll {
+            self.files_scroll = self.files_selection;
+        } else if self.files_selection >= self.files_scroll + viewport {
+            self.files_scroll = self.files_selection + 1 - viewport;
+        }
+        self.files_scroll = self.files_scroll.min(max_scroll);
+    }
+
+    fn refresh_files(&mut self) {
+        self.cancel_drag();
+        let previous = self.selected_file_rel();
+        let mut error = None;
+        if let Some(tree) = self.files.as_mut() {
+            if let Err(err) = tree.refresh() {
+                error = Some(sanitize_terminal_text(&err));
+            }
+        }
+        if let Some(err) = error {
+            self.files_error = Some(err);
+        }
+        if let Some(rel) = previous {
+            self.select_file_rel(&rel);
+        } else {
+            self.clamp_files_selection();
+        }
+        self.preview_cache = None;
+    }
+
+    fn invalidate_preview(&mut self) {
+        self.preview_cache = None;
+    }
+
+    fn cached_preview(&mut self, rel: &str) -> Result<FilePreview, String> {
+        if let Some((key, result)) = &self.preview_cache {
+            if key == rel {
+                return result.clone();
+            }
+        }
+        let result = match &self.files {
+            Some(tree) => tree.preview(rel),
+            None => Err(self
+                .files_error
+                .clone()
+                .unwrap_or_else(|| "workspace files unavailable".to_string())),
+        };
+        self.preview_cache = Some((rel.to_string(), result.clone()));
+        result
+    }
+
+    fn toggle_show_all(&mut self) {
+        self.show_all = !self.show_all;
+        let mut error = None;
+        if let Some(tree) = self.files.as_mut() {
+            if let Err(err) = tree.set_show_all(self.show_all) {
+                error = Some(sanitize_terminal_text(&err));
+            }
+        }
+        self.preview_cache = None;
+        self.files_selection = 0;
+        self.files_scroll = 0;
+        self.cancel_drag();
+        if let Some(err) = error {
+            self.set_status_error(err);
+        } else {
+            self.set_status_info(format!(
+                "show all {}",
+                if self.show_all { "on" } else { "off" }
+            ));
+        }
+    }
+
+    fn toggle_main_wrap(&mut self) {
+        self.main_wrap = !self.main_wrap;
+        self.main_scroll = 0;
+        self.cancel_drag();
+        self.set_status_info(format!(
+            "main wrap {}",
+            if self.main_wrap { "on" } else { "off" }
+        ));
+    }
+
+    fn start_edit_file(&mut self, rel: &str) -> Result<(), String> {
+        can_edit(self).map_err(str::to_string)?;
+        if is_protected_path(rel) {
+            return Err("protected state directory is read-only".to_string());
+        }
+        let session = {
+            let files = self
+                .files
+                .as_ref()
+                .ok_or_else(|| "workspace files unavailable".to_string())?;
+            EditSession::open(files.fs_root(), rel)?
+        };
+        self.edit = Some(session);
+        self.main_view = MainView::File(rel.to_string());
+        self.main_scroll = 0;
+        self.preview_cache = None;
+        self.focus_pane(PaneId::Main);
+        self.set_status_info(format!("editing {}", sanitize_terminal_text(rel)));
+        Ok(())
+    }
+
+    fn start_new_file_draft(&mut self, parent: &str, name: &str) -> Result<(), String> {
+        can_edit(self).map_err(str::to_string)?;
+        let session = EditSession::new_file(parent, name)?;
+        let rel = session.current_rel();
+        self.edit = Some(session);
+        self.main_view = rel.map(MainView::File).unwrap_or(MainView::Details);
+        self.main_scroll = 0;
+        self.preview_cache = None;
+        self.focus_pane(PaneId::Main);
+        self.set_status_info("new file draft (unsaved)");
+        Ok(())
+    }
+
+    fn save_current_edit(&mut self) -> Result<Option<String>, String> {
+        can_edit(self).map_err(str::to_string)?;
+        let was_new;
+        let rel;
+        {
+            let edit_slot = &mut self.edit;
+            let files_slot = &self.files;
+            let edit = edit_slot
+                .as_mut()
+                .ok_or_else(|| "no edit session".to_string())?;
+            let root = files_slot
+                .as_ref()
+                .ok_or_else(|| "workspace files unavailable".to_string())?
+                .fs_root();
+            was_new = edit.new_file;
+            edit.save(root)?;
+            rel = edit.current_rel();
+        }
+        let _ = was_new;
+        self.invalidate_preview();
+        self.refresh_files();
+        if let Some(rel) = &rel {
+            self.select_file_rel(rel);
+            self.main_view = MainView::File(rel.clone());
+            self.set_status_success(format!("saved {}", sanitize_terminal_text(rel)));
+        }
+        Ok(rel)
+    }
+
+    fn execute_pending(
+        &mut self,
+        pending: PendingAction,
+        flags: &Flags,
+        now_ms: u64,
+    ) -> KeyOutcome {
+        match pending {
+            PendingAction::Quit => KeyOutcome::Quit,
+            PendingAction::ExitEdit => {
+                self.close_edit_session();
+                KeyOutcome::Continue
+            }
+            PendingAction::SelectWorkspaceNode(selection) => {
+                self.close_edit_session();
+                self.set_selection(selection, flags);
+                self.focus_pane(PaneId::Workspace);
+                KeyOutcome::Continue
+            }
+            PendingAction::SelectFile(rel) => {
+                self.close_edit_session();
+                self.main_view = MainView::File(rel.clone());
+                self.main_scroll = 0;
+                self.select_file_rel(&rel);
+                self.invalidate_preview();
+                let _ = self.cached_preview(&rel);
+                self.focus_pane(PaneId::Main);
+                KeyOutcome::Continue
+            }
+            PendingAction::Refresh => {
+                self.refresh(flags);
+                KeyOutcome::Continue
+            }
+            PendingAction::FileOp(kind) => {
+                self.execute_file_op(kind, flags, now_ms);
+                KeyOutcome::Continue
+            }
+            PendingAction::ExecutionStart(verb) => {
+                self.start_execution(verb, flags);
+                KeyOutcome::Continue
+            }
+            PendingAction::CloseEditByToggleOff => {
+                self.close_edit_session();
+                self.edit_enabled = false;
+                self.set_status_info("edit off");
+                KeyOutcome::Continue
+            }
+        }
+    }
+
+    fn selected_parent_dir(&self) -> String {
+        match self.selected_file_row() {
+            Some(row) if row.kind == FileRowKind::Dir => row.rel,
+            Some(row) => parent_rel(&row.rel).to_string(),
+            None => String::new(),
+        }
+    }
+
+    fn request_file_op(&mut self, kind: FileOpKind, flags: &Flags, now_ms: u64) {
+        if let Err(reason) = can_edit(self) {
+            self.set_status_error(reason);
+            return;
+        }
+        let prompt_first = matches!(
+            kind,
+            FileOpKind::RenamePrompt(_) | FileOpKind::DeletePrompt(_)
+        );
+        if !prompt_first && !self.guard_edit(PendingAction::FileOp(kind.clone())) {
+            return;
+        }
+        if prompt_first {
+            // Confirmations/prompts appear before the unsaved guard resolves.
+            self.execute_file_op(kind, flags, now_ms);
+            return;
+        }
+        self.execute_file_op(kind, flags, now_ms);
+    }
+
+    fn execute_file_op(&mut self, kind: FileOpKind, flags: &Flags, now_ms: u64) {
+        match kind {
+            FileOpKind::NewFilePrompt(parent) => {
+                self.file_prompt = Some(FilePrompt::NewFile { parent });
+                self.prompt_input.clear();
+                self.palette_open = false;
+                self.help_open = false;
+                self.filter_active = false;
+                self.files_filter_active = false;
+                self.cancel_drag();
+            }
+            FileOpKind::NewFolderPrompt(parent) => {
+                self.file_prompt = Some(FilePrompt::NewFolder { parent });
+                self.prompt_input.clear();
+                self.palette_open = false;
+                self.help_open = false;
+                self.filter_active = false;
+                self.files_filter_active = false;
+                self.cancel_drag();
+            }
+            FileOpKind::RenamePrompt(rel) => {
+                self.file_prompt = Some(FilePrompt::Rename { rel });
+                self.prompt_input.clear();
+                self.palette_open = false;
+                self.help_open = false;
+                self.filter_active = false;
+                self.files_filter_active = false;
+                self.cancel_drag();
+            }
+            FileOpKind::DeletePrompt(rel) => {
+                self.open_delete_confirm(&rel);
+            }
+            FileOpKind::EditFile(rel) => {
+                if let Err(error) = self.start_edit_file(&rel) {
+                    self.set_status_error(error);
+                }
+            }
+            FileOpKind::DeleteConfirmed(rel) => {
+                let pending = PendingAction::FileOp(FileOpKind::DeleteConfirmed(rel.clone()));
+                if self.guard_edit(pending) {
+                    self.perform_delete(&rel);
+                }
+            }
+            FileOpKind::RenameApply { rel, new_name } => {
+                let pending = PendingAction::FileOp(FileOpKind::RenameApply {
+                    rel: rel.clone(),
+                    new_name: new_name.clone(),
+                });
+                if self.guard_edit(pending) {
+                    match self.perform_rename(&rel, &new_name) {
+                        Ok(new_rel) => self.set_status_success(format!(
+                            "renamed to {}",
+                            sanitize_terminal_text(&new_rel)
+                        )),
+                        Err(err) => self.set_status_error(sanitize_terminal_text(&err)),
+                    }
+                }
+            }
+        }
+        let _ = (flags, now_ms);
+    }
+
+    fn open_delete_confirm(&mut self, rel: &str) {
+        if is_protected_path(rel) {
+            self.set_status_error("protected state directory is read-only");
+            return;
+        }
+        let recursive = self
+            .files
+            .as_ref()
+            .and_then(|tree| {
+                tree.rows()
+                    .iter()
+                    .find(|row| row.rel == rel)
+                    .map(|row| row.kind == FileRowKind::Dir)
+            })
+            .unwrap_or(false);
+        self.confirm = Some(ConfirmKind::Delete {
+            rel: rel.to_string(),
+            recursive,
+        });
+        self.palette_open = false;
+        self.help_open = false;
+        self.filter_active = false;
+        self.files_filter_active = false;
+        self.cancel_drag();
+    }
+
+    fn perform_delete(&mut self, rel: &str) {
+        let mut error = None;
+        if let Some(tree) = self.files.as_mut() {
+            if let Err(err) = tree.delete(rel) {
+                error = Some(sanitize_terminal_text(&err));
+            }
+        }
+        if let Some(err) = error {
+            self.set_status_error(err);
+            return;
+        }
+        let prefix = format!("{rel}/");
+        let edit_affected = self
+            .edit
+            .as_ref()
+            .and_then(|edit| edit.current_rel())
+            .map(|cur| cur == rel || cur.starts_with(&prefix))
+            .unwrap_or(false);
+        if edit_affected {
+            self.edit = None;
+            self.main_view = MainView::Details;
+            self.main_scroll = 0;
+        }
+        if let MainView::File(main_rel) = &self.main_view {
+            if main_rel == rel || main_rel.starts_with(&prefix) {
+                self.main_view = MainView::Details;
+                self.main_scroll = 0;
+            }
+        }
+        self.invalidate_preview();
+        self.refresh_files();
+        self.clamp_files_selection();
+        self.set_status_success(format!("deleted {}", sanitize_terminal_text(rel)));
+    }
+
+    fn perform_rename(&mut self, rel: &str, new_name: &str) -> Result<String, String> {
+        let new_rel = {
+            let tree = self
+                .files
+                .as_mut()
+                .ok_or_else(|| "workspace files unavailable".to_string())?;
+            tree.rename(rel, new_name)?
+        };
+        let prefix = format!("{rel}/");
+        if let Some(edit) = self.edit.as_mut() {
+            if let Some(cur) = edit.current_rel() {
+                let updated = if cur == rel {
+                    Some(new_rel.clone())
+                } else {
+                    cur.strip_prefix(&prefix)
+                        .map(|rest| format!("{new_rel}/{rest}"))
+                };
+                if let Some(updated) = updated {
+                    edit.rename_target(&updated)?;
+                }
+            }
+        }
+        if let MainView::File(main_rel) = self.main_view.clone() {
+            let updated = if main_rel == rel {
+                Some(new_rel.clone())
+            } else {
+                main_rel
+                    .strip_prefix(&prefix)
+                    .map(|rest| format!("{new_rel}/{rest}"))
+            };
+            if let Some(updated) = updated {
+                self.main_view = MainView::File(updated);
+                self.preview_cache = None;
+            }
+        }
+        self.invalidate_preview();
+        self.refresh_files();
+        self.select_file_rel(&new_rel);
+        Ok(new_rel)
+    }
+
+    fn submit_file_prompt(&mut self) {
+        let Some(prompt) = self.file_prompt.clone() else {
+            return;
+        };
+        let input = self.prompt_input.clone();
+        match prompt {
+            FilePrompt::NewFile { parent } => match self.start_new_file_draft(&parent, &input) {
+                Ok(()) => {
+                    self.file_prompt = None;
+                    self.prompt_input.clear();
+                    if let Some(tree) = self.files.as_mut() {
+                        if !parent.is_empty() {
+                            let _ = tree.set_expanded(&parent, true);
+                        }
+                    }
+                }
+                Err(err) => self.set_status_error(err),
+            },
+            FilePrompt::NewFolder { parent } => {
+                if let Err(reason) = can_edit(self) {
+                    self.set_status_error(reason);
+                    return;
+                }
+                let result = {
+                    let Some(tree) = self.files.as_mut() else {
+                        self.set_status_error("workspace files unavailable");
+                        return;
+                    };
+                    tree.create_dir(&parent, &input)
+                };
+                match result {
+                    Ok(rel) => {
+                        self.file_prompt = None;
+                        self.prompt_input.clear();
+                        self.invalidate_preview();
+                        self.refresh_files();
+                        self.select_file_rel(&rel);
+                        self.set_status_success(format!(
+                            "created folder {}",
+                            sanitize_terminal_text(&rel)
+                        ));
+                    }
+                    Err(err) => self.set_status_error(sanitize_terminal_text(&err)),
+                }
+            }
+            FilePrompt::Rename { rel } => {
+                if let Err(reason) = can_edit(self) {
+                    self.set_status_error(reason);
+                    return;
+                }
+                let pending = PendingAction::FileOp(FileOpKind::RenameApply {
+                    rel: rel.clone(),
+                    new_name: input.clone(),
+                });
+                if !self.guard_edit(pending) {
+                    self.file_prompt = None;
+                    self.prompt_input.clear();
+                    return;
+                }
+                match self.perform_rename(&rel, &input) {
+                    Ok(new_rel) => {
+                        self.file_prompt = None;
+                        self.prompt_input.clear();
+                        self.set_status_success(format!(
+                            "renamed to {}",
+                            sanitize_terminal_text(&new_rel)
+                        ));
+                    }
+                    Err(err) => self.set_status_error(sanitize_terminal_text(&err)),
+                }
+            }
+        }
+    }
+
+    fn full_screen_context(&self, verb: &'static str) -> Result<ExecPlan, &'static str> {
+        let selection = execution_context(self)?;
+        self.exec_plan_for_selection_value(&selection, verb)
+    }
+
+    fn request_execution(&mut self, verb: &'static str, flags: &Flags, now_ms: u64) -> KeyOutcome {
+        if self.running.is_some() {
+            self.set_status_error("execution already running");
+            return KeyOutcome::Continue;
+        }
+        if !self.guard_edit(PendingAction::ExecutionStart(verb)) {
+            return KeyOutcome::Continue;
+        }
+        let _ = now_ms;
+        match self.full_screen_context(verb) {
+            Ok(plan) => self.spawn_execution(plan, flags),
+            Err(status) => self.set_status_error(status),
+        }
+        KeyOutcome::Continue
+    }
+
+    fn confirm_cancel(&mut self) {
+        if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
+            self.palette_open = false;
+        }
+        self.confirm = None;
+        self.cancel_drag();
+    }
+
+    fn confirm_accept(&mut self, flags: &Flags, now_ms: u64) -> KeyOutcome {
+        let Some(confirm) = self.confirm.clone() else {
+            return KeyOutcome::Continue;
+        };
+        match confirm {
+            ConfirmKind::Delete { rel, .. } => {
+                self.confirm = None;
+                let pending = PendingAction::FileOp(FileOpKind::DeleteConfirmed(rel.clone()));
+                if self.guard_edit(pending) {
+                    self.perform_delete(&rel);
+                }
+                KeyOutcome::Continue
+            }
+            ConfirmKind::Clean { target } => {
+                let current = match &self.selection {
+                    Selection::Node(key) if key.kind == NodeKind::Target => {
+                        Selection::Node(key.clone())
+                    }
+                    _ => Selection::Section(NodeKind::Target),
+                };
+                if target == current && self.palette_action_enabled("target.clean").is_ok() {
+                    self.confirm = None;
+                    self.palette_open = false;
+                    let _ = self.request_execution("clean", flags, now_ms);
+                } else {
+                    self.confirm = None;
+                    self.palette_open = false;
+                    if let Err(reason) = self.palette_action_enabled("target.clean") {
+                        self.set_status_error(format!("action disabled: {reason}"));
+                    } else {
+                        self.set_status_error("clean confirmation invalidated");
+                    }
+                }
+                KeyOutcome::Continue
+            }
+            ConfirmKind::Unsaved { .. } => KeyOutcome::Continue,
+        }
+    }
+
+    fn confirm_unsaved_save(&mut self, flags: &Flags, now_ms: u64) -> KeyOutcome {
+        let Some(ConfirmKind::Unsaved { pending }) = self.confirm.clone() else {
+            return KeyOutcome::Continue;
+        };
+        match self.save_current_edit() {
+            Ok(_) => {
+                self.confirm = None;
+                self.execute_pending(pending, flags, now_ms)
+            }
+            Err(error) => {
+                self.set_status_error(sanitize_terminal_text(&error));
+                KeyOutcome::Continue
+            }
+        }
+    }
+
+    fn confirm_unsaved_discard(&mut self, flags: &Flags, now_ms: u64) -> KeyOutcome {
+        let Some(ConfirmKind::Unsaved { pending }) = self.confirm.clone() else {
+            return KeyOutcome::Continue;
+        };
+        self.confirm = None;
+        self.close_edit_session();
+        self.execute_pending(pending, flags, now_ms)
+    }
+
+    fn move_files_selection(&mut self, delta: isize) {
+        let count = self.filtered_file_indices().len();
+        if count == 0 {
+            self.files_selection = 0;
+            self.files_scroll = 0;
+            return;
+        }
+        let current = self.files_selection.min(count - 1);
+        let next = (current as isize + delta).clamp(0, count as isize - 1) as usize;
+        self.files_selection = next;
+        self.ensure_files_selection_visible();
+    }
+
+    fn files_edge(&mut self, last: bool) {
+        let count = self.filtered_file_indices().len();
+        if count == 0 {
+            self.files_selection = 0;
+            return;
+        }
+        self.files_selection = if last { count - 1 } else { 0 };
+        self.ensure_files_selection_visible();
+    }
+
+    fn files_page(&mut self, pages: isize) {
+        let page = self.files_viewport_h() as isize;
+        self.move_files_selection(pages * page);
+    }
+
+    fn main_viewport(&self) -> Rect {
+        self.last_layout
+            .as_ref()
+            .map(|layout| layout.inner_pane(PaneId::Main))
+            .unwrap_or(Rect::new(0, 0, 60, 12))
+    }
+
+    fn scroll_main_by(&mut self, delta: isize) {
+        let inner = self.main_viewport();
+        if self.edit.is_some() {
+            let max_top = edit_total_rows(&self.edit, inner.width as usize)
+                .saturating_sub(inner.height as usize);
+            self.main_scroll = if delta < 0 {
+                self.main_scroll.saturating_sub(delta.unsigned_abs())
+            } else {
+                (self.main_scroll + delta as usize).min(max_top)
+            };
+        } else if matches!(self.main_view, MainView::File(_)) {
+            let rows = main_preview_rows(self, inner.width as usize);
+            let max_top = rows.len().saturating_sub(inner.height as usize);
+            self.main_scroll = if delta < 0 {
+                self.main_scroll.saturating_sub(delta.unsigned_abs())
+            } else {
+                (self.main_scroll + delta as usize).min(max_top)
+            };
+        } else {
+            self.scroll_details_by(delta, inner.width, inner.height);
+        }
+    }
+
+    fn main_home(&mut self) {
+        let inner = self.main_viewport();
+        if self.edit.is_some() || matches!(self.main_view, MainView::File(_)) {
+            self.main_scroll = 0;
+        } else {
+            self.detail_scroll = 0;
+            let _ = inner;
+        }
+    }
+
+    fn main_end(&mut self) {
+        let inner = self.main_viewport();
+        if self.edit.is_some() {
+            let total = edit_total_rows(&self.edit, inner.width as usize);
+            self.main_scroll = total.saturating_sub(inner.height as usize);
+        } else if matches!(self.main_view, MainView::File(_)) {
+            let total = main_preview_rows(self, inner.width as usize).len();
+            self.main_scroll = total.saturating_sub(inner.height as usize);
+        } else {
+            let (total, viewport) = details_geometry(self, inner);
+            self.detail_scroll = total.saturating_sub(viewport);
+        }
+    }
+
+    fn ensure_edit_cursor_visible(&mut self) {
+        let inner = self.main_viewport();
+        let Some((cursor_row, _col, total_rows)) =
+            edit_cursor_visual(&self.edit, inner.width as usize)
+        else {
+            return;
+        };
+        let viewport = inner.height as usize;
+        if viewport == 0 {
+            return;
+        }
+        let max_top = total_rows.saturating_sub(viewport);
+        if cursor_row < self.main_scroll {
+            self.main_scroll = cursor_row;
+        } else if cursor_row >= self.main_scroll + viewport {
+            self.main_scroll = cursor_row + 1 - viewport;
+        }
+        self.main_scroll = self.main_scroll.min(max_top);
+    }
+}
+
+fn execution_context(app: &App) -> Result<Selection, &'static str> {
+    if app.focus == PaneId::Workspace
+        || (app.focus == PaneId::Main && matches!(app.main_view, MainView::Details))
+    {
+        Ok(app.selection.clone())
+    } else {
+        Err("execution needs a Workspace target")
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -3542,23 +4806,27 @@ struct ExecPlan {
 fn help_content() -> Vec<&'static str> {
     vec![
         "Keybindings",
-        "Tab/BackTab cycle Targets/Details/Logs focus; Tab switches pane in Single mode",
-        "Outline: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand or jump; Left/Right collapse/expand",
-        "Workspace Outline: Targets (N) / Tasks (M) / Environments (N) / Dependencies (N) / Execution (N); expanded nodes show Needs and Used by direct references",
-        "Target actions: Build b, Test t, Pack p, Run r, Clean c; task row Run r; config nodes are read-only; reference Enter jumps",
-        "Footer: 3-5 contextual action hints per focus; underlined action hints are clickable; Actions Ctrl-P opens Action Palette",
-        "Environment/deps/exec details show provider, manifest, lockfile, prefix, active marker and tool hints (read-only queries)",
-        "Mouse: click rows/panes, click expander glyph, wheel hovered pane, scrollbar thumb drag/track click, clickable footer action/Actions hints",
-        "--no-mouse: keyboard-only fallback with no capture; labels mouse:on, mouse:off (--no-mouse), mouse:unavailable (keys)",
-        "Copy/paste: mouse capture intercepts terminal selection; use --no-mouse or terminal bypass modifier such as Shift/Option for copy-paste/clipboard",
-        "Filter: / type to filter id/selector/kind; Enter apply; Esc clear; Up/Down select",
-        "Action Palette: Ctrl-P or : opens; current-selection actions first; type to filter; Up/Down select; Enter run; Esc close; clean requires confirmation",
+        "Layout: IDE at width >= 100 and body >= 18; otherwise Compact/Stacked/Single fallback (Files hidden)",
+        "Panes: Workspace and Files sidebar; Main Details/preview/edit; Logs below Main",
+        "Focus: Tab/BackTab cycle visible panes; Ctrl-B sidebar; Ctrl-J Logs; + maximize focused region; _ restore",
+        "Workspace: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand or jump; Left/Right collapse/expand; / filter",
+        "Files: j/k select; Enter/Space preview or toggle; Right/Left expand/collapse; n new file; N new folder; F2 rename; Delete delete; e edit; a Show all; / filter",
+        "Main: j/k/PgUp/PgDn/Home/End scroll; w wrap; e edit previewed file; Esc back to last navigator; / filter workspace",
+        "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; x cancel running execution",
+        "Edit: type text; Enter newline; Tab spaces; arrows/Home/End/PgUp/PgDn; Ctrl-S save; Ctrl-Z undo; Ctrl-Y redo; Esc exit with unsaved guard",
+        "Edit gate: Ctrl-E toggles editing (default off); --dry-run/--frozen lock editing off; writes refused while off",
+        "Protected directories .git/.polyorch/.pixi are view-only; Show all displays dotfiles but protected dirs stay read-only",
+        "Execution: b/t/p/r/c from Workspace or Main Details; task supports run only (r); x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z suspend outside Edit",
+        "Action Palette: Ctrl-P or : opens; type to filter; Up/Down select; Enter run; Esc close; clean requires confirmation",
+        "Help: ? toggles; Esc closes; j/k/PgUp/PgDn/Home/End scroll",
+        "Mouse: click visible panes/rows/footer; wheel hovered pane; scrollbar drag/track; confirm buttons; --no-mouse keyboard-only fallback",
+        "Copy/paste: mouse capture intercepts terminal selection; use --no-mouse or terminal bypass modifier such as Shift/Option for copy-paste/clipboard selection",
+        "Filter: / live filter focused navigator; Enter apply; Esc clear; Up/Down select",
         "Refresh: F5 or Ctrl-R read-only query preserves selection/expansion/filter/logs",
-        "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; x cancel",
-        "Execution: b/t/p/r/c; x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z controlled suspend",
-        "--no-color / NO_COLOR disable colors; success/error tokens stay bold",
+        "No color: --no-color or non-empty NO_COLOR disables colors; success/error tokens stay bold",
         "Full-screen interactive mode; line mode: --plain or non-TTY/CI/TERM unavailable/dumb/dry-run",
-        "Thin frontend: existing query/NDJSON engine; child redaction and cleanup",
+        "Thin frontend: existing query/NDJSON engine; selected local file contents stay in memory and are never logged; child redaction and cleanup",
+        "Notes: Ctrl-E edit toggle; Show all a; protected state directories stay read-only; --dry-run/--frozen lock editing",
     ]
 }
 
@@ -3571,11 +4839,227 @@ fn help_wrapped_rows(width: u16) -> Vec<String> {
     rows
 }
 
+fn edit_sanitized_rows(edit: &EditSession, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut rows = Vec::new();
+    for line in &edit.lines {
+        let sanitized = sanitize_terminal_text(line);
+        rows.extend(wrap_line_display(&sanitized, width, true));
+    }
+    if rows.is_empty() {
+        rows.push(String::new());
+    }
+    rows
+}
+
+fn edit_total_rows(edit: &Option<EditSession>, width: usize) -> usize {
+    edit.as_ref()
+        .map(|session| edit_sanitized_rows(session, width).len())
+        .unwrap_or(0)
+}
+
+fn edit_cursor_visual_for(edit: &EditSession, width: usize) -> (usize, usize, usize) {
+    let width = width.max(1);
+    let mut total_before = 0usize;
+    let mut total_rows = 0usize;
+    let mut cursor_abs = (0usize, 0usize);
+    for (line_index, line) in edit.lines.iter().enumerate() {
+        let sanitized = sanitize_terminal_text(line);
+        let rows = wrap_line_display(&sanitized, width, true);
+        let row_count = rows.len();
+        if line_index == edit.cursor_row {
+            let prefix: String = line.chars().take(edit.cursor_col).collect();
+            let sanitized_prefix = sanitize_terminal_text(&prefix);
+            let cursor_byte = sanitized_prefix.len().min(sanitized.len());
+            let prefix_width = display_width(&sanitized_prefix);
+            let mut chosen_row = None;
+            let mut last_row_index = 0usize;
+            for_each_wrapped_row(&sanitized, width, true, |row_index, start, end| {
+                if chosen_row.is_none() && cursor_byte >= start && cursor_byte < end {
+                    chosen_row = Some((
+                        row_index,
+                        display_width(&sanitized[start..cursor_byte.min(end)]),
+                    ));
+                }
+                last_row_index = row_index;
+                true
+            });
+            let (mut row, mut col) = match chosen_row {
+                Some(pair) => pair,
+                None => {
+                    if cursor_byte >= sanitized.len() {
+                        let last = rows.last().cloned().unwrap_or_default();
+                        (last_row_index, display_width(&last))
+                    } else {
+                        (last_row_index, prefix_width)
+                    }
+                }
+            };
+            if col >= width {
+                row += 1;
+                col = 0;
+            }
+            cursor_abs = (total_before + row, col);
+        }
+        total_before += row_count;
+        total_rows += row_count;
+    }
+    if cursor_abs.0 >= total_rows {
+        total_rows = cursor_abs.0 + 1;
+    }
+    (cursor_abs.0, cursor_abs.1, total_rows)
+}
+
+fn edit_cursor_visual(edit: &Option<EditSession>, width: usize) -> Option<(usize, usize, usize)> {
+    edit.as_ref()
+        .map(|session| edit_cursor_visual_for(session, width))
+}
+
+fn preview_rows_for(app: &mut App, rel: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    match app.cached_preview(rel) {
+        Ok(preview) => {
+            let mut rows = Vec::new();
+            if preview.binary {
+                rows.push("[binary file]".to_string());
+            }
+            if preview.invalid_utf8 {
+                rows.push("[invalid UTF-8 - lossy preview]".to_string());
+            }
+            for line in &preview.lines {
+                let sanitized = sanitize_terminal_text(line);
+                rows.extend(wrap_line_display(&sanitized, width, app.main_wrap));
+            }
+            if preview.truncated {
+                rows.push(format!("[truncated at {} bytes]", preview.bytes));
+            }
+            if rows.is_empty() {
+                rows.push(String::new());
+            }
+            rows
+        }
+        Err(error) => vec![format!("error: {}", sanitize_terminal_text(&error))],
+    }
+}
+
+fn main_preview_rows(app: &mut App, width: usize) -> Vec<String> {
+    match app.main_view.clone() {
+        MainView::File(rel) => preview_rows_for(app, &rel, width),
+        MainView::Details => Vec::new(),
+    }
+}
+
+fn edit_render_lines(
+    edit: &EditSession,
+    inner: Rect,
+    scroll: usize,
+    color: bool,
+) -> Vec<Line<'static>> {
+    if inner.width == 0 || inner.height == 0 {
+        return Vec::new();
+    }
+    let width = inner.width as usize;
+    let rows = edit_sanitized_rows(edit, width);
+    let (cursor_row, cursor_col, _) = edit_cursor_visual_for(edit, width);
+    let _ = color;
+    let viewport = inner.height as usize;
+    let mut lines = Vec::new();
+    for index in scroll..scroll.saturating_add(viewport) {
+        let Some(row) = rows.get(index) else {
+            break;
+        };
+        if index == cursor_row {
+            let mut prefix = String::new();
+            let mut suffix = String::new();
+            let mut cursor_glyph = " ".to_string();
+            let mut used = 0usize;
+            let mut placed = false;
+            for ch in row.chars() {
+                let w = char_display_width(ch);
+                if !placed && used >= cursor_col {
+                    cursor_glyph = ch.to_string();
+                    placed = true;
+                } else if placed {
+                    suffix.push(ch);
+                } else {
+                    prefix.push(ch);
+                    used += w;
+                }
+            }
+            if !placed {
+                cursor_glyph = " ".to_string();
+            }
+            let cursor_style = Style::default().add_modifier(Modifier::REVERSED);
+            lines.push(Line::from(vec![
+                Span::raw(prefix),
+                Span::styled(cursor_glyph, cursor_style),
+                Span::raw(suffix),
+            ]));
+        } else {
+            lines.push(Line::from(row.clone()));
+        }
+    }
+    lines
+}
+
 fn modal_prompt(app: &App) -> Option<String> {
-    if app.palette_open {
+    if let Some(confirm) = &app.confirm {
+        match confirm {
+            ConfirmKind::Delete { rel, recursive } => {
+                let warning = if *recursive {
+                    " (recursive delete)"
+                } else {
+                    ""
+                };
+                Some(format!(
+                    "delete {}{}? Y/Enter confirm, N/Esc cancel",
+                    sanitize_terminal_text(rel),
+                    warning
+                ))
+            }
+            ConfirmKind::Unsaved { .. } => {
+                Some("unsaved changes: s save, d discard, Esc cancel".to_string())
+            }
+            ConfirmKind::Clean { target } => Some(format!(
+                "Clean {}? Enter again to confirm, Esc cancel",
+                sanitize_terminal_text(&selection_selector(target))
+            )),
+        }
+    } else if let Some(prompt) = &app.file_prompt {
+        match prompt {
+            FilePrompt::NewFile { parent } => Some(format!(
+                "new file in {}: {}_",
+                if parent.is_empty() {
+                    "."
+                } else {
+                    parent.as_str()
+                },
+                sanitize_terminal_text(&app.prompt_input)
+            )),
+            FilePrompt::NewFolder { parent } => Some(format!(
+                "new folder in {}: {}_",
+                if parent.is_empty() {
+                    "."
+                } else {
+                    parent.as_str()
+                },
+                sanitize_terminal_text(&app.prompt_input)
+            )),
+            FilePrompt::Rename { rel } => Some(format!(
+                "rename {} to: {}_",
+                sanitize_terminal_text(rel),
+                sanitize_terminal_text(&app.prompt_input)
+            )),
+        }
+    } else if app.palette_open {
         Some(palette_prompt(app))
     } else if app.help_open {
         Some("help: j/k scroll  ?/Esc close".to_string())
+    } else if app.files_filter_active {
+        Some(format!(
+            "files filter: {}_ (Enter apply, Esc clear)",
+            sanitize_terminal_text(&app.files_filter_query)
+        ))
     } else if app.filter_active {
         Some(format!(
             "filter: {}_ (Enter apply, Esc clear)",
@@ -3586,18 +5070,106 @@ fn modal_prompt(app: &App) -> Option<String> {
     }
 }
 
+fn state_suffix(app: &App, compact: bool) -> String {
+    let edit = if app.edit_enabled { "on" } else { "off" };
+    let all = if app.show_all { "on" } else { "off" };
+    let max = app
+        .panel
+        .maximized
+        .map(|pane| pane.name())
+        .unwrap_or("none");
+    if compact {
+        format!("  e:{edit} a:{all} m:{max}")
+    } else {
+        format!("  edit:{edit}  all:{all}  max:{max}")
+    }
+}
+
+fn truncate_display_width(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    let mut used = 0usize;
+    for ch in text.chars() {
+        let w = char_display_width(ch);
+        if used + w > max {
+            break;
+        }
+        out.push(ch);
+        used += w;
+    }
+    out
+}
+
+fn compose_status_line(base: &str, suffix: &str, width: usize) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    let suffix = sanitize_terminal_text(suffix);
+    let suffix_w = display_width(&suffix);
+    if suffix_w >= width {
+        return truncate_display_width(&suffix, width);
+    }
+    let safe_base = sanitize_terminal_text(base);
+    let base_clipped = truncate_display_width(&safe_base, width - suffix_w);
+    format!("{base_clipped}{suffix}")
+}
+
 fn footer_token_plan(
     app: &App,
     layout: &LayoutAreas,
 ) -> (Vec<FooterHint>, Vec<FooterHint>, Option<String>) {
     let width = layout.footer_hints.map(|area| area.width).unwrap_or(0);
     let compact = width < 48;
-    if app.palette_open {
-        let leading = if layout.footer_status.is_none() {
-            Some(palette_prompt(app))
-        } else {
+    let leading =
+        if layout.footer_status.is_some() {
             None
+        } else {
+            Some(modal_prompt(app).unwrap_or_else(|| {
+                format!("focus:{}{}", app.focus.name(), state_suffix(app, true))
+            }))
         };
+    if app.confirm.is_some() {
+        let required = if matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })) {
+            vec![
+                FooterHint::plain("s save"),
+                FooterHint::plain("d discard"),
+                FooterHint::plain("Esc cancel"),
+            ]
+        } else {
+            vec![
+                FooterHint::plain("Y/Enter confirm"),
+                FooterHint::plain("N/Esc cancel"),
+            ]
+        };
+        return (required, Vec::new(), leading);
+    }
+    if app.file_prompt.is_some() {
+        return (
+            vec![
+                FooterHint::plain("Enter confirm"),
+                FooterHint::plain("Esc cancel"),
+                FooterHint::plain("Ctrl-U clear"),
+            ],
+            Vec::new(),
+            leading,
+        );
+    }
+    if app.edit.is_some() {
+        return (
+            vec![
+                FooterHint::plain("Ctrl-S save"),
+                FooterHint::plain("Esc exit"),
+                FooterHint::plain("Ctrl-Z undo"),
+                FooterHint::plain("Ctrl-Y redo"),
+            ],
+            vec![
+                FooterHint::plain("Arrows move"),
+                FooterHint::plain("Enter newline"),
+                FooterHint::plain("Tab spaces"),
+            ],
+            leading,
+        );
+    }
+    if app.palette_open {
         return (
             vec![
                 FooterHint::plain("type filter"),
@@ -3616,18 +5188,10 @@ fn footer_token_plan(
                 FooterHint::plain("?/Esc close"),
             ],
             Vec::new(),
-            None,
+            leading,
         );
     }
-    if app.filter_active {
-        let leading = if layout.footer_status.is_none() {
-            Some(format!(
-                "filter: {}_",
-                sanitize_terminal_text(&app.filter_query)
-            ))
-        } else {
-            None
-        };
+    if app.files_filter_active || app.filter_active {
         return (
             vec![
                 FooterHint::plain("Enter apply"),
@@ -3638,60 +5202,60 @@ fn footer_token_plan(
             leading,
         );
     }
-    if layout.mode == LayoutMode::Single {
-        let required = if compact {
-            vec![
-                FooterHint::plain("Tab"),
-                footer_palette_hint(true),
-                FooterHint::plain("? help"),
-                FooterHint::plain("q quit"),
-            ]
-        } else {
-            vec![
-                FooterHint::plain(format!(
-                    "{} [{}/3]",
-                    focus_name(app.focus),
-                    focus_index(app.focus) + 1
-                )),
-                FooterHint::plain("Tab next pane"),
-                footer_palette_hint(false),
-                FooterHint::plain("? help"),
-                FooterHint::plain("q quit"),
-            ]
-        };
-        return (required, Vec::new(), None);
-    }
-    let tab_token = if compact { "Tab" } else { "Tab focus" };
-    let required = vec![
-        FooterHint::plain(tab_token),
-        footer_palette_hint(compact),
-        FooterHint::plain("? help"),
-        FooterHint::plain("q quit"),
-    ];
+    let required = if compact {
+        vec![
+            FooterHint::plain("Tab"),
+            FooterHint {
+                text: "Acts".to_string(),
+                action: Some(FooterAction::Palette),
+            },
+            FooterHint::plain("?"),
+            FooterHint::plain("q"),
+        ]
+    } else {
+        vec![
+            FooterHint::plain("Tab focus"),
+            footer_palette_hint(false),
+            FooterHint::plain("? help"),
+            FooterHint::plain("q quit"),
+        ]
+    };
     let run_action = match &app.selection {
         Selection::Node(key) if key.kind == NodeKind::Task => "task.run",
         _ => "target.run",
     };
     let optional: Vec<FooterHint> = match app.focus {
-        Focus::Targets => vec![
+        PaneId::Workspace => vec![
             footer_action_hint("target.build"),
             footer_action_hint("target.test"),
             footer_action_hint(run_action),
             footer_action_hint("view.filter"),
         ],
-        Focus::Details => vec![
-            FooterHint::plain("Scroll j/k"),
-            footer_action_hint("view.filter"),
-            footer_action_hint("view.refresh"),
+        PaneId::Files => vec![
+            footer_action_hint("files.open"),
+            footer_action_hint("files.new"),
+            footer_action_hint("files.new_folder"),
+            footer_action_hint("files.rename"),
+            footer_action_hint("files.delete"),
+            footer_action_hint("files.edit"),
+            footer_action_hint("files.toggle_show_all"),
+            footer_action_hint("files.filter"),
         ],
-        Focus::Logs => vec![
+        PaneId::Main => vec![
+            FooterHint::plain("Scroll j/k"),
+            footer_action_hint("main.toggle_wrap"),
+            footer_action_hint("main.edit"),
+            footer_action_hint("main.back"),
+            footer_action_hint("view.filter"),
+        ],
+        PaneId::Logs => vec![
             FooterHint::plain("Scroll j/k"),
             footer_action_hint("logs.toggle_follow"),
             footer_action_hint("logs.toggle_wrap"),
             footer_action_hint("execution.cancel"),
         ],
     };
-    (required, optional, None)
+    (required, optional, leading)
 }
 
 fn outline_lines(app: &App) -> Vec<Line<'static>> {
@@ -3860,19 +5424,43 @@ fn clamp_outline_scroll(app: &mut App, rows: &[Row], inner_h: usize) {
     app.outline_scroll = app.outline_scroll.min(max_scroll);
 }
 
-fn pane_title(app: &App, layout: &LayoutAreas, index: usize) -> (String, Style) {
-    let focus = focus_from_index(index) == app.focus;
+fn pane_title(app: &App, layout: &LayoutAreas, pane: PaneId) -> (String, Style) {
+    let focus = pane == app.focus;
     let prefix = if focus { "▸ " } else { "" };
     let single = if layout.mode == LayoutMode::Single {
-        format!(" [{}/3]", index + 1)
+        let index = match pane {
+            PaneId::Workspace => 1,
+            PaneId::Main => 2,
+            PaneId::Logs => 3,
+            PaneId::Files => 0,
+        };
+        format!(" [{index}/3]")
     } else {
         String::new()
     };
-    let title = match index {
-        0 => format!("{prefix}Workspace Outline{single}"),
-        1 => format!("{prefix}Details{single}"),
-        _ => format!(
-            "{prefix}Events ({} lines) [{}] [{}]{single}",
+    let title = match pane {
+        PaneId::Workspace => format!("{prefix}Workspace{single}"),
+        PaneId::Files => format!("{prefix}Files{single}"),
+        PaneId::Main => {
+            if let Some(edit) = &app.edit {
+                let rel = edit.current_rel().unwrap_or_default();
+                let dirty = if edit.is_dirty() { " *" } else { "" };
+                format!(
+                    "{prefix}Edit: {}{}{single}",
+                    sanitize_terminal_text(&rel),
+                    dirty
+                )
+            } else {
+                match &app.main_view {
+                    MainView::Details => format!("{prefix}Details{single}"),
+                    MainView::File(rel) => {
+                        format!("{prefix}Preview: {}{single}", sanitize_terminal_text(rel))
+                    }
+                }
+            }
+        }
+        PaneId::Logs => format!(
+            "{prefix}Logs ({} lines) [{}] [{}]{single}",
             app.logs.len(),
             if app.log_follow { "follow" } else { "paused" },
             if app.log_wrap { "wrap" } else { "nowrap" }
@@ -3896,14 +5484,14 @@ fn frame_pane(
     frame: &mut Frame,
     app: &App,
     layout: &LayoutAreas,
-    index: usize,
+    pane: PaneId,
     lines: Vec<Line<'static>>,
 ) {
-    let rect = layout.panes[index];
+    let rect = layout.pane(pane);
     if rect.width == 0 || rect.height == 0 {
         return;
     }
-    let (title, border_style) = pane_title(app, layout, index);
+    let (title, border_style) = pane_title(app, layout, pane);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(border_style)
@@ -3930,54 +5518,63 @@ fn render_scrollbar(frame: &mut Frame, geom: &ScrollbarGeom, color: bool) {
     }
 }
 
-#[allow(dead_code)]
-fn prepare_details_for_mouse(app: &mut App, inner: Rect) -> Option<(usize, usize, ScrollbarGeom)> {
-    if inner.width == 0 || inner.height == 0 {
-        return None;
+fn main_geometry(app: &mut App, inner: Rect) -> (usize, usize, usize) {
+    let viewport = inner.height as usize;
+    if inner.width == 0 || viewport == 0 {
+        return (0, viewport, 0);
+    }
+    if app.edit.is_some() {
+        let total = edit_total_rows(&app.edit, inner.width as usize);
+        let offset = app.main_scroll.min(total.saturating_sub(viewport));
+        return (total, viewport, offset);
+    }
+    if matches!(app.main_view, MainView::File(_)) {
+        let rows = main_preview_rows(app, inner.width as usize);
+        let total = rows.len();
+        let offset = app.main_scroll.min(total.saturating_sub(viewport));
+        return (total, viewport, offset);
     }
     let (rows, _) = details_rows_for_inner(app, inner);
     let total = rows.len();
-    let viewport = inner.height as usize;
-    let max_top = total.saturating_sub(viewport);
-    app.detail_scroll = app.detail_scroll.min(max_top);
-    let geom = scrollbar_geom(inner, total, viewport, app.detail_scroll)?;
-    Some((total, viewport, geom))
+    let offset = app.detail_scroll.min(total.saturating_sub(viewport));
+    (total, viewport, offset)
 }
 
-fn pane_scrollbar_geom(app: &mut App, layout: &LayoutAreas, pane: usize) -> Option<ScrollbarGeom> {
-    let inner = layout.inner[pane];
+fn pane_scrollbar_geom(app: &mut App, layout: &LayoutAreas, pane: PaneId) -> Option<ScrollbarGeom> {
+    let inner = layout.inner_pane(pane);
     if inner.width == 0 || inner.height == 0 {
         return None;
     }
     match pane {
-        0 => {
+        PaneId::Workspace => {
             let total = app.flatten_rows().len();
             let viewport = inner.height as usize;
             scrollbar_geom(inner, total, viewport, app.outline_scroll)
         }
-        1 => {
-            let (rows, _) = details_rows_for_inner(app, inner);
-            let total = rows.len();
+        PaneId::Files => {
+            let total = app.filtered_file_indices().len();
             let viewport = inner.height as usize;
-            let offset = app.detail_scroll.min(total.saturating_sub(viewport));
+            scrollbar_geom(inner, total, viewport, app.files_scroll)
+        }
+        PaneId::Main => {
+            let (total, viewport, offset) = main_geometry(app, inner);
             scrollbar_geom(inner, total, viewport, offset)
         }
-        2 => {
+        PaneId::Logs => {
             let (_width, viewport, top, _) = prepare_log_view(app, inner);
             scrollbar_geom(inner, app.logs.total_rows(), viewport, top)
         }
-        _ => None,
     }
 }
 
-fn apply_scrollbar_top(app: &mut App, layout: &LayoutAreas, pane: usize, desired_top: usize) {
-    let inner = layout.inner[pane];
+fn apply_scrollbar_top(app: &mut App, layout: &LayoutAreas, pane: PaneId, desired_top: usize) {
+    let inner = layout.inner_pane(pane);
     let viewport = inner.height as usize;
     if viewport == 0 || inner.width < 2 {
         return;
     }
     match pane {
-        0 => {
+        PaneId::Workspace => {
             let total = app.flatten_rows().len();
             let Some(base) = scrollbar_geom(inner, total, viewport, 0) else {
                 return;
@@ -3991,9 +5588,8 @@ fn apply_scrollbar_top(app: &mut App, layout: &LayoutAreas, pane: usize, desired
             );
             app.outline_scroll = offset.min(max_offset);
         }
-        1 => {
-            let (rows, _) = details_rows_for_inner(app, inner);
-            let total = rows.len();
+        PaneId::Files => {
+            let total = app.filtered_file_indices().len();
             let Some(base) = scrollbar_geom(inner, total, viewport, 0) else {
                 return;
             };
@@ -4004,9 +5600,27 @@ fn apply_scrollbar_top(app: &mut App, layout: &LayoutAreas, pane: usize, desired
                 base.thumb.height as usize,
                 max_offset,
             );
-            app.detail_scroll = offset.min(max_offset);
+            app.files_scroll = offset.min(max_offset);
         }
-        2 => {
+        PaneId::Main => {
+            let (total, _viewport, _offset) = main_geometry(app, inner);
+            let Some(base) = scrollbar_geom(inner, total, viewport, 0) else {
+                return;
+            };
+            let max_offset = total.saturating_sub(viewport);
+            let offset = scrollbar_offset_from_top(
+                desired_top,
+                viewport,
+                base.thumb.height as usize,
+                max_offset,
+            );
+            if app.edit.is_some() || matches!(app.main_view, MainView::File(_)) {
+                app.main_scroll = offset.min(max_offset);
+            } else {
+                app.detail_scroll = offset.min(max_offset);
+            }
+        }
+        PaneId::Logs => {
             let (_width, _viewport, _top, _) = prepare_log_view(app, inner);
             let total = app.logs.total_rows();
             let Some(base) = scrollbar_geom(inner, total, viewport, 0) else {
@@ -4027,7 +5641,6 @@ fn apply_scrollbar_top(app: &mut App, layout: &LayoutAreas, pane: usize, desired
                 app.log_anchor = app.logs.anchor_at_row(offset);
             }
         }
-        _ => {}
     }
 }
 
@@ -4048,9 +5661,9 @@ fn outline_click(
     flags: &Flags,
     keep_filter: bool,
 ) {
-    let inner = layout.inner[0];
+    let inner = layout.inner_pane(PaneId::Workspace);
     if !point_in(inner, column, row) {
-        app.focus = Focus::Targets;
+        app.focus = PaneId::Workspace;
         return;
     }
     let rows = app.flatten_rows();
@@ -4066,7 +5679,7 @@ fn outline_click(
         _ => false,
     };
     if expander_hit && expandable {
-        app.focus = Focus::Targets;
+        app.focus = PaneId::Workspace;
         match row_data {
             Row::Section { kind, .. } => {
                 app.set_selection(Selection::Section(kind), flags);
@@ -4087,17 +5700,23 @@ fn outline_click(
     }
     match row_data {
         Row::Section { kind, .. } => {
-            app.focus = Focus::Targets;
-            app.set_selection(Selection::Section(kind), flags);
-            app.ensure_selection_visible_layout();
+            let selection = Selection::Section(kind);
+            if app.guard_edit(PendingAction::SelectWorkspaceNode(selection.clone())) {
+                let _ =
+                    app.execute_pending(PendingAction::SelectWorkspaceNode(selection), flags, 0);
+                app.ensure_selection_visible_layout();
+            }
         }
         Row::Node(key) => {
-            app.focus = Focus::Targets;
-            app.set_selection(Selection::Node(key), flags);
-            app.ensure_selection_visible_layout();
+            let selection = Selection::Node(key);
+            if app.guard_edit(PendingAction::SelectWorkspaceNode(selection.clone())) {
+                let _ =
+                    app.execute_pending(PendingAction::SelectWorkspaceNode(selection), flags, 0);
+                app.ensure_selection_visible_layout();
+            }
         }
         Row::Reference { raw, .. } => {
-            app.focus = Focus::Targets;
+            app.focus = PaneId::Workspace;
             app.jump_reference_impl(&raw, flags, !keep_filter);
         }
         Row::ReferenceGroup { .. } | Row::Inert(_) => {}
@@ -4147,19 +5766,6 @@ fn handle_palette_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, now_ms
                 return;
             };
             let action = ACTIONS[registry_index];
-            if let Some(confirm) = app.palette_confirm.clone() {
-                let same_clean = confirm.action_id == action.id
-                    && action.id == "target.clean"
-                    && matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Target && key == &confirm.node);
-                app.palette_selected = action_index.min(filtered.len() - 1);
-                app.ensure_palette_selected_visible();
-                if same_clean {
-                    app.palette_activate(flags, now_ms);
-                } else {
-                    app.palette_confirm = None;
-                }
-                return;
-            }
             app.palette_selected = action_index.min(filtered.len() - 1);
             app.ensure_palette_selected_visible();
             match app.palette_action_enabled(action.id) {
@@ -4170,10 +5776,9 @@ fn handle_palette_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, now_ms
                     if action.id == "target.clean" {
                         if let Selection::Node(key) = &app.selection {
                             if key.kind == NodeKind::Target {
-                                app.palette_confirm = Some(PaletteConfirm {
-                                    action_id: "target.clean",
-                                    node: key.clone(),
-                                });
+                                let target = Selection::Node(key.clone());
+                                app.close_palette();
+                                app.confirm = Some(ConfirmKind::Clean { target });
                             }
                         }
                     } else {
@@ -4186,10 +5791,109 @@ fn handle_palette_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, now_ms
     }
 }
 
+fn handle_confirm_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, now_ms: u64) {
+    if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+        return;
+    }
+    if let Some(rect) = app.confirm_cancel_hit {
+        if point_in(rect, mouse.column, mouse.row) {
+            app.confirm_cancel();
+            return;
+        }
+    }
+    if let Some(rect) = app.confirm_ok_hit {
+        if point_in(rect, mouse.column, mouse.row) {
+            if matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })) {
+                let _ = app.confirm_unsaved_save(flags, now_ms);
+            } else {
+                let _ = app.confirm_accept(flags, now_ms);
+            }
+        }
+    }
+}
+
+fn handle_filter_mouse(app: &mut App, mouse: &MouseEvent, flags: &Flags, column: u16, row: u16) {
+    let Some(layout) = app.last_layout.clone() else {
+        return;
+    };
+    if app.files_filter_active {
+        let inner = layout.inner_pane(PaneId::Files);
+        match mouse.kind {
+            MouseEventKind::ScrollUp if point_in(layout.pane(PaneId::Files), column, row) => {
+                app.move_files_selection(-1);
+            }
+            MouseEventKind::ScrollDown if point_in(layout.pane(PaneId::Files), column, row) => {
+                app.move_files_selection(1);
+            }
+            MouseEventKind::Down(MouseButton::Left)
+                if point_in(layout.pane(PaneId::Files), column, row) =>
+            {
+                if point_in(inner, column, row) {
+                    let index = app.files_scroll + (row - inner.y) as usize;
+                    if index < app.filtered_file_indices().len() {
+                        app.files_selection = index;
+                    }
+                }
+                app.focus_pane(PaneId::Files);
+                app.files_filter_active = false;
+                app.cancel_drag();
+            }
+            _ => {}
+        }
+        return;
+    }
+    if app.filter_active {
+        let inner = layout.inner_pane(PaneId::Workspace);
+        match mouse.kind {
+            MouseEventKind::ScrollUp if point_in(layout.pane(PaneId::Workspace), column, row) => {
+                app.move_selection(-1, flags);
+            }
+            MouseEventKind::ScrollDown if point_in(layout.pane(PaneId::Workspace), column, row) => {
+                app.move_selection(1, flags);
+            }
+            MouseEventKind::Down(MouseButton::Left)
+                if point_in(layout.pane(PaneId::Workspace), column, row) =>
+            {
+                let _ = inner;
+                outline_click(app, &layout, column, row, flags, true);
+                app.focus_pane(PaneId::Workspace);
+                app.filter_active = false;
+                app.cancel_drag();
+            }
+            _ => {}
+        }
+    }
+}
+
 fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64) {
     let column = mouse.column;
     let row = mouse.row;
     if !app.mouse_requested || app.mouse_failed {
+        return;
+    }
+    if app.confirm.is_some() {
+        handle_confirm_mouse(app, &mouse, flags, now_ms);
+        return;
+    }
+    if app.file_prompt.is_some() {
+        return;
+    }
+    if app.edit.is_some() {
+        if matches!(
+            mouse.kind,
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+        ) {
+            if let Some(layout) = app.last_layout.clone() {
+                if point_in(layout.pane(PaneId::Main), column, row) {
+                    let delta = if mouse.kind == MouseEventKind::ScrollUp {
+                        -3
+                    } else {
+                        3
+                    };
+                    app.scroll_main_by(delta);
+                }
+            }
+        }
         return;
     }
     if app.palette_open {
@@ -4216,28 +5920,8 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
         }
         return;
     }
-    if app.filter_active {
-        let Some(layout) = app.last_layout.clone() else {
-            return;
-        };
-        match mouse.kind {
-            MouseEventKind::ScrollUp if point_in(layout.panes[0], column, row) => {
-                app.move_selection(-1, flags);
-            }
-            MouseEventKind::ScrollDown if point_in(layout.panes[0], column, row) => {
-                app.move_selection(1, flags);
-            }
-            MouseEventKind::Down(MouseButton::Left) if point_in(layout.panes[0], column, row) => {
-                outline_click(app, &layout, column, row, flags, true);
-                app.focus = Focus::Targets;
-                app.filter_active = false;
-                app.cancel_drag();
-            }
-            _ => {}
-        }
-        return;
-    }
-    if !app.mouse_requested || app.mouse_failed {
+    if app.filter_active || app.files_filter_active {
+        handle_filter_mouse(app, &mouse, flags, column, row);
         return;
     }
     if let Some(drag) = app.scroll_drag {
@@ -4245,7 +5929,7 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             MouseEventKind::Drag(MouseButton::Left) => {
                 if let Some(layout) = app.last_layout.clone() {
                     if point_in(layout.body, column, row) {
-                        let inner = layout.inner[drag.pane];
+                        let inner = layout.inner_pane(drag.pane);
                         if inner.height > 0 && inner.width > 0 {
                             let thumb_h = pane_scrollbar_geom(app, &layout, drag.pane)
                                 .map(|geom| geom.thumb.height as usize)
@@ -4279,7 +5963,16 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             .find(|hit| point_in(hit.rect, column, row))
             .copied()
         {
+            let had_edit_dirty = app.edit_dirty();
             app.cancel_drag();
+            if had_edit_dirty {
+                if let FooterAction::Action(id) = hit.action {
+                    if id == "view.toggle_edit" {
+                        app.open_unsaved(PendingAction::CloseEditByToggleOff);
+                        return;
+                    }
+                }
+            }
             app.activate_footer_action(hit.action, flags, now_ms);
             return;
         }
@@ -4290,40 +5983,42 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
     if !point_in(layout.body, column, row) {
         return;
     }
-    let Some(pane) = layout
-        .panes
-        .iter()
-        .position(|rect| point_in(*rect, column, row))
+    let order = [PaneId::Workspace, PaneId::Files, PaneId::Main, PaneId::Logs];
+    let Some(pane) = order
+        .into_iter()
+        .find(|pane| point_in(layout.pane(*pane), column, row))
     else {
         return;
     };
     match mouse.kind {
         MouseEventKind::ScrollUp => {
             match pane {
-                0 => app.move_selection(-1, flags),
-                1 => {
-                    let inner = layout.inner[1];
-                    app.scroll_details_by(-3, inner.width, inner.height);
+                PaneId::Workspace => app.move_selection(-1, flags),
+                PaneId::Files => app.move_files_selection(-1),
+                PaneId::Main => app.scroll_main_by(-3),
+                PaneId::Logs => {
+                    let viewport = layout.inner_pane(PaneId::Logs).height as usize;
+                    app.scroll_logs_by(-3, viewport);
                 }
-                _ => app.scroll_logs_by(-3, layout.inner[2].height as usize),
             }
             return;
         }
         MouseEventKind::ScrollDown => {
             match pane {
-                0 => app.move_selection(1, flags),
-                1 => {
-                    let inner = layout.inner[1];
-                    app.scroll_details_by(3, inner.width, inner.height);
+                PaneId::Workspace => app.move_selection(1, flags),
+                PaneId::Files => app.move_files_selection(1),
+                PaneId::Main => app.scroll_main_by(3),
+                PaneId::Logs => {
+                    let viewport = layout.inner_pane(PaneId::Logs).height as usize;
+                    app.scroll_logs_by(3, viewport);
                 }
-                _ => app.scroll_logs_by(3, layout.inner[2].height as usize),
             }
             return;
         }
         MouseEventKind::Down(MouseButton::Left) => {}
         _ => return,
     }
-    let inner = layout.inner[pane];
+    let inner = layout.inner_pane(pane);
     if inner.width > 0
         && inner.height > 0
         && column == inner.x + inner.width - 1
@@ -4349,24 +6044,100 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
         }
     }
     match pane {
-        0 => outline_click(app, &layout, column, row, flags, false),
-        1 => {
-            app.focus = Focus::Details;
-            app.cancel_drag();
+        PaneId::Workspace => outline_click(app, &layout, column, row, flags, false),
+        PaneId::Files => {
+            if point_in(inner, column, row) {
+                let index = app.files_scroll + (row - inner.y) as usize;
+                if index < app.filtered_file_indices().len() {
+                    app.files_selection = index;
+                }
+            }
+            app.focus_pane(PaneId::Files);
         }
-        _ => {
-            app.focus = Focus::Logs;
-            app.cancel_drag();
+        PaneId::Main => {
+            app.focus_pane(PaneId::Main);
+        }
+        PaneId::Logs => {
+            app.focus_pane(PaneId::Logs);
         }
     }
+}
+
+fn files_lines(app: &App) -> Vec<Line<'static>> {
+    let Some(tree) = &app.files else {
+        let message = app
+            .files_error
+            .clone()
+            .unwrap_or_else(|| "workspace files unavailable".to_string());
+        return vec![Line::from(sanitize_terminal_text(&message))];
+    };
+    if tree.rows().is_empty() {
+        if let Some(err) = tree.error() {
+            return vec![Line::from(sanitize_terminal_text(err))];
+        }
+    }
+    let indices = app.filtered_file_indices();
+    let rows = tree.rows();
+    let selected_style = Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD);
+    let mut lines = Vec::new();
+    for (position, row_index) in indices.into_iter().enumerate().skip(app.files_scroll) {
+        let Some(row) = rows.get(row_index) else {
+            continue;
+        };
+        let base = if position == app.files_selection {
+            selected_style
+        } else {
+            Style::default()
+        };
+        let indent = "  ".repeat(row.depth);
+        let glyph = match row.kind {
+            FileRowKind::Dir => {
+                if row.expanded {
+                    "▾ "
+                } else {
+                    "▸ "
+                }
+            }
+            FileRowKind::File => "  ",
+            FileRowKind::Symlink => "↪ ",
+            FileRowKind::Other => "? ",
+            FileRowKind::Truncated => "",
+            FileRowKind::Error => "! ",
+        };
+        let label = sanitize_terminal_text(&row.label);
+        let ro = if is_protected_path(&row.rel) {
+            " [ro]"
+        } else {
+            ""
+        };
+        lines.push(Line::styled(format!("{indent}{glyph}{label}{ro}"), base));
+    }
+    if lines.is_empty() && !app.files_filter_query.is_empty() {
+        lines.push(Line::from("no matching files"));
+    }
+    lines
 }
 
 fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     app.last_area = area;
-    let Some(layout) = layout_areas(area, app.focus) else {
+    app.confirm_cancel_hit = None;
+    app.confirm_ok_hit = None;
+    app.modal_popup = None;
+    let Some(mut layout) = layout_areas(area, app.focus, app.panel) else {
         return;
     };
+    let normalized = normalize_focus(app.focus, layout.mode, app.panel);
+    if normalized != app.focus {
+        app.focus = normalized;
+        if matches!(app.focus, PaneId::Workspace | PaneId::Files) {
+            app.panel.last_sidebar_focus = app.focus;
+            app.last_navigator = app.focus;
+        }
+        if let Some(recomputed) = layout_areas(area, app.focus, app.panel) {
+            layout = recomputed;
+        }
+    }
     app.last_layout = Some(layout.clone());
 
     let header_lines: Vec<Line> = match layout.header.height {
@@ -4394,59 +6165,112 @@ fn draw(frame: &mut Frame, app: &mut App) {
     };
     frame.render_widget(Paragraph::new(header_lines), layout.header);
 
-    if layout.panes[0].width > 0 && layout.panes[0].height > 0 {
+    if layout.pane(PaneId::Workspace).width > 0 && layout.pane(PaneId::Workspace).height > 0 {
         let rows = app.flatten_rows();
-        let inner = layout.inner[0];
+        let inner = layout.inner_pane(PaneId::Workspace);
         let inner_h = inner.height as usize;
         clamp_outline_scroll(app, &rows, inner_h);
         let geom = scrollbar_geom(inner, rows.len(), inner_h, app.outline_scroll);
         let lines = outline_lines(app);
-        frame_pane(frame, app, &layout, 0, lines);
+        frame_pane(frame, app, &layout, PaneId::Workspace, lines);
         if let Some(geom) = geom {
             render_scrollbar(frame, &geom, app.color);
         }
     }
-    if layout.panes[1].width > 0 && layout.panes[1].height > 0 {
-        let inner = layout.inner[1];
-        let (rows, _content_width) = details_rows_for_inner(app, inner);
+    if layout.pane(PaneId::Files).width > 0 && layout.pane(PaneId::Files).height > 0 {
+        app.ensure_files_selection_visible();
+        let inner = layout.inner_pane(PaneId::Files);
         let viewport = inner.height as usize;
-        let max_top = rows.len().saturating_sub(viewport);
-        app.detail_scroll = app.detail_scroll.min(max_top);
-        let geom = scrollbar_geom(inner, rows.len(), viewport, app.detail_scroll);
-        let lines: Vec<Line> = rows
-            .into_iter()
-            .skip(app.detail_scroll)
-            .take(viewport)
-            .map(Line::from)
-            .collect();
-        frame_pane(frame, app, &layout, 1, lines);
+        let total = app.filtered_file_indices().len();
+        let geom = scrollbar_geom(inner, total, viewport, app.files_scroll);
+        let lines = files_lines(app);
+        frame_pane(frame, app, &layout, PaneId::Files, lines);
         if let Some(geom) = geom {
             render_scrollbar(frame, &geom, app.color);
         }
     }
-    if layout.panes[2].width > 0 && layout.panes[2].height > 0 {
-        let inner = layout.inner[2];
+    if layout.pane(PaneId::Main).width > 0 && layout.pane(PaneId::Main).height > 0 {
+        let inner = layout.inner_pane(PaneId::Main);
+        let viewport = inner.height as usize;
+        if app.edit.is_some() {
+            app.ensure_edit_cursor_visible();
+            let lines = {
+                let edit = app.edit.as_ref().expect("edit session");
+                edit_render_lines(edit, inner, app.main_scroll, app.color)
+            };
+            let geom = pane_scrollbar_geom(app, &layout, PaneId::Main);
+            frame_pane(frame, app, &layout, PaneId::Main, lines);
+            if let Some(geom) = geom {
+                render_scrollbar(frame, &geom, app.color);
+            }
+        } else if matches!(app.main_view, MainView::File(_)) {
+            let mut rows = main_preview_rows(app, inner.width as usize);
+            if inner.width >= 2 && rows.len() > viewport {
+                rows = main_preview_rows(app, (inner.width - 1) as usize);
+            }
+            let max_top = rows.len().saturating_sub(viewport);
+            app.main_scroll = app.main_scroll.min(max_top);
+            let geom = scrollbar_geom(inner, rows.len(), viewport, app.main_scroll);
+            let lines: Vec<Line> = rows
+                .into_iter()
+                .skip(app.main_scroll)
+                .take(viewport)
+                .map(Line::from)
+                .collect();
+            frame_pane(frame, app, &layout, PaneId::Main, lines);
+            if let Some(geom) = geom {
+                render_scrollbar(frame, &geom, app.color);
+            }
+        } else {
+            let mut rows;
+            if inner.width >= 2 && details_rows_for_inner(app, inner).0.len() > viewport {
+                rows = details_wrapped_lines(app, inner.width - 1);
+            } else {
+                rows = details_wrapped_lines(app, inner.width);
+            }
+            let max_top = rows.len().saturating_sub(viewport);
+            app.detail_scroll = app.detail_scroll.min(max_top);
+            let geom = scrollbar_geom(inner, rows.len(), viewport, app.detail_scroll);
+            let lines: Vec<Line> = rows
+                .drain(..)
+                .skip(app.detail_scroll)
+                .take(viewport)
+                .map(Line::from)
+                .collect();
+            frame_pane(frame, app, &layout, PaneId::Main, lines);
+            if let Some(geom) = geom {
+                render_scrollbar(frame, &geom, app.color);
+            }
+        }
+    }
+    if layout.pane(PaneId::Logs).width > 0 && layout.pane(PaneId::Logs).height > 0 {
+        let inner = layout.inner_pane(PaneId::Logs);
         let (_width, viewport, top, geom) = prepare_log_view(app, inner);
         let rows = app.logs.visible_rows(top, viewport);
         let lines = event_lines(app, rows, viewport);
-        frame_pane(frame, app, &layout, 2, lines);
+        frame_pane(frame, app, &layout, PaneId::Logs, lines);
         if let Some(geom) = geom {
             render_scrollbar(frame, &geom, app.color);
         }
     }
 
     if let Some(status_area) = layout.footer_status {
-        let prompt = modal_prompt(app);
-        let (text, kind) = if let Some(prompt) = prompt {
-            (prompt, StatusKind::Info)
+        let width = status_area.width as usize;
+        let modal = modal_prompt(app);
+        let base = if let Some(prompt) = &modal {
+            prompt.clone()
         } else if !app.status.is_empty() {
-            (sanitize_terminal_text(&app.status), app.status_kind)
+            sanitize_terminal_text(&app.status)
         } else {
-            (
-                format!("ready focus: {}", focus_name(app.focus)),
-                StatusKind::Info,
-            )
+            format!("ready focus:{}", app.focus.name())
         };
+        let kind = if modal.is_some() {
+            StatusKind::Info
+        } else {
+            app.status_kind
+        };
+        let suffix = state_suffix(app, width < 60);
+        let text = compose_status_line(&base, &suffix, width);
         let style = status_style(kind, app.color);
         let paragraph = Paragraph::new(Line::styled(text, style));
         frame.render_widget(paragraph, status_area);
@@ -4474,7 +6298,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
     }
 
     app.help_popup = None;
-    if app.help_open && !app.palette_open {
+    if app.help_open && !app.palette_open && app.confirm.is_none() && app.file_prompt.is_none() {
         if let Some(geom) = popup_geometry(area) {
             app.help_popup = Some(geom);
             let rows = help_wrapped_rows(geom.inner.width);
@@ -4510,7 +6334,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
         }
     }
     app.palette_popup = None;
-    if app.palette_open {
+    if app.palette_open && app.confirm.is_none() && app.file_prompt.is_none() {
         if let Some(geom) = popup_geometry(area) {
             app.palette_popup = Some(geom);
             let filtered = palette_visible_indices(app, &app.palette_query);
@@ -4520,7 +6344,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
             }
             app.ensure_palette_selected_visible();
             let viewport = (geom.inner.height as usize).saturating_sub(1);
-            let title = if app.palette_confirm.is_some() {
+            let title = if matches!(app.confirm, Some(ConfirmKind::Clean { .. })) {
                 "Actions (confirm)".to_string()
             } else {
                 format!("Actions ({}/{})", filtered.len(), ACTIONS.len())
@@ -4575,6 +6399,75 @@ fn draw(frame: &mut Frame, app: &mut App) {
             frame.render_widget(paragraph, geom.outer);
         }
     }
+
+    if app.confirm.is_some() || app.file_prompt.is_some() {
+        let prompt = modal_prompt(app).unwrap_or_default();
+        if let Some(geom) = popup_geometry(area) {
+            app.modal_popup = Some(geom);
+            let inner_w = geom.inner.width as usize;
+            let inner_h = geom.inner.height as usize;
+            let rows = wrap_line_display(&sanitize_terminal_text(&prompt), inner_w.max(1), true);
+            let title = if app.file_prompt.is_some() {
+                "Input"
+            } else {
+                "Confirm"
+            };
+            let border_style = if app.color {
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().add_modifier(Modifier::BOLD)
+            };
+            frame.render_widget(ratatui::widgets::Clear, geom.outer);
+            let text_h = if app.confirm.is_some() {
+                inner_h.saturating_sub(1)
+            } else {
+                inner_h
+            };
+            let lines: Vec<Line> = rows.into_iter().take(text_h).map(Line::from).collect();
+            let text_area = Rect::new(geom.inner.x, geom.inner.y, geom.inner.width, text_h as u16);
+            frame.render_widget(Paragraph::new(lines), text_area);
+            if app.confirm.is_some() && inner_h >= 1 && geom.inner.width >= 24 {
+                let buttons_y = geom.inner.y + geom.inner.height - 1;
+                let cancel_rect = Rect::new(geom.inner.x, buttons_y, 10, 1);
+                let confirm_rect = Rect::new(geom.inner.x + 12, buttons_y, 11, 1);
+                app.confirm_cancel_hit = Some(cancel_rect);
+                app.confirm_ok_hit = Some(confirm_rect);
+                frame.render_widget(
+                    Paragraph::new(Line::from("[ Cancel ]  [ Confirm ]")),
+                    Rect::new(geom.inner.x, buttons_y, geom.inner.width, 1),
+                );
+            }
+            let block = Block::default()
+                .borders(Borders::ALL)
+                .border_style(border_style)
+                .title(Line::styled(title, border_style));
+            frame.render_widget(block, geom.outer);
+        } else {
+            let target_rect = layout.footer_hints.or_else(|| {
+                if layout.header.height > 0 {
+                    Some(Rect::new(
+                        area.x,
+                        area.y + layout.header.height - 1,
+                        area.width,
+                        1,
+                    ))
+                } else {
+                    None
+                }
+            });
+            if let Some(rect) = target_rect {
+                if rect.width > 0 && rect.height > 0 {
+                    frame.render_widget(ratatui::widgets::Clear, rect);
+                    frame.render_widget(
+                        Paragraph::new(Line::from(sanitize_terminal_text(&prompt))),
+                        rect,
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4611,6 +6504,44 @@ fn handle_help_key(app: &mut App, key: KeyEvent) {
 }
 
 fn handle_filter_key(app: &mut App, key: KeyEvent, flags: &Flags) {
+    if app.files_filter_active {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
+            app.files_filter_query.clear();
+            app.files_selection = 0;
+            app.files_scroll = 0;
+            app.clamp_files_selection();
+            return;
+        }
+        match key.code {
+            KeyCode::Char(ch) if !ctrl && !ch.is_control() => {
+                app.files_filter_query.push(ch);
+                app.files_selection = 0;
+                app.files_scroll = 0;
+                app.clamp_files_selection();
+            }
+            KeyCode::Backspace => {
+                app.files_filter_query.pop();
+                app.files_selection = 0;
+                app.files_scroll = 0;
+                app.clamp_files_selection();
+            }
+            KeyCode::Up => app.move_files_selection(-1),
+            KeyCode::Down => app.move_files_selection(1),
+            KeyCode::Enter => {
+                app.files_filter_active = false;
+            }
+            KeyCode::Esc => {
+                app.files_filter_query.clear();
+                app.files_filter_active = false;
+                app.files_selection = 0;
+                app.files_scroll = 0;
+                app.clamp_files_selection();
+            }
+            _ => {}
+        }
+        return;
+    }
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     if ctrl && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
         app.apply_filter_query(String::new());
@@ -4673,23 +6604,263 @@ fn handle_palette_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) 
     }
 }
 
-fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOutcome {
+fn repeat_allowed(app: &App, key: &KeyEvent) -> bool {
+    if key.kind != KeyEventKind::Repeat {
+        return true;
+    }
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    match app.input_mode() {
+        InputMode::Confirm | InputMode::Prompt => false,
+        InputMode::Edit => match key.code {
+            KeyCode::Backspace
+            | KeyCode::Delete
+            | KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Up
+            | KeyCode::Down
+            | KeyCode::Home
+            | KeyCode::End
+            | KeyCode::PageUp
+            | KeyCode::PageDown
+            | KeyCode::Tab => true,
+            KeyCode::Char(ch) if !ctrl && !ch.is_control() => true,
+            _ => false,
+        },
+        InputMode::Normal => match key.code {
+            KeyCode::Up
+            | KeyCode::Down
+            | KeyCode::PageUp
+            | KeyCode::PageDown
+            | KeyCode::Home
+            | KeyCode::End => true,
+            KeyCode::Char('j') | KeyCode::Char('k') if !ctrl => true,
+            _ => false,
+        },
+        InputMode::Filter | InputMode::Help | InputMode::Palette => true,
+    }
+}
+
+fn handle_confirm_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOutcome {
+    let unsaved = matches!(app.confirm, Some(ConfirmKind::Unsaved { .. }));
+    match key.code {
+        KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+            if unsaved {
+                KeyOutcome::Continue
+            } else {
+                app.confirm_accept(flags, now_ms)
+            }
+        }
+        KeyCode::Char('s') | KeyCode::Char('S') if unsaved => {
+            app.confirm_unsaved_save(flags, now_ms)
+        }
+        KeyCode::Char('d') | KeyCode::Char('D') if unsaved => {
+            app.confirm_unsaved_discard(flags, now_ms)
+        }
+        KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+            app.confirm_cancel();
+            KeyOutcome::Continue
+        }
+        _ => KeyOutcome::Continue,
+    }
+}
+
+fn handle_prompt_key(app: &mut App, key: KeyEvent) {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    if ctrl && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
+        app.prompt_input.clear();
+        return;
+    }
+    match key.code {
+        KeyCode::Char(ch) if !ctrl && !ch.is_control() => app.prompt_input.push(ch),
+        KeyCode::Backspace => {
+            app.prompt_input.pop();
+        }
+        KeyCode::Enter => app.submit_file_prompt(),
+        KeyCode::Esc => {
+            app.file_prompt = None;
+            app.prompt_input.clear();
+            app.cancel_drag();
+        }
+        _ => {}
+    }
+}
+
+fn handle_edit_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOutcome {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    if ctrl && matches!(key.code, KeyCode::Char('s') | KeyCode::Char('S')) {
+        if let Err(error) = app.save_current_edit() {
+            app.set_status_error(sanitize_terminal_text(&error));
+        } else {
+            app.ensure_files_selection_visible();
+        }
+        return KeyOutcome::Continue;
+    }
     if ctrl && matches!(key.code, KeyCode::Char('z') | KeyCode::Char('Z')) {
+        if let Some(edit) = app.edit.as_mut() {
+            edit.undo();
+        }
+        return KeyOutcome::Continue;
+    }
+    if ctrl && matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y')) {
+        if let Some(edit) = app.edit.as_mut() {
+            edit.redo();
+        }
+        return KeyOutcome::Continue;
+    }
+    if ctrl {
+        return KeyOutcome::Continue;
+    }
+    match key.code {
+        KeyCode::Esc => {
+            if app.edit_dirty() {
+                app.open_unsaved(PendingAction::ExitEdit);
+            } else {
+                app.close_edit_session();
+            }
+        }
+        KeyCode::Char(ch) if !alt && !ch.is_control() => {
+            if let Some(edit) = app.edit.as_mut() {
+                edit.insert_char(ch);
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::Enter => {
+            if let Some(edit) = app.edit.as_mut() {
+                edit.insert_newline();
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::Tab => {
+            if let Some(edit) = app.edit.as_mut() {
+                edit.insert_char(' ');
+                edit.insert_char(' ');
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::Backspace => {
+            if let Some(edit) = app.edit.as_mut() {
+                edit.backspace();
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::Delete => {
+            if let Some(edit) = app.edit.as_mut() {
+                edit.delete_forward();
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::Left => {
+            if let Some(edit) = app.edit.as_mut() {
+                edit.move_left();
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::Right => {
+            if let Some(edit) = app.edit.as_mut() {
+                edit.move_right();
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::Up => {
+            if let Some(edit) = app.edit.as_mut() {
+                edit.move_up();
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::Down => {
+            if let Some(edit) = app.edit.as_mut() {
+                edit.move_down();
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::Home => {
+            if let Some(edit) = app.edit.as_mut() {
+                edit.home();
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::End => {
+            if let Some(edit) = app.edit.as_mut() {
+                edit.end();
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::PageUp => {
+            let viewport = app.main_viewport().height as usize;
+            if let Some(edit) = app.edit.as_mut() {
+                edit.page_up(viewport);
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        KeyCode::PageDown => {
+            let viewport = app.main_viewport().height as usize;
+            if let Some(edit) = app.edit.as_mut() {
+                edit.page_down(viewport);
+            }
+            app.ensure_edit_cursor_visible();
+        }
+        _ => {
+            let _ = (flags, now_ms);
+        }
+    }
+    KeyOutcome::Continue
+}
+
+fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOutcome {
+    if !repeat_allowed(app, &key) {
+        return KeyOutcome::Continue;
+    }
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let mode = app.input_mode();
+    if ctrl && matches!(key.code, KeyCode::Char('z') | KeyCode::Char('Z')) {
+        if mode == InputMode::Edit {
+            return handle_edit_key(app, key, flags, now_ms);
+        }
         return KeyOutcome::Suspend;
     }
-    let mode = app.input_mode();
     if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
         if app.running.is_some() {
             app.request_cancel(now_ms, false);
             return KeyOutcome::Continue;
         }
         match mode {
-            InputMode::Normal => return KeyOutcome::Quit,
+            InputMode::Normal => {
+                if app.guard_edit(PendingAction::Quit) {
+                    return KeyOutcome::Quit;
+                }
+                return KeyOutcome::Continue;
+            }
+            InputMode::Confirm => {
+                app.confirm_cancel();
+                return KeyOutcome::Continue;
+            }
+            InputMode::Prompt => {
+                app.file_prompt = None;
+                app.prompt_input.clear();
+                app.cancel_drag();
+                return KeyOutcome::Continue;
+            }
+            InputMode::Edit => {
+                if app.edit_dirty() {
+                    app.open_unsaved(PendingAction::ExitEdit);
+                } else {
+                    app.close_edit_session();
+                }
+                return KeyOutcome::Continue;
+            }
             InputMode::Filter => {
-                app.filter_active = false;
-                app.apply_filter_query(String::new());
-                app.select_first_visible(flags);
+                if app.files_filter_active {
+                    app.files_filter_query.clear();
+                    app.files_filter_active = false;
+                    app.files_selection = 0;
+                    app.files_scroll = 0;
+                    app.clamp_files_selection();
+                } else {
+                    app.filter_active = false;
+                    app.apply_filter_query(String::new());
+                    app.select_first_visible(flags);
+                }
                 return KeyOutcome::Continue;
             }
             InputMode::Help => {
@@ -4703,6 +6874,12 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         }
     }
     match mode {
+        InputMode::Confirm => return handle_confirm_key(app, key, flags, now_ms),
+        InputMode::Prompt => {
+            handle_prompt_key(app, key);
+            return KeyOutcome::Continue;
+        }
+        InputMode::Edit => return handle_edit_key(app, key, flags, now_ms),
         InputMode::Help => {
             handle_help_key(app, key);
             return KeyOutcome::Continue;
@@ -4722,7 +6899,10 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             app.request_cancel(now_ms, true);
             return KeyOutcome::Continue;
         }
-        return KeyOutcome::Quit;
+        if app.guard_edit(PendingAction::Quit) {
+            return KeyOutcome::Quit;
+        }
+        return KeyOutcome::Continue;
     }
     if key.code == KeyCode::Char('?') {
         app.open_help();
@@ -4736,138 +6916,255 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         app.open_palette();
         return KeyOutcome::Continue;
     }
-    if key.code == KeyCode::Esc {
-        if !app.filter_query.is_empty() {
-            app.apply_filter_query(String::new());
-            app.select_first_visible(flags);
-        } else {
-            app.status.clear();
-            app.status_kind = StatusKind::Info;
-        }
+    if ctrl && matches!(key.code, KeyCode::Char('e') | KeyCode::Char('E')) {
+        app.toggle_edit_gate(flags, now_ms);
+        return KeyOutcome::Continue;
+    }
+    if ctrl && matches!(key.code, KeyCode::Char('b') | KeyCode::Char('B')) {
+        app.toggle_sidebar();
+        return KeyOutcome::Continue;
+    }
+    if ctrl && matches!(key.code, KeyCode::Char('j') | KeyCode::Char('J')) {
+        app.toggle_logs();
         return KeyOutcome::Continue;
     }
     if ctrl && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R')) {
         app.refresh(flags);
         return KeyOutcome::Continue;
     }
+    if key.code == KeyCode::Char('+') {
+        app.toggle_maximize();
+        return KeyOutcome::Continue;
+    }
+    if key.code == KeyCode::Char('_') {
+        app.restore_layout();
+        return KeyOutcome::Continue;
+    }
+    if key.code == KeyCode::Esc {
+        if !app.filter_query.is_empty() {
+            app.apply_filter_query(String::new());
+            app.select_first_visible(flags);
+        } else if !app.files_filter_query.is_empty() {
+            app.files_filter_query.clear();
+            app.files_selection = 0;
+            app.files_scroll = 0;
+            app.clamp_files_selection();
+        } else if app.focus == PaneId::Main {
+            let target = app.last_navigator;
+            app.focus_pane(target);
+        } else {
+            app.status.clear();
+            app.status_kind = StatusKind::Info;
+        }
+        return KeyOutcome::Continue;
+    }
+    if key.code == KeyCode::Tab {
+        app.cycle_focus(true);
+        return KeyOutcome::Continue;
+    }
+    if key.code == KeyCode::BackTab {
+        app.cycle_focus(false);
+        return KeyOutcome::Continue;
+    }
+    if key.code == KeyCode::F(5) {
+        app.refresh(flags);
+        return KeyOutcome::Continue;
+    }
+    if key.code == KeyCode::Char('/') {
+        if app.focus == PaneId::Files {
+            app.open_files_filter();
+        } else {
+            app.open_filter();
+        }
+        return KeyOutcome::Continue;
+    }
+    if key.code == KeyCode::Char('x') {
+        if app.running.is_some() {
+            app.request_cancel(now_ms, false);
+        } else {
+            app.set_status_info("no running execution");
+        }
+        return KeyOutcome::Continue;
+    }
     match key.code {
-        KeyCode::F(5) => app.refresh(flags),
-        KeyCode::Tab => {
-            app.focus = focus_from_index(focus_index(app.focus) + 1);
+        KeyCode::Char('b') => {
+            let _ = app.request_execution("build", flags, now_ms);
+            return KeyOutcome::Continue;
         }
-        KeyCode::BackTab => {
-            app.focus = focus_from_index(focus_index(app.focus) + 2);
+        KeyCode::Char('t') => {
+            let _ = app.request_execution("test", flags, now_ms);
+            return KeyOutcome::Continue;
         }
-        KeyCode::Up | KeyCode::Char('k') => match app.focus {
-            Focus::Targets => app.move_selection(-1, flags),
-            Focus::Details => {
-                let inner = app
-                    .last_layout
-                    .as_ref()
-                    .map(|layout| layout.inner[1])
-                    .unwrap_or(Rect::new(0, 0, 30, 10));
-                app.scroll_details_by(-1, inner.width, inner.height);
+        KeyCode::Char('p') => {
+            let _ = app.request_execution("pack", flags, now_ms);
+            return KeyOutcome::Continue;
+        }
+        KeyCode::Char('r') => {
+            let _ = app.request_execution("run", flags, now_ms);
+            return KeyOutcome::Continue;
+        }
+        KeyCode::Char('c') => {
+            let _ = app.request_execution("clean", flags, now_ms);
+            return KeyOutcome::Continue;
+        }
+        _ => {}
+    }
+    match app.focus {
+        PaneId::Workspace => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => app.move_selection(-1, flags),
+            KeyCode::Down | KeyCode::Char('j') => app.move_selection(1, flags),
+            KeyCode::PageUp => app.page_selection(-1, flags),
+            KeyCode::PageDown => app.page_selection(1, flags),
+            KeyCode::Home => app.select_edge(false, flags),
+            KeyCode::End => app.select_edge(true, flags),
+            KeyCode::Enter | KeyCode::Char(' ') => app.toggle_expand_selected(flags),
+            KeyCode::Right => app.set_selected_expansion(true),
+            KeyCode::Left => app.set_selected_expansion(false),
+            _ => {}
+        },
+        PaneId::Files => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => app.move_files_selection(-1),
+            KeyCode::Down | KeyCode::Char('j') => app.move_files_selection(1),
+            KeyCode::PageUp => app.files_page(-1),
+            KeyCode::PageDown => app.files_page(1),
+            KeyCode::Home => app.files_edge(false),
+            KeyCode::End => app.files_edge(true),
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                if let Some(row) = app.selected_file_row() {
+                    match row.kind {
+                        FileRowKind::Dir => {
+                            let expanded = app
+                                .files
+                                .as_ref()
+                                .map(|tree| tree.is_expanded(&row.rel))
+                                .unwrap_or(row.expanded);
+                            if let Some(tree) = app.files.as_mut() {
+                                let _ = expanded;
+                                let _ = tree.toggle(&row.rel);
+                            }
+                            app.invalidate_preview();
+                            let rel = row.rel.clone();
+                            app.select_file_rel(&rel);
+                            app.ensure_files_selection_visible();
+                        }
+                        FileRowKind::File => {
+                            if app.guard_edit(PendingAction::SelectFile(row.rel)) {
+                                let _ = app.execute_pending(
+                                    PendingAction::SelectFile(
+                                        app.selected_file_rel().unwrap_or_default(),
+                                    ),
+                                    flags,
+                                    now_ms,
+                                );
+                            }
+                        }
+                        _ => app.set_status_error("file is not a regular file"),
+                    }
+                }
             }
-            Focus::Logs => {
+            KeyCode::Right => {
+                if let Some(row) = app.selected_file_row() {
+                    if row.kind == FileRowKind::Dir {
+                        if let Some(tree) = app.files.as_mut() {
+                            let _ = tree.set_expanded(&row.rel, true);
+                        }
+                        app.invalidate_preview();
+                        let rel = row.rel.clone();
+                        app.select_file_rel(&rel);
+                        app.ensure_files_selection_visible();
+                    }
+                }
+            }
+            KeyCode::Left => {
+                if let Some(row) = app.selected_file_row() {
+                    if row.kind == FileRowKind::Dir {
+                        if let Some(tree) = app.files.as_mut() {
+                            let _ = tree.set_expanded(&row.rel, false);
+                        }
+                        app.invalidate_preview();
+                        let rel = row.rel.clone();
+                        app.select_file_rel(&rel);
+                        app.ensure_files_selection_visible();
+                    }
+                }
+            }
+            KeyCode::Char('n') => {
+                let parent = app.selected_parent_dir();
+                app.request_file_op(FileOpKind::NewFilePrompt(parent), flags, now_ms);
+            }
+            KeyCode::Char('N') => {
+                let parent = app.selected_parent_dir();
+                app.request_file_op(FileOpKind::NewFolderPrompt(parent), flags, now_ms);
+            }
+            KeyCode::F(2) => {
+                if let Some(row) = app.selected_file_row() {
+                    app.request_file_op(FileOpKind::RenamePrompt(row.rel), flags, now_ms);
+                }
+            }
+            KeyCode::Delete => {
+                if let Some(row) = app.selected_file_row() {
+                    if !is_protected_path(&row.rel) {
+                        app.request_file_op(FileOpKind::DeletePrompt(row.rel), flags, now_ms);
+                    } else if let Err(reason) = can_edit(app) {
+                        app.set_status_error(reason);
+                    } else {
+                        app.set_status_error("protected state directory is read-only");
+                    }
+                }
+            }
+            KeyCode::Char('e') => {
+                if let Some(row) = app.selected_file_row() {
+                    app.request_file_op(FileOpKind::EditFile(row.rel), flags, now_ms);
+                }
+            }
+            KeyCode::Char('a') => app.toggle_show_all(),
+            _ => {}
+        },
+        PaneId::Main => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => app.scroll_main_by(-1),
+            KeyCode::Down | KeyCode::Char('j') => app.scroll_main_by(1),
+            KeyCode::PageUp => {
+                let page = app.main_viewport().height.max(1) as isize;
+                app.scroll_main_by(-page);
+            }
+            KeyCode::PageDown => {
+                let page = app.main_viewport().height.max(1) as isize;
+                app.scroll_main_by(page);
+            }
+            KeyCode::Home => app.main_home(),
+            KeyCode::End => app.main_end(),
+            KeyCode::Char('w') => app.toggle_main_wrap(),
+            KeyCode::Char('e') => match app.main_view.clone() {
+                MainView::File(rel) => {
+                    app.request_file_op(FileOpKind::EditFile(rel), flags, now_ms);
+                }
+                MainView::Details => app.set_status_info("no file preview selected"),
+            },
+            _ => {}
+        },
+        PaneId::Logs => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
                 let viewport = app.log_viewport_h();
                 app.scroll_logs_by(-1, viewport);
             }
-        },
-        KeyCode::Down | KeyCode::Char('j') => match app.focus {
-            Focus::Targets => app.move_selection(1, flags),
-            Focus::Details => {
-                let inner = app
-                    .last_layout
-                    .as_ref()
-                    .map(|layout| layout.inner[1])
-                    .unwrap_or(Rect::new(0, 0, 30, 10));
-                app.scroll_details_by(1, inner.width, inner.height);
-            }
-            Focus::Logs => {
+            KeyCode::Down | KeyCode::Char('j') => {
                 let viewport = app.log_viewport_h();
                 app.scroll_logs_by(1, viewport);
             }
-        },
-        KeyCode::PageUp => match app.focus {
-            Focus::Targets => app.page_selection(-1, flags),
-            Focus::Details => {
-                let inner = app
-                    .last_layout
-                    .as_ref()
-                    .map(|layout| layout.inner[1])
-                    .unwrap_or(Rect::new(0, 0, 30, 10));
-                app.scroll_details_by(-(inner.height.max(1) as isize), inner.width, inner.height);
-            }
-            Focus::Logs => {
+            KeyCode::PageUp => {
                 let viewport = app.log_viewport_h();
                 app.scroll_logs_by(-(viewport as isize), viewport);
             }
-        },
-        KeyCode::PageDown => match app.focus {
-            Focus::Targets => app.page_selection(1, flags),
-            Focus::Details => {
-                let inner = app
-                    .last_layout
-                    .as_ref()
-                    .map(|layout| layout.inner[1])
-                    .unwrap_or(Rect::new(0, 0, 30, 10));
-                app.scroll_details_by(inner.height.max(1) as isize, inner.width, inner.height);
-            }
-            Focus::Logs => {
+            KeyCode::PageDown => {
                 let viewport = app.log_viewport_h();
                 app.scroll_logs_by(viewport as isize, viewport);
             }
+            KeyCode::Home => app.log_home(),
+            KeyCode::End => app.log_end(),
+            KeyCode::Char('f') => app.toggle_log_follow(),
+            KeyCode::Char('w') => app.toggle_log_wrap(),
+            _ => {}
         },
-        KeyCode::Home => match app.focus {
-            Focus::Targets => app.select_edge(false, flags),
-            Focus::Details => app.detail_scroll = 0,
-            Focus::Logs => app.log_home(),
-        },
-        KeyCode::End => match app.focus {
-            Focus::Targets => app.select_edge(true, flags),
-            Focus::Details => {
-                let inner = app
-                    .last_layout
-                    .as_ref()
-                    .map(|layout| layout.inner[1])
-                    .unwrap_or(Rect::new(0, 0, 30, 10));
-                let (total, viewport) = details_geometry(app, inner);
-                app.detail_scroll = total.saturating_sub(viewport);
-            }
-            Focus::Logs => app.log_end(),
-        },
-        KeyCode::Char('f') if app.focus == Focus::Logs => {
-            app.toggle_log_follow();
-        }
-        KeyCode::Char('w') if app.focus == Focus::Logs => {
-            app.toggle_log_wrap();
-        }
-        KeyCode::Enter | KeyCode::Char(' ') => match app.focus {
-            Focus::Targets => app.toggle_expand_selected(flags),
-            Focus::Details | Focus::Logs => {}
-        },
-        KeyCode::Right => match app.focus {
-            Focus::Targets => app.set_selected_expansion(true),
-            Focus::Details | Focus::Logs => {}
-        },
-        KeyCode::Left => match app.focus {
-            Focus::Targets => app.set_selected_expansion(false),
-            Focus::Details | Focus::Logs => {}
-        },
-        KeyCode::Char('/') => app.open_filter(),
-        KeyCode::Char('x') => {
-            if app.running.is_some() {
-                app.request_cancel(now_ms, false);
-            } else {
-                app.set_status_info("no running execution");
-            }
-        }
-        KeyCode::Char('b') => app.start_execution("build", flags),
-        KeyCode::Char('t') => app.start_execution("test", flags),
-        KeyCode::Char('p') => app.start_execution("pack", flags),
-        KeyCode::Char('r') => app.start_execution("run", flags),
-        KeyCode::Char('c') => app.start_execution("clean", flags),
-        _ => {}
     }
     KeyOutcome::Continue
 }
@@ -6368,9 +8665,24 @@ exec_binding = "host"
 
     #[test]
     fn layout_helpers_are_safe_for_tiny_and_zero_areas() {
-        assert!(layout_areas(Rect::new(0, 0, 0, 0), Focus::Targets).is_none());
-        assert!(layout_areas(Rect::new(0, 0, 1, 1), Focus::Targets).is_some());
-        let layout = layout_areas(Rect::new(0, 0, 40, 10), Focus::Targets).unwrap();
+        assert!(layout_areas(
+            Rect::new(0, 0, 0, 0),
+            PaneId::Workspace,
+            PanelState::default()
+        )
+        .is_none());
+        assert!(layout_areas(
+            Rect::new(0, 0, 1, 1),
+            PaneId::Workspace,
+            PanelState::default()
+        )
+        .is_some());
+        let layout = layout_areas(
+            Rect::new(0, 0, 40, 10),
+            PaneId::Workspace,
+            PanelState::default(),
+        )
+        .unwrap();
         assert_eq!(layout.header.height, 2);
         assert_eq!(layout.body.height, 6);
         assert_eq!(layout.footer_status.unwrap().height, 1);
@@ -6406,15 +8718,17 @@ exec_binding = "host"
             app.selection,
             Selection::Node(NodeKey::new(NodeKind::Target, "alpha"))
         );
-        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(app.focus, PaneId::Workspace);
         press(&mut app, KeyCode::Tab);
-        assert_eq!(app.focus, Focus::Details);
+        assert_eq!(app.focus, PaneId::Files);
         press(&mut app, KeyCode::Tab);
-        assert_eq!(app.focus, Focus::Logs);
+        assert_eq!(app.focus, PaneId::Main);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.focus, PaneId::Logs);
         press(&mut app, KeyCode::BackTab);
-        assert_eq!(app.focus, Focus::Details);
+        assert_eq!(app.focus, PaneId::Main);
         press(&mut app, KeyCode::Tab);
-        assert_eq!(app.focus, Focus::Logs);
+        assert_eq!(app.focus, PaneId::Logs);
         for i in 0..30 {
             app.logs.push(format!("line-{i}"));
         }
@@ -6546,50 +8860,103 @@ exec_binding = "host"
 
     #[test]
     fn layout_responsive_boundaries() {
-        assert!(layout_areas(Rect::new(0, 0, 0, 0), Focus::Targets).is_none());
-        let one = layout_areas(Rect::new(0, 0, 1, 1), Focus::Targets).unwrap();
+        assert!(layout_areas(
+            Rect::new(0, 0, 0, 0),
+            PaneId::Workspace,
+            PanelState::default()
+        )
+        .is_none());
+        let one = layout_areas(
+            Rect::new(0, 0, 1, 1),
+            PaneId::Workspace,
+            PanelState::default(),
+        )
+        .unwrap();
         assert_eq!(one.header, Rect::new(0, 0, 1, 1));
         assert_eq!(one.body.height, 0);
         assert!(one.footer_status.is_none());
         assert!(one.footer_hints.is_none());
 
-        let wide = layout_areas(Rect::new(0, 0, 96, 10), Focus::Targets).unwrap();
-        assert_eq!(wide.mode, LayoutMode::Wide);
-        assert_eq!(wide.header.height, 2);
-        assert_eq!(wide.body.height, 6);
+        let wide = layout_areas(
+            Rect::new(0, 0, 100, 30),
+            PaneId::Workspace,
+            PanelState::default(),
+        )
+        .unwrap();
+        assert_eq!(wide.mode, LayoutMode::Ide);
+        assert_eq!(wide.header.height, 3);
+        assert_eq!(wide.body.height, 25);
         assert_eq!(wide.footer_status.unwrap().height, 1);
         assert_eq!(wide.footer_hints.unwrap().height, 1);
+        assert_eq!(wide.pane(PaneId::Workspace), Rect::new(0, 3, 30, 13));
+        assert_eq!(wide.pane(PaneId::Files), Rect::new(0, 16, 30, 12));
+        assert_eq!(wide.pane(PaneId::Main), Rect::new(30, 3, 70, 15));
+        assert_eq!(wide.pane(PaneId::Logs), Rect::new(30, 18, 70, 10));
 
-        let compact = layout_areas(Rect::new(0, 0, 95, 10), Focus::Targets).unwrap();
+        let compact = layout_areas(
+            Rect::new(0, 0, 96, 10),
+            PaneId::Workspace,
+            PanelState::default(),
+        )
+        .unwrap();
         assert_eq!(compact.mode, LayoutMode::Compact);
+        assert_eq!(compact.header.height, 2);
         assert_eq!(compact.body.height, 6);
+        assert_eq!(compact.footer_status.unwrap().height, 1);
+        assert_eq!(compact.footer_hints.unwrap().height, 1);
+        assert_eq!(compact.pane(PaneId::Files), Rect::ZERO);
 
-        let compact64 = layout_areas(Rect::new(0, 0, 64, 12), Focus::Targets).unwrap();
+        let compact64 = layout_areas(
+            Rect::new(0, 0, 64, 12),
+            PaneId::Workspace,
+            PanelState::default(),
+        )
+        .unwrap();
         assert_eq!(compact64.mode, LayoutMode::Compact);
         assert_eq!(compact64.header.height, 3);
         assert_eq!(compact64.body.height, 7);
 
-        let stacked = layout_areas(Rect::new(0, 0, 63, 18), Focus::Targets).unwrap();
+        let stacked = layout_areas(
+            Rect::new(0, 0, 63, 18),
+            PaneId::Workspace,
+            PanelState::default(),
+        )
+        .unwrap();
         assert_eq!(stacked.mode, LayoutMode::Stacked);
         assert_eq!(stacked.header.height, 3);
         assert_eq!(stacked.body.height, 13);
         assert_eq!(
-            stacked.panes[0].height + stacked.panes[1].height + stacked.panes[2].height,
+            stacked.pane(PaneId::Workspace).height
+                + stacked.pane(PaneId::Main).height
+                + stacked.pane(PaneId::Logs).height,
             stacked.body.height
         );
+        assert_eq!(stacked.pane(PaneId::Files), Rect::ZERO);
 
-        let single = layout_areas(Rect::new(0, 0, 63, 12), Focus::Details).unwrap();
+        let single =
+            layout_areas(Rect::new(0, 0, 63, 12), PaneId::Main, PanelState::default()).unwrap();
         assert_eq!(single.mode, LayoutMode::Single);
-        assert_eq!(single.panes[1], single.body);
-        assert_eq!(single.panes[0], Rect::ZERO);
-        assert_eq!(single.panes[2], Rect::ZERO);
+        assert_eq!(single.pane(PaneId::Main), single.body);
+        assert_eq!(single.pane(PaneId::Workspace), Rect::ZERO);
+        assert_eq!(single.pane(PaneId::Logs), Rect::ZERO);
+        assert_eq!(single.pane(PaneId::Files), Rect::ZERO);
 
-        let small = layout_areas(Rect::new(0, 0, 40, 10), Focus::Targets).unwrap();
+        let small = layout_areas(
+            Rect::new(0, 0, 40, 10),
+            PaneId::Workspace,
+            PanelState::default(),
+        )
+        .unwrap();
         assert_eq!(small.mode, LayoutMode::Single);
         assert_eq!(small.header.height, 2);
         assert_eq!(small.body.height, 6);
 
-        let two = layout_areas(Rect::new(0, 0, 40, 2), Focus::Targets).unwrap();
+        let two = layout_areas(
+            Rect::new(0, 0, 40, 2),
+            PaneId::Workspace,
+            PanelState::default(),
+        )
+        .unwrap();
         assert_eq!(two.header.height, 1);
         assert_eq!(two.body.height, 0);
         assert!(two.footer_status.is_none());
@@ -6599,25 +8966,29 @@ exec_binding = "host"
     #[test]
     fn focus_order_and_visible_fallback_all_modes() {
         let mut app = sample_app();
-        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(app.focus, PaneId::Workspace);
         press(&mut app, KeyCode::Tab);
-        assert_eq!(app.focus, Focus::Details);
+        assert_eq!(app.focus, PaneId::Files);
         press(&mut app, KeyCode::Tab);
-        assert_eq!(app.focus, Focus::Logs);
+        assert_eq!(app.focus, PaneId::Main);
         press(&mut app, KeyCode::Tab);
-        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(app.focus, PaneId::Logs);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.focus, PaneId::Workspace);
         press(&mut app, KeyCode::BackTab);
-        assert_eq!(app.focus, Focus::Logs);
+        assert_eq!(app.focus, PaneId::Logs);
         for (width, height, mode) in [
-            (100, 30, LayoutMode::Wide),
+            (100, 30, LayoutMode::Ide),
             (70, 20, LayoutMode::Compact),
             (50, 20, LayoutMode::Stacked),
             (40, 10, LayoutMode::Single),
         ] {
-            for focus in [Focus::Targets, Focus::Details, Focus::Logs] {
-                let layout = layout_areas(Rect::new(0, 0, width, height), focus).unwrap();
+            for focus in [PaneId::Workspace, PaneId::Main, PaneId::Logs] {
+                let layout =
+                    layout_areas(Rect::new(0, 0, width, height), focus, PanelState::default())
+                        .unwrap();
                 assert_eq!(layout.mode, mode);
-                let index = focus_index(focus);
+                let index = focus.index();
                 assert!(layout.panes[index].width > 0 && layout.panes[index].height > 0);
                 if mode == LayoutMode::Single {
                     for (other, pane) in layout.panes.iter().enumerate() {
@@ -6628,12 +8999,12 @@ exec_binding = "host"
                 }
             }
         }
-        app.focus = Focus::Details;
+        app.focus = PaneId::Main;
         let terminal = draw_at(&mut app, 40, 10);
         let text = buffer_text(&terminal);
         assert!(text.contains("Details"), "{text}");
         assert!(text.contains("selector: target:alpha"), "{text}");
-        assert!(!text.contains("Workspace Outline"), "{text}");
+        assert!(!text.contains("Workspace"), "{text}");
     }
 
     #[test]
@@ -6642,7 +9013,7 @@ exec_binding = "host"
         app.color = true;
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("▸ Workspace Outline"), "{text}");
+        assert!(text.contains("▸ Workspace"), "{text}");
         let buffer = terminal.backend().buffer();
         let corner = buffer.cell((0, 3)).unwrap();
         assert_eq!(corner.fg, Color::Cyan);
@@ -6713,7 +9084,7 @@ exec_binding = "host"
             "stderr: warn",
             "run success: yes",
             "beta [ok]",
-            "▸ Workspace Outline",
+            "▸ Workspace",
         ] {
             assert!(text.contains(token), "missing {token:?} in:\n{text}");
         }
@@ -6888,7 +9259,7 @@ exec_binding = "host"
         let terminal = draw_at(&mut compact, 40, 12);
         let compact_hints = row_text(&terminal, 11);
         assert!(
-            compact_hints.contains("Actions ^P"),
+            compact_hints.contains("Acts"),
             "compact footer missing Actions: {compact_hints:?}"
         );
         assert!(compact
@@ -7290,7 +9661,7 @@ exec_binding = "host"
             app.logs.push(format!("line-{i}"));
         }
         let _ = draw_at(&mut app, 100, 30);
-        app.focus = Focus::Logs;
+        app.focus = PaneId::Logs;
         press(&mut app, KeyCode::Char('k'));
         assert!(!app.log_follow);
         let terminal = draw_at(&mut app, 100, 30);
@@ -7323,9 +9694,9 @@ exec_binding = "host"
     #[test]
     fn details_scroll_wraps_clamps_and_resets_on_selection() {
         let mut app = many_needs_app();
-        app.focus = Focus::Details;
+        app.focus = PaneId::Main;
         let _ = draw_at(&mut app, 100, 30);
-        let inner = app.last_layout.as_ref().unwrap().inner[1];
+        let inner = app.last_layout.as_ref().unwrap().inner_pane(PaneId::Main);
         let (total, viewport) = details_geometry(&app, inner);
         let max_top = total.saturating_sub(viewport);
         assert!(
@@ -7342,20 +9713,20 @@ exec_binding = "host"
         assert_eq!(app.detail_scroll, 1);
         press(&mut app, KeyCode::Tab);
         press(&mut app, KeyCode::Tab);
-        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(app.focus, PaneId::Workspace);
         press(&mut app, KeyCode::Char('j'));
         assert_eq!(
             app.detail_scroll, 0,
             "selection change resets details scroll"
         );
 
-        app.focus = Focus::Details;
+        app.focus = PaneId::Main;
         let _ = draw_at(&mut app, 40, 10);
         press(&mut app, KeyCode::End);
         let big_scroll = app.detail_scroll;
         let _ = draw_at(&mut app, 100, 30);
         assert!(app.detail_scroll <= big_scroll);
-        let inner = app.last_layout.as_ref().unwrap().inner[1];
+        let inner = app.last_layout.as_ref().unwrap().inner_pane(PaneId::Main);
         let (total, viewport) = details_geometry(&app, inner);
         assert!(app.detail_scroll <= total.saturating_sub(viewport));
     }
@@ -7384,7 +9755,7 @@ exec_binding = "host"
         for i in 0..5000 {
             app.logs.push(format!("line-{i:04} {}", "y".repeat(80)));
         }
-        app.focus = Focus::Logs;
+        app.focus = PaneId::Logs;
         let draw_started = std::time::Instant::now();
         let _ = draw_at(&mut app, 100, 30);
         let first_draw = draw_started.elapsed();
@@ -7549,7 +9920,7 @@ exec_binding = "host"
         assert_eq!(
             app.scroll_drag,
             Some(ScrollDrag {
-                pane: 0,
+                pane: PaneId::Workspace,
                 grab_offset: 2
             })
         );
@@ -7599,7 +9970,7 @@ exec_binding = "host"
     fn scrollbar_hit_priority_blocks_row_selection() {
         let mut app = many_targets_app(31);
         let _ = draw_at(&mut app, 100, 30);
-        app.focus = Focus::Details;
+        app.focus = PaneId::Main;
         let _ = draw_at(&mut app, 100, 30);
         let layout = app.last_layout.clone().unwrap();
         let inner = layout.inner[0];
@@ -7627,7 +9998,7 @@ exec_binding = "host"
         let mut app = sample_app();
         let seed = || {
             Some(ScrollDrag {
-                pane: 0,
+                pane: PaneId::Workspace,
                 grab_offset: 1,
             })
         };
@@ -7680,9 +10051,9 @@ exec_binding = "host"
             app.logs.push(format!("line-{i}"));
         }
         let _ = draw_at(&mut app, 100, 30);
-        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(app.focus, PaneId::Workspace);
         let layout = app.last_layout.clone().unwrap();
-        let events = layout.inner[2];
+        let events = layout.inner_pane(PaneId::Logs);
         handle_mouse(
             &mut app,
             mouse_event(MouseEventKind::ScrollUp, events.x + 2, events.y + 2),
@@ -7690,15 +10061,15 @@ exec_binding = "host"
         );
         assert!(!app.log_follow);
         assert!(app.log_anchor.is_some());
-        assert_eq!(app.focus, Focus::Targets);
-        let details = layout.inner[1];
+        assert_eq!(app.focus, PaneId::Workspace);
+        let details = layout.inner_pane(PaneId::Main);
         handle_mouse(
             &mut app,
             mouse_event(MouseEventKind::ScrollDown, details.x + 2, details.y + 2),
             &Flags::default(),
         );
         assert!(app.detail_scroll > 0);
-        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(app.focus, PaneId::Workspace);
         let outline = layout.inner[0];
         let before_selection = app.selection.clone();
         handle_mouse(
@@ -7707,7 +10078,7 @@ exec_binding = "host"
             &Flags::default(),
         );
         assert_ne!(app.selection, before_selection);
-        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(app.focus, PaneId::Workspace);
     }
 
     #[test]
@@ -7719,7 +10090,7 @@ exec_binding = "host"
         let _ = draw_at(&mut app, 100, 30);
         assert!(app.log_follow);
         let layout = app.last_layout.clone().unwrap();
-        let inner = layout.inner[2];
+        let inner = layout.inner_pane(PaneId::Logs);
         let viewport = inner.height as usize;
         let total = app.logs.total_rows();
         let top = app.log_top_offset(viewport);
@@ -7937,6 +10308,7 @@ exec_binding = "host"
                 InputMode::Filter => app.open_filter(),
                 InputMode::Help => app.open_help(),
                 InputMode::Palette => app.open_palette(),
+                InputMode::Confirm | InputMode::Prompt | InputMode::Edit => {}
             }
             assert_eq!(
                 handle_key(
@@ -7974,6 +10346,7 @@ exec_binding = "host"
                 InputMode::Filter => app.open_filter(),
                 InputMode::Help => app.open_help(),
                 InputMode::Palette => app.open_palette(),
+                InputMode::Confirm | InputMode::Prompt | InputMode::Edit => {}
             }
             assert_eq!(
                 handle_key(
@@ -8062,7 +10435,7 @@ exec_binding = "host"
             ),
             KeyOutcome::Continue
         );
-        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(app.focus, PaneId::Workspace);
         assert_eq!(
             handle_key(
                 &mut app,
@@ -8285,7 +10658,7 @@ exec_binding = "host"
         app.open_filter();
         type_text(&mut app, &flags, "a");
         let _ = draw_at(&mut app, 100, 30);
-        app.focus = Focus::Details;
+        app.focus = PaneId::Main;
         let layout = app.last_layout.clone().unwrap();
         let outline_inner = layout.inner[0];
         let before = app.selection.clone();
@@ -8300,8 +10673,8 @@ exec_binding = "host"
         );
         assert_ne!(app.selection, before);
         assert!(app.filter_active, "wheel over outline exited filter");
-        assert_eq!(app.focus, Focus::Details, "wheel changed focus");
-        let details_inner = layout.inner[1];
+        assert_eq!(app.focus, PaneId::Main, "wheel changed focus");
+        let details_inner = layout.inner_pane(PaneId::Main);
         let details_scroll = app.detail_scroll;
         handle_mouse(
             &mut app,
@@ -8314,7 +10687,7 @@ exec_binding = "host"
         );
         assert_eq!(app.detail_scroll, details_scroll);
         assert!(app.filter_active);
-        assert_eq!(app.focus, Focus::Details);
+        assert_eq!(app.focus, PaneId::Main);
         // Click beta row (row 2 -> y = inner.y + 2) selects it and exits Filter, keeping the query.
         handle_mouse(
             &mut app,
@@ -8329,7 +10702,7 @@ exec_binding = "host"
             app.selection,
             Selection::Node(NodeKey::new(NodeKind::Target, "beta"))
         );
-        assert_eq!(app.focus, Focus::Targets);
+        assert_eq!(app.focus, PaneId::Workspace);
         assert_eq!(app.filter_query, "a");
         assert!(!app.filter_active);
         assert!(app.scroll_drag.is_none());
@@ -8354,6 +10727,22 @@ exec_binding = "host"
             "outline.expand_all",
             "outline.collapse_all",
             "help.show",
+            "files.open",
+            "files.new",
+            "files.new_folder",
+            "files.rename",
+            "files.delete",
+            "files.edit",
+            "files.toggle_show_all",
+            "files.filter",
+            "main.toggle_wrap",
+            "main.edit",
+            "main.back",
+            "view.toggle_edit",
+            "view.maximize_pane",
+            "view.restore_layout",
+            "view.toggle_sidebar",
+            "view.toggle_logs",
         ];
         let ids: Vec<&str> = ACTIONS.iter().map(|action| action.id).collect();
         assert_eq!(ids, expected_ids);
@@ -8427,7 +10816,7 @@ exec_binding = "host"
         ] {
             assert_eq!(
                 app.palette_action_enabled(id),
-                Err("task selected (use task.run)")
+                Err("task supports run only (r)")
             );
         }
         assert_eq!(app.palette_action_enabled("task.run"), Ok(()));
@@ -8464,7 +10853,7 @@ exec_binding = "host"
         ] {
             assert_eq!(
                 app.palette_action_enabled(id),
-                Err("reference/section row selected")
+                Err("reference row not executable (Enter jumps)")
             );
         }
         assert_eq!(app.palette_action_enabled("task.run"), Err("select a task"));
@@ -8537,14 +10926,14 @@ exec_binding = "host"
         assert_eq!(app.input_mode(), InputMode::Palette);
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (16/16)"), "{text}");
+        assert!(text.contains("Actions (32/32)"), "{text}");
         assert!(text.contains("Build target"), "{text}");
         assert!(text.contains("[b]"), "{text}");
         assert!(!text.contains("No matching actions"));
         type_text(&mut app, &flags, "refresh");
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (1/16)"), "{text}");
+        assert!(text.contains("Actions (1/32)"), "{text}");
         assert!(text.contains("Refresh workspace"), "{text}");
         let _ = handle_key(
             &mut app,
@@ -8561,7 +10950,7 @@ exec_binding = "host"
         let text = buffer_text(&terminal);
         assert!(text.contains("Run task"), "{text}");
         assert!(text.contains("(disabled: select a task)"), "{text}");
-        assert!(text.contains("Actions (1/16)"), "{text}");
+        assert!(text.contains("Actions (1/32)"), "{text}");
         let _ = handle_key(
             &mut app,
             key_event(KeyCode::Enter, KeyModifiers::NONE),
@@ -8583,7 +10972,7 @@ exec_binding = "host"
         type_text(&mut app, &flags, "zzzz");
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (0/16)"), "{text}");
+        assert!(text.contains("Actions (0/32)"), "{text}");
         assert!(text.contains("No matching actions"), "{text}");
         let before_status = app.status.clone();
         let _ = handle_key(
@@ -8617,7 +11006,7 @@ exec_binding = "host"
         type_text(&mut app, &flags, "F5");
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (1/16)"), "{text}");
+        assert!(text.contains("Actions (1/32)"), "{text}");
         assert!(text.contains("Refresh workspace"), "{text}");
         let _ = handle_key(
             &mut app,
@@ -8640,11 +11029,11 @@ exec_binding = "host"
             &flags,
             0,
         );
-        assert!(app.palette_confirm.is_some());
+        assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
         assert!(app.running.is_none());
         let terminal = draw_at(&mut app, 100, 30);
         let text = buffer_text(&terminal);
-        assert!(text.contains("Actions (confirm)"), "{text}");
+        assert!(text.contains("Confirm"), "{text}");
         assert!(
             text.contains("Clean target:alpha? Enter again to confirm, Esc cancel"),
             "{text}"
@@ -8671,7 +11060,7 @@ exec_binding = "host"
             &flags,
             0,
         );
-        assert!(app.palette_confirm.is_some());
+        assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
         let _ = handle_key(
             &mut app,
             key_event(KeyCode::Esc, KeyModifiers::NONE),
@@ -8679,7 +11068,7 @@ exec_binding = "host"
             0,
         );
         assert!(!app.palette_open);
-        assert!(app.palette_confirm.is_none());
+        assert!(!matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
         assert!(app.running.is_none());
         app.open_palette();
         type_text(&mut app, &flags, "q");
@@ -8704,90 +11093,29 @@ exec_binding = "host"
                 flags,
                 0,
             );
-            assert!(app.palette_confirm.is_some());
+            assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+            assert!(!app.palette_open);
             app
         };
 
         let mut app = open_clean_confirm(&flags);
-        let mut query = app.palette_query.clone();
-        query.push('x');
-        app.palette_query_changed(query);
-        assert!(app.palette_confirm.is_none());
-        assert!(app.palette_open);
+        app.palette_query_changed("x".to_string());
+        assert!(!matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
 
         let mut app = open_clean_confirm(&flags);
         app.palette_move(-1);
-        assert!(app.palette_confirm.is_none());
+        assert!(!matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
 
-        let mut app = sample_app();
-        app.open_palette();
-        for _ in 0..4 {
-            let _ = handle_key(
-                &mut app,
-                key_event(KeyCode::Down, KeyModifiers::NONE),
-                &flags,
-                0,
-            );
-        }
-        let _ = handle_key(
-            &mut app,
-            key_event(KeyCode::Enter, KeyModifiers::NONE),
-            &flags,
-            0,
-        );
-        assert_eq!(
-            app.palette_confirm.as_ref().unwrap().action_id,
-            "target.clean"
-        );
-        let _ = handle_key(
-            &mut app,
-            key_event(KeyCode::Down, KeyModifiers::NONE),
-            &flags,
-            0,
-        );
-        assert!(app.palette_confirm.is_none());
-
-        let mut app = sample_app();
-        app.open_palette();
-        let _ = draw_at(&mut app, 100, 30);
-        for _ in 0..4 {
-            let _ = handle_key(
-                &mut app,
-                key_event(KeyCode::Down, KeyModifiers::NONE),
-                &flags,
-                0,
-            );
-        }
-        let _ = handle_key(
-            &mut app,
-            key_event(KeyCode::Enter, KeyModifiers::NONE),
-            &flags,
-            0,
-        );
-        assert!(app.palette_confirm.is_some());
-        let geom = popup_geometry(Rect::new(0, 0, 100, 30)).unwrap();
-        handle_mouse(
-            &mut app,
-            mouse_event(
-                MouseEventKind::Down(MouseButton::Left),
-                geom.inner.x + 2,
-                geom.inner.y + 1,
-            ),
+        let mut app = open_clean_confirm(&flags);
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Target, "beta")),
             &flags,
         );
-        assert!(app.palette_confirm.is_none());
-        assert_eq!(app.palette_selected, 0);
-        assert!(app.palette_open);
-        assert!(app.running.is_none());
+        assert!(!matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
 
         let mut app = open_clean_confirm(&flags);
         app.on_resize();
-        assert!(app.palette_confirm.is_none());
-
-        let mut app = open_clean_confirm(&flags);
-        app.close_palette();
-        app.open_palette();
-        assert!(app.palette_confirm.is_none());
+        assert!(!matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
 
         let mut app = open_clean_confirm(&flags);
         app.refresh_from_queries(
@@ -8795,14 +11123,22 @@ exec_binding = "host"
             Ok(sample_graph()),
             &flags,
         );
-        assert!(app.palette_confirm.is_none());
+        assert!(!matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
 
         let mut app = open_clean_confirm(&flags);
-        app.set_selection(
-            Selection::Node(NodeKey::new(NodeKind::Target, "beta")),
+        let _ = draw_at(&mut app, 100, 30);
+        let cancel = app.confirm_cancel_hit.expect("confirm cancel button");
+        handle_mouse(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                cancel.x + 1,
+                cancel.y,
+            ),
             &flags,
         );
-        assert!(app.palette_confirm.is_none());
+        assert!(!matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+        assert!(app.running.is_none());
 
         // Revalidation fails if selection changed out from under the confirmation.
         let mut app = open_clean_confirm(&flags);
@@ -8813,7 +11149,7 @@ exec_binding = "host"
             &flags,
             0,
         );
-        assert!(app.palette_confirm.is_none());
+        assert!(!matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
         assert!(app.running.is_none());
         assert!(
             app.status.contains("invalidated") || app.status.contains("disabled"),
@@ -9088,22 +11424,20 @@ exec_binding = "host"
             ),
             &flags,
         );
-        assert!(app.palette_confirm.is_some());
+        assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
         assert!(app.running.is_none());
+        assert!(!app.palette_open);
+        let _ = draw_at(&mut app, 100, 30);
+        let ok = app.confirm_ok_hit.expect("confirm ok button");
         handle_mouse(
             &mut app,
-            mouse_event(
-                MouseEventKind::Down(MouseButton::Left),
-                geom.inner.x + 2,
-                row,
-            ),
+            mouse_event(MouseEventKind::Down(MouseButton::Left), ok.x + 1, ok.y),
             &flags,
         );
-        assert!(!app.palette_open);
         let job = app
             .running
             .as_ref()
-            .expect("clean executed on second click");
+            .expect("clean executed on confirm click");
         assert_eq!(job.verb, "clean");
         assert_eq!(job.selector, "target:alpha");
         drain_running(&mut app);
@@ -9210,7 +11544,7 @@ exec_binding = "host"
         // Filter: other-pane clicks are consumed no-ops; outline click exits Filter.
         app.open_filter();
         let _ = draw_at(&mut app, 100, 30);
-        let details_inner = layout.inner[1];
+        let details_inner = layout.inner_pane(PaneId::Main);
         handle_mouse(
             &mut app,
             mouse_event(
@@ -9803,5 +12137,2050 @@ exec_binding = "host"
             .unwrap()
             .text
             .contains("error doctor: boom"));
+    }
+
+    fn ide_flags_app(tag: &str, files: &[(&str, &str)]) -> (Flags, App) {
+        let flags = workspace_flags(tag, "");
+        let root = std::path::PathBuf::from(flags.manifest.clone().unwrap())
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        for (rel, content) in files {
+            let path = root.join(rel);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(path, content).unwrap();
+        }
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        app.ensure_selected_describe(&flags);
+        (flags, app)
+    }
+
+    fn ide_root(flags: &Flags) -> std::path::PathBuf {
+        std::path::PathBuf::from(flags.manifest.clone().unwrap())
+            .parent()
+            .unwrap()
+            .to_path_buf()
+    }
+
+    fn ide_focus_file(app: &mut App, rel: &str) {
+        let indices = app.filtered_file_indices();
+        let rows = app.files.as_ref().unwrap().rows();
+        let pos = indices
+            .iter()
+            .position(|idx| rows.get(*idx).map(|row| row.rel == rel).unwrap_or(false))
+            .unwrap_or_else(|| panic!("missing file row {rel}"));
+        app.files_selection = pos;
+        app.focus_pane(PaneId::Files);
+        app.ensure_files_selection_visible();
+    }
+
+    fn ide_type_prompt(app: &mut App, flags: &Flags, text: &str) {
+        for ch in text.chars() {
+            let _ = handle_key(app, key(KeyCode::Char(ch)), flags, 0);
+        }
+    }
+
+    #[test]
+    fn ide_render_four_panes_titles_and_state_indicators_100x30() {
+        let (_flags, mut app) = ide_flags_app("ide-render", &[("a.txt", "hello\n")]);
+        assert!(!app.edit_enabled);
+        assert!(!app.show_all);
+        assert!(app.edit.is_none());
+        assert_eq!(app.panel, PanelState::default());
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        for token in [
+            "Workspace",
+            "Files",
+            "Details",
+            "Logs",
+            "edit:off  all:off  max:none",
+            "focus:Workspace",
+        ] {
+            assert!(text.contains(token), "missing {token:?} in:\n{text}");
+        }
+        let layout = app.last_layout.as_ref().unwrap();
+        assert_eq!(layout.mode, LayoutMode::Ide);
+        assert_eq!(layout.pane(PaneId::Workspace), Rect::new(0, 3, 30, 13));
+        assert_eq!(layout.pane(PaneId::Files), Rect::new(0, 16, 30, 12));
+        assert_eq!(layout.pane(PaneId::Main), Rect::new(30, 3, 70, 15));
+        assert_eq!(layout.pane(PaneId::Logs), Rect::new(30, 18, 70, 10));
+    }
+
+    #[test]
+    fn ide_workspace_details_and_file_preview_switch_main() {
+        let (flags, mut app) = ide_flags_app("ide-switch", &[("a.txt", "hello preview\n")]);
+        let _ = draw_at(&mut app, 100, 30);
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.focus, PaneId::Main);
+        assert_eq!(app.main_view, MainView::File("a.txt".into()));
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("Preview: a.txt"), "{text}");
+        assert!(text.contains("hello preview"), "{text}");
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.focus, PaneId::Files);
+        app.focus_pane(PaneId::Workspace);
+        let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+        assert_eq!(app.main_view, MainView::Details);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("Details"), "{text}");
+        assert!(text.contains("selector: target:beta"), "{text}");
+    }
+
+    #[test]
+    fn ide_edit_gate_default_off_refuses_all_write_paths_and_palette_mouse_footer() {
+        let (flags, mut app) = ide_flags_app("ide-gate-off", &[("a.txt", "x")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        ide_focus_file(&mut app, "a.txt");
+        let _ = draw_at(&mut app, 100, 30);
+        for code in [
+            KeyCode::Char('n'),
+            KeyCode::Char('N'),
+            KeyCode::F(2),
+            KeyCode::Delete,
+            KeyCode::Char('e'),
+        ] {
+            let _ = handle_key(&mut app, key(code), &flags, 0);
+            assert_eq!(app.status, "editing is off (Ctrl-E)", "{code:?}");
+            assert!(app.edit.is_none());
+            assert!(app.file_prompt.is_none());
+            assert!(app.confirm.is_none());
+        }
+        for id in [
+            "files.new",
+            "files.new_folder",
+            "files.rename",
+            "files.delete",
+            "files.edit",
+        ] {
+            assert_eq!(
+                app.palette_action_enabled(id),
+                Err("editing is off (Ctrl-E)"),
+                "{id}"
+            );
+        }
+        app.focus_pane(PaneId::Main);
+        app.main_view = MainView::File("a.txt".into());
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert_eq!(app.status, "editing is off (Ctrl-E)");
+        assert_eq!(
+            app.palette_action_enabled("main.edit"),
+            Err("editing is off (Ctrl-E)")
+        );
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        if let Some(hit) = app
+            .footer_hits
+            .iter()
+            .find(|hit| hit.action == FooterAction::Action("files.new"))
+            .copied()
+        {
+            handle_mouse_at(
+                &mut app,
+                mouse_event(
+                    MouseEventKind::Down(MouseButton::Left),
+                    hit.rect.x,
+                    hit.rect.y,
+                ),
+                &flags,
+                0,
+            );
+            assert!(
+                app.status.contains("editing is off (Ctrl-E)"),
+                "{}",
+                app.status
+            );
+            assert!(app.edit.is_none());
+        }
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.edit_enabled);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("edit:on"), "{text}");
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert!(app.edit.is_some());
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "x");
+    }
+
+    #[test]
+    fn ide_edit_gate_ctrl_e_and_dry_run_frozen_locks() {
+        let (mut flags, mut app) = ide_flags_app("ide-lock-dry", &[("a.txt", "x")]);
+        flags.dry_run = true;
+        let mut locked = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        assert_eq!(locked.edit_lock, Some("dry-run"));
+        let _ = handle_key(
+            &mut locked,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(!locked.edit_enabled);
+        assert_eq!(locked.status, "editing disabled in this mode");
+        assert_eq!(
+            locked.palette_action_enabled("view.toggle_edit"),
+            Err("editing disabled in this mode")
+        );
+        ide_focus_file(&mut locked, "a.txt");
+        let _ = handle_key(&mut locked, key(KeyCode::Char('e')), &flags, 0);
+        assert_eq!(locked.status, "editing disabled in this mode");
+        assert!(locked.edit.is_none());
+
+        let mut frozen_flags = flags.clone();
+        frozen_flags.dry_run = false;
+        frozen_flags.frozen = true;
+        let frozen = App::from_queries(
+            &frozen_flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        assert_eq!(frozen.edit_lock, Some("frozen"));
+
+        let mut locked_flags = flags.clone();
+        locked_flags.dry_run = false;
+        locked_flags.locked = true;
+        let mut unlocked = App::from_queries(
+            &locked_flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(sample_graph()),
+        );
+        assert_eq!(unlocked.edit_lock, None);
+        let _ = handle_key(
+            &mut unlocked,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &locked_flags,
+            0,
+        );
+        assert!(unlocked.edit_enabled);
+
+        // Normal (default/locked) app from fixture can toggle edit.
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &Flags {
+                dry_run: false,
+                ..flags.clone()
+            },
+            0,
+        );
+        assert!(app.edit_enabled);
+    }
+
+    #[test]
+    fn ide_show_all_dotfiles_preview_only_protected_dirs_read_only() {
+        let (flags, mut app) = ide_flags_app(
+            "ide-showall",
+            &[
+                ("visible.txt", "v"),
+                (".env", "SECRET=1"),
+                (".git/HEAD", "ref: refs/heads/main\n"),
+                (".polyorch/state", "s"),
+                (".pixi/env", "p"),
+            ],
+        );
+        let root = ide_root(&flags);
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let rows: Vec<String> = app
+            .files
+            .as_ref()
+            .unwrap()
+            .rows()
+            .iter()
+            .map(|row| row.rel.clone())
+            .collect();
+        assert!(rows.iter().any(|r| r == "visible.txt"));
+        assert!(!rows
+            .iter()
+            .any(|r| r.contains(".env") || r.contains(".git")));
+        let _ = handle_key(&mut app, key(KeyCode::Char('a')), &flags, 0);
+        assert!(app.show_all);
+        let rows: Vec<String> = app
+            .files
+            .as_ref()
+            .unwrap()
+            .rows()
+            .iter()
+            .map(|row| row.rel.clone())
+            .collect();
+        for expected in [".env", ".git", ".polyorch", ".pixi"] {
+            assert!(
+                rows.iter().any(|r| r == expected),
+                "missing {expected}: {rows:?}"
+            );
+        }
+        // Protected file preview is readable when Show all is on.
+        if let Some(tree) = app.files.as_mut() {
+            tree.set_expanded(".git", true).unwrap();
+        }
+        ide_focus_file(&mut app, ".git/HEAD");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.main_view, MainView::File(".git/HEAD".into()));
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.focus, PaneId::Files);
+        // Writes are refused even with edit gate on.
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.edit_enabled);
+        ide_focus_file(&mut app, ".git/HEAD");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert_eq!(app.status, "protected state directory is read-only");
+        assert!(app.edit.is_none());
+        assert_eq!(
+            app.palette_action_enabled("files.edit"),
+            Err("protected state directory is read-only")
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        assert_eq!(app.status, "protected state directory is read-only");
+        assert!(app.confirm.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::F(2)), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(
+            std::fs::read_to_string(root.join(".git/HEAD")).unwrap(),
+            "ref: refs/heads/main\n"
+        );
+        // New file under protected directory is refused at draft/prompt commit.
+        app.file_prompt = Some(FilePrompt::NewFile {
+            parent: ".git".into(),
+        });
+        app.prompt_input = "new.txt".into();
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.edit.is_none());
+        assert!(!root.join(".git/new.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join(".polyorch/state")).unwrap(),
+            "s"
+        );
+    }
+
+    #[test]
+    fn ide_new_file_draft_discard_no_file_and_first_save_transition() {
+        let (flags, mut app) = ide_flags_app("ide-new-file", &[("dir/a.txt", "a")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        app.focus_pane(PaneId::Files);
+        app.files
+            .as_mut()
+            .unwrap()
+            .set_expanded("dir", true)
+            .unwrap();
+        ide_focus_file(&mut app, "dir/a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+        assert!(matches!(app.file_prompt, Some(FilePrompt::NewFile { .. })));
+        ide_type_prompt(&mut app, &flags, "new.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.edit.is_some());
+        assert!(app.edit.as_ref().unwrap().new_file);
+        assert_eq!(app.main_view, MainView::File("dir/new.txt".into()));
+        assert!(!root.join("dir/new.txt").exists());
+        for ch in "hello".chars() {
+            let _ = handle_key(&mut app, key(KeyCode::Char(ch)), &flags, 0);
+        }
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })));
+        let _ = handle_key(&mut app, key(KeyCode::Char('d')), &flags, 0);
+        assert!(app.edit.is_none());
+        assert!(!root.join("dir/new.txt").exists());
+
+        ide_focus_file(&mut app, "dir/a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+        ide_type_prompt(&mut app, &flags, "new.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        for ch in "hi".chars() {
+            let _ = handle_key(&mut app, key(KeyCode::Char(ch)), &flags, 0);
+        }
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(!app.edit.as_ref().unwrap().new_file);
+        assert_eq!(
+            app.edit.as_ref().unwrap().current_rel().as_deref(),
+            Some("dir/new.txt")
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("dir/new.txt")).unwrap(),
+            "hi"
+        );
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('!')), &flags, 0);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("dir/new.txt")).unwrap(),
+            "hi!"
+        );
+    }
+
+    #[test]
+    fn ide_preview_edit_content_privacy_canary_not_in_logs_status_events_provenance() {
+        let canary = "POLYORCH_PRIVACY_CANARY_9f8e7d";
+        let (flags, mut app) = ide_flags_app("ide-privacy", &[("secret.txt", canary)]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        ide_focus_file(&mut app, "secret.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert!(app.edit.is_some());
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('!')), &flags, 0);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        let logged: String = app.logs.entries.iter().map(|l| l.text.clone()).collect();
+        assert!(!logged.contains(canary), "canary leaked into logs");
+        assert!(!app.status.contains(canary), "canary leaked into status");
+        if root.join(".polyorch").exists() {
+            for entry in walk_files(&root.join(".polyorch")) {
+                let data = std::fs::read(&entry).unwrap_or_default();
+                assert!(
+                    !String::from_utf8_lossy(&data).contains(canary),
+                    "canary leaked into {}",
+                    entry.display()
+                );
+            }
+        }
+        assert_eq!(
+            std::fs::read_to_string(root.join("secret.txt")).unwrap(),
+            format!("{canary}!")
+        );
+    }
+
+    fn walk_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    out.extend(walk_files(&path));
+                } else {
+                    out.push(path);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn ide_edit_cursor_wrap_auto_scroll_after_sanitized_cjk_emoji_combining_tab_bidi_controls() {
+        let content =
+            "\t世🙂e\u{0301}\x1b[31m\u{202e}tail\nshort\n".to_string() + &"line\n".repeat(40);
+        let (flags, mut app) = ide_flags_app("ide-cursor", &[("long.txt", &content)]);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "long.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert!(app.edit.is_some());
+        let edit = app.edit.as_ref().unwrap();
+        let (row0, col0, _) = edit_cursor_visual_for(edit, 6);
+        assert_eq!((row0, col0), (0, 0));
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let edit = app.edit.as_ref().unwrap();
+        let (row_end, col_end, total_rows) = edit_cursor_visual_for(edit, 6);
+        assert!(row_end > 0, "wrapped cursor row {row_end}");
+        assert!(col_end <= 6);
+        assert!(total_rows >= row_end);
+        let raw_width: usize = edit.lines[0].chars().map(char_display_width).sum();
+        let end_col_full = {
+            let (_, col, _) = edit_cursor_visual_for(edit, 80);
+            col
+        };
+        assert!(
+            end_col_full > raw_width,
+            "sanitized expansion not reflected: {end_col_full} vs {raw_width}"
+        );
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(!text.contains('\x1b'), "raw ESC in edit view");
+        assert!(!text.contains('\u{202e}'), "raw bidi in edit view");
+        for _ in 0..20 {
+            let _ = handle_key(&mut app, key(KeyCode::Down), &flags, 0);
+        }
+        assert!(app.main_scroll > 0, "edit cursor did not auto-scroll");
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(!text.contains('\x1b'), "raw ESC in edit view");
+        assert!(!text.contains('\u{202e}'), "raw bidi in edit view");
+    }
+
+    #[test]
+    fn sanitize_preview_edit_and_filename_render_controls() {
+        let name = "bad\x1b[31m.txt";
+        let content = "x\x1b[31m\u{202e}y";
+        let (flags, mut app) = ide_flags_app("ide-sanitize", &[(name, content)]);
+        app.focus_pane(PaneId::Files);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(!text.contains('\x1b'), "raw ESC in files view");
+        assert!(!text.contains('\u{202e}'), "raw bidi in files view");
+        ide_focus_file(&mut app, name);
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(!text.contains('\x1b'), "raw ESC in preview");
+        assert!(!text.contains('\u{202e}'), "raw bidi in preview");
+        assert!(text.contains("\\x1b[31m"), "{text}");
+        assert!(text.contains("\\u{202E}"), "{text}");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert!(app.edit.is_some());
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(!text.contains('\x1b'), "raw ESC in edit");
+        assert!(!text.contains('\u{202e}'), "raw bidi in edit");
+    }
+
+    #[test]
+    fn ide_unsaved_guard_covers_q_ctrl_c_esc_selection_refresh_ancestor_rename_delete_run_palette_mouse_footer_gate_toggle(
+    ) {
+        let (flags, mut app) = ide_flags_app("ide-guard", &[("d/f.txt", "orig")]);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        app.files.as_mut().unwrap().set_expanded("d", true).unwrap();
+        ide_focus_file(&mut app, "d/f.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('x')), &flags, 0);
+        assert!(app.edit_dirty());
+
+        // Esc and Ctrl-C guard exit edit.
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::ExitEdit
+            })
+        ));
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.confirm.is_none());
+        assert!(app.edit.is_some());
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::ExitEdit
+            })
+        ));
+        app.confirm_cancel();
+
+        // Refresh, execution, selection, quit and gate toggle guards.
+        app.refresh(&flags);
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::Refresh
+            })
+        ));
+        app.confirm_cancel();
+        let _ = app.request_execution("build", &flags, 0);
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::ExecutionStart("build")
+            })
+        ));
+        app.confirm_cancel();
+        assert!(!app.guard_edit(PendingAction::Quit));
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::Quit
+            })
+        ));
+        app.confirm_cancel();
+        assert!(
+            !app.guard_edit(PendingAction::SelectWorkspaceNode(Selection::Section(
+                NodeKind::Target
+            )))
+        );
+        assert!(matches!(app.confirm, Some(ConfirmKind::Unsaved { .. })));
+        app.confirm_cancel();
+        app.toggle_edit_gate(&flags, 0);
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::CloseEditByToggleOff
+            })
+        ));
+        app.confirm_cancel();
+
+        // New file request guards the dirty edit.
+        app.request_file_op(FileOpKind::NewFilePrompt(String::new()), &flags, 0);
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::FileOp(FileOpKind::NewFilePrompt(_))
+            })
+        ));
+        app.confirm_cancel();
+
+        // Rename prompt appears before unsaved guard; submit raises the guard.
+        app.focus_pane(PaneId::Files);
+        app.request_file_op(FileOpKind::RenamePrompt("d/f.txt".into()), &flags, 0);
+        assert!(matches!(app.file_prompt, Some(FilePrompt::Rename { .. })));
+        ide_type_prompt(&mut app, &flags, "g.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.file_prompt.is_none());
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::FileOp(FileOpKind::RenameApply { .. })
+            })
+        ));
+        app.confirm_cancel();
+
+        // Palette, footer and mouse are swallowed/blocked while editing.
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('p'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        let _ = draw_at(&mut app, 100, 30);
+        let click_at = app.footer_hits.first().map(|hit| (hit.rect.x, hit.rect.y));
+        if let Some((x, y)) = click_at {
+            handle_mouse_at(
+                &mut app,
+                mouse_event(MouseEventKind::Down(MouseButton::Left), x, y),
+                &flags,
+                0,
+            );
+        }
+        assert!(app.edit.is_some());
+        assert!(app.edit_dirty());
+    }
+
+    #[test]
+    fn ide_guard_save_conflict_retains_buffer_and_modal() {
+        let (flags, mut app) = ide_flags_app("ide-conflict", &[("a.txt", "orig")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('x')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::ExitEdit
+            })
+        ));
+        std::fs::write(root.join("a.txt"), "external").unwrap();
+        let _ = handle_key(&mut app, key(KeyCode::Char('s')), &flags, 0);
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::ExitEdit
+            })
+        ));
+        assert!(app.edit_dirty());
+        assert_eq!(app.edit.as_ref().unwrap().lines[0], "origx");
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.txt")).unwrap(),
+            "external"
+        );
+        assert!(app.status.contains("conflict"), "{}", app.status);
+    }
+
+    #[test]
+    fn ide_delete_confirm_before_unsaved_order_and_discard_then_rename_delete() {
+        let (flags, mut app) = ide_flags_app(
+            "ide-delete-order",
+            &[("tree/sub/f", "f"), ("rename_me.txt", "r")],
+        );
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        app.files
+            .as_mut()
+            .unwrap()
+            .set_expanded("tree", true)
+            .unwrap();
+        app.files
+            .as_mut()
+            .unwrap()
+            .set_expanded("tree/sub", true)
+            .unwrap();
+        ide_focus_file(&mut app, "tree/sub/f");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('x')), &flags, 0);
+        app.confirm_cancel();
+        // Trigger delete of the ancestor directory: confirm first, then guard.
+        app.focus_pane(PaneId::Files);
+        app.request_file_op(FileOpKind::DeletePrompt("tree".into()), &flags, 0);
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Delete {
+                recursive: true,
+                ..
+            })
+        ));
+        assert!(app.edit.is_some());
+        let _ = handle_key(&mut app, key(KeyCode::Char('y')), &flags, 0);
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::FileOp(FileOpKind::DeleteConfirmed(_))
+            })
+        ));
+        assert!(root.join("tree/sub/f").exists());
+        let _ = handle_key(&mut app, key(KeyCode::Char('d')), &flags, 0);
+        assert!(app.edit.is_none());
+        assert!(!root.join("tree").exists());
+
+        // Rename the dirty file: prompt then guard, discard executes rename.
+        ide_focus_file(&mut app, "rename_me.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('!')), &flags, 0);
+        app.confirm_cancel();
+        app.request_file_op(FileOpKind::RenamePrompt("rename_me.txt".into()), &flags, 0);
+        assert!(matches!(app.file_prompt, Some(FilePrompt::Rename { .. })));
+        ide_type_prompt(&mut app, &flags, "renamed.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Unsaved {
+                pending: PendingAction::FileOp(FileOpKind::RenameApply { .. })
+            })
+        ));
+        let _ = handle_key(&mut app, key(KeyCode::Char('d')), &flags, 0);
+        assert!(app.edit.is_none());
+        assert!(root.join("renamed.txt").exists());
+        assert!(!root.join("rename_me.txt").exists());
+        ide_focus_file(&mut app, "renamed.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        let _ = handle_key(&mut app, key(KeyCode::Char('y')), &flags, 0);
+        assert!(!root.join("renamed.txt").exists());
+    }
+
+    #[test]
+    fn ide_rename_edited_file_and_ancestor_updates_rel_parent_mainview() {
+        let (flags, mut app) = ide_flags_app("ide-rename-edit", &[("d/f.txt", "data")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        app.files.as_mut().unwrap().set_expanded("d", true).unwrap();
+        ide_focus_file(&mut app, "d/f.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('!')), &flags, 0);
+        let new_rel = app.perform_rename("d/f.txt", "g.txt").unwrap();
+        assert_eq!(new_rel, "d/g.txt");
+        assert_eq!(
+            app.edit.as_ref().unwrap().current_rel().as_deref(),
+            Some("d/g.txt")
+        );
+        assert_eq!(app.main_view, MainView::File("d/g.txt".into()));
+        assert!(root.join("d/g.txt").exists());
+        let new_dir = app.perform_rename("d", "e2").unwrap();
+        assert_eq!(new_dir, "e2");
+        assert_eq!(
+            app.edit.as_ref().unwrap().current_rel().as_deref(),
+            Some("e2/g.txt")
+        );
+        assert_eq!(app.main_view, MainView::File("e2/g.txt".into()));
+        assert!(root.join("e2/g.txt").exists());
+        assert!(!root.join("d").exists());
+        // Renamed edit still saves to the new path.
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("e2/g.txt")).unwrap(),
+            "data!"
+        );
+    }
+
+    #[test]
+    fn ide_refresh_preserves_expansion_selection_cache_and_unchanged_edit() {
+        let (flags, mut app) = ide_flags_app("ide-refresh", &[("d/f.txt", "one")]);
+        let _ = draw_at(&mut app, 100, 30);
+        app.files.as_mut().unwrap().set_expanded("d", true).unwrap();
+        ide_focus_file(&mut app, "d/f.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        app.cached_preview("d/f.txt").unwrap();
+        assert!(app.preview_cache.is_some());
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert!(app.edit.is_some());
+        let lines_before = app.edit.as_ref().unwrap().lines.clone();
+        app.refresh_from_queries(
+            Ok(list_json(&["alpha", "beta"], &[])),
+            Ok(sample_graph()),
+            &flags,
+        );
+        assert!(app.files.as_ref().unwrap().is_expanded("d"));
+        assert_eq!(app.selected_file_rel().as_deref(), Some("d/f.txt"));
+        assert!(app.preview_cache.is_none());
+        assert!(app.edit.is_some());
+        assert_eq!(app.edit.as_ref().unwrap().lines, lines_before);
+    }
+
+    #[test]
+    fn ide_preview_cache_avoids_reread_and_invalidates_on_selection_showall_edit_refresh() {
+        let (flags, mut app) =
+            ide_flags_app("ide-cache", &[("a.txt", "first"), ("b.txt", "second")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("first"), "{text}");
+        std::fs::write(root.join("a.txt"), "changed").unwrap();
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(
+            text.contains("first"),
+            "cached preview reread file:\n{text}"
+        );
+        assert!(!text.contains("changed"), "{text}");
+        // Show all invalidates cache (Files focus owns `a`).
+        app.focus_pane(PaneId::Files);
+        let _ = handle_key(&mut app, key(KeyCode::Char('a')), &flags, 0);
+        assert!(app.preview_cache.is_none());
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("changed"), "{text}");
+        // Selection change invalidates and caches the new file.
+        ide_focus_file(&mut app, "b.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(matches!(
+            app.preview_cache.as_ref().map(|(key, _)| key.as_str()),
+            Some("b.txt")
+        ));
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("second"), "{text}");
+        // Edit start invalidates.
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert!(app.edit.is_some());
+        assert!(app.preview_cache.is_none());
+        app.refresh_from_queries(
+            Ok(list_json(&["alpha", "beta"], &[])),
+            Ok(sample_graph()),
+            &flags,
+        );
+        assert!(app.preview_cache.is_none());
+    }
+
+    #[test]
+    fn ide_workspace_root_matches_relative_positional_and_symlinked_manifest() {
+        let dir = std::env::temp_dir().join(format!(
+            "polyorch-root-helper-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = dir.join("polyorch.toml");
+        std::fs::write(&manifest, "x").unwrap();
+        let canonical = dir.canonicalize().unwrap();
+        let link = dir.join("link.toml");
+        std::os::unix::fs::symlink(&manifest, &link).unwrap();
+        let linked_flags = Flags {
+            manifest: Some(link.to_string_lossy().into_owned()),
+            ..Flags::default()
+        };
+        assert_eq!(crate::workspace_root(&linked_flags).unwrap(), canonical);
+
+        let original = std::env::current_dir().unwrap();
+        std::env::set_current_dir(&dir).unwrap();
+        let relative_flags = Flags {
+            manifest: Some("polyorch.toml".into()),
+            ..Flags::default()
+        };
+        let relative = crate::workspace_root(&relative_flags);
+        let discovered = crate::workspace_root(&Flags::default());
+        std::env::set_current_dir(&original).unwrap();
+        assert_eq!(relative.unwrap(), canonical);
+        assert_eq!(discovered.unwrap(), canonical);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ide_collapse_maximize_rects_focus_restore_and_sibling_rule() {
+        let (_flags, mut app) = ide_flags_app("ide-max", &[("a.txt", "a")]);
+        let _ = draw_at(&mut app, 100, 30);
+        app.toggle_logs();
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.as_ref().unwrap();
+        assert_eq!(layout.pane(PaneId::Logs), Rect::ZERO);
+        assert_eq!(layout.pane(PaneId::Main).height, 25);
+        app.toggle_logs();
+        assert_eq!(app.focus, PaneId::Logs);
+        app.toggle_maximize();
+        assert_eq!(app.panel.maximized, Some(PaneId::Logs));
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.as_ref().unwrap();
+        assert_eq!(layout.pane(PaneId::Logs), Rect::new(30, 3, 70, 25));
+        assert_eq!(layout.pane(PaneId::Main), Rect::ZERO);
+        assert_eq!(layout.pane(PaneId::Workspace).width, 30);
+        app.toggle_sidebar();
+        assert!(!app.panel.sidebar_visible);
+        assert_eq!(app.panel.maximized, Some(PaneId::Logs));
+        app.toggle_sidebar();
+        assert!(app.panel.sidebar_visible);
+        assert_eq!(app.panel.maximized, Some(PaneId::Logs));
+        assert_eq!(app.focus, app.panel.last_sidebar_focus);
+        // Focusing the same-region sibling clears maximize and restores both panes.
+        app.focus_pane(PaneId::Main);
+        assert_eq!(app.panel.maximized, None);
+        assert_eq!(app.focus, PaneId::Main);
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.as_ref().unwrap();
+        assert!(layout.pane(PaneId::Main).width > 0);
+        assert!(layout.pane(PaneId::Logs).width > 0);
+        app.toggle_maximize();
+        assert_eq!(app.panel.maximized, Some(PaneId::Main));
+        app.restore_layout();
+        assert_eq!(app.panel.maximized, None);
+        assert!(app.panel.sidebar_visible && app.panel.logs_visible);
+    }
+
+    #[test]
+    fn ide_tiny_modal_fallback_rows_40x10_20x4_10x3_1x1_and_repeat_ignored() {
+        let (flags, mut app) = ide_flags_app("ide-tiny-modal", &[("a.txt", "a")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        let text = buffer_text(&draw_at(&mut app, 40, 10));
+        assert!(text.contains("Confirm"), "{text}");
+        assert!(text.contains("delete a.txt?"), "{text}");
+        assert!(app.confirm_ok_hit.is_some() && app.confirm_cancel_hit.is_some());
+        for (w, h) in [(20, 4), (10, 3), (1, 1)] {
+            let terminal = draw_at(&mut app, w, h);
+            let text = buffer_text(&terminal);
+            assert!(
+                !text.contains("Confirm"),
+                "popup unexpectedly fit at {w}x{h}:\n{text}"
+            );
+            if w >= 2 {
+                let row = if w >= 10 {
+                    row_text(&terminal, h - 1)
+                } else {
+                    row_text(&terminal, 0)
+                };
+                assert!(
+                    row.trim().chars().any(|c| !c.is_whitespace()),
+                    "no fallback modal row at {w}x{h}: {row:?}"
+                );
+            }
+        }
+        // Repeat Enter is ignored for Confirm; Press Enter confirms.
+        let mut repeat_enter = key(KeyCode::Enter);
+        repeat_enter.kind = KeyEventKind::Repeat;
+        let _ = handle_key(&mut app, repeat_enter, &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        assert!(root.join("a.txt").exists());
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.confirm.is_none());
+        assert!(!root.join("a.txt").exists());
+    }
+
+    #[test]
+    fn ide_delete_confirm_recursive_cancel_and_protected_ancestor_refused() {
+        let (flags, mut app) = ide_flags_app(
+            "ide-delete-protected",
+            &[("tree/sub/f", "f"), ("proj/.git/HEAD", "ref")],
+        );
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        app.files
+            .as_mut()
+            .unwrap()
+            .set_expanded("tree", true)
+            .unwrap();
+        ide_focus_file(&mut app, "tree");
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        assert!(matches!(
+            app.confirm,
+            Some(ConfirmKind::Delete {
+                recursive: true,
+                ..
+            })
+        ));
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("recursive delete"), "{text}");
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.confirm.is_none());
+        assert!(root.join("tree/sub/f").exists());
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('y')), &flags, 0);
+        assert!(!root.join("tree").exists());
+
+        // Ancestor containing nested protected state cannot be deleted.
+        let _ = handle_key(&mut app, key(KeyCode::Char('a')), &flags, 0);
+        ide_focus_file(&mut app, "proj");
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        let _ = handle_key(&mut app, key(KeyCode::Char('y')), &flags, 0);
+        assert!(root.join("proj/.git/HEAD").exists());
+        assert!(
+            app.status.contains("protected"),
+            "expected protected refusal, got {:?}",
+            app.status
+        );
+    }
+
+    type DragAction = (&'static str, Box<dyn Fn(&mut App)>);
+
+    fn repeat_key(code: KeyCode) -> KeyEvent {
+        let mut event = key(code);
+        event.kind = KeyEventKind::Repeat;
+        event
+    }
+
+    #[test]
+    fn ide_complete_normal_workspace_files_main_logs_edit_keymaps() {
+        let (flags, mut app) = ide_flags_app(
+            "ide-keymaps",
+            &[("a.txt", "alpha"), ("b.txt", "beta"), ("d/f.txt", "deep")],
+        );
+        let _ = draw_at(&mut app, 100, 30);
+        // Workspace keys.
+        let before = app.selection.clone();
+        let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+        assert_ne!(app.selection, before);
+        let _ = handle_key(&mut app, key(KeyCode::Char('k')), &flags, 0);
+        assert_eq!(app.selection, before);
+        let _ = handle_key(&mut app, key(KeyCode::Char('/')), &flags, 0);
+        assert!(app.filter_active);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(!app.filter_active);
+        // Files keys.
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        app.files.as_mut().unwrap().set_expanded("d", true).unwrap();
+        ide_focus_file(&mut app, "d/f.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('k')), &flags, 0);
+        assert_eq!(app.selected_file_rel().as_deref(), Some("d"));
+        let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('/')), &flags, 0);
+        assert!(app.files_filter_active);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(!app.files_filter_active);
+        let _ = handle_key(&mut app, key(KeyCode::Char('a')), &flags, 0);
+        assert!(app.show_all);
+        let _ = handle_key(&mut app, key(KeyCode::Char('a')), &flags, 0);
+        assert!(!app.show_all);
+        // Main keys.
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.focus, PaneId::Main);
+        let wrap = app.main_wrap;
+        let _ = handle_key(&mut app, key(KeyCode::Char('w')), &flags, 0);
+        assert_eq!(app.main_wrap, !wrap);
+        let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::PageDown), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Home), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.focus, PaneId::Files);
+        // Logs keys.
+        app.focus_pane(PaneId::Logs);
+        for i in 0..30 {
+            app.logs.push(format!("line-{i}"));
+        }
+        app.logs.ensure_layout(60, true);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(&mut app, key(KeyCode::Char('k')), &flags, 0);
+        assert!(!app.log_follow);
+        let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('f')), &flags, 0);
+        let wrap = app.log_wrap;
+        let _ = handle_key(&mut app, key(KeyCode::Char('w')), &flags, 0);
+        assert_eq!(app.log_wrap, !wrap);
+        let _ = handle_key(&mut app, key(KeyCode::Char('x')), &flags, 0);
+        assert_eq!(app.status, "no running execution");
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.status.is_empty());
+        let _ = handle_key(&mut app, key(KeyCode::PageUp), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::PageDown), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Home), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        // Execution key from Workspace starts target build.
+        app.focus_pane(PaneId::Workspace);
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
+            &flags,
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
+        let job = app.running.as_ref().expect("build started");
+        assert_eq!(job.verb, "build");
+        drain_running(&mut app);
+    }
+
+    #[test]
+    fn ide_ctrl_e_ctrl_b_ctrl_j_plus_underscore_and_fallback_layout_status() {
+        let (flags, mut app) = ide_flags_app("ide-controls", &[("a.txt", "a")]);
+        let _ = draw_at(&mut app, 100, 30);
+        let ctrl = |ch: char| key_event(KeyCode::Char(ch), KeyModifiers::CONTROL);
+        let _ = handle_key(&mut app, ctrl('e'), &flags, 0);
+        assert!(app.edit_enabled);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("edit:on"), "{text}");
+        let _ = handle_key(&mut app, ctrl('b'), &flags, 0);
+        assert!(!app.panel.sidebar_visible);
+        assert_eq!(app.focus, PaneId::Main);
+        let _ = handle_key(&mut app, ctrl('b'), &flags, 0);
+        assert!(app.panel.sidebar_visible);
+        assert_eq!(app.focus, PaneId::Workspace);
+        let _ = handle_key(&mut app, ctrl('j'), &flags, 0);
+        assert!(!app.panel.logs_visible);
+        let _ = handle_key(&mut app, ctrl('j'), &flags, 0);
+        assert!(app.panel.logs_visible);
+        assert_eq!(app.focus, PaneId::Logs);
+        let _ = handle_key(&mut app, key(KeyCode::Char('+')), &flags, 0);
+        assert_eq!(app.panel.maximized, Some(PaneId::Logs));
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("max:Logs"), "{text}");
+        let _ = handle_key(&mut app, key(KeyCode::Char('_')), &flags, 0);
+        assert_eq!(app.panel.maximized, None);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("max:none"), "{text}");
+
+        // Fallback modes reject layout controls with status reason but keep Ctrl-E.
+        let _ = draw_at(&mut app, 70, 20);
+        assert_eq!(app.current_layout_mode(), LayoutMode::Compact);
+        for code in [
+            ctrl('b'),
+            ctrl('j'),
+            key(KeyCode::Char('+')),
+            key(KeyCode::Char('_')),
+        ] {
+            app.status.clear();
+            let _ = handle_key(&mut app, code, &flags, 0);
+            assert_eq!(app.status, "layout controls require wide layout");
+        }
+        assert_eq!(
+            app.palette_action_enabled("view.maximize_pane"),
+            Err("layout controls require wide layout")
+        );
+        let _ = handle_key(&mut app, ctrl('e'), &flags, 0);
+        assert!(!app.edit_enabled);
+    }
+
+    #[test]
+    fn files_keys_expand_open_new_folder_rename_delete_showall_edit_semantics() {
+        let (flags, mut app) = ide_flags_app(
+            "ide-files-keys",
+            &[("d/f.txt", "f"), ("root.txt", "r"), (".hidden", "h")],
+        );
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        app.focus_pane(PaneId::Files);
+        ide_focus_file(&mut app, "d");
+        let _ = handle_key(&mut app, key(KeyCode::Right), &flags, 0);
+        assert!(app.files.as_ref().unwrap().is_expanded("d"));
+        assert!(app
+            .files
+            .as_ref()
+            .unwrap()
+            .rows()
+            .iter()
+            .any(|r| r.rel == "d/f.txt"));
+        let _ = handle_key(&mut app, key(KeyCode::Left), &flags, 0);
+        assert!(!app.files.as_ref().unwrap().is_expanded("d"));
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(app.files.as_ref().unwrap().is_expanded("d"));
+        ide_focus_file(&mut app, "d/f.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char(' ')), &flags, 0);
+        assert_eq!(app.focus, PaneId::Main);
+        assert_eq!(app.main_view, MainView::File("d/f.txt".into()));
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.focus, PaneId::Files);
+        // New folder.
+        ide_focus_file(&mut app, "d/f.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('N')), &flags, 0);
+        assert!(matches!(
+            app.file_prompt,
+            Some(FilePrompt::NewFolder { .. })
+        ));
+        ide_type_prompt(&mut app, &flags, "sub");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(root.join("d/sub").is_dir());
+        assert_eq!(app.selected_file_rel().as_deref(), Some("d/sub"));
+        // New file draft then save.
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+        ide_type_prompt(&mut app, &flags, "x.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('z')), &flags, 0);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("d/sub/x.txt")).unwrap(),
+            "z"
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.edit.is_none());
+        // Rename and delete selected file.
+        app.focus_pane(PaneId::Files);
+        ide_focus_file(&mut app, "d/f.txt");
+        let _ = handle_key(&mut app, key(KeyCode::F(2)), &flags, 0);
+        ide_type_prompt(&mut app, &flags, "g.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(root.join("d/g.txt").exists());
+        ide_focus_file(&mut app, "d/g.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        let _ = handle_key(&mut app, key(KeyCode::Char('y')), &flags, 0);
+        assert!(!root.join("d/g.txt").exists());
+        // Show all and edit.
+        let _ = handle_key(&mut app, key(KeyCode::Char('a')), &flags, 0);
+        assert!(app.show_all);
+        ide_focus_file(&mut app, ".hidden");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert!(app.edit.is_some());
+    }
+
+    #[test]
+    fn main_escape_precedence_and_edit_enter() {
+        let (flags, mut app) = ide_flags_app("ide-esc-enter", &[("a.txt", "line")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.focus, PaneId::Main);
+        app.set_status_info("stored");
+        app.apply_filter_query("alpha".into());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.filter_query.is_empty());
+        assert_eq!(app.focus, PaneId::Main);
+        assert_eq!(app.status, "stored");
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.focus, PaneId::Files);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.status.is_empty());
+        // Edit Enter inserts a newline.
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        for ch in "next".chars() {
+            let _ = handle_key(&mut app, key(KeyCode::Char(ch)), &flags, 0);
+        }
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.txt")).unwrap(),
+            "line\nnext"
+        );
+    }
+
+    #[test]
+    fn edit_mode_owns_text_blocks_help_palette_filter_layout_execution_and_control_keys() {
+        let (flags, mut app) = ide_flags_app("ide-edit-owns", &[("a.txt", "start")]);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let typed = "?:/btprcnNajkhlwqxe";
+        for ch in typed.chars() {
+            let _ = handle_key(&mut app, key(KeyCode::Char(ch)), &flags, 0);
+        }
+        let edit_text = app.edit.as_ref().unwrap().text();
+        assert_eq!(edit_text, format!("start{typed}"));
+        assert!(
+            !app.help_open && !app.palette_open && !app.filter_active && !app.files_filter_active
+        );
+        assert!(app.edit.is_some());
+        assert_eq!(app.focus, PaneId::Main);
+        assert!(app.running.is_none());
+        let panel = app.panel;
+        let enabled = app.edit_enabled;
+        let logs = app.logs.len();
+        for code in [
+            key_event(KeyCode::Char('b'), KeyModifiers::CONTROL),
+            key_event(KeyCode::Char('j'), KeyModifiers::CONTROL),
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            key_event(KeyCode::Char('p'), KeyModifiers::CONTROL),
+            key_event(KeyCode::Char('r'), KeyModifiers::CONTROL),
+            key(KeyCode::F(5)),
+            key(KeyCode::F(2)),
+        ] {
+            let _ = handle_key(&mut app, code, &flags, 0);
+        }
+        assert_eq!(app.panel, panel);
+        assert_eq!(app.edit_enabled, enabled);
+        assert_eq!(app.logs.len(), logs);
+        assert_eq!(app.edit.as_ref().unwrap().text(), format!("start{typed}"));
+        assert_eq!(app.input_mode(), InputMode::Edit);
+        // Tab inserts two spaces.
+        let _ = handle_key(&mut app, key(KeyCode::Tab), &flags, 0);
+        assert!(app.edit.as_ref().unwrap().text().ends_with("  "));
+    }
+
+    #[test]
+    fn edit_ctrl_s_ctrl_z_ctrl_y_escape_and_normal_ctrl_z_help_palette_filter_suspend() {
+        let (flags, mut app) = ide_flags_app("ide-edit-save-undo", &[("a.txt", "one")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::Char('X')), &flags, 0);
+        assert_eq!(app.edit.as_ref().unwrap().text(), "oneX");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('z'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(app.edit.as_ref().unwrap().text(), "one");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('y'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(app.edit.as_ref().unwrap().text(), "oneX");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "oneX");
+        assert!(!app.edit.as_ref().unwrap().is_dirty());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.edit.is_none());
+        // Normal Ctrl-Z suspends; Help/Palette/Filter retain suspend.
+        for mode in ["normal", "help", "palette", "filter"] {
+            let mut app = sample_app();
+            match mode {
+                "help" => app.open_help(),
+                "palette" => app.open_palette(),
+                "filter" => app.open_filter(),
+                _ => {}
+            }
+            assert_eq!(
+                handle_key(
+                    &mut app,
+                    key_event(KeyCode::Char('z'), KeyModifiers::CONTROL),
+                    &flags,
+                    0
+                ),
+                KeyOutcome::Suspend,
+                "mode {mode}"
+            );
+        }
+    }
+
+    #[test]
+    fn repeat_normal_commands_ignored_nav_repeat_allowed_modals_ignore_repeat_edit_text_repeat() {
+        let (flags, mut app) = ide_flags_app("ide-repeat", &[("a.txt", "abc")]);
+        let _ = draw_at(&mut app, 100, 30);
+        let before = app.selection.clone();
+        let _ = handle_key(&mut app, repeat_key(KeyCode::Char('j')), &flags, 0);
+        assert_ne!(app.selection, before);
+        let _ = handle_key(&mut app, repeat_key(KeyCode::Char('k')), &flags, 0);
+        assert_eq!(app.selection, before);
+        for code in [KeyCode::Char('q'), KeyCode::Char('b'), KeyCode::Char('?')] {
+            let _ = handle_key(&mut app, repeat_key(code), &flags, 0);
+        }
+        assert!(app.running.is_none());
+        assert!(!app.help_open);
+        app.focus_pane(PaneId::Files);
+        let _ = handle_key(&mut app, repeat_key(KeyCode::F(2)), &flags, 0);
+        assert!(app.file_prompt.is_none());
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        // Prompt ignores repeat keys.
+        app.request_file_op(FileOpKind::RenamePrompt("a.txt".into()), &flags, 0);
+        assert!(app.file_prompt.is_some());
+        ide_type_prompt(&mut app, &flags, "b.txt");
+        let _ = handle_key(&mut app, repeat_key(KeyCode::Enter), &flags, 0);
+        assert!(app.file_prompt.is_some());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.file_prompt.is_none());
+        // Edit repeat: text/backspace allowed; Ctrl-S/Z/Y/Esc/Ctrl-C ignored.
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        let _ = handle_key(&mut app, key(KeyCode::End), &flags, 0);
+        let _ = handle_key(&mut app, repeat_key(KeyCode::Char('a')), &flags, 0);
+        assert_eq!(app.edit.as_ref().unwrap().text(), "abca");
+        let _ = handle_key(&mut app, repeat_key(KeyCode::Backspace), &flags, 0);
+        assert_eq!(app.edit.as_ref().unwrap().text(), "abc");
+        let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
+        let before_save = app.edit.as_ref().unwrap().text();
+        for code in [
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            key_event(KeyCode::Char('z'), KeyModifiers::CONTROL),
+            key_event(KeyCode::Char('y'), KeyModifiers::CONTROL),
+            key_event(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        ] {
+            let mut ev = code;
+            ev.kind = KeyEventKind::Repeat;
+            let _ = handle_key(&mut app, ev, &flags, 0);
+        }
+        assert_eq!(app.edit.as_ref().unwrap().text(), before_save);
+        assert!(app.edit.as_ref().unwrap().is_dirty());
+        assert!(app.confirm.is_none());
+        let _ = handle_key(&mut app, repeat_key(KeyCode::Esc), &flags, 0);
+        assert!(app.edit.is_some());
+        assert!(app.confirm.is_none());
+    }
+
+    #[test]
+    fn execution_context_focus_and_selection_verb_reasons_shared_by_keys_palette_footer() {
+        let (flags, mut app) = ide_flags_app("ide-exec-ctx", &[("a.txt", "a")]);
+        let _ = draw_at(&mut app, 100, 30);
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
+            &flags,
+        );
+        assert!(execution_context(&app).is_ok());
+        assert_eq!(app.palette_action_enabled("target.build"), Ok(()));
+        for pane in [PaneId::Files, PaneId::Logs] {
+            app.focus_pane(pane);
+            assert_eq!(
+                execution_context(&app),
+                Err("execution needs a Workspace target")
+            );
+            assert_eq!(
+                app.palette_action_enabled("target.build"),
+                Err("execution needs a Workspace target")
+            );
+            app.status.clear();
+            let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
+            assert_eq!(app.status, "execution needs a Workspace target");
+            assert!(app.running.is_none());
+            app.status.clear();
+            app.activate_footer_action(FooterAction::Action("target.build"), &flags, 0);
+            assert_eq!(
+                app.status,
+                "action disabled: execution needs a Workspace target"
+            );
+            assert!(app.running.is_none());
+        }
+        app.focus_pane(PaneId::Main);
+        app.main_view = MainView::File("a.txt".into());
+        assert_eq!(
+            execution_context(&app),
+            Err("execution needs a Workspace target")
+        );
+        app.main_view = MainView::Details;
+        assert!(execution_context(&app).is_ok());
+        assert_eq!(app.palette_action_enabled("target.build"), Ok(()));
+
+        // Task selection: only run is allowed.
+        app.focus_pane(PaneId::Workspace);
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Task, "build")),
+            &flags,
+        );
+        assert_eq!(
+            app.palette_action_enabled("target.build"),
+            Err("task supports run only (r)")
+        );
+        app.status.clear();
+        let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
+        assert_eq!(app.status, "task supports run only (r)");
+        assert!(app.running.is_none());
+        app.status.clear();
+        app.activate_footer_action(FooterAction::Action("target.build"), &flags, 0);
+        assert_eq!(app.status, "action disabled: task supports run only (r)");
+        assert_eq!(app.palette_action_enabled("task.run"), Ok(()));
+
+        // Config node read-only, section no target, reference reason.
+        let mut config = config_app();
+        config.set_selection(Selection::Node(NodeKey::new(NodeKind::Env, "dev")), &flags);
+        assert_eq!(
+            config.palette_action_enabled("target.build"),
+            Err("read-only config node selected")
+        );
+        config.status.clear();
+        let _ = handle_key(&mut config, key(KeyCode::Char('b')), &flags, 0);
+        assert_eq!(config.status, "read-only config node selected");
+        config.status.clear();
+        config.activate_footer_action(FooterAction::Action("target.build"), &flags, 0);
+        assert_eq!(
+            config.status,
+            "action disabled: read-only config node selected"
+        );
+
+        app.set_selection(Selection::Section(NodeKind::Target), &flags);
+        assert_eq!(
+            app.palette_action_enabled("target.build"),
+            Err("no target selected")
+        );
+        app.status.clear();
+        let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
+        assert_eq!(app.status, "no target selected");
+        app.set_selection(
+            Selection::Reference {
+                from: NodeKey::new(NodeKind::Target, "alpha"),
+                group: RefGroup::Needs,
+                raw: "target:beta".into(),
+            },
+            &flags,
+        );
+        assert_eq!(
+            app.palette_action_enabled("target.build"),
+            Err("reference row not executable (Enter jumps)")
+        );
+        app.status.clear();
+        let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
+        assert_eq!(app.status, "reference row not executable (Enter jumps)");
+    }
+
+    #[test]
+    fn ide_mouse_edit_swallow_confirm_prompt_buttons_swallow_hidden_rect_wheel_scrollbar_cancel() {
+        let long: String = (0..80).map(|i| format!("line-{i}\n")).collect();
+        let (flags, mut app) = ide_flags_app("ide-mouse", &[("a.txt", &long), ("b.txt", "b")]);
+        let root = ide_root(&flags);
+        let _ = draw_at(&mut app, 100, 30);
+        let palette_hit = app
+            .footer_hits
+            .iter()
+            .find(|hit| hit.action == FooterAction::Palette)
+            .copied()
+            .expect("palette footer hit");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert_eq!(app.focus, PaneId::Main);
+        let selection_before = app.selection.clone();
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), 2, 5),
+            &flags,
+            0,
+        );
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                palette_hit.rect.x,
+                palette_hit.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        assert_eq!(app.focus, PaneId::Main);
+        assert_eq!(app.selection, selection_before);
+        assert!(app.edit.is_some());
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.clone().unwrap();
+        let main_inner = layout.inner_pane(PaneId::Main);
+        let log_inner = layout.inner_pane(PaneId::Logs);
+        let before_scroll = app.main_scroll;
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::ScrollDown,
+                main_inner.x + 2,
+                main_inner.y + 2,
+            ),
+            &flags,
+            0,
+        );
+        assert!(app.main_scroll > before_scroll);
+        let scrolled = app.main_scroll;
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::ScrollDown, log_inner.x + 2, log_inner.y + 2),
+            &flags,
+            0,
+        );
+        assert_eq!(app.main_scroll, scrolled);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.edit.is_none());
+
+        // Confirm popup buttons and outside-click swallow.
+        ide_focus_file(&mut app, "b.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        let _ = draw_at(&mut app, 100, 30);
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), 40, 4),
+            &flags,
+            0,
+        );
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::ScrollDown, 40, 4),
+            &flags,
+            0,
+        );
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        let cancel = app.confirm_cancel_hit.expect("cancel button");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                cancel.x + 1,
+                cancel.y,
+            ),
+            &flags,
+            0,
+        );
+        assert!(app.confirm.is_none());
+        assert!(root.join("b.txt").exists());
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        let _ = draw_at(&mut app, 100, 30);
+        let ok = app.confirm_ok_hit.expect("confirm button");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), ok.x + 1, ok.y),
+            &flags,
+            0,
+        );
+        assert!(app.confirm.is_none());
+        assert!(!root.join("b.txt").exists());
+
+        // Prompt swallows outside and inside clicks but keeps keyboard input.
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::F(2)), &flags, 0);
+        assert!(app.file_prompt.is_some());
+        let _ = draw_at(&mut app, 100, 30);
+        let geom = app.modal_popup.expect("prompt popup");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), 2, 4),
+            &flags,
+            0,
+        );
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                geom.inner.x + 1,
+                geom.inner.y,
+            ),
+            &flags,
+            0,
+        );
+        assert!(app.file_prompt.is_some());
+        ide_type_prompt(&mut app, &flags, "c.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(root.join("c.txt").exists());
+
+        // Hidden/max sibling rects: clicking the old Main area hits Logs when Logs is maximized.
+        app.focus_pane(PaneId::Logs);
+        app.toggle_maximize();
+        let _ = draw_at(&mut app, 100, 30);
+        app.focus_pane(PaneId::Workspace);
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), 40, 6),
+            &flags,
+            0,
+        );
+        assert_eq!(app.focus, PaneId::Logs);
+
+        // Scrollbar drag cancellation matrix.
+        let mut many = many_targets_app(31);
+        let _ = draw_at(&mut many, 100, 30);
+        let seed = |app: &mut App| {
+            app.scroll_drag = Some(ScrollDrag {
+                pane: PaneId::Workspace,
+                grab_offset: 1,
+            });
+        };
+        let actions: Vec<DragAction> = vec![
+            ("show-all", Box::new(|a| a.toggle_show_all())),
+            (
+                "edit-gate",
+                Box::new(|a| a.toggle_edit_gate(&Flags::default(), 0)),
+            ),
+            ("logs", Box::new(|a| a.toggle_logs())),
+            ("max", Box::new(|a| a.toggle_maximize())),
+            ("main-wrap", Box::new(|a| a.toggle_main_wrap())),
+            ("palette", Box::new(|a| a.open_palette())),
+            ("resize", Box::new(|a| a.on_resize())),
+            (
+                "selection",
+                Box::new(|a| {
+                    a.set_selection(
+                        Selection::Node(NodeKey::new(NodeKind::Target, "target-0")),
+                        &Flags::default(),
+                    )
+                }),
+            ),
+            ("confirm", Box::new(|a| a.open_delete_confirm("x"))),
+            ("log-follow", Box::new(|a| a.toggle_log_follow())),
+            ("refresh", Box::new(|a| a.refresh_files())),
+        ];
+        for (label, action) in actions {
+            seed(&mut many);
+            action(&mut many);
+            assert!(
+                many.scroll_drag.is_none(),
+                "scrollbar drag survived {label}"
+            );
+            many.confirm = None;
+            many.palette_open = false;
+            many.help_open = false;
+            many = many_targets_app(31);
+            let _ = draw_at(&mut many, 100, 30);
+        }
+    }
+
+    #[test]
+    fn footer_status_tokens_100x30_60x18_40x10_compact_and_palette_order_disabled_reasons() {
+        let (flags, mut app) = ide_flags_app("ide-footer", &[("a.txt", "a"), (".h", "h")]);
+        let _ = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("ready focus:Workspace"), "{text}");
+        assert!(text.contains("edit:off  all:off  max:none"), "{text}");
+        for token in [
+            "Tab focus",
+            "Actions Ctrl-P",
+            "? help",
+            "q quit",
+            "Build b",
+            "Filter /",
+            "mouse:on",
+        ] {
+            assert!(text.contains(token), "missing {token:?} at 100x30:\n{text}");
+        }
+        let text60 = buffer_text(&draw_at(&mut app, 60, 18));
+        assert!(text60.contains("edit:off  all:off  max:none"), "{text60}");
+        assert!(text60.contains("Tab focus"), "{text60}");
+        assert!(text60.contains("Actions Ctrl-P"), "{text60}");
+        assert!(text60.contains("m:on"), "{text60}");
+        let text40 = buffer_text(&draw_at(&mut app, 40, 10));
+        assert!(text40.contains("e:off a:off m:none"), "{text40}");
+        for token in ["Tab", "Acts", "?", "q", "m:on"] {
+            assert!(
+                text40.contains(token),
+                "missing {token:?} at 40x10:\n{text40}"
+            );
+        }
+
+        // Palette order per focus.
+        let _ = draw_at(&mut app, 100, 30);
+        app.focus_pane(PaneId::Files);
+        let ids: Vec<&str> = palette_visible_indices(&app, "")
+            .into_iter()
+            .map(|i| ACTIONS[i].id)
+            .collect();
+        assert_eq!(
+            &ids[..10],
+            &[
+                "files.open",
+                "files.new",
+                "files.new_folder",
+                "files.rename",
+                "files.delete",
+                "files.edit",
+                "files.toggle_show_all",
+                "files.filter",
+                "view.refresh",
+                "help.show",
+            ]
+        );
+        app.focus_pane(PaneId::Main);
+        let ids: Vec<&str> = palette_visible_indices(&app, "")
+            .into_iter()
+            .map(|i| ACTIONS[i].id)
+            .collect();
+        assert_eq!(
+            &ids[..5],
+            &[
+                "main.toggle_wrap",
+                "main.edit",
+                "main.back",
+                "view.filter",
+                "view.refresh",
+            ]
+        );
+        app.focus_pane(PaneId::Logs);
+        let ids: Vec<&str> = palette_visible_indices(&app, "")
+            .into_iter()
+            .map(|i| ACTIONS[i].id)
+            .collect();
+        assert_eq!(
+            &ids[..3],
+            &["logs.toggle_follow", "logs.toggle_wrap", "execution.cancel"]
+        );
+        app.focus_pane(PaneId::Workspace);
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
+            &flags,
+        );
+        let ids: Vec<&str> = palette_visible_indices(&app, "")
+            .into_iter()
+            .map(|i| ACTIONS[i].id)
+            .collect();
+        assert_eq!(
+            &ids[..5],
+            &[
+                "target.build",
+                "target.test",
+                "target.pack",
+                "target.run",
+                "target.clean"
+            ]
+        );
+        assert!(ACTIONS.iter().all(|action| {
+            !matches!(
+                action.id,
+                "edit.save" | "edit.undo" | "edit.redo" | "edit.apply"
+            )
+        }));
+
+        // Disabled reason strings.
+        assert_eq!(app.palette_action_enabled("target.build"), Ok(()));
+        app.focus_pane(PaneId::Logs);
+        assert_eq!(
+            app.palette_action_enabled("target.build"),
+            Err("execution needs a Workspace target")
+        );
+        app.focus_pane(PaneId::Files);
+        assert_eq!(
+            app.palette_action_enabled("files.edit"),
+            Err("editing is off (Ctrl-E)")
+        );
+        let _ = draw_at(&mut app, 70, 20);
+        assert_eq!(
+            app.palette_action_enabled("view.maximize_pane"),
+            Err("layout controls require wide layout")
+        );
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Task, "build")),
+            &flags,
+        );
+        assert_eq!(
+            app.palette_action_enabled("target.build"),
+            Err("task supports run only (r)")
+        );
+    }
+
+    #[test]
+    fn help_content_and_no_mouse_parity() {
+        let help = help_content().join("\n");
+        for token in [
+            "Keybindings",
+            "Workspace",
+            "Files",
+            "Main",
+            "Logs",
+            "Tab",
+            "Ctrl-E",
+            "Show all",
+            "Ctrl-B",
+            "Ctrl-J",
+            "maximize",
+            "restore",
+            "protected",
+            ".git",
+            ".polyorch",
+            ".pixi",
+            "Ctrl-S",
+            "Ctrl-Z",
+            "Ctrl-Y",
+            "dry-run",
+            "frozen",
+            "unsaved",
+            "Action Palette",
+            "copy-paste",
+            "clipboard",
+            "memory",
+        ] {
+            assert!(help.contains(token), "help missing {token:?}");
+        }
+        for forbidden in ["$EDITOR", "external editor", "copy/move/paste"] {
+            assert!(!help.contains(forbidden), "help claims {forbidden:?}");
+        }
+
+        let (flags, mut app) = ide_flags_app("ide-no-mouse", &[("a.txt", "hello")]);
+        app.mouse_requested = false;
+        let _ = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        for token in ["Tab focus", "Actions Ctrl-P", "mouse:off (--no-mouse)"] {
+            assert!(text.contains(token), "missing {token:?}:\n{text}");
+        }
+        let palette_hit = app
+            .footer_hits
+            .iter()
+            .find(|hit| hit.action == FooterAction::Palette)
+            .copied()
+            .expect("palette hit");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                palette_hit.rect.x,
+                palette_hit.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert!(!app.palette_open);
+        // Complete keyboard flow remains available without mouse.
+        let _ = handle_key(&mut app, key(KeyCode::Tab), &flags, 0);
+        assert_eq!(app.focus, PaneId::Files);
+        ide_focus_file(&mut app, "a.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(app.main_view, MainView::File("a.txt".into()));
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.focus, PaneId::Files);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+        assert!(app.edit.is_some());
+        let _ = handle_key(&mut app, key(KeyCode::Char('!')), &flags, 0);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('s'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert_eq!(
+            std::fs::read_to_string(ide_root(&flags).join("a.txt")).unwrap(),
+            "!hello"
+        );
     }
 }

@@ -377,6 +377,7 @@ mod pty {
         slave: Option<File>,
         baseline: libc::termios,
         last_termios: Option<libc::termios>,
+        size: std::cell::Cell<(u16, u16)>,
     }
 
     unsafe fn set_cloexec(fd: RawFd) {
@@ -545,6 +546,7 @@ mod pty {
             slave: Some(slave),
             baseline,
             last_termios: None,
+            size: std::cell::Cell::new((100, 30)),
         }
     }
 
@@ -559,7 +561,8 @@ mod pty {
                 let guard = self.state.0.lock().unwrap();
                 guard.clone()
             };
-            let mut screen = Screen::new(30, 100);
+            let (cols, rows) = self.size.get();
+            let mut screen = Screen::new(rows as usize, cols as usize);
             screen.feed(&bytes);
             screen.text()
         }
@@ -619,6 +622,7 @@ mod pty {
             let master = self.master.as_ref().expect("master open");
             let rc = unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as _, &winsize) };
             assert_eq!(rc, 0, "TIOCSWINSZ failed");
+            self.size.set((cols, rows));
             let rc = unsafe { libc::kill(self.pid as i32, libc::SIGWINCH) };
             assert_eq!(rc, 0, "kill SIGWINCH failed");
         }
@@ -1144,6 +1148,112 @@ manifest = "{target_id}.toml"
         ws
     }
 
+    #[derive(Clone, Copy)]
+    struct IdeState {
+        sidebar_visible: bool,
+        logs_visible: bool,
+        maximized: Option<&'static str>,
+    }
+
+    impl IdeState {
+        fn normal() -> Self {
+            Self {
+                sidebar_visible: true,
+                logs_visible: true,
+                maximized: None,
+            }
+        }
+    }
+
+    type IdeRect = (u16, u16, u16, u16);
+
+    fn ide_inner(rect: IdeRect) -> IdeRect {
+        if rect.2 < 2 || rect.3 < 2 {
+            (0, 0, 0, 0)
+        } else {
+            (rect.0 + 1, rect.1 + 1, rect.2 - 2, rect.3 - 2)
+        }
+    }
+
+    /// Local focus-aware mirror of the IDE layout geometry for PTY coordinates.
+    fn ide_rect(w: u16, h: u16, focus: &str, state: IdeState) -> [IdeRect; 4] {
+        let header = if h >= 12 {
+            3
+        } else if h >= 8 {
+            2
+        } else {
+            1
+        }
+        .min(h);
+        let remaining = h - header;
+        let footer = if remaining >= 4 {
+            2
+        } else if remaining >= 1 {
+            1
+        } else {
+            0
+        };
+        let body_h = remaining - footer;
+        let mut panes = [(0u16, 0u16, 0u16, 0u16); 4];
+        if w >= 100 && body_h >= 18 {
+            let sidebar_w = (((w as u32) * 30 / 100).clamp(28, 48) as u16).min(w);
+            let main_w = w - sidebar_w;
+            let effective_max = state.maximized.filter(|p| match *p {
+                "Workspace" | "Files" => state.sidebar_visible,
+                "Logs" => state.logs_visible,
+                _ => true,
+            });
+            if state.sidebar_visible {
+                if effective_max == Some("Workspace") || effective_max == Some("Files") {
+                    let idx = if effective_max == Some("Workspace") {
+                        0
+                    } else {
+                        1
+                    };
+                    panes[idx] = (0, header, sidebar_w, body_h);
+                } else {
+                    let workspace_h = (body_h as u32 * 55 / 100) as u16;
+                    panes[0] = (0, header, sidebar_w, workspace_h);
+                    panes[1] = (0, header + workspace_h, sidebar_w, body_h - workspace_h);
+                }
+            }
+            let right_x = if state.sidebar_visible { sidebar_w } else { 0 };
+            let right_w = if state.sidebar_visible { main_w } else { w };
+            if let Some(p) = effective_max.filter(|p| *p == "Main" || *p == "Logs") {
+                let idx = if p == "Main" { 2 } else { 3 };
+                panes[idx] = (right_x, header, right_w, body_h);
+            } else {
+                let main_h = (body_h as u32 * 60 / 100) as u16;
+                panes[2] = (right_x, header, right_w, main_h);
+                if state.logs_visible {
+                    panes[3] = (right_x, header + main_h, right_w, body_h - main_h);
+                }
+            }
+        } else if w >= 64 && body_h >= 5 {
+            let a = w * 28 / 100;
+            let b = w * 30 / 100;
+            panes[0] = (0, header, a, body_h);
+            panes[2] = (a, header, b, body_h);
+            panes[3] = (a + b, header, w - a - b, body_h);
+        } else if w < 64 && body_h >= 9 {
+            let a = body_h * 30 / 100;
+            let b = body_h * 30 / 100;
+            panes[0] = (0, header, w, a);
+            panes[2] = (0, header + a, w, b);
+            panes[3] = (0, header + a + b, w, body_h - a - b);
+        } else {
+            let idx = match focus {
+                "Workspace" => 0,
+                "Files" => 0,
+                "Main" => 2,
+                "Logs" => 3,
+                _ => 0,
+            };
+            panes[idx] = (0, header, w, body_h);
+        }
+        panes
+    }
+
     #[test]
     fn tty_success_executes_and_streams_contract_events() {
         let ws = pty_workspace("success");
@@ -1406,7 +1516,7 @@ manifest = "{target_id}.toml"
             "execution: enabled",
             "Targets (2)",
             "Details",
-            "Events (0 lines)",
+            "Logs (0 lines)",
         ] {
             session.expect_screen_for(token, Duration::from_secs(5));
         }
@@ -1867,6 +1977,9 @@ exec_binding = "host"
         );
         let mut session = spawn_tui(&ws, &["tui"], &[("SECRET_VAL", "topsecret123")]);
         session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.resize(160, 50);
+        std::thread::sleep(Duration::from_millis(150));
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
         session.send("b");
         session.expect_screen_for("build target:secret exited 0", Duration::from_secs(15));
         session.expect_screen_for("<redacted:SECRET_VAL>", Duration::from_secs(5));
@@ -1892,6 +2005,9 @@ exec_binding = "host"
         let body = "[build]\ncommand = [\"/bin/sh\", \"-c\", 'printf \"ansi \\033[31m\\nosc \\033]0;x\\007\\nc1 \\302\\233\\ncr\\rX\\nbidi \\342\\200\\256\\nnonutf \\377\\n\"; printf done > noise.txt']\n";
         let ws = process_workspace("fullscreen-safety", "bytes", body, "", "");
         let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.resize(160, 50);
+        std::thread::sleep(Duration::from_millis(150));
         session.expect_screen_for("Targets (1)", Duration::from_secs(5));
         session.send("b");
         session.expect_screen_for("build target:bytes exited 0", Duration::from_secs(15));
@@ -2369,14 +2485,17 @@ exec_binding = "host"
             session.expect_screen_for(token, Duration::from_secs(5));
         }
         session.send("\t");
+        session.expect_screen_for("▸ Files", Duration::from_secs(5));
+        session.expect_screen_for("Open Enter", Duration::from_secs(5));
+        session.send("\t");
         session.expect_screen_for("▸ Details", Duration::from_secs(5));
-        session.expect_screen_for("Refresh F5", Duration::from_secs(5));
+        session.expect_screen_for("Wrap w", Duration::from_secs(5));
         session.expect_screen_for("mouse:on", Duration::from_secs(5));
         session.send("\t");
-        session.expect_screen_for("▸ Events (0 lines)", Duration::from_secs(5));
+        session.expect_screen_for("▸ Logs (0 lines)", Duration::from_secs(5));
         session.expect_screen_for("Follow f", Duration::from_secs(5));
         session.send("\t");
-        session.expect_screen_for("▸ Workspace Outline", Duration::from_secs(5));
+        session.expect_screen_for("▸ Workspace", Duration::from_secs(5));
         session.resize(60, 18);
         session.expect_screen_for("m:on", Duration::from_secs(5));
         session.resize(40, 10);
@@ -2463,12 +2582,12 @@ exec_binding = "host"
         session.send(&mouse_down(8, 7));
         session.send(&mouse_up(8, 7));
         session.expect_screen_for("selector: target:tool", Duration::from_secs(5));
-        session.send("\t");
+        session.send("\t\t");
         session.expect_screen_for("▸ Details", Duration::from_secs(5));
         session.send(&mouse_down(8, 5));
         session.send(&mouse_up(8, 5));
         session.expect_screen_for("selector: target:app", Duration::from_secs(5));
-        session.expect_screen_for("▸ Workspace Outline", Duration::from_secs(5));
+        session.expect_screen_for("▸ Workspace", Duration::from_secs(5));
         // Expander glyph at inner.x = 1 on app row y=5.
         session.send(&mouse_down(1, 5));
         session.send(&mouse_up(1, 5));
@@ -2501,20 +2620,20 @@ exec_binding = "host"
         let mut session = spawn_tui(&ws, &["tui"], &[]);
         session.expect_screen_for("Targets (31)", Duration::from_secs(5));
         session.expect_screen_for("selector: target:t00", Duration::from_secs(5));
-        // Wide 100x30 layout: outline inner x=1,y=4,h=24; scrollbar column x=22.
-        // Thumb starts at track row 0 (y=4), height 16. Press at y=6, drag to y=12.
-        session.send(&mouse_down(22, 6));
-        session.send(&mouse_drag(22, 12));
+        // 100x30 IDE: Workspace outer 30x13, inner x=1,y=4,w=28,h=11; scrollbar x=28.
+        // Thumb starts at track row 0 (y=4), height 3. Press at y=5, drag to y=8.
+        session.send(&mouse_down(28, 5));
+        session.send(&mouse_drag(28, 8));
         session.expect_screen_for("t07", Duration::from_secs(5));
         session.expect_screen_for("selector: target:t00", Duration::from_secs(5));
-        session.send(&mouse_up(22, 12));
-        // Track click at bottom track row 23 (y=27) scrolls to bottom.
-        session.send(&mouse_down(22, 27));
-        session.send(&mouse_up(22, 27));
-        session.expect_screen_for("t09", Duration::from_secs(5));
+        session.send(&mouse_up(28, 8));
+        // Track click at bottom row y=14 scrolls to the bottom of the outline.
+        session.send(&mouse_down(28, 14));
+        session.send(&mouse_up(28, 14));
+        session.expect_screen_for("Execution (1)", Duration::from_secs(5));
         session.expect_screen_for("selector: target:t00", Duration::from_secs(5));
-        // Wheel over outline moves selection without changing focus.
-        session.send("\t");
+        // Wheel over the outline moves selection without changing focus.
+        session.send("\t\t");
         session.expect_screen_for("▸ Details", Duration::from_secs(5));
         session.send(&wheel_down(10, 10));
         session.expect_screen_for("selector: target:t01", Duration::from_secs(5));
@@ -2563,8 +2682,8 @@ exec_binding = "host"
         session.expect_screen_for("Targets (1)", Duration::from_secs(5));
         session.send("b");
         session.expect_screen_for("build target:log exited 0", Duration::from_secs(15));
-        session.send("\t\t");
-        session.expect_screen_for("▸ Events (", Duration::from_secs(5));
+        session.send("\t\t\t");
+        session.expect_screen_for("▸ Logs (", Duration::from_secs(5));
         session.expect_screen_for("[follow] [wrap]", Duration::from_secs(5));
         session.send("w");
         session.expect_screen_for("log wrap off", Duration::from_secs(5));
@@ -2585,7 +2704,7 @@ exec_binding = "host"
         write_many_needs_workspace(&ws, 80);
         let mut session = spawn_tui(&ws, &["tui"], &[]);
         session.expect_screen_for("selector: target:aaa", Duration::from_secs(5));
-        session.send("\t");
+        session.send("\t\t");
         session.expect_screen_for("▸ Details", Duration::from_secs(5));
         session.send("j");
         session.expect_screen_not_for("selector: target:aaa", Duration::from_secs(5));
@@ -2663,7 +2782,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("Targets (3)", Duration::from_secs(5));
         session.expect_screen_for("selector: target:app", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
         session.expect_screen_for("Build target", Duration::from_secs(5));
         session.send("q/j/r");
         session.expect_screen_for("> q/j/r_", Duration::from_secs(5));
@@ -2679,14 +2798,14 @@ manifest = "alpha.toml"
         );
         session.send("\x15");
         session.send("refresh");
-        session.expect_screen_for("Actions (1/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/32)", Duration::from_secs(5));
         session.expect_screen_for("Refresh workspace", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("refreshed", Duration::from_secs(5));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
         session.send(":");
-        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
         session.send("follow");
         session.send("\r");
         session.expect_screen_for("[paused]", Duration::from_secs(5));
@@ -2700,7 +2819,7 @@ manifest = "alpha.toml"
         session.send("cancel");
         session.expect_screen_for("(disabled: no running execution)", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (1/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/32)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_for(
             "action disabled: no running execution",
@@ -2708,27 +2827,26 @@ manifest = "alpha.toml"
         );
         session.send("\x10");
         session.send("zz");
-        session.expect_screen_for("Actions (0/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/32)", Duration::from_secs(5));
         session.expect_screen_for("No matching actions", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (0/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/32)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
         session.send("\x10");
         session.send("clean");
         session.send("\r");
-        session.expect_screen_for("Actions (confirm)", Duration::from_secs(5));
         session.expect_screen_for(
             "Clean target:app? Enter again to confirm, Esc cancel",
             Duration::from_secs(5),
         );
         session.send("\x1b");
-        session.expect_screen_not_for("Actions (", Duration::from_secs(5));
+        session.expect_screen_not_for("Clean target:app?", Duration::from_secs(5));
 
         // Click outside the palette closes it without selecting the outline row underneath.
         session.send("\x10");
-        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
@@ -2737,7 +2855,7 @@ manifest = "alpha.toml"
         // Click the first filtered action row (popup inner row 1 -> y=7 in 100x30).
         session.send("\x10");
         session.send("refresh");
-        session.expect_screen_for("Actions (1/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/32)", Duration::from_secs(5));
         session.send(&mouse_down(14, 7));
         session.send(&mouse_up(14, 7));
         session.expect_screen_for("refreshed", Duration::from_secs(5));
@@ -2752,7 +2870,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("selector: task:prep", Duration::from_secs(5));
         session.send("\x10");
         session.send("run task");
-        session.expect_screen_for("Actions (1/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/32)", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("run task:prep exited 0", Duration::from_secs(15));
         session.expect_screen_for("prep [ok]", Duration::from_secs(5));
@@ -2767,11 +2885,11 @@ manifest = "alpha.toml"
         let mut session = spawn_tui(&ws, &["tui", "--no-mouse"], &[]);
         session.expect_screen_for("Targets (2)", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
         session.expect_screen_for("mouse:off (--no-mouse)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
-        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
         session.send("\x15");
         session.send("refresh");
         session.send("\r");
@@ -2839,7 +2957,7 @@ manifest = "alpha.toml"
         );
 
         session.send(":");
-        session.expect_screen_for("Actions (16/16)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (32/32)", Duration::from_secs(5));
         session.send("\x03");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
         assert!(
@@ -2982,6 +3100,249 @@ manifest = "alpha.toml"
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
         assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_ide_layout_navigation_preview_mouse_and_toggles() {
+        let ws = fs_workspace("ide-pty-nav");
+        fs::write(ws.join(".hidden"), "h").unwrap();
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        for token in [
+            "Workspace",
+            "Files",
+            "Details",
+            "Logs (0 lines)",
+            "edit:off  all:off  max:none",
+        ] {
+            session.expect_screen_for(token, Duration::from_secs(5));
+        }
+        let panes = ide_rect(100, 30, "Workspace", IdeState::normal());
+        let files_inner = ide_inner(panes[1]);
+        // Click first Files row (alpha.toml) then open preview with Enter.
+        session.send(&mouse_down(files_inner.0 + 2, files_inner.1));
+        session.send(&mouse_up(files_inner.0 + 2, files_inner.1));
+        session.send("\r");
+        session.expect_screen_for("Preview: alpha.toml", Duration::from_secs(5));
+        session.expect_screen_for("PolyOrch", Duration::from_secs(5));
+        session.send("\x1b");
+        session.expect_screen_for("▸ Files", Duration::from_secs(5));
+        // Ctrl-E toggles edit gate, a Show all reveals dotfiles.
+        session.send("\x05");
+        session.expect_screen_for("edit:on", Duration::from_secs(5));
+        session.send("a");
+        session.expect_screen_for("all:on", Duration::from_secs(5));
+        session.expect_screen_for(".hidden", Duration::from_secs(5));
+        // Sidebar/logs/maximize toggles and restore.
+        session.send("\x02");
+        session.expect_screen_for("sidebar hidden", Duration::from_secs(5));
+        session.send("\x02");
+        session.expect_screen_for("sidebar shown", Duration::from_secs(5));
+        session.send("\x0a");
+        session.expect_screen_for("logs hidden", Duration::from_secs(5));
+        session.send("\x0a");
+        session.expect_screen_for("logs shown", Duration::from_secs(5));
+        session.send("+");
+        session.expect_screen_for("max:Logs", Duration::from_secs(5));
+        session.send("_");
+        session.expect_screen_for("max:none", Duration::from_secs(5));
+        // Mouse wheel over Logs without changing Main focus.
+        session.send("\t\t\t");
+        session.expect_screen_for("▸ Preview: alpha.toml", Duration::from_secs(5));
+        let panes = ide_rect(100, 30, "Main", IdeState::normal());
+        let logs_inner = ide_inner(panes[3]);
+        session.send(&wheel_down(logs_inner.0 + 2, logs_inner.1 + 2));
+        session.expect_screen_for("▸ Preview: alpha.toml", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_edit_save_new_rename_delete_and_unsaved_guard() {
+        let ws = fs_workspace("ide-pty-edit");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Files", Duration::from_secs(5));
+        session.send("\x05");
+        session.expect_screen_for("edit:on", Duration::from_secs(5));
+        session.send("\t");
+        session.expect_screen_for("▸ Files", Duration::from_secs(5));
+        // New file draft: Enter name, type text, Esc guard, save then exit.
+        session.send("n");
+        session.expect_screen_for("new file in", Duration::from_secs(5));
+        session.send("note.txt\r");
+        session.expect_screen_for("Edit: note.txt", Duration::from_secs(5));
+        assert!(!ws.join("note.txt").exists(), "draft created file early");
+        session.send("hello");
+        session.send("\x1b");
+        session.expect_screen_for("unsaved changes", Duration::from_secs(5));
+        session.send("s");
+        session.expect_screen_for("saved note.txt", Duration::from_secs(5));
+        assert!(wait_for_file(&ws.join("note.txt"), Duration::from_secs(3)));
+        assert_eq!(fs::read_to_string(ws.join("note.txt")).unwrap(), "hello");
+        // Discard new draft leaves no file.
+        let panes = ide_rect(100, 30, "Main", IdeState::normal());
+        let files_title_y = panes[1].1 + 1;
+        session.send(&mouse_down(panes[1].0 + 2, files_title_y));
+        session.send(&mouse_up(panes[1].0 + 2, files_title_y));
+        session.send("n");
+        session.send("note2.txt\r");
+        session.expect_screen_for("Edit: note2.txt", Duration::from_secs(5));
+        session.send("x\x1b");
+        session.expect_screen_for("unsaved changes", Duration::from_secs(5));
+        session.send("d");
+        session.expect_screen_not_for("unsaved changes", Duration::from_secs(5));
+        assert!(!ws.join("note2.txt").exists());
+        // Rename note.txt via filter then F2.
+        session.send(&mouse_down(panes[1].0 + 2, files_title_y));
+        session.send(&mouse_up(panes[1].0 + 2, files_title_y));
+        session.send("/");
+        session.send("note.txt\r");
+        session.send("\x1bOQ");
+        session.expect_screen_for("rename note.txt to:", Duration::from_secs(5));
+        session.send("renamed.txt\r");
+        session.expect_screen_for("renamed to renamed.txt", Duration::from_secs(5));
+        assert!(wait_for_file(
+            &ws.join("renamed.txt"),
+            Duration::from_secs(3)
+        ));
+        assert!(!ws.join("note.txt").exists());
+        // Delete renamed file after confirmation.
+        session.send("/");
+        session.send("\x15renamed.txt\r");
+        session.send("\x1b[3~");
+        session.expect_screen_for("delete renamed.txt?", Duration::from_secs(5));
+        session.send("y");
+        session.expect_screen_for("deleted renamed.txt", Duration::from_secs(5));
+        assert!(!ws.join("renamed.txt").exists());
+        // Unsaved guard with Ctrl-C cancel then discard.
+        session.send("/");
+        session.send("\x15beta.toml\r");
+        session.send("e");
+        session.expect_screen_for("Edit: beta.toml", Duration::from_secs(5));
+        session.send("x");
+        session.send("\x03");
+        session.expect_screen_for("unsaved changes", Duration::from_secs(5));
+        session.send("\x1b");
+        session.expect_screen_not_for("unsaved changes", Duration::from_secs(5));
+        session.send("\x1b");
+        session.expect_screen_for("unsaved changes", Duration::from_secs(5));
+        session.send("d");
+        session.expect_screen_not_for("unsaved changes", Duration::from_secs(5));
+        assert_eq!(
+            fs::read_to_string(ws.join("beta.toml")).unwrap(),
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf beta > beta.txt\"]\n"
+        );
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_frozen_edit_lock_and_no_mouse_tiny_modal_fallback() {
+        let ws = fs_workspace("ide-pty-frozen");
+        let mut session = spawn_tui(&ws, &["tui", "--frozen"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.expect_screen_for("edit:off", Duration::from_secs(5));
+        session.send("\x05");
+        session.expect_screen_for("editing disabled in this mode", Duration::from_secs(5));
+        session.send("\t");
+        session.expect_screen_for("▸ Files", Duration::from_secs(5));
+        session.send("e");
+        session.expect_screen_for("editing disabled in this mode", Duration::from_secs(5));
+        session.expect_screen_not_for("Edit: alpha.toml", Duration::from_secs(2));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+
+        let ws = fs_workspace("ide-pty-tiny");
+        let mut session = spawn_tui(&ws, &["tui", "--no-mouse"], &[]);
+        session.expect_screen_for("mouse:off (--no-mouse)", Duration::from_secs(5));
+        session.send("\x05");
+        session.send("\t");
+        session.expect_screen_for("▸ Files", Duration::from_secs(5));
+        session.send("\x1b[3~");
+        session.expect_screen_for("delete alpha.toml?", Duration::from_secs(5));
+        session.resize(20, 4);
+        session.expect_screen_for("delete alpha.toml?", Duration::from_secs(5));
+        session.expect_screen_not_for("Confirm", Duration::from_secs(2));
+        session.send("n");
+        session.expect_screen_not_for("delete alpha.toml?", Duration::from_secs(5));
+        assert!(ws.join("alpha.toml").exists());
+        session.resize(100, 30);
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_resize_ide_compact_back_focus_and_single_tab_cycle() {
+        let ws = fs_workspace("ide-pty-resize");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("┌Files", Duration::from_secs(5));
+        session.expect_screen_for("Logs (0 lines)", Duration::from_secs(5));
+        session.resize(70, 20);
+        session.expect_screen_not_for("┌Files", Duration::from_secs(5));
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("\t");
+        session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.send("\t");
+        session.expect_screen_for("▸ Logs (0 lines)", Duration::from_secs(5));
+        session.send("\x1b[Z");
+        session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.send("\x02");
+        session.expect_screen_for(
+            "layout controls require wide layout",
+            Duration::from_secs(5),
+        );
+        session.resize(40, 10);
+        session.expect_screen_for("Details", Duration::from_secs(5));
+        for _ in 0..3 {
+            session.send("\t");
+            session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        }
+        session.resize(100, 30);
+        session.expect_screen_for("┌Files", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_relative_and_symlinked_manifest_root() {
+        let ws = fs_workspace("ide-pty-root");
+        let subdir = ws.join("sub");
+        fs::create_dir_all(&subdir).unwrap();
+        std::os::unix::fs::symlink(ws.join("polyorch.toml"), ws.join("link.toml")).unwrap();
+        let bin = Path::new(env!("CARGO_BIN_EXE_polyorch"));
+        let mut session = spawn_program(
+            bin,
+            &subdir,
+            &["tui", "--manifest", "../polyorch.toml"],
+            &[],
+        );
+        session.expect_screen_for("Files", Duration::from_secs(5));
+        session.expect_screen_for("alpha.toml", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+
+        let ws = fs_workspace("ide-pty-root-link");
+        std::os::unix::fs::symlink(ws.join("polyorch.toml"), ws.join("link.toml")).unwrap();
+        let mut session = spawn_tui(&ws, &["tui", "--manifest", "link.toml"], &[]);
+        session.expect_screen_for("Files", Duration::from_secs(5));
+        session.expect_screen_for("alpha.toml", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
         let _ = fs::remove_dir_all(&ws);
     }
 }
