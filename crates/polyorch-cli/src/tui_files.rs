@@ -133,6 +133,7 @@ impl FileTree {
         self.rebuild()
     }
 
+    #[cfg(test)]
     pub(crate) fn is_expanded(&self, rel: &str) -> bool {
         self.expanded.contains(rel)
     }

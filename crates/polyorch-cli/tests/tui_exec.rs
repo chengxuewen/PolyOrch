@@ -3200,6 +3200,29 @@ manifest = "alpha.toml"
     }
 
     #[test]
+    fn tty_fullscreen_files_double_click_opens_preview_in_main() {
+        let ws = fs_workspace("ide-pty-files-dblclick");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Files", Duration::from_secs(5));
+        session.expect_screen_for("alpha.toml", Duration::from_secs(5));
+        let panes = ide_rect(100, 30, "Workspace", IdeState::normal());
+        let files_inner = ide_inner(panes[1]);
+        let x = files_inner.0 + 2;
+        let y = files_inner.1;
+        for _ in 0..2 {
+            session.send(&mouse_down(x, y));
+            session.send(&mouse_up(x, y));
+        }
+        session.expect_screen_for("▸ Preview: alpha.toml", Duration::from_secs(5));
+        session.expect_screen_for("PolyOrch", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
     fn tty_fullscreen_edit_save_new_rename_delete_and_unsaved_guard() {
         let ws = fs_workspace("ide-pty-edit");
         let mut session = spawn_tui(&ws, &["tui"], &[]);

@@ -31,7 +31,8 @@
   sidebar recovery rail, temporary `zoomed` state with `z` toggle, `h` fold/expand,
   `Enter`/`Space` on focused stubs, clickable title buttons `[▾/▸]`/`[□/▣]` (Main zoom
   only), Main collapse refusal, Action Palette commands, and `zoom:` status suffix;
-  `Ctrl-B`/`Ctrl-J`/`+`/`_` removed from primary keymap.
+  double-click Files file rows to preview in Main (500 ms threshold; in-TUI, no
+  external tools); `Ctrl-B`/`Ctrl-J`/`+`/`_` removed from primary keymap.
 
 ## Positive Verification Commands
 
@@ -53,17 +54,19 @@ bash scripts/check.sh --strict
 
 Observed 2026-12-23/24 (local host):
 
-- `cargo test --workspace --locked`: rc=0; 522 passed, 0 failed, 0 ignored (50 result
+- `cargo test --workspace --locked`: rc=0; 524 passed, 0 failed, 0 ignored (50 result
   groups, 2026-12-24).
-- `tui_fullscreen` unit tests: 117 passed (including all Task 4/5 `ide_*`, keymap,
+- `tui_fullscreen` unit tests: 118 passed (including all Task 4/5 `ide_*`, keymap,
   mouse/modal/title-button/stub/rail, footer/status/palette, help/no-mouse tests).
 - `tui_layout` 13 passed; `tui_files` 12 passed; `tui_edit` 12 passed.
-- `tui_exec`: 61 passed (existing PTY/unit contract plus
+- `tui_exec`: 62 passed (existing PTY/unit contract plus
   `tty_fullscreen_ide_layout_navigation_preview_mouse_and_toggles`,
   `tty_fullscreen_edit_save_new_rename_delete_and_unsaved_guard`,
   `tty_fullscreen_frozen_edit_lock_and_no_mouse_tiny_modal_fallback`,
   `tty_fullscreen_resize_ide_compact_back_focus_and_single_tab_cycle`,
-  `tty_fullscreen_relative_and_symlinked_manifest_root`).
+  `tty_fullscreen_relative_and_symlinked_manifest_root`,
+  `tty_fullscreen_files_mouse_expand_collapse`,
+  `tty_fullscreen_files_double_click_opens_preview_in_main`).
 - `tui_view`: 5 passed; `bash scripts/check-entry.sh` and `--self-test` rc=0.
 - `cargo fmt --all -- --check` rc=0; `cargo clippy --workspace --all-targets --locked
   -- -D warnings` rc=0.

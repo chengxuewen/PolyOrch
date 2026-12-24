@@ -76,7 +76,8 @@ ratatui/crossterm alternate-screen UI:
   references; j/k select, Enter jumps/expands, target keys b/t/p/r/c, task r
   runs, / filters, F5/Ctrl-R refreshes. Config nodes are read-only and details
   show provider, manifest, lockfile, prefix, active marker, and tool hints.
-- Files: j/k select, Enter preview or toggle, Right/Left expand/collapse,
+- Files: j/k select, Enter preview or toggle, double-click a file row to
+  preview it in Main (never launches external tools), Right/Left expand/collapse,
   n new file, N new folder, F2 rename, Delete delete, e edit, a Show all,
   / filter. .git/.polyorch/.pixi stay view-only. Edits are memory-only until
   Ctrl-S; new files are drafts until first exclusive save; existing files keep

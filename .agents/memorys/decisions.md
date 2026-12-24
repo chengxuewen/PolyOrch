@@ -1291,8 +1291,10 @@ Binding changes:
    no compatibility aliases); Action Palette retains `view.toggle_zoom`,
    `view.toggle_pane_collapse`, `view.toggle_sidebar`, and `view.toggle_logs`.
 4. **Mouse:** pane title borders expose right-aligned `[▾/▸]` fold and `[□/▣]` zoom
-   buttons (Main zoom only); clicking a collapsed stub or W/F rail expands that pane.
-   Edit/modal mouse precedence and scrollbar drag cancels are unchanged.
+   buttons (Main zoom only); clicking a collapsed stub or W/F rail expands that pane;
+   double-clicking a Files file row opens its preview in Main inside TUI (500 ms
+   threshold; never launches external tools). Edit/modal mouse precedence and
+   scrollbar drag cancels are unchanged.
 5. **Status/state:** footer suffix is `edit:<on|off>  all:<on|off>  zoom:<Pane|none>`
    (compact `e:/a:/z:`); layout/edit state remains in-memory only, no schema changes.
 6. **Fallback:** Compact/Stacked/Single reject `z`/`h` with

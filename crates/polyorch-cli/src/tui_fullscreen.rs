@@ -2452,6 +2452,8 @@ fn palette_row_index(geom: &PopupGeom, scroll: usize, column: u16, row: u16) -> 
     line_index.checked_add(scroll)
 }
 
+const FILE_DOUBLE_CLICK_MS: u64 = 500;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PaneControl {
     Collapse,
@@ -2533,6 +2535,7 @@ struct App {
     confirm_cancel_hit: Option<Rect>,
     confirm_ok_hit: Option<Rect>,
     pane_hits: Vec<PaneHit>,
+    files_last_click: Option<(String, u64)>,
 }
 
 impl App {
@@ -2627,6 +2630,7 @@ impl App {
             confirm_cancel_hit: None,
             confirm_ok_hit: None,
             pane_hits: Vec::new(),
+            files_last_click: None,
         };
         match crate::workspace_root(flags) {
             Ok(root) => match FileTree::open(root) {
@@ -3516,6 +3520,7 @@ impl App {
 
     fn on_resize(&mut self) {
         self.cancel_drag();
+        self.files_last_click = None;
         if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
             self.confirm = None;
         }
@@ -3902,6 +3907,9 @@ impl App {
     }
 
     fn focus_pane(&mut self, pane: PaneId) {
+        if pane != PaneId::Files {
+            self.files_last_click = None;
+        }
         if let Some(zoom) = self.panel.zoomed {
             if zoom != pane && zoom.region() == pane.region() {
                 self.panel.zoomed = None;
@@ -4222,6 +4230,7 @@ impl App {
 
     fn refresh_files(&mut self) {
         self.cancel_drag();
+        self.files_last_click = None;
         let previous = self.selected_file_rel();
         let mut error = None;
         if let Some(tree) = self.files.as_mut() {
@@ -4262,6 +4271,7 @@ impl App {
     }
 
     fn toggle_show_all(&mut self) {
+        self.files_last_click = None;
         self.show_all = !self.show_all;
         let mut error = None;
         if let Some(tree) = self.files.as_mut() {
@@ -4402,6 +4412,28 @@ impl App {
                 self.set_status_info("edit off");
                 KeyOutcome::Continue
             }
+        }
+    }
+
+    fn open_file_preview(&mut self, rel: &str, flags: &Flags, now_ms: u64) {
+        if self.guard_edit(PendingAction::SelectFile(rel.to_string())) {
+            let _ = self.execute_pending(PendingAction::SelectFile(rel.to_string()), flags, now_ms);
+        }
+    }
+
+    fn activate_files_row(&mut self, row: &FileRow, flags: &Flags, now_ms: u64) {
+        match row.kind {
+            FileRowKind::Dir => {
+                if let Some(tree) = self.files.as_mut() {
+                    let _ = tree.toggle(&row.rel);
+                }
+                self.invalidate_preview();
+                let rel = row.rel.clone();
+                self.select_file_rel(&rel);
+                self.ensure_files_selection_visible();
+            }
+            FileRowKind::File => self.open_file_preview(&row.rel, flags, now_ms),
+            _ => self.set_status_error("file is not a regular file"),
         }
     }
 
@@ -4891,7 +4923,7 @@ fn help_content() -> Vec<&'static str> {
         "Panes: Workspace and Files sidebar; Main Details/preview/edit; Logs below Main",
         "Layout: z toggles pane zoom; h folds/expands focused tool pane; click title buttons or collapsed stubs; rail restores hidden sidebar",
         "Workspace: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand or jump; Left/Right collapse/expand; / filter",
-        "Files: j/k select; Enter/Space preview or toggle; Right/Left expand/collapse; n new file; N new folder; F2 rename; Delete delete; e edit; a Show all; / filter",
+        "Files: j/k select; Enter/Space or double-click file previews in Main; Right/Left or click toggles dirs; n new file; N new folder; F2 rename; Delete delete; e edit; a Show all; / filter",
         "Main: j/k/PgUp/PgDn/Home/End scroll; w wrap; e edit previewed file; Esc back to last navigator; / filter workspace",
         "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; x cancel running execution",
         "Edit: type text; Enter newline; Tab spaces; arrows/Home/End/PgUp/PgDn; Ctrl-S save; Ctrl-Z undo; Ctrl-Y redo; Esc exit with unsaved guard",
@@ -6268,6 +6300,7 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
                     app.files_selection = index;
                     app.focus_pane(PaneId::Files);
                     if row_data.kind == FileRowKind::Dir {
+                        app.files_last_click = None;
                         let result = app.files.as_mut().map(|tree| tree.toggle(&row_data.rel));
                         app.invalidate_preview();
                         if let Some(Err(err)) = result {
@@ -6276,9 +6309,28 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
                         app.select_file_rel(&row_data.rel);
                         app.ensure_files_selection_visible();
                     } else {
-                        app.cancel_drag();
+                        let double_click = app
+                            .files_last_click
+                            .as_ref()
+                            .map(|(rel, time)| {
+                                rel == &row_data.rel
+                                    && now_ms.saturating_sub(*time) <= FILE_DOUBLE_CLICK_MS
+                            })
+                            .unwrap_or(false);
+                        if double_click {
+                            app.files_last_click = None;
+                            if row_data.kind == FileRowKind::File {
+                                app.open_file_preview(&row_data.rel, flags, now_ms);
+                            } else {
+                                app.set_status_error("file is not a regular file");
+                            }
+                        } else {
+                            app.files_last_click = Some((row_data.rel.clone(), now_ms));
+                            app.cancel_drag();
+                        }
                     }
                 } else {
+                    app.files_last_click = None;
                     app.focus_pane(PaneId::Files);
                 }
             } else {
@@ -7280,35 +7332,7 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             KeyCode::End => app.files_edge(true),
             KeyCode::Enter | KeyCode::Char(' ') => {
                 if let Some(row) = app.selected_file_row() {
-                    match row.kind {
-                        FileRowKind::Dir => {
-                            let expanded = app
-                                .files
-                                .as_ref()
-                                .map(|tree| tree.is_expanded(&row.rel))
-                                .unwrap_or(row.expanded);
-                            if let Some(tree) = app.files.as_mut() {
-                                let _ = expanded;
-                                let _ = tree.toggle(&row.rel);
-                            }
-                            app.invalidate_preview();
-                            let rel = row.rel.clone();
-                            app.select_file_rel(&rel);
-                            app.ensure_files_selection_visible();
-                        }
-                        FileRowKind::File => {
-                            if app.guard_edit(PendingAction::SelectFile(row.rel)) {
-                                let _ = app.execute_pending(
-                                    PendingAction::SelectFile(
-                                        app.selected_file_rel().unwrap_or_default(),
-                                    ),
-                                    flags,
-                                    now_ms,
-                                );
-                            }
-                        }
-                        _ => app.set_status_error("file is not a regular file"),
-                    }
+                    app.activate_files_row(&row, flags, now_ms);
                 }
             }
             KeyCode::Right => {
@@ -14514,6 +14538,71 @@ exec_binding = "host"
         );
         assert_eq!(app.selected_file_rel().as_deref(), Some("root.txt"));
         assert!(!app.files.as_ref().unwrap().is_expanded("d"));
+    }
+
+    #[test]
+    fn ide_files_double_click_opens_preview_in_main() {
+        let (flags, mut app) = ide_flags_app("ide-files-dblclick", &[("a.txt", "hello")]);
+        let _ = draw_at(&mut app, 100, 30);
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner_pane(PaneId::Files);
+        let row = app
+            .filtered_file_indices()
+            .iter()
+            .position(|idx| app.files.as_ref().unwrap().rows()[*idx].rel == "a.txt")
+            .unwrap() as u16;
+        let x = inner.x + 2;
+        let y = inner.y + row;
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), x, y),
+            &flags,
+            100,
+        );
+        assert_eq!(app.focus, PaneId::Files);
+        assert_eq!(app.main_view, MainView::Details);
+        assert!(app.files_last_click.is_some());
+        handle_mouse_at(
+            &mut app,
+            mouse_event(MouseEventKind::Down(MouseButton::Left), x, y),
+            &flags,
+            260,
+        );
+        assert_eq!(app.focus, PaneId::Main);
+        assert_eq!(app.main_view, MainView::File("a.txt".into()));
+        assert!(app.files_last_click.is_none());
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("▸ Preview: a.txt"), "{text}");
+        assert!(text.contains("hello"), "{text}");
+
+        // A slow second click is not a double-click and does not open Main.
+        let (flags, mut app) = ide_flags_app("ide-files-slow-click", &[("a.txt", "hello")]);
+        let _ = draw_at(&mut app, 100, 30);
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner_pane(PaneId::Files);
+        let row = app
+            .filtered_file_indices()
+            .iter()
+            .position(|idx| app.files.as_ref().unwrap().rows()[*idx].rel == "a.txt")
+            .unwrap() as u16;
+        for now in [100u64, 700u64] {
+            handle_mouse_at(
+                &mut app,
+                mouse_event(
+                    MouseEventKind::Down(MouseButton::Left),
+                    inner.x + 2,
+                    inner.y + row,
+                ),
+                &flags,
+                now,
+            );
+        }
+        assert_eq!(app.focus, PaneId::Files);
+        assert_eq!(app.main_view, MainView::Details);
     }
 
     #[test]

@@ -145,7 +145,7 @@ version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`,
 `defaulted` field-name list so inherited values can be marked `(default)`.
 
 Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
-click rows/panes/expander glyphs (clicking a Files directory row toggles expand/collapse),
+click rows/panes/expander glyphs (clicking a Files directory row toggles expand/collapse; double-clicking a file row opens its preview in Main and never launches external tools),
 pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail, reference
 jump, wheel hovered panes, scrollbar thumb drag/track click on overflowing panes, and
 clickable underlined footer action hints plus

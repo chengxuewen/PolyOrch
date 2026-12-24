@@ -462,7 +462,7 @@ Edit keys: printable text, `Enter` newline, `Tab` spaces, arrows/Home/End/PgUp/P
 redraw safely from the IDE shell through Compact, Stacked, Single, and tiny/zero areas.
 
 Mouse: click visible panes/rows and expander glyphs (Files directory clicks toggle
-expand/collapse), pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail,
+expand/collapse; double-clicking a file row previews it in Main without external tools), pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail,
 reference jumps, wheel hovered
 panes, scrollbar thumb drag/track click on overflowing panes, underlined footer action
 hints or `Actions`, and confirm/prompt popup controls; hidden/zoomed-sibling rects
