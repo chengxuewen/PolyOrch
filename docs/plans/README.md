@@ -21,11 +21,11 @@
 > review findings addressed; analysis in
 > [`tui-ide-layout/DESIGN.md`](./tui-ide-layout/DESIGN.md); evidence in
 > [`../governance/tui-ide-layout-evidence.md`](../governance/tui-ide-layout-evidence.md)).
-> [`tui-hardening/PLAN.md`](./tui-hardening/PLAN.md) is **planned and revised
+> [`tui-hardening/PLAN.md`](./tui-hardening/PLAN.md) is **implemented locally
 > 2026-12-24** (D93 delegated adjudication plus two user-adjudicated walkthrough
 > rounds from the five-role reviews of `47efdbe`; analysis in
-> [`tui-hardening/DESIGN.md`](./tui-hardening/DESIGN.md); implementation not
-> started).
+> [`tui-hardening/DESIGN.md`](./tui-hardening/DESIGN.md); evidence in
+> [`../governance/tui-hardening-evidence.md`](../governance/tui-hardening-evidence.md)).
 
 ## Plan Status
 
@@ -46,14 +46,14 @@
 
 ## Reading Rule
 
-1. D82, TUI action affordances, and the TUI IDE layout are implemented locally with
-   evidence/verification recorded; all task slices landed under explicit user approval.
-   TUI hardening (D93) is planned, not yet implemented.
+1. D82, TUI action affordances, the TUI IDE layout, and TUI hardening (D93) are
+   implemented locally with evidence/verification recorded; all task slices landed
+   under explicit user approval.
 2. Completed plans keep their checkboxes and evidence for audit; do not rewrite or
    re-execute them.
 3. D80 completed the D78 TUI plan's deferred full-screen interaction upgrade; D81
    completed the usability upgrade (Workspace Outline Targets+Tasks, mouse/scrollbars,
    log wrap/follow, details scroll, Action Palette); D78 line-mode behavior, tests, and
    the `--plain`/disabled fallback remain valid.
-4. `.agents/memorys/decisions.md` holds binding adjudications (D78/D79/D80/D81/D82);
+4. `.agents/memorys/decisions.md` holds binding adjudications (through D93);
    this index only maps plans, not decisions.
