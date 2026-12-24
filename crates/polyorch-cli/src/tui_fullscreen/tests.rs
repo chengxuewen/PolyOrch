@@ -2621,7 +2621,7 @@ fn ide_capability_batch_error_clears_stale_known_entries() {
             Some(&crate::tui_action::TargetCapability::Unknown)
         );
     }
-    assert!(app.logs.len() >= 1);
+    assert!(!app.logs.is_empty());
     let last = app
         .logs
         .entries
@@ -3948,7 +3948,7 @@ fn ide_modal_modifier_discipline_and_clean_delete_prompt_wording() {
     assert!(!root.join("a.txt").exists());
 
     app.focus_pane(PaneId::Workspace);
-    let _ = app.set_selection(
+    app.set_selection(
         Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
         &flags,
     );

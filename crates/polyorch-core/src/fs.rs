@@ -2338,10 +2338,10 @@ mod tests {
         root.mkdir_strict("d").unwrap();
         root.create_file_exclusive("d/file", b"x", 0o644).unwrap();
         root.create_file_exclusive("plain", b"x", 0o644).unwrap();
-        assert_eq!(root.path_exists_strict("missing").unwrap(), false);
-        assert_eq!(root.path_exists_strict("plain").unwrap(), true);
-        assert_eq!(root.path_exists_strict("d").unwrap(), true);
-        assert_eq!(root.path_exists_strict("d/file").unwrap(), true);
+        assert!(!root.path_exists_strict("missing").unwrap());
+        assert!(root.path_exists_strict("plain").unwrap());
+        assert!(root.path_exists_strict("d").unwrap());
+        assert!(root.path_exists_strict("d/file").unwrap());
         let err = root.path_exists_strict("plain/child").unwrap_err();
         assert!(!err.to_string().is_empty());
         assert!(root.path_exists_strict("").is_err());

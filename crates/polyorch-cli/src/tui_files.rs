@@ -249,7 +249,7 @@ impl FileTree {
         let stat = self
             .root
             .stat_strict(rel)
-            .map_err(|err| format!("cannot check file: {}", err.to_string()))?;
+            .map_err(|err| format!("cannot check file: {err}"))?;
         if stat.kind != FileKind::File {
             return Err("file is not a regular file".to_string());
         }
@@ -385,7 +385,7 @@ impl FileTree {
         let stat = self
             .root
             .stat_strict(rel)
-            .map_err(|err| format!("cannot check file: {}", err.to_string()))?;
+            .map_err(|err| format!("cannot check file: {err}"))?;
         let is_dir = match stat.kind {
             FileKind::File => false,
             FileKind::Dir => true,
@@ -428,7 +428,7 @@ impl FileTree {
         let stat = self
             .root
             .stat_strict(rel)
-            .map_err(|err| format!("cannot check file: {}", err.to_string()))?;
+            .map_err(|err| format!("cannot check file: {err}"))?;
         let is_dir = match stat.kind {
             FileKind::File => false,
             FileKind::Dir => true,

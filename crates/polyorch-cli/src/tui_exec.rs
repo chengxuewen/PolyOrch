@@ -114,7 +114,7 @@ enum StreamKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct StreamLine {
+pub(crate) struct StreamLine {
     stream: StreamKind,
     text: String,
 }
@@ -563,7 +563,7 @@ fn read_bounded_lines<S: StreamSource>(
             }
         }
     };
-    let mut flush_final = |buf: &mut Vec<u8>, truncated: &mut bool| {
+    let flush_final = |buf: &mut Vec<u8>, truncated: &mut bool| {
         if !buf.is_empty() || *truncated {
             let mut text = String::from_utf8_lossy(buf).into_owned();
             if *truncated {

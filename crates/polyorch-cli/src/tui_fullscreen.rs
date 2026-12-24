@@ -6071,11 +6071,7 @@ fn main_geometry(app: &mut App, inner: Rect) -> (usize, usize, usize) {
         let width = main_content_width(app, inner)
             .map(|(width, _)| width)
             .unwrap_or(inner.width as usize);
-        let total = app
-            .edit
-            .as_ref()
-            .map(|edit| edit_cursor_visual_for(edit, width).2)
-            .unwrap_or(0);
+        let total = edit_total_rows(&app.edit, width);
         let offset = app.main_scroll.min(total.saturating_sub(viewport));
         return (total, viewport, offset);
     }
