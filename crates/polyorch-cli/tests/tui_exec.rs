@@ -2677,9 +2677,9 @@ exec_binding = "host"
         session.send(&mouse_up(8, 5));
         session.expect_screen_for("selector: target:app", Duration::from_secs(5));
         session.expect_screen_for("▸ Workspace", Duration::from_secs(5));
-        // Expander glyph at inner.x = 1 on app row y=5.
-        session.send(&mouse_down(1, 5));
-        session.send(&mouse_up(1, 5));
+        // Indented expander glyph at inner.x + 2 = 3 on app row y=5.
+        session.send(&mouse_down(3, 5));
+        session.send(&mouse_up(3, 5));
         session.expect_screen_for("Needs", Duration::from_secs(5));
         // Rows now: 0 Targets, 1 app, 2 Actions, 3 Needs, 4 target:core, 5 task:prep,
         // 6 core, 7 tool, 8 Tasks, 9 prep.
@@ -2690,9 +2690,9 @@ exec_binding = "host"
         session.send(&mouse_down(10, 7));
         session.send(&mouse_up(10, 7));
         session.expect_screen_for("selector: target:core", Duration::from_secs(5));
-        // Core node row 6 -> y=10; expander toggles Used by.
-        session.send(&mouse_down(1, 10));
-        session.send(&mouse_up(1, 10));
+        // Core node row 6 -> y=10; indented expander toggles Used by.
+        session.send(&mouse_down(3, 10));
+        session.send(&mouse_up(3, 10));
         session.expect_screen_for("Used by", Duration::from_secs(5));
         // Reference row target:tool at row 10 -> y=14 jumps to tool.
         session.send(&mouse_down(10, 14));

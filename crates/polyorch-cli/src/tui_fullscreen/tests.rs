@@ -5174,6 +5174,60 @@ fn large_log_5000_lines_responsive_below_budget() {
 }
 
 #[test]
+fn outline_indents_hierarchy_levels() {
+    let mut app = app_for(
+        list_json(&["alpha", "beta"], &[]),
+        graph_json(
+            &[
+                ("target", "alpha", &["target:beta"]),
+                ("target", "beta", &[]),
+            ],
+            &[],
+        ),
+    );
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    app.expanded.insert(alpha.clone(), true);
+    app.actions_expanded.insert(alpha, true);
+    let rendered: Vec<String> = outline_lines(&app)
+        .iter()
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>()
+        })
+        .collect();
+    assert!(
+        rendered.iter().any(|line| line == "▾ Targets (2)"),
+        "{rendered:?}"
+    );
+    assert!(
+        rendered.iter().any(|line| line == "  ▾ alpha"),
+        "{rendered:?}"
+    );
+    assert!(
+        rendered
+            .iter()
+            .any(|line| line.starts_with("    ▾ Actions")),
+        "{rendered:?}"
+    );
+    assert!(
+        rendered
+            .iter()
+            .any(|line| line.starts_with("      Build b")),
+        "{rendered:?}"
+    );
+    assert!(
+        rendered.iter().any(|line| line == "    Needs"),
+        "{rendered:?}"
+    );
+    assert!(
+        rendered.iter().any(|line| line == "      target:beta"),
+        "{rendered:?}"
+    );
+}
+
+#[test]
 fn outline_hit_test_respects_scroll_offset_and_expansion_and_expander() {
     let mut app = outline_expand_app(30);
     let _ = draw_at(&mut app, 100, 30);
@@ -5186,7 +5240,11 @@ fn outline_hit_test_respects_scroll_offset_and_expansion_and_expander() {
     assert!(matches!(first_visible, Row::Node(_)));
     handle_mouse(
         &mut app,
-        mouse_event(MouseEventKind::Down(MouseButton::Left), inner.x, inner.y),
+        mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            inner.x + 2,
+            inner.y,
+        ),
         &Flags::default(),
     );
     let t04 = NodeKey::new(NodeKind::Target, "t04");

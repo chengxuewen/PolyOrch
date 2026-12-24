@@ -5528,7 +5528,12 @@ fn outline_lines(app: &App) -> Vec<Line<'static>> {
                 };
                 lines.push(Line::from(vec![
                     Span::styled(
-                        format!("{}{}{}", expander, sanitize_or_dash(&key.id), active_marker),
+                        format!(
+                            "  {}{}{}",
+                            expander,
+                            sanitize_or_dash(&key.id),
+                            active_marker
+                        ),
                         base,
                     ),
                     Span::styled(state.label(), style),
@@ -5540,7 +5545,7 @@ fn outline_lines(app: &App) -> Vec<Line<'static>> {
                 } else {
                     "▸"
                 };
-                lines.push(Line::styled(format!("  {glyph} Actions"), base));
+                lines.push(Line::styled(format!("    {glyph} Actions"), base));
             }
             Row::Action { target, action_id } => {
                 let action = action_def(action_id);
@@ -5573,10 +5578,7 @@ fn outline_lines(app: &App) -> Vec<Line<'static>> {
                 ));
             }
             Row::Inert(text) => {
-                lines.push(Line::styled(
-                    format!("    {}", sanitize_or_dash(text)),
-                    base,
-                ));
+                lines.push(Line::styled(format!("  {}", sanitize_or_dash(text)), base));
             }
         }
     }
@@ -6258,7 +6260,11 @@ fn outline_click(
         return;
     }
     let col_in = column - inner.x;
-    let expander_hit = col_in < 2;
+    let expander_hit = match &row_data {
+        Row::Section { .. } => col_in < 2,
+        Row::Node(_) => (2..4).contains(&col_in),
+        _ => false,
+    };
     let expandable = match &row_data {
         Row::Section { .. } => true,
         Row::Node(key) => app.has_children(key),
