@@ -455,7 +455,12 @@ running execution (idle Ctrl-C exits 0), `Ctrl-Z` suspends outside Edit, `?` tog
 the scrollable `Keybindings` help overlay, `Esc` handles modal/filter/Main-back/status
 precedence, and `q` quits after reaping any active child. Workspace execution keys
 `b`/`t`/`p`/`r`/`c` build/test/pack/run/clean from Workspace focus or Main Details
-(task supports run only (r); config nodes are read-only). Files keys: `n` new file,
+(task supports run only (r); config nodes are read-only). Details also shows a fixed
+action bar (`[Build b]` ... `[Clean c]`, task `[Run r]`, running `[Cancel x]`); click a
+button or press `Left`/`Right` to focus one and `Enter` to run it (`Esc` clears focus;
+narrow panes use compact `[b] [t] ...`). Disabled buttons keep the same reason as the
+palette, Clean still requires confirmation, and no Configure button is shown (v1 has no
+configure execution verb). Files keys: `n` new file,
 `N` new folder, `F2` rename, `Delete` delete (with confirmation), `e` edit, `a` Show all.
 Edit keys: printable text, `Enter` newline, `Tab` spaces, arrows/Home/End/PgUp/PgDn,
 `Ctrl-S` save, `Ctrl-Z`/`Ctrl-Y` undo/redo, `Esc` exit with unsaved guard. Resize events
@@ -465,7 +470,7 @@ In Orca terminals, rendered file labels and preview titles prepend a blank brail
 character so Orca's host file-link popup does not intercept TUI clicks; normal terminals
 render labels unchanged. Mouse: click visible panes/rows and expander glyphs (Files directory clicks toggle
 expand/collapse; double-clicking a file row previews it in Main without external tools), pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail,
-reference jumps, wheel hovered
+reference jumps, Details action buttons, wheel hovered
 panes, scrollbar thumb drag/track click on overflowing panes, underlined footer action
 hints or `Actions`, and confirm/prompt popup controls; hidden/zoomed-sibling rects
 are ignored, Edit swallows clicks except Main wheel scroll, and every mouse action has

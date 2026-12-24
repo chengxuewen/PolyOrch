@@ -1314,3 +1314,22 @@ shows all leading-dot directories by default (including protected `.git`/`.polyo
 hidden until the existing `Show all` (`a`) toggle. Normal files/dirs sorting keeps
 directories first. In-memory display policy only; no schema or security-boundary changes.
 
+
+## D90: Details action bar with mouse clicks and keyboard focus (2026-12-24)
+
+User chose option B+C for Details: render a fixed one-row action bar above scrollable
+detail content, clickable with the mouse and focusable with Left/Right + Enter. Actions
+derive from the existing `ACTIONS` registry and `palette_action_enabled` dispatch path
+(no second command surface): target selection shows Build/Test/Pack/Run/Clean, task
+selection shows Run only, read-only config nodes/sections/references show none, and a
+running execution appends enabled Cancel while execution verbs stay disabled and report
+`action disabled: execution already running`. No Configure button is added because v1
+has no configure execution verb (only the read-only `requires_configure` diagnostic;
+explicit configure is separate). Full labels `[Build b]` fall back to compact `[b]` in
+narrow panes. Clicking focuses Main and activates the same path as keys/palette; Clean
+keeps its two-step confirmation; unsaved-edit/running/dry-run/frozen/CI/TERM guards are
+unchanged. In Main Details, Left/Right focus buttons (from none: Right -> first,
+Left -> last; clamped), Enter activates the focused button, and Esc clears button focus
+before normal navigation. Scrollable content and scrollbar geometry reserve the action
+row; in-memory UI state only, no schema or dependency changes.
+

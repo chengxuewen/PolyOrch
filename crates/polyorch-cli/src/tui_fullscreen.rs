@@ -2502,6 +2502,13 @@ struct PaneHit {
     control: PaneControl,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DetailActionHit {
+    rect: Rect,
+    action_id: &'static str,
+    index: usize,
+}
+
 struct App {
     model: WorkspaceModel,
     disabled: Option<&'static str>,
@@ -2568,6 +2575,8 @@ struct App {
     confirm_cancel_hit: Option<Rect>,
     confirm_ok_hit: Option<Rect>,
     pane_hits: Vec<PaneHit>,
+    detail_action_hits: Vec<DetailActionHit>,
+    details_action_focus: Option<usize>,
     files_last_click: Option<(String, u64)>,
     orca_file_link_guard: bool,
 }
@@ -2664,6 +2673,8 @@ impl App {
             confirm_cancel_hit: None,
             confirm_ok_hit: None,
             pane_hits: Vec::new(),
+            detail_action_hits: Vec::new(),
+            details_action_focus: None,
             files_last_click: None,
             orca_file_link_guard: orca_file_link_guard_from_env(),
         };
@@ -3377,6 +3388,7 @@ impl App {
         }
         self.detail_scroll = 0;
         self.main_view = MainView::Details;
+        self.details_action_focus = None;
         self.cancel_drag();
         if let Selection::Node(key) = self.selection.clone() {
             self.ensure_describe(&key, flags);
@@ -3693,6 +3705,72 @@ impl App {
         }
     }
 
+    fn move_details_action_focus(&mut self, delta: isize) {
+        if self.focus != PaneId::Main
+            || self.edit.is_some()
+            || !matches!(self.main_view, MainView::Details)
+        {
+            return;
+        }
+        let ids = details_action_ids(self);
+        if ids.is_empty() {
+            self.details_action_focus = None;
+            return;
+        }
+        let next = match self.details_action_focus {
+            None if delta < 0 => ids.len() - 1,
+            None => 0,
+            Some(index) => (index as isize + delta).clamp(0, ids.len() as isize - 1) as usize,
+        };
+        self.details_action_focus = Some(next);
+        if let Err(reason) = self.palette_action_enabled(ids[next]) {
+            self.set_status_error(format!("action disabled: {reason}"));
+        } else if self.status.starts_with("action disabled:") {
+            self.status.clear();
+            self.status_kind = StatusKind::Info;
+        }
+    }
+
+    fn activate_focused_details_action(&mut self, flags: &Flags, now_ms: u64) {
+        if self.focus != PaneId::Main
+            || self.edit.is_some()
+            || !matches!(self.main_view, MainView::Details)
+        {
+            return;
+        }
+        let Some(index) = self.details_action_focus else {
+            return;
+        };
+        self.activate_details_action_at(index, flags, now_ms);
+    }
+
+    fn activate_details_action_at(&mut self, index: usize, flags: &Flags, now_ms: u64) {
+        let ids = details_action_ids(self);
+        let Some(action_id) = ids.get(index).copied() else {
+            return;
+        };
+        self.details_action_focus = Some(index);
+        self.dispatch_details_action(action_id, flags, now_ms);
+    }
+
+    fn dispatch_details_action(&mut self, action_id: &'static str, flags: &Flags, now_ms: u64) {
+        match self.palette_action_enabled(action_id) {
+            Err(reason) => self.set_status_error(format!("action disabled: {reason}")),
+            Ok(()) => {
+                if action_id == "target.clean" {
+                    if let Selection::Node(key) = &self.selection {
+                        if key.kind == NodeKind::Target {
+                            let target = Selection::Node(key.clone());
+                            self.confirm = Some(ConfirmKind::Clean { target });
+                        }
+                    }
+                } else {
+                    self.dispatch_palette_action(action_id, flags, now_ms);
+                }
+            }
+        }
+    }
+
     fn scroll_details_by(&mut self, delta: isize, viewport_width: u16, viewport_height: u16) {
         let inner = Rect::new(0, 0, viewport_width.max(1), viewport_height.max(1));
         let (total, viewport) = details_geometry(self, inner);
@@ -3952,6 +4030,9 @@ impl App {
         }
         let mode = self.current_layout_mode();
         let pane = normalize_focus(pane, mode, self.panel);
+        if self.focus != pane {
+            self.details_action_focus = None;
+        }
         if matches!(pane, PaneId::Workspace | PaneId::Files) {
             self.panel.last_sidebar_focus = pane;
             self.last_navigator = pane;
@@ -4959,15 +5040,15 @@ fn help_content() -> Vec<&'static str> {
         "Layout: z toggles pane zoom; h folds/expands focused tool pane; click title buttons or collapsed stubs; rail restores hidden sidebar",
         "Workspace: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand or jump; Left/Right collapse/expand; / filter",
         "Files: j/k select; Enter/Space or double-click file previews in Main; Right/Left or click toggles dirs; n new file; N new folder; F2 rename; Delete delete; e edit; a Show all; / filter",
-        "Main: j/k/PgUp/PgDn/Home/End scroll; w wrap; e edit previewed file; Esc back to last navigator; / filter workspace",
+        "Main: j/k/PgUp/PgDn/Home/End scroll; w wrap; e edit previewed file; Details Left/Right focus action buttons, Enter run, Esc leave focus; Esc back to last navigator; / filter workspace",
         "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; x cancel running execution",
         "Edit: type text; Enter newline; Tab spaces; arrows/Home/End/PgUp/PgDn; Ctrl-S save; Ctrl-Z undo; Ctrl-Y redo; Esc exit with unsaved guard",
         "Edit gate: Ctrl-E toggles editing (default off); --dry-run/--frozen lock editing off; writes refused while off",
         "Hidden directories such as .pixi/.polyorch/.git are visible by default (protected dirs stay read-only); Show all reveals hidden dotfiles",
-        "Execution: b/t/p/r/c from Workspace or Main Details; task supports run only (r); x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z suspend outside Edit",
+        "Execution: b/t/p/r/c from Workspace or Main Details; Details action buttons mirror target build/test/pack/run/clean and task run; task supports run only (r); x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z suspend outside Edit",
         "Action Palette: Ctrl-P or : opens; type to filter; Up/Down select; Enter run; Esc close; clean requires confirmation",
         "Help: ? toggles; Esc closes; j/k/PgUp/PgDn/Home/End scroll",
-        "Mouse: click visible panes/rows/footer; wheel hovered pane; scrollbar drag/track; confirm buttons; --no-mouse keyboard-only fallback",
+        "Mouse: click visible panes/rows/Details action buttons/footer; wheel hovered pane; scrollbar drag/track; confirm buttons; --no-mouse keyboard-only fallback",
         "Copy/paste: mouse capture intercepts terminal selection; use --no-mouse or terminal bypass modifier such as Shift/Option for copy-paste/clipboard selection",
         "Filter: / live filter focused navigator; Enter apply; Esc clear; Up/Down select",
         "Refresh: F5 or Ctrl-R read-only query preserves selection/expansion/filter/logs",
@@ -5500,9 +5581,123 @@ fn details_rows_for_inner(app: &App, inner: Rect) -> (Vec<String>, u16) {
     }
 }
 
+fn details_action_ids(app: &App) -> Vec<&'static str> {
+    let mut ids = Vec::new();
+    match &app.selection {
+        Selection::Node(key) if key.kind == NodeKind::Target => {
+            ids.extend([
+                "target.build",
+                "target.test",
+                "target.pack",
+                "target.run",
+                "target.clean",
+            ]);
+        }
+        Selection::Node(key) if key.kind == NodeKind::Task => ids.push("task.run"),
+        _ => {}
+    }
+    if app.running.is_some() {
+        ids.push("execution.cancel");
+    }
+    ids
+}
+
+fn details_action_bar_height(app: &App, inner_height: u16) -> u16 {
+    if inner_height > 0 && !details_action_ids(app).is_empty() {
+        1
+    } else {
+        0
+    }
+}
+
+fn details_content_inner(app: &App, inner: Rect) -> Rect {
+    let bar_height = details_action_bar_height(app, inner.height);
+    Rect::new(
+        inner.x,
+        inner.y + bar_height,
+        inner.width,
+        inner.height.saturating_sub(bar_height),
+    )
+}
+
 fn details_geometry(app: &App, inner: Rect) -> (usize, usize) {
-    let (rows, _) = details_rows_for_inner(app, inner);
-    (rows.len(), inner.height as usize)
+    let content = details_content_inner(app, inner);
+    let (rows, _) = details_rows_for_inner(app, content);
+    (rows.len(), content.height as usize)
+}
+
+#[derive(Clone, Debug)]
+struct DetailActionButton {
+    index: usize,
+    action: ActionDef,
+    label: String,
+    rect: Rect,
+    enabled: bool,
+}
+
+fn detail_action_button_label(action: ActionDef, compact: bool) -> String {
+    if compact {
+        match action.shortcut {
+            Some(shortcut) => format!("[{shortcut}]"),
+            None => format!("[{}]", action.footer_label),
+        }
+    } else {
+        match action.shortcut {
+            Some(shortcut) => format!("[{} {shortcut}]", action.footer_label),
+            None => format!("[{}]", action.footer_label),
+        }
+    }
+}
+
+fn details_action_buttons(app: &App, inner: Rect) -> Vec<DetailActionButton> {
+    let ids = details_action_ids(app);
+    if ids.is_empty() || inner.width == 0 || inner.height == 0 {
+        return Vec::new();
+    }
+    let actions: Vec<(usize, ActionDef)> = ids
+        .iter()
+        .enumerate()
+        .filter_map(|(index, id)| {
+            ACTIONS
+                .iter()
+                .find(|action| action.id == *id)
+                .map(|action| (index, *action))
+        })
+        .collect();
+    let full: Vec<String> = actions
+        .iter()
+        .map(|(_, action)| detail_action_button_label(*action, false))
+        .collect();
+    let compact: Vec<String> = actions
+        .iter()
+        .map(|(_, action)| detail_action_button_label(*action, true))
+        .collect();
+    let width = inner.width as usize;
+    let full_width =
+        full.iter().map(|label| display_width(label)).sum::<usize>() + full.len().saturating_sub(1);
+    let labels = if full_width <= width { full } else { compact };
+    let mut buttons = Vec::new();
+    let mut x = inner.x;
+    let right = inner.x.saturating_add(inner.width);
+    for ((index, action), label) in actions.into_iter().zip(labels) {
+        let label_width = display_width(&label) as u16;
+        let visible_width = right.saturating_sub(x).min(label_width);
+        if visible_width == 0 {
+            break;
+        }
+        buttons.push(DetailActionButton {
+            index,
+            action,
+            label,
+            rect: Rect::new(x, inner.y, visible_width, 1),
+            enabled: app.palette_action_enabled(action.id).is_ok(),
+        });
+        x = x.saturating_add(label_width).saturating_add(1);
+        if x >= right {
+            break;
+        }
+    }
+    buttons
 }
 
 fn prepare_log_view(app: &mut App, inner: Rect) -> (usize, usize, usize, Option<ScrollbarGeom>) {
@@ -5797,7 +5992,9 @@ fn main_geometry(app: &mut App, inner: Rect) -> (usize, usize, usize) {
         let offset = app.main_scroll.min(total.saturating_sub(viewport));
         return (total, viewport, offset);
     }
-    let (rows, _) = details_rows_for_inner(app, inner);
+    let content = details_content_inner(app, inner);
+    let viewport = content.height as usize;
+    let (rows, _) = details_rows_for_inner(app, content);
     let total = rows.len();
     let offset = app.detail_scroll.min(total.saturating_sub(viewport));
     (total, viewport, offset)
@@ -5821,7 +6018,12 @@ fn pane_scrollbar_geom(app: &mut App, layout: &LayoutAreas, pane: PaneId) -> Opt
         }
         PaneId::Main => {
             let (total, viewport, offset) = main_geometry(app, inner);
-            scrollbar_geom(inner, total, viewport, offset)
+            let scroll_inner = if app.edit.is_none() && matches!(app.main_view, MainView::Details) {
+                details_content_inner(app, inner)
+            } else {
+                inner
+            };
+            scrollbar_geom(scroll_inner, total, viewport, offset)
         }
         PaneId::Logs => {
             let (_width, viewport, top, _) = prepare_log_view(app, inner);
@@ -5867,13 +6069,20 @@ fn apply_scrollbar_top(app: &mut App, layout: &LayoutAreas, pane: PaneId, desire
         }
         PaneId::Main => {
             let (total, _viewport, _offset) = main_geometry(app, inner);
-            let Some(base) = scrollbar_geom(inner, total, viewport, 0) else {
+            let (scroll_inner, scroll_viewport) =
+                if app.edit.is_none() && matches!(app.main_view, MainView::Details) {
+                    let content = details_content_inner(app, inner);
+                    (content, content.height as usize)
+                } else {
+                    (inner, viewport)
+                };
+            let Some(base) = scrollbar_geom(scroll_inner, total, scroll_viewport, 0) else {
                 return;
             };
-            let max_offset = total.saturating_sub(viewport);
+            let max_offset = total.saturating_sub(scroll_viewport);
             let offset = scrollbar_offset_from_top(
                 desired_top,
-                viewport,
+                scroll_viewport,
                 base.thumb.height as usize,
                 max_offset,
             );
@@ -6251,6 +6460,19 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             return;
         }
     }
+    if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+        if let Some(hit) = app
+            .detail_action_hits
+            .iter()
+            .find(|hit| point_in(hit.rect, column, row))
+            .copied()
+        {
+            app.cancel_drag();
+            app.focus_pane(PaneId::Main);
+            app.activate_details_action_at(hit.index, flags, now_ms);
+            return;
+        }
+    }
     let Some(layout) = app.last_layout.clone() else {
         return;
     };
@@ -6293,28 +6515,25 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
         _ => return,
     }
     let inner = layout.inner_pane(pane);
-    if inner.width > 0
-        && inner.height > 0
-        && column == inner.x + inner.width - 1
-        && row >= inner.y
-        && row < inner.y + inner.height
-    {
+    if inner.width > 0 && inner.height > 0 && column == inner.x + inner.width - 1 {
         if let Some(geom) = pane_scrollbar_geom(app, &layout, pane) {
-            let track_row = (row - geom.track.y) as usize;
-            let thumb_top = (geom.thumb.y - geom.track.y) as usize;
-            let thumb_h = geom.thumb.height as usize;
-            if track_row >= thumb_top && track_row < thumb_top + thumb_h {
-                app.scroll_drag = Some(ScrollDrag {
-                    pane,
-                    grab_offset: track_row - thumb_top,
-                });
-            } else {
-                let max_top = geom.track.height as usize - thumb_h;
-                let desired_top = (track_row as isize - (thumb_h as isize) / 2)
-                    .clamp(0, max_top as isize) as usize;
-                apply_scrollbar_top(app, &layout, pane, desired_top);
+            if point_in(geom.track, column, row) {
+                let track_row = (row - geom.track.y) as usize;
+                let thumb_top = (geom.thumb.y - geom.track.y) as usize;
+                let thumb_h = geom.thumb.height as usize;
+                if track_row >= thumb_top && track_row < thumb_top + thumb_h {
+                    app.scroll_drag = Some(ScrollDrag {
+                        pane,
+                        grab_offset: track_row - thumb_top,
+                    });
+                } else {
+                    let max_top = geom.track.height as usize - thumb_h;
+                    let desired_top = (track_row as isize - (thumb_h as isize) / 2)
+                        .clamp(0, max_top as isize) as usize;
+                    apply_scrollbar_top(app, &layout, pane, desired_top);
+                }
+                return;
             }
-            return;
         }
     }
     match pane {
@@ -6374,6 +6593,7 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             }
         }
         PaneId::Main => {
+            app.details_action_focus = None;
             app.focus_pane(PaneId::Main);
         }
         PaneId::Logs => {
@@ -6475,6 +6695,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
     app.confirm_ok_hit = None;
     app.modal_popup = None;
     app.pane_hits.clear();
+    app.detail_action_hits.clear();
     let Some(mut layout) = layout_areas(area, app.focus, app.panel) else {
         return;
     };
@@ -6586,24 +6807,59 @@ fn draw(frame: &mut Frame, app: &mut App) {
                 render_scrollbar(frame, &geom, app.color);
             }
         } else {
-            let mut rows;
-            if inner.width >= 2 && details_rows_for_inner(app, inner).0.len() > viewport {
-                rows = details_wrapped_lines(app, inner.width - 1);
-            } else {
-                rows = details_wrapped_lines(app, inner.width);
+            let action_count = details_action_ids(app).len();
+            if app
+                .details_action_focus
+                .is_some_and(|index| index >= action_count)
+            {
+                app.details_action_focus = None;
             }
-            let max_top = rows.len().saturating_sub(viewport);
-            app.detail_scroll = app.detail_scroll.min(max_top);
-            let geom = scrollbar_geom(inner, rows.len(), viewport, app.detail_scroll);
-            let lines: Vec<Line> = rows
-                .drain(..)
-                .skip(app.detail_scroll)
-                .take(viewport)
-                .map(Line::from)
-                .collect();
-            frame_pane(frame, app, &layout, PaneId::Main, lines);
-            if let Some(geom) = geom {
-                render_scrollbar(frame, &geom, app.color);
+            let content_inner = details_content_inner(app, inner);
+            let viewport = content_inner.height as usize;
+            frame_pane(frame, app, &layout, PaneId::Main, Vec::new());
+            let buttons = details_action_buttons(app, inner);
+            if !buttons.is_empty() {
+                for button in &buttons {
+                    let mut style = Style::default();
+                    if !button.enabled {
+                        style = style.add_modifier(Modifier::DIM);
+                    }
+                    if app.details_action_focus == Some(button.index) {
+                        style = Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD);
+                    }
+                    frame.render_widget(
+                        Paragraph::new(Line::styled(button.label.clone(), style)),
+                        button.rect,
+                    );
+                    app.detail_action_hits.push(DetailActionHit {
+                        rect: button.rect,
+                        action_id: button.action.id,
+                        index: button.index,
+                    });
+                }
+            }
+            if content_inner.width > 0 && content_inner.height > 0 {
+                let mut rows;
+                if content_inner.width >= 2
+                    && details_rows_for_inner(app, content_inner).0.len() > viewport
+                {
+                    rows = details_wrapped_lines(app, content_inner.width - 1);
+                } else {
+                    rows = details_wrapped_lines(app, content_inner.width);
+                }
+                let max_top = rows.len().saturating_sub(viewport);
+                app.detail_scroll = app.detail_scroll.min(max_top);
+                let geom = scrollbar_geom(content_inner, rows.len(), viewport, app.detail_scroll);
+                let lines: Vec<Line> = rows
+                    .drain(..)
+                    .skip(app.detail_scroll)
+                    .take(viewport)
+                    .map(Line::from)
+                    .collect();
+                frame.render_widget(Paragraph::new(lines), content_inner);
+                if let Some(geom) = geom {
+                    render_scrollbar(frame, &geom, app.color);
+                }
             }
         }
     }
@@ -7304,6 +7560,12 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         return KeyOutcome::Continue;
     }
     if key.code == KeyCode::Esc {
+        if app.focus == PaneId::Main && app.details_action_focus.is_some() {
+            app.details_action_focus = None;
+            if matches!(app.main_view, MainView::Details) {
+                return KeyOutcome::Continue;
+            }
+        }
         if !app.filter_query.is_empty() {
             app.apply_filter_query(String::new());
             app.select_first_visible(flags);
@@ -7473,6 +7735,9 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             }
             KeyCode::Home => app.main_home(),
             KeyCode::End => app.main_end(),
+            KeyCode::Left => app.move_details_action_focus(-1),
+            KeyCode::Right => app.move_details_action_focus(1),
+            KeyCode::Enter => app.activate_focused_details_action(flags, now_ms),
             KeyCode::Char('w') => app.toggle_main_wrap(),
             KeyCode::Char('e') => match app.main_view.clone() {
                 MainView::File(rel) => {
@@ -9587,7 +9852,13 @@ exec_binding = "host"
         assert!(actions.contains(&FooterAction::Palette));
         assert!(actions.contains(&FooterAction::Action("target.build")));
         assert!(actions.contains(&FooterAction::Action("view.filter")));
-        let styles = row_styles(&terminal, "Build b");
+        let buffer = terminal.backend().buffer();
+        let styles: Vec<(Color, Modifier)> = (0..buffer.area.width)
+            .map(|x| {
+                let cell = buffer.cell((x, 29)).unwrap();
+                (cell.fg, cell.modifier)
+            })
+            .collect();
         let start = hints.find("Build b").unwrap();
         assert!(
             styles[start..start + "Build b".len()]
@@ -14676,6 +14947,161 @@ exec_binding = "host"
         }
         assert_eq!(app.focus, PaneId::Files);
         assert_eq!(app.main_view, MainView::Details);
+    }
+
+    #[test]
+    fn ide_details_action_bar_mouse_keyboard_clean_and_compact() {
+        let (flags, mut app) = ide_flags_app("ide-details-actions", &[("a.txt", "hello")]);
+        app.focus_pane(PaneId::Main);
+        let terminal = draw_at(&mut app, 100, 30);
+        let text = buffer_text(&terminal);
+        for token in ["[Build b]", "[Test t]", "[Pack p]", "[Run r]", "[Clean c]"] {
+            assert!(text.contains(token), "missing {token:?} in:\n{text}");
+        }
+        assert_eq!(
+            app.detail_action_hits
+                .iter()
+                .map(|hit| hit.action_id)
+                .collect::<Vec<_>>(),
+            vec![
+                "target.build",
+                "target.test",
+                "target.pack",
+                "target.run",
+                "target.clean",
+            ]
+        );
+        let main_inner = app.last_layout.as_ref().unwrap().inner_pane(PaneId::Main);
+        assert!(app
+            .detail_action_hits
+            .iter()
+            .all(|hit| hit.rect.y == main_inner.y && hit.rect.height == 1));
+        assert_eq!(app.details_action_focus, None);
+        let _ = handle_key(&mut app, key(KeyCode::Right), &flags, 0);
+        assert_eq!(app.details_action_focus, Some(0));
+        let _ = handle_key(&mut app, key(KeyCode::Right), &flags, 0);
+        assert_eq!(app.details_action_focus, Some(1));
+        let _ = handle_key(&mut app, key(KeyCode::Left), &flags, 0);
+        assert_eq!(app.details_action_focus, Some(0));
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.details_action_focus, None);
+        assert_eq!(app.focus, PaneId::Main);
+        let _ = handle_key(&mut app, key(KeyCode::Left), &flags, 0);
+        assert_eq!(app.details_action_focus, Some(4));
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+        assert!(app.running.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.confirm.is_none());
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.details_action_focus, None);
+        assert_eq!(app.focus, PaneId::Main);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.focus, PaneId::Workspace);
+
+        app.focus_pane(PaneId::Main);
+        let _ = draw_at(&mut app, 100, 30);
+        let build = *app
+            .detail_action_hits
+            .iter()
+            .find(|hit| hit.action_id == "target.build")
+            .expect("build button");
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                build.rect.x + 1,
+                build.rect.y,
+            ),
+            &flags,
+            0,
+        );
+        assert_eq!(app.focus, PaneId::Main);
+        assert_eq!(app.details_action_focus, Some(0));
+        let job = app
+            .running
+            .as_ref()
+            .expect("build started from mouse button");
+        assert_eq!(job.verb, "build");
+        assert_eq!(job.selector, "target:alpha");
+        drain_running(&mut app);
+
+        // Narrow layouts fall back to compact shortcut buttons and keep hit rects.
+        let (_flags, mut compact) = ide_flags_app("ide-details-actions-compact", &[("a.txt", "x")]);
+        compact.focus_pane(PaneId::Main);
+        let text = buffer_text(&draw_at(&mut compact, 70, 20));
+        for token in ["[b]", "[t]", "[p]", "[r]", "[c]"] {
+            assert!(
+                text.contains(token),
+                "missing compact {token:?} in:\n{text}"
+            );
+        }
+        assert!(!text.contains("[Build b]"), "{text}");
+        assert_eq!(compact.detail_action_hits.len(), 5);
+    }
+
+    #[test]
+    fn ide_details_action_bar_selection_matrix_running_disabled_and_cancel() {
+        let flags = Flags::default();
+        let mut app = config_app();
+        app.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Task, "build")),
+            &flags,
+        );
+        app.focus_pane(PaneId::Main);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("[Run r]"), "{text}");
+        assert!(!text.contains("[Build b]"), "{text}");
+        assert_eq!(app.detail_action_hits.len(), 1);
+        assert_eq!(app.detail_action_hits[0].action_id, "task.run");
+
+        app.set_selection(Selection::Section(NodeKind::Target), &flags);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(!text.contains("[Build b]"), "{text}");
+        assert!(app.detail_action_hits.is_empty());
+
+        app.set_selection(Selection::Node(NodeKey::new(NodeKind::Env, "dev")), &flags);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("selector: env:dev"), "{text}");
+        assert!(!text.contains("[Build b]"), "{text}");
+        assert!(app.detail_action_hits.is_empty());
+
+        let (_flags2, mut running) =
+            ide_flags_app("ide-details-actions-running", &[("a.txt", "x")]);
+        running.set_selection(
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
+            &flags,
+        );
+        running.focus_pane(PaneId::Main);
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(4);
+        let _ = tx;
+        running.running = Some(RunningJob {
+            verb: "build",
+            selector: "target:alpha".into(),
+            node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
+            rx,
+            cancel: CancelState::default(),
+            retry_signal: None,
+            handle: None,
+        });
+        let text = buffer_text(&draw_at(&mut running, 100, 30));
+        assert!(text.contains("[Cancel x]"), "{text}");
+        for token in ["[Build b]", "[Test t]", "[Pack p]", "[Run r]", "[Clean c]"] {
+            assert!(text.contains(token), "missing {token:?} in:\n{text}");
+        }
+        assert_eq!(running.detail_action_hits.len(), 6);
+        let _ = handle_key(&mut running, key(KeyCode::Right), &flags, 0);
+        assert_eq!(running.details_action_focus, Some(0));
+        assert_eq!(running.status, "action disabled: execution already running");
+        let _ = handle_key(&mut running, key(KeyCode::Enter), &flags, 0);
+        assert!(running.running.is_some());
+        for _ in 0..5 {
+            let _ = handle_key(&mut running, key(KeyCode::Right), &flags, 0);
+        }
+        assert_eq!(running.details_action_focus, Some(5));
+        let _ = handle_key(&mut running, key(KeyCode::Enter), &flags, 0);
+        assert_eq!(running.status, "cancelling build target:alpha");
+        running.running = None;
     }
 
     #[test]

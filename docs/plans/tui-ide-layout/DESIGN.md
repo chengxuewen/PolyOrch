@@ -497,6 +497,21 @@ Files displays leading-dot directories (including `.pixi`, `.polyorch`, `.git`) 
 default even with `show_all=false`; hidden leading-dot files still require `Show all`
 (`a`). Protected state directories remain view-only and mutation checks are unchanged.
 
+## D90 Details Action Bar Addendum (2026-12-24)
+
+Details renders a fixed one-row action bar above the scrollable detail content (content
+and scrollbar geometry reserve that row). Target selection shows the existing
+Build/Test/Pack/Run/Clean actions; task selection shows Run; read-only config nodes,
+sections, and references show none; a running execution appends Cancel while execution
+actions stay disabled with their existing reasons. Buttons come from `ACTIONS` and
+`palette_action_enabled`; full `[Build b]` labels fall back to compact `[b]` when
+narrow. Mouse clicks focus Main and activate the same dispatch path (Clean keeps its
+confirmation); disabled clicks/focus report `action disabled: <reason>`. In Main
+Details, Left/Right move button focus (none -> first on Right, last on Left; clamped),
+Enter activates the focused button, and Esc clears button focus before leaving Main.
+No Configure action is shown (no v1 configure execution verb); no schema/dependency
+changes.
+
 ## Sources
 
 - Repo anchors: `crates/polyorch-cli/src/tui_fullscreen.rs:1549-1716,2072-2076,2299-2333,2359-2480,3542-3562,3589-3695,4676-4704,4858-4869,5048-5057`;

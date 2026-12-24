@@ -3253,6 +3253,42 @@ manifest = "alpha.toml"
     }
 
     #[test]
+    fn tty_fullscreen_details_actions_mouse_clean_and_keyboard_build() {
+        let ws = fs_workspace("ide-pty-details-actions");
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        for token in ["[Build b]", "[Test t]", "[Pack p]", "[Run r]", "[Clean c]"] {
+            session.expect_screen_for(token, Duration::from_secs(5));
+        }
+        let panes = ide_rect(100, 30, "Workspace", IdeState::normal());
+        let main_inner = ide_inner(panes[2]);
+        // Clean is the fifth full button: offsets start 0/10/19/28/36.
+        let clean_x = main_inner.0 + 38;
+        let bar_y = main_inner.1;
+        session.send(&mouse_down(clean_x, bar_y));
+        session.send(&mouse_up(clean_x, bar_y));
+        session.expect_screen_for(
+            "Clean target:alpha? Enter again to confirm, Esc cancel",
+            Duration::from_secs(5),
+        );
+        session.send("\x1b");
+        session.expect_screen_not_for("Clean target:alpha?", Duration::from_secs(5));
+        // Clicking the Details action focused Main; Right focuses Build, Esc clears
+        // focus without leaving Main.
+        session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.send("\x1b[C");
+        session.send("\x1b");
+        session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.send("\x1b[C");
+        session.send("\r");
+        session.expect_screen_for("build target:alpha exited 0", Duration::from_secs(15));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
     fn tty_fullscreen_edit_save_new_rename_delete_and_unsaved_guard() {
         let ws = fs_workspace("ide-pty-edit");
         let mut session = spawn_tui(&ws, &["tui"], &[]);

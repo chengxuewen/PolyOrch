@@ -107,3 +107,4 @@
 | D87 | TUI IDE layout panel-response adjudications (2026-12-23, user-adjudicated one by one) | [active](../decisions.md) |
 | D88 | TUI panel-level collapse, zoom, and mouse title controls (2026-12-24) | [active](../decisions.md) |
 | D89 | Show hidden directories in TUI Files by default (2026-12-24) | [active](../decisions.md) |
+| D90 | Details action bar with mouse clicks and keyboard focus (2026-12-24) | [active](../decisions.md) |

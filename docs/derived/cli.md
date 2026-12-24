@@ -113,7 +113,9 @@ jump references, `/` filters id/selector/kind/provider, `F5`/`Ctrl-R` refresh at
 Files keys: `j/k` select, `Enter`/`Space` toggle directories or open a file preview in
 Main, `Right`/`Left` expand/collapse, `n` new file draft, `N` new folder, `F2` rename,
 `Delete` delete with confirmation, `e` edit, `a` Show all, `/` files filter. Main keys:
-`j/k`/`PgUp`/`PgDn`/`Home`/`End` scroll, `w` wrap preview, `e` edit previewed file, `Esc`
+`j/k`/`PgUp`/`PgDn`/`Home`/`End` scroll, `w` wrap preview, `e` edit previewed file; in
+Details `Left`/`Right` move keyboard focus across the action bar buttons, `Enter`
+activates the focused button, and `Esc` clears button focus before normal Main-Esc
 returns to the last navigator (else clears filter/status). Logs keys: `j/k`/`PgUp`/`PgDn`/
 `Home`/`End` scroll, `f` follow, `w` wrap, `x` cancel running execution. Tool panes collapse
 to a one-line clickable stub when expanded; clicking pane title buttons or collapsed
@@ -138,7 +140,14 @@ from `[defaults]`, including platforms resolved from `defaults.platform_set`, ca
 `(default)` marker; explicit target/task values and `--env` overrides do not), and doctor
 `tool`/`tool hint` fields; config-node Details show `status`, `provider`, `manifest`,
 `lockfile`, `environment`, `prefix`, `active`, and `hint` from read-only doctor checks
-(absent optional fields `-`) with display-width wrapping and scrolling. The full-screen UI
+(absent optional fields `-`) with display-width wrapping and scrolling. Target Details
+show a fixed action bar (`[Build b]`, `[Test t]`, `[Pack p]`, `[Run r]`, `[Clean c]`);
+task Details show `[Run r]`; read-only config nodes show none; while an execution runs
+they remain disabled and `[Cancel x]` is enabled; narrow panes fall back to compact
+`[b] [t] [p] [r] [c]` shortcut buttons. Clicking a button focuses Main and runs the same
+enablement/dispatch path as keys and palette (disabled buttons report
+`action disabled: <reason>`, Clean keeps its confirmation); there is no Configure button
+because v1 has no configure execution verb. The full-screen UI
 also clones safe flags with `no_subprocess_probes` so read-only queries never launch tool
 version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`, and
 `describe` reports effective `platforms`/`platformSet`, resolved bindings, and a
@@ -150,7 +159,7 @@ clicks to the TUI mouse protocol instead of showing its host file-link popup; th
 character has zero display width and is only added under Orca. Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
 click rows/panes/expander glyphs (clicking a Files directory row toggles expand/collapse; double-clicking a file row opens its preview in Main and never launches external tools),
 pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail, reference
-jump, wheel hovered panes, scrollbar thumb drag/track click on overflowing panes, and
+jump, Details action buttons, wheel hovered panes, scrollbar thumb drag/track click on overflowing panes, and
 clickable underlined footer action hints plus
 the `Actions` entry. `--no-mouse` disables capture for
 keyboard-only use and terminal copy-paste/clipboard selection (mouse capture intercepts
