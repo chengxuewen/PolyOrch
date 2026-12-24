@@ -26,6 +26,10 @@
 > rounds from the five-role reviews of `47efdbe`; analysis in
 > [`tui-hardening/DESIGN.md`](./tui-hardening/DESIGN.md); evidence in
 > [`../governance/tui-hardening-evidence.md`](../governance/tui-hardening-evidence.md)).
+> [`deps-toolchain/PLAN.md`](./deps-toolchain/PLAN.md) is a **draft plan 2026-12-24**
+> (D94 draft; architecture adopted by the user; CLI/TUI walkthrough pending;
+> analysis in [`deps-toolchain/DESIGN.md`](./deps-toolchain/DESIGN.md); no code
+> implementation started).
 
 ## Plan Status
 
@@ -40,6 +44,7 @@
 | [TUI Action Affordances and Footer Redesign](./tui-action-affordances/PLAN.md) | **Implemented locally 2026-12-23** (adjudication 3/3 + implementation) | Contextual 3-5 action hints, clickable footer action hints + Actions/Ctrl-P palette entry, registry-driven footer/help/palette, context-aware palette ordering, keyboard parity and `--no-mouse` preservation | Completed locally; deferred right-click/double-click/keymap items recorded in plan; no push/public release/remote CI claim |
 | [TUI IDE Layout](./tui-ide-layout/PLAN.md) | **Implemented locally 2026-12-23** (8 layout + 6 panel-response rulings D86/D87 + D88 panel collapse/zoom; seven tasks) | Fixed IDE shell with Workspace over Files, context Main (Details/file preview/edit), bottom Logs; per-pane collapse stubs, W/F rail, z zoom, title buttons; strict FsRoot primitives; protected state dirs/ancestors/descendants; edit gate + Show all; draft-only new file, split/join EOL/UTF-8 fidelity, full file modals | Completed locally; analysis in [`tui-ide-layout/DESIGN.md`](./tui-ide-layout/DESIGN.md); evidence in [`../governance/tui-ide-layout-evidence.md`](../governance/tui-ide-layout-evidence.md); no push/public release/remote CI claim |
 | [TUI Hardening](./tui-hardening/PLAN.md) | **Implemented locally 2026-12-24** (D93 + two user-adjudicated walkthrough rounds; all 12 tasks/negative proofs/final gates passed) | Action/verb engine and modifier discipline, fail-closed batch capability, Clean confirmation everywhere, fallback Files access and rect fixes, modal semantics, stream/cancel/exit fixes, edit limits/undo/preview, filesystem/security/WriteOutcome durability, docs/evidence/Orca sync, terminal/test split with migration/acceptance/negative-proof matrices | Analysis/rulings in [`tui-hardening/DESIGN.md`](./tui-hardening/DESIGN.md); evidence in [`../governance/tui-hardening-evidence.md`](../governance/tui-hardening-evidence.md); real Orca GUI acceptance remains open; no push/public release/remote CI claim |
+| [Dependency Toolchain and Provider Tooling](./deps-toolchain/PLAN.md) | **Draft plan 2026-12-24** (D94 draft; architecture adopted; CLI/TUI walkthrough pending; no code started) | Explicit system/Pixi toolchain env selection, provider executable source (`system`/`toolchain`/`managed`), managed pinned vcpkg bundle lifecycle, workspace-local Conan home/profile, `polyorch deps install`, CLI `--toolchain` override, TUI Details/actions | Analysis in [`deps-toolchain/DESIGN.md`](./deps-toolchain/DESIGN.md); plan in [`deps-toolchain/PLAN.md`](./deps-toolchain/PLAN.md); resolve DESIGN §7 CLI/TUI questions before Task 6 |
 | D79 Front Door (`polyorch.sh cli\|tui`) | **Completed** (no separate `PLAN.md`) | Thin self-host wrapper with static `-h`, binary lookup, exec passthrough | Prerequisite for `./polyorch.sh tui`; recorded in `.agents/memorys/decisions.md` D79 and committed as `4652643` |
 | [AgentsKit Governance Refactor](./agentskit-governance-refactor/PLAN.md) | **Completed** (22/22 steps) | Governance migration onto pinned AgentsKit submodule | Historical/implemented governance record; independent of product TUI/examples |
 | [Agent Governance Port](./agent-governance-port/PLAN.md) | **Historical record** | 2026-12-18 governance-port plan of record | Historical governance context; independent of product TUI/examples |
@@ -55,5 +60,5 @@
    completed the usability upgrade (Workspace Outline Targets+Tasks, mouse/scrollbars,
    log wrap/follow, details scroll, Action Palette); D78 line-mode behavior, tests, and
    the `--plain`/disabled fallback remain valid.
-4. `.agents/memorys/decisions.md` holds binding adjudications (through D93);
+4. `.agents/memorys/decisions.md` holds binding adjudications (through D93; D94 draft in plan docs);
    this index only maps plans, not decisions.
