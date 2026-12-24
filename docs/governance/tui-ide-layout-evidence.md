@@ -50,7 +50,7 @@
   manifest tables); unsupported verbs render `(disabled)`, report
   `action disabled: <reason>`, and stay blocked for Palette/footer/keys; selecting an
   action row keeps parent target Details and highlights its action-bar button; Enter or
-  mouse click runs `target:<id>#<verb>` with existing Clean confirmation/guards; direct
+  mouse click runs `target:<id>` with verb `<verb>` with existing Clean confirmation/guards; direct
   `b/t/p/r/c` still act on the parent target; target-level state stays on parent row.
   Covered by `ide_target_actions_group_tree_selection_capability_and_mouse`,
   `tty_fullscreen_target_actions_group_keyboard_mouse_and_capability`, and
@@ -60,8 +60,9 @@
   `Enter`/`Space` on focused stubs, clickable title buttons `[▾/▸]`/`[□/▣]` (Main zoom
   only), Main collapse refusal, Action Palette commands, and `zoom:` status suffix;
   double-click Files file rows to preview in Main (500 ms threshold; in-TUI, no
-  external tools); optional Orca host-link guard (blank braille-cell guard U+2800 on file labels and
-  preview titles only when Orca terminal environment markers are present);
+  external tools); optional Orca host-link guard (one-cell U+2800 blank guard on file labels and
+  Preview/Edit titles whose layout accounts for that cell, only when any of the six markers
+  ORCA_TERMINAL_HANDLE/ORCA_PANE_KEY/ORCA_APP_VERSION/ORCA_VERSION/ORCA_USER_DATA/ORCA_WORKSPACE_ID is present);
   `Ctrl-B`/`Ctrl-J`/`+`/`_` removed from primary keymap.
 
 ## Positive Verification Commands
@@ -139,14 +140,15 @@ captured locally under `/tmp/opencode/proofs.log`, `/tmp/opencode/p4b-*.log`, an
 | Target verb capability | `target_verb_enabled` -> always `Ok(())` | `cargo test --locked -p polyorch-cli --bin polyorch ide_target_actions_group_tree_selection_capability_and_mouse -- --test-threads=1` | rc=101, 0/1 failed | rc=0, 1 passed |
 | wrapper help contract | replace `pane zoom` with `pane z` in `polyorch.sh` | `bash scripts/check-entry.sh` | rc=1 (`FAIL tui-help-content (missing: pane zoom)`) | rc=0 |
 | no new dependency | `git diff --quiet 4371be2..HEAD -- Cargo.toml Cargo.lock` | expect 0 | n/a | rc=0 |
-| no new `#[ignore]` | `git diff 4371be2..HEAD -- '*.rs' \| grep '^+' \| grep -q '#\[ignore\]'` | expect ok | n/a | ok |
+| no new `#[ignore]` | **Corrected 2026-12-24:** historical predicate `git diff 4371be2..HEAD -- '*.rs' \| grep '^+' \| grep -q '#\[ignore\]'` was ineffective (the `&& exit 1 \|\| echo ok` shell form could emit ok); exact predicate is `test "$(git diff 59b446c..HEAD -- '*.rs' \| grep '^+' \| grep -c '#\[ignore\]' \|\| true)" -eq 0` | expect rc=0 | n/a | see `docs/governance/tui-hardening-evidence.md` |
 
 ## Orca Host-Link Guard Acceptance (2026-12-24)
 
 The Orca terminal host intercepts clicks on path-like tokens before application mouse
-reporting; the TUI prepends a blank braille-cell guard `U+2800` to Files row labels and
-uses it as the Preview/Edit title separator when Orca environment markers are present
-(`ORCA_VERSION`, `ORCA_APP_VERSION`, `ORCA_USER_DATA`, `ORCA_WORKSPACE_ID`, or handle/pane).
+reporting; the TUI prepends a one-cell blank braille-cell guard `U+2800` to Files row
+labels and uses it in Preview and Edit titles when any of the six Orca markers is
+present (`ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY`, `ORCA_APP_VERSION`, `ORCA_VERSION`,
+`ORCA_USER_DATA`, `ORCA_WORKSPACE_ID`); layout accounts for that one cell.
 Automated acceptance performed:
 
 - `ide_orca_file_link_guard_keeps_file_labels_clickable`: asserts guard rendering for

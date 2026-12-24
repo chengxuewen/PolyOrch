@@ -66,27 +66,32 @@ TTY with execution gates passing it opens the full-screen interactive
 ratatui/crossterm alternate-screen UI:
 - Layout: IDE four-pane shell (Workspace and Files sidebar, Main
   Details/preview/edit, Logs below Main) when width >= 100 and body height >= 18;
-  otherwise Compact/Stacked/Single fallback hides Files. Tab/BackTab cycle
-  visible panes; z toggles pane zoom; h folds or expands the focused tool pane;
-  clicking pane title buttons or collapsed stubs also folds/zooms; collapsing
-  both Workspace and Files leaves a one-column W/F rail to restore them; Main
-  is never collapsed.
+  otherwise Compact/Stacked/Single fallback with four focusable views Workspace,
+  Files (full body), Main, Logs; footer Files/Back toggles full-body Files.
+  Tab/BackTab cycle visible panes; z toggles pane zoom; h folds or expands the
+  focused tool pane; clicking pane title buttons or collapsed stubs also
+  folds/zooms; collapsing both Workspace and Files leaves a one-column W/F rail
+  to restore them; Main is never collapsed.
 - Workspace Outline combines Targets (N), Tasks (M), Environments (N),
   Dependencies (N), and Execution (N) with expandable Needs and Used by
   references; j/k select, Enter jumps/expands, target keys b/t/p/r/c, task r
-  runs, / filters, F5/Ctrl-R refreshes. Config nodes are read-only and details
-  show provider, manifest, lockfile, prefix, active marker, and tool hints.
+  runs, / filters, F5/Ctrl-R refreshes. Expanded targets show a default-collapsed
+  Actions group; config nodes are read-only and details show provider, manifest,
+  lockfile, prefix, active marker, and tool hints.
 - Files: j/k select, Enter preview or toggle, double-click a file row to
   preview it in Main (never launches external tools), Right/Left expand/collapse,
   n new file, N new folder, F2 rename, Delete delete, e edit, a Show all,
-  / filter. .git/.polyorch/.pixi stay view-only. Edits are memory-only until
+  / filter. default-visible dot directories such as .git/.polyorch/.pixi stay
+  view-only and [ro] marks protected/read-only files. Edits are memory-only until
   Ctrl-S; new files are drafts until first exclusive save; existing files keep
   LF/CRLF and final newline, reject binary/non-UTF-8/oversized/mixed-EOL, and
   refuse save over external changes.
 - Edit gate: Ctrl-E toggles editing (default off); --dry-run and --frozen lock
   editing off; --locked still allows the edit toggle. Main w toggles preview
-  wrap, e edits the previewed file, Esc returns to the last navigator. Logs
-  scroll with j/k/PgUp/PgDn/Home/End; f follow; w wrap; x/Ctrl-C cancels.
+  wrap, e edits the previewed file, Esc returns to the last navigator. The
+  Details action bar mirrors target/task actions; the Logs action bar includes
+  Clear l, Follow f, Wrap w, Top g, Bottom G; Logs scroll with
+  j/k/PgUp/PgDn/Home/End; x/Ctrl-C cancels.
 - --env <binding-id> selects a declared [env.*] binding for the invocation
   (execution, doctor, and TUI display); unknown ids exit 2.
 - Mouse: click visible panes/rows and expander glyphs, wheel hovered panes,

@@ -1625,7 +1625,7 @@ fn classify_log_kind(text: &str) -> LogKind {
 }
 
 fn char_display_width(ch: char) -> usize {
-    if ch == '\t' {
+    if ch == '\t' || ch == '\u{2800}' {
         1
     } else {
         UnicodeWidthChar::width(ch).unwrap_or(0)
@@ -2148,17 +2148,21 @@ enum ConfirmKind {
     Clean { target: Selection },
 }
 
+const ORCA_LINK_GUARD_MARKERS: [&str; 6] = [
+    "ORCA_TERMINAL_HANDLE",
+    "ORCA_PANE_KEY",
+    "ORCA_APP_VERSION",
+    "ORCA_VERSION",
+    "ORCA_USER_DATA",
+    "ORCA_WORKSPACE_ID",
+];
+
+fn orca_file_link_guard_from_vars(mut lookup: impl FnMut(&str) -> bool) -> bool {
+    ORCA_LINK_GUARD_MARKERS.iter().any(|key| lookup(key))
+}
+
 fn orca_file_link_guard_from_env() -> bool {
-    [
-        "ORCA_TERMINAL_HANDLE",
-        "ORCA_PANE_KEY",
-        "ORCA_APP_VERSION",
-        "ORCA_VERSION",
-        "ORCA_USER_DATA",
-        "ORCA_WORKSPACE_ID",
-    ]
-    .iter()
-    .any(|key| std::env::var_os(key).is_some())
+    orca_file_link_guard_from_vars(|key| std::env::var_os(key).is_some())
 }
 
 const HOST_LINK_GUARD: &str = "\u{2800}";
@@ -2507,6 +2511,7 @@ impl App {
             );
         }
         app.disabled = None;
+        app.orca_file_link_guard = false;
         app
     }
 
@@ -5331,17 +5336,17 @@ struct ExecPlan {
 fn help_content() -> Vec<&'static str> {
     vec![
         "Keybindings",
-        "Layout: IDE at width >= 100 and body >= 18; otherwise Compact/Stacked/Single fallback (Files hidden)",
+        "Layout: IDE at width >= 100 and body >= 18; otherwise Compact/Stacked/Single fallback with four focusable views Workspace, Files (full body), Main, Logs; footer Files/Back toggles full-body Files",
         "Panes: Workspace and Files sidebar; Main Details/preview/edit; Logs below Main",
         "Layout: z toggles pane zoom; h folds/expands focused tool pane; click title buttons or collapsed stubs; rail restores hidden sidebar",
-        "Workspace: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand/run or jump; Left/Right collapse/expand; target Actions lists Build/Test/Pack/Run/Clean (unsupported disabled with reason); / filter",
-        "Files: j/k select; Enter/Space or double-click file previews in Main; Right/Left or click toggles dirs; n new file; N new folder; F2 rename; Delete delete; e edit; a Show all; / filter",
-        "Main: j/k/PgUp/PgDn/Home/End scroll; w wrap; e edit previewed file; Details Left/Right focus action buttons, Enter run, Esc leave focus; Esc back to last navigator; / filter workspace",
-        "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; l clear; g/G top/bottom; Left/Right focus action buttons, Enter run; x cancel running execution",
+        "Workspace: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand/run or jump; Left/Right collapse/expand; target Actions group lists Build/Test/Pack/Run/Clean (unsupported disabled with reason); / filter",
+        "Files: j/k select; Enter/Space or double-click file previews in Main; Right/Left or click toggles dirs; n new file; N new folder; F2 rename; Delete delete; e edit; a Show all; / filter; default-visible dot directories (protected dirs stay read-only)",
+        "Main: j/k/PgUp/PgDn/Home/End scroll; w wrap; e edit previewed file; Details action bar Left/Right focus action buttons, Enter run, Esc leave focus; Esc back to last navigator; / filter workspace",
+        "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; Clear l; g/G top/bottom; Logs action bar Left/Right focus action buttons, Enter run; x cancel running execution",
         "Edit: type text; Enter newline; Tab spaces; arrows/Home/End/PgUp/PgDn; Ctrl-S save; Ctrl-Z undo; Ctrl-Y redo; Esc exit with unsaved guard",
-        "Edit gate: Ctrl-E toggles editing (default off); --dry-run/--frozen lock editing off; writes refused while off",
-        "Hidden directories such as .pixi/.polyorch/.git are visible by default (protected dirs stay read-only); Show all reveals hidden dotfiles",
-        "Execution: b/t/p/r/c from Workspace or Main Details; Details action buttons mirror target build/test/pack/run/clean and task run; task supports run only (r); x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z suspend outside Edit",
+        "Edit gate: Ctrl-E toggles editing (default off); --dry-run/--frozen lock editing off; writes refused while off; [ro] marks protected/read-only files; save statuses report saved <rel> with durability best-effort/unconfirmed variants",
+        "Hidden directories such as .pixi/.polyorch/.git are default-visible dot directories (protected dirs stay read-only); Show all reveals hidden dotfiles",
+        "Execution: b/t/p/r/c from Workspace or Main Details; Details action bar buttons mirror target build/test/pack/run/clean and task run; task supports run only (r); x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z suspend outside Edit",
         "Action Palette: Ctrl-P or : opens; type to filter; Up/Down select; Enter run; Esc close; clean requires confirmation",
         "Help: ? toggles; Esc closes; j/k/PgUp/PgDn/Home/End scroll",
         "Mouse: click visible panes/rows/Details action buttons/footer; wheel hovered pane; scrollbar drag/track; confirm buttons; --no-mouse keyboard-only fallback",
@@ -16059,6 +16064,7 @@ exec_binding = "host"
             );
         }
         app.disabled = None;
+        app.orca_file_link_guard = false;
         app
     }
 
@@ -16539,7 +16545,7 @@ exec_binding = "host"
         assert_eq!(app.focus, PaneId::Main);
         assert_eq!(app.main_view, MainView::File("a.txt".into()));
         let text = buffer_text(&draw_at(&mut app, 100, 30));
-        let sep = host_link_separator(orca_file_link_guard_from_env());
+        let sep = host_link_separator(false);
         assert!(text.contains(&format!("Preview:{sep}a.txt")), "{text}");
         assert!(text.contains("hello preview"), "{text}");
         let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
@@ -18657,7 +18663,7 @@ exec_binding = "host"
         assert_eq!(app.main_view, MainView::File("a.txt".into()));
         assert!(app.files_last_click.is_none());
         let text = buffer_text(&draw_at(&mut app, 100, 30));
-        let sep = host_link_separator(orca_file_link_guard_from_env());
+        let sep = host_link_separator(false);
         assert!(text.contains(&format!("▸ Preview:{sep}a.txt")), "{text}");
         assert!(text.contains("hello"), "{text}");
 
@@ -19217,21 +19223,38 @@ exec_binding = "host"
     }
 
     #[test]
-    fn ide_orca_file_link_guard_keeps_file_labels_clickable() {
-        let expected_orca = [
+    fn ide_orca_guard_detection_uses_injected_six_markers() {
+        let markers = [
             "ORCA_TERMINAL_HANDLE",
             "ORCA_PANE_KEY",
             "ORCA_APP_VERSION",
             "ORCA_VERSION",
             "ORCA_USER_DATA",
             "ORCA_WORKSPACE_ID",
-        ]
-        .iter()
-        .any(|key| std::env::var_os(key).is_some());
-        assert_eq!(orca_file_link_guard_from_env(), expected_orca);
+        ];
+        for marker in markers {
+            assert!(
+                orca_file_link_guard_from_vars(|key| key == marker),
+                "{marker}"
+            );
+        }
+        assert!(!orca_file_link_guard_from_vars(|_| false));
+        assert!(orca_file_link_guard_from_vars(
+            |key| key == "ORCA_TERMINAL_HANDLE"
+        ));
+        assert_eq!(
+            orca_file_link_guard_from_env(),
+            orca_file_link_guard_from_vars(|key| std::env::var_os(key).is_some())
+        );
+    }
+
+    #[test]
+    fn ide_orca_guard_renders_preview_and_edit_titles_with_compensated_width() {
+        assert_eq!(display_width("\u{2800}"), 1);
+        assert_eq!(display_width(" \u{2800}a.txt"), display_width("  a.txt"));
         assert_eq!(guarded_host_label("pixi.toml", true), "\u{2800}pixi.toml");
         assert_eq!(guarded_host_label("pixi.toml", false), "pixi.toml");
-        let (_flags, mut app) = ide_flags_app(
+        let (flags, mut app) = ide_flags_app(
             "ide-orca-guard",
             &[
                 ("a.txt", "hello"),
@@ -19241,6 +19264,7 @@ exec_binding = "host"
                 ("Makefile", "m"),
             ],
         );
+        assert!(!app.orca_file_link_guard, "fixtures must not read host env");
         app.orca_file_link_guard = true;
         app.focus_pane(PaneId::Files);
         let text = buffer_text(&draw_at(&mut app, 100, 30));
@@ -19255,11 +19279,13 @@ exec_binding = "host"
                 text.contains(&format!("\u{2800}{name}")),
                 "unguarded {name}: {text}"
             );
+            assert_eq!(
+                display_width(&format!(" \u{2800}{name}")),
+                display_width(&format!("  {name}")),
+                "guard must occupy one cell"
+            );
         }
-        assert!(
-            text.contains(" \u{2800}a.txt"),
-            "same width as two spaces: {text}"
-        );
+        assert!(text.contains(" \u{2800}a.txt"), "{text}");
         app.orca_file_link_guard = false;
         let text = buffer_text(&draw_at(&mut app, 100, 30));
         assert!(!text.contains('\u{2800}'), "{text}");
@@ -19268,6 +19294,15 @@ exec_binding = "host"
         app.focus_pane(PaneId::Main);
         let text = buffer_text(&draw_at(&mut app, 100, 30));
         assert!(text.contains("Preview:\u{2800}a.txt"), "{text}");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        app.start_edit_file("a.txt").unwrap();
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("Edit:\u{2800}a.txt"), "{text}");
     }
 
     #[test]

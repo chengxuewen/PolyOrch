@@ -186,6 +186,30 @@ fn tui_contract_docs_match_implemented_markers() {
         "(default)",
         "Build b",
         "Actions Ctrl-P",
+        "Actions group",
+        "Details action bar",
+        "Logs action bar",
+        "Clear l",
+        "default-visible dot directories",
+        "Files/Back",
+        "[ro]",
+        "WriteOutcome",
+        "durability best-effort",
+        "durability unconfirmed",
+        "s/Enter save",
+        "d discard",
+        "Esc cancel",
+        "file is read-only",
+        "protected state directory is read-only",
+        "file already exists",
+        "cannot check file:",
+        "ORCA_TERMINAL_HANDLE",
+        "ORCA_PANE_KEY",
+        "ORCA_APP_VERSION",
+        "ORCA_VERSION",
+        "ORCA_USER_DATA",
+        "ORCA_WORKSPACE_ID",
+        "one-cell",
         "clickable",
         "context-aware Action Palette",
         "Files",
@@ -251,6 +275,30 @@ fn tui_contract_docs_match_implemented_markers() {
         "(default)",
         "Build b",
         "Actions Ctrl-P",
+        "Actions group",
+        "Details action bar",
+        "Logs action bar",
+        "Clear l",
+        "default-visible dot directories",
+        "Files/Back",
+        "[ro]",
+        "WriteOutcome",
+        "durability best-effort",
+        "durability unconfirmed",
+        "s/Enter save",
+        "d discard",
+        "Esc cancel",
+        "file is read-only",
+        "protected state directory is read-only",
+        "file already exists",
+        "cannot check file:",
+        "ORCA_TERMINAL_HANDLE",
+        "ORCA_PANE_KEY",
+        "ORCA_APP_VERSION",
+        "ORCA_VERSION",
+        "ORCA_USER_DATA",
+        "ORCA_WORKSPACE_ID",
+        "one-cell",
         "clickable",
         "context-aware",
         "Files",
@@ -277,6 +325,37 @@ fn tui_contract_docs_match_implemented_markers() {
             tutorials.contains(marker),
             "tutorials.md missing marker {marker:?}"
         );
+    }
+}
+
+#[test]
+fn tui_wrapper_help_contains_required_hardening_markers() {
+    let wrapper = fs::read_to_string(repo().join("polyorch.sh")).unwrap();
+    for marker in [
+        "Actions group",
+        "Details action bar",
+        "Logs action bar",
+        "Clear l",
+        "default-visible dot directories",
+        "Files/Back",
+    ] {
+        assert!(
+            wrapper.contains(marker),
+            "polyorch.sh missing hardening marker {marker:?}"
+        );
+    }
+}
+
+#[test]
+fn tui_docs_forbid_stale_fallback_hidden_and_zero_width_claims() {
+    for rel in ["docs/derived/cli.md", "docs/tutorials.md", "polyorch.sh"] {
+        let text = fs::read_to_string(repo().join(rel)).unwrap();
+        for phrase in ["Files hidden", "fallback hides Files", "zero display width"] {
+            assert!(
+                !text.contains(phrase),
+                "{rel} contains stale claim {phrase:?}"
+            );
+        }
     }
 }
 

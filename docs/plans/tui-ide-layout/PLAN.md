@@ -14,6 +14,13 @@
 > authorized yet.** Wait for explicit user approval. If any ruling changes, update
 > DESIGN/PLAN before coding.
 
+> **D93 addendum (2026-12-24):** sections below that mention fallbacks hiding Files,
+> zero-width Orca guards, or `target:<id>#<verb>` execution prose are historical
+> D86/D88 records. Current behavior adds full-body Files to fallback with a footer
+> Files/Back toggle, uses a one-cell U+2800 blank guard on Files labels and
+> Preview/Edit titles under all six Orca markers, and uses `target:<id>` with verb
+> `<verb>` prose per the D93 hardening plan.
+
 > **D88 addendum (2026-12-24):** panel-level controls were revised after implementation:
 > per-pane collapse stubs (`PanelState.collapsed`), 1-col W/F sidebar rail, separate
 > temporary `zoomed` state, `z` zoom + `h` fold keys, clickable title buttons, and

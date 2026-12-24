@@ -28,12 +28,29 @@ fi
 exec "$PWD/polyorch.sh" "\$@"
 EOF
   chmod +x "$tmp/wrapper.sh"
-  if POLYORCH_ENTRY="$tmp/wrapper.sh" bash "$0" >/dev/null 2>&1; then
-    echo "check-entry self-test FAIL: missing required tui help wording was not caught"
+  cat > "$tmp/wrapper.sh" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = tui ] && { [ "\$2" = -h ] || [ "\$2" = --help ]; }; then
+  if [ "\${POLYORCH_STRIP_MARKER:-0}" = "1" ]; then
+    "$PWD/polyorch.sh" tui -h | sed 's/Files\/Back/Files toggle/g'
+  else
+    "$PWD/polyorch.sh" tui -h
+  fi
+  exit \$?
+fi
+exec "$PWD/polyorch.sh" "\$@"
+EOF
+  chmod +x "$tmp/wrapper.sh"
+  if ! POLYORCH_ENTRY="$tmp/wrapper.sh" bash "$0" >/dev/null 2>&1; then
+    echo "check-entry self-test FAIL: valid wrapper fixture was rejected"
+    rm -rf "$tmp"; gate_fail "entry self-test failed"
+  fi
+  if POLYORCH_ENTRY="$tmp/wrapper.sh" POLYORCH_STRIP_MARKER=1 bash "$0" >/dev/null 2>&1; then
+    echo "check-entry self-test FAIL: missing required marker was not caught"
     rm -rf "$tmp"; gate_fail "entry self-test failed"
   fi
   rm -rf "$tmp"
-  echo "check-entry self-test ok: planted contract violation red (missing help term)"
+  echo "check-entry self-test ok: valid wrapper green, missing marker red"
   gate_ok "entry self-test"
   exit 0
 fi
@@ -50,7 +67,7 @@ trap 'rm -rf "$tmp"' EXIT
 "$ENTRY" cli -h >/dev/null 2>&1; chk "cli-help" 0 $?
 tui_help="$("$ENTRY" tui -h 2>&1)"; chk "tui-help" 0 $?
 missing_terms=""
-for term in 'full-screen' '--plain' '--no-mouse' '--no-color' 'NO_COLOR' 'Workspace Outline' 'Workspace' 'Files' 'Main' 'Logs' 'Targets (' 'Tasks (' 'Environments (' 'Dependencies (' 'Execution (' 'Needs' 'Used by' 'Action Palette' 'Ctrl-P' 'Ctrl-E' 'Show all' 'pane zoom' 'folds' 'double-click' 'never launches external tools' 'collapsed stubs' 'W/F rail' 'never collapsed' 'scrollbar' 'drag' 'mouse:on' 'mouse:off' 'mouse:unavailable' 'copy-paste' 'clipboard' '--env' 'provider' 'tool hints' 'Notes' 'dry-run' 'frozen' 'protected'; do
+for term in 'full-screen' '--plain' '--no-mouse' '--no-color' 'NO_COLOR' 'Workspace Outline' 'Workspace' 'Files' 'Main' 'Logs' 'Targets (' 'Tasks (' 'Environments (' 'Dependencies (' 'Execution (' 'Needs' 'Used by' 'Action Palette' 'Ctrl-P' 'Ctrl-E' 'Show all' 'pane zoom' 'folds' 'double-click' 'never launches external tools' 'collapsed stubs' 'W/F rail' 'never collapsed' 'scrollbar' 'drag' 'mouse:on' 'mouse:off' 'mouse:unavailable' 'copy-paste' 'clipboard' '--env' 'provider' 'tool hints' 'Notes' 'dry-run' 'frozen' 'protected' 'Actions group' 'Details action bar' 'Logs action bar' 'Clear l' 'default-visible dot directories' 'Files/Back'; do
   if ! printf '%s\n' "$tui_help" | grep -qF -- "$term"; then
     missing_terms="$missing_terms $term"
   fi

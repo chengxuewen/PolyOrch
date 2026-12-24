@@ -1378,7 +1378,7 @@ default-collapsed `Actions` group with the five verbs (`ActionGroup`/`TargetActi
 selection rows); unsupported verbs render `(disabled)` in the tree and report
 `action disabled: <reason>` on selection/click/Enter/Palette/footer/shortcut paths.
 Selecting an action row keeps parent target Details and highlights its action-bar
-button; Enter/click runs `target:<id>#<verb>` with existing Clean confirmation/guards;
+button; Enter/click runs `target:<id>` with verb `<verb>` with existing Clean confirmation/guards;
 `b/t/p/r/c` still act on the parent target. Implementation covered by
 `ide_target_actions_group_tree_selection_capability_and_mouse`,
 `tty_fullscreen_target_actions_group_keyboard_mouse_and_capability`, and
@@ -1527,3 +1527,5 @@ pre-flight test migration matrix, the acceptance/test coverage matrix, and the
 complete negative-proof matrix into 12 executable tasks (1a/1b, 2-6, 7a/7b,
 8-10). Implementation is still not started; real Orca GUI acceptance and
 documented metadata/concurrency/SIGQUIT limitations remain open.
+
+D92 item 3's "no schema change is implied" referred to no config/lock schema change; the query schema later gained the additive optional verbs field and fixture/golden were updated.

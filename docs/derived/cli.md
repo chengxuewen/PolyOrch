@@ -101,11 +101,13 @@ and a right-aligned mouse state label (`mouse:on`, `mouse:off (--no-mouse)`,
 `mouse:unavailable (keys)`). At width >= 100 and body height >= 18 the IDE layout shows
 Workspace (top-left) and Files (bottom-left) in the sidebar, Main (context Details, file
 preview, or editor) on the right, and Logs below Main; narrower terminals fall back to
-Compact, Stacked, or Single layouts with Files hidden. The status row shows
+Compact, Stacked, or Single layouts with four focusable views (Workspace, Files,
+Main, Logs); focused Files renders full body and the footer exposes a Files/Back
+toggle. The status row shows
 `ready focus:<Pane>` plus `edit:<on|off>  all:<on|off>  zoom:<Pane|none>` (compact
 `e:/a:/z:` suffix below width 60). Workspace Outline unifies `Targets (N)`, `Tasks (M)`,
 `Environments (N)`, `Dependencies (N)`, and `Execution (N)` nodes; expanded target nodes
-show a default-collapsed `Actions` group (Build/Test/Pack/Run/Clean) plus `Needs` and
+show a default-collapsed Actions group (Build/Test/Pack/Run/Clean) plus `Needs` and
 direct `Used by` references (direct graph edges, not the CLI transitive `dependents`
 query); tasks show `Needs`/`Used by`; config nodes are leaf rows (active env rows carry
 `[active]`, empty sections show an inert `-` row). Unsupported adapter verbs stay listed
@@ -117,8 +119,8 @@ field). Workspace keys: `j/k`/arrows select, `PgUp`/`PgDn`/`Home`/`End` navigate
 expand/collapse sections, targets, `Actions`, and references; `/` filters
 id/selector/kind/provider, `F5`/`Ctrl-R` refresh atomically. Selecting an action row
 keeps the parent target Details visible and highlights the matching Details action-bar
-button; Enter or mouse click executes the parent `target:<id>#<verb>` (Clean keeps its
-confirmation).
+button; Enter or mouse click executes the parent `target:<id>` with verb `<verb>` (Clean
+keeps its confirmation).
 Files keys: `j/k` select, `Enter`/`Space` toggle directories or open a file preview in
 Main, `Right`/`Left` expand/collapse, `n` new file draft, `N` new folder, `F2` rename,
 `Delete` delete with confirmation, `e` edit, `a` Show all, `/` files filter. Main keys:
@@ -152,13 +154,13 @@ from `[defaults]`, including platforms resolved from `defaults.platform_set`, ca
 `tool`/`tool hint` fields; config-node Details show `status`, `provider`, `manifest`,
 `lockfile`, `environment`, `prefix`, `active`, and `hint` from read-only doctor checks
 (absent optional fields `-`) with display-width wrapping and scrolling. Target Details
-show a fixed action bar (`[Build b]`, `[Test t]`, `[Pack p]`, `[Run r]`, `[Clean c]`);
+show a fixed Details action bar (`[Build b]`, `[Test t]`, `[Pack p]`, `[Run r]`, `[Clean c]`);
 task Details show `[Run r]`; read-only config nodes show none; while an execution runs
 they remain disabled and `[Cancel x]` is enabled; narrow panes fall back to compact
 `[b] [t] [p] [r] [c]` shortcut buttons. Clicking a button focuses Main and runs the same
 enablement/dispatch path as keys and palette (disabled buttons report
 `action disabled: <reason>`, Clean keeps its confirmation); there is no Configure button
-because v1 has no configure execution verb. Logs show a fixed action bar
+because v1 has no configure execution verb. Logs show a fixed Logs action bar
 (`[Clear l]`, `[Follow f]`, `[Wrap w]`, `[Top g]`, `[Bottom G]`; compact
 `[l] [f] [w] [g] [G]` in narrow panes) using the same mouse/Left-Right/Enter/Esc path;
 Clear is view-only (it empties the in-memory log buffer and resets follow/scroll but
@@ -172,10 +174,12 @@ version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`,
 targets the supported `verbs` list (process uses per-verb manifest tables; other
 built-in adapters use their capability card).
 
-In Orca terminals (`ORCA_VERSION`/`ORCA_APP_VERSION`/`ORCA_USER_DATA`/`ORCA_WORKSPACE_ID` or handle present), file-row and
-preview-title labels carry a leading blank braille-cell guard U+2800 so Orca's file-tap detector routes
-clicks to the TUI mouse protocol instead of showing its host file-link popup; the
-character has zero display width and is only added under Orca. Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
+In Orca terminals (all six markers: `ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY`,
+`ORCA_APP_VERSION`, `ORCA_VERSION`, `ORCA_USER_DATA`, `ORCA_WORKSPACE_ID`;
+empty-value presence counts), file-row labels and Preview and Edit titles carry a
+leading blank braille-cell guard U+2800 as a one-cell blank whose layout accounts
+for that cell, so Orca's file-tap detector routes clicks to the TUI mouse protocol
+instead of showing its host file-link popup. Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
 click rows/panes/expander glyphs (clicking a Files directory row toggles expand/collapse; double-clicking a file row opens its preview in Main and never launches external tools; clicking a target `Actions` group toggles it and clicking an action row runs its verb),
 pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail, reference
 jump, Details and Logs action buttons, wheel hovered panes, scrollbar thumb drag/track click on overflowing panes, and
@@ -193,15 +197,23 @@ Esc/`Ctrl-P`, has no quit action, and requires a two-step confirmation for destr
 clean; it never accepts arbitrary shell or parameters.
 The Files browser and editor cover protected state directories and use only the core strict `FsRoot` primitives (no
 `std::fs` writes): symlinks are inert/rejected, non-UTF-8 names render escaped and inert,
-leading-dot directories such as `.pixi`/`.polyorch`/`.git` are shown in Files by default;
+default-visible dot directories such as `.pixi`/`.polyorch`/`.git` are shown in Files by default;
 protected state directories `.git`/`.polyorch`/`.pixi` are view-only even with Show all and edit enabled (target,
 ancestors, and recursive descendants checked), and `--dry-run`/`--frozen` lock editing
-off while default/`--locked` allow the explicit gate. Edits stay memory-only until
+off while default/`--locked` allow the explicit gate. `[ro]` marks protected and
+no-write-bit files; edit attempts report `protected state directory is read-only` or
+`file is read-only`, and main.edit stats the current path reporting `cannot check file:`
+or `file is not a regular file`; new-file prompts reject duplicates with
+`file already exists`. Edits stay memory-only until
 `Ctrl-S`; new files exist only as drafts until exclusive first save (`0644`), existing
 files preserve LF/CRLF and final newline plus mode `& 0o777` (special bits stripped),
 binary/non-UTF-8/oversized/mixed-EOL files are not editable, previews truncate safely,
 and saves compare original bytes first and refuse on external change/delete (a
 concurrent-writer window between check and replace is a documented boundary, not OS CAS).
+Saves use core `WriteOutcome` states reported as `saved <rel>`,
+`saved <rel> (durability best-effort)` (parent fsync unsupported), or
+`saved <rel> (durability unconfirmed)` (parent fsync error, committed file kept).
+Unsaved modal keys are `s/Enter save`, `d discard`, and `Esc cancel`.
 Preview/edit content is sanitized before display and never written to logs/status/events
 or provenance; layout/edit gate state is memory-only with no schema changes. Deferred:
 copy/move/paste, delete undo/trash, multi-file tabs, syntax highlighting/formatting,

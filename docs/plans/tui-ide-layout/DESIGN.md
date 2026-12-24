@@ -5,6 +5,17 @@
 > and the round-2 review mitigations below are closed in this document. D80/D81/D82
 > remain the binding implemented TUI contract until execution is approved.
 
+> **Historical D86 design record (superseded where noted by D88-D92 and D93).**
+> The original D86/D87 layout design below is preserved for history. Later addenda
+> and the implemented contract supersede D86 statements that fallbacks hide Files,
+> that the Orca guard has zero display width, or that action rows run
+> `target:<id>#<verb>`: fallback adds a fourth focusable full-body Files view with a
+> footer Files/Back toggle; Files labels and Preview/Edit titles use a one-cell
+> U+2800 blank guard whose layout accounts for that cell under all six markers
+> (`ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY`, `ORCA_APP_VERSION`, `ORCA_VERSION`,
+> `ORCA_USER_DATA`, `ORCA_WORKSPACE_ID`); and action rows execute `target:<id>` with
+> verb `<verb>`. See D93 `docs/plans/tui-hardening/DESIGN.md`.
+
 ## Adjudication Summary — Layout (user-adjudicated one by one, 2026-12-23)
 
 | # | Decision | Ruling | Key note |
@@ -15,7 +26,7 @@
 | 4 | Files scope/safety | **A + additions** | Lazy FsRoot-confined workspace tree; optional Show all and Edit switches, default off. |
 | 4a | Editable scope (supplement) | **B** | Built-in basic UTF-8 text editor plus new file/folder, rename, confirmed delete; undo/redo; no copy/move/paste, trash/delete undo, tabs, syntax highlight, or external `$EDITOR`. |
 | 5 | Keymap additions | **A** | Contextual keys, no digit pane jumps, palette/footer mirrors; panel controls added by 6a. |
-| 6 | Breakpoint and ratios | **A** | Ide at `w >= 100 && body_h >= 18`; width 30/70 (sidebar clamp 28-48), sidebar 55/45, right 60/40; fallbacks hide Files. |
+| 6 | Breakpoint and ratios | **A** | Ide at `w >= 100 && body_h >= 18`; width 30/70 (sidebar clamp 28-48), sidebar 55/45, right 60/40; fallbacks hide Files (historical D86; D93 adds full-body Files). |
 | 6a | Collapse/expand (supplement) | **B** | `Ctrl-B` sidebar toggle, `Ctrl-J` logs toggle, `+` maximize focused pane, `_` restore; toggles only in Ide; in-memory only. |
 
 ## Adjudication Summary — Panel Follow-up (user-adjudicated one by one, 2026-12-23)
@@ -151,9 +162,9 @@ Header/footer rows keep D81 formulas; `LayoutMode::{Ide, Compact, Stacked, Singl
     Workspace if Main hidden). Hidden pane never focusable/maximized; resize to fallback
     retains state; focus normalizes on return.
 - **Compact** (`w >= 64 && body_h >= 5`, not Ide): columns Workspace/Main/Logs
-  `28/30/42`; Files hidden.
+  `28/30/42`; Files hidden (historical D86; D93 adds full-body Files).
 - **Stacked** (`w < 64 && body_h >= 9`): vertical rows Workspace/Main/Logs `30/30/40`;
-  Files hidden.
+  Files hidden (historical D86; D93 adds full-body Files).
 - **Single** otherwise: focused visible pane full body; Files visible only Ide. In
   fallback modes Tab still cycles visible Workspace/Main/Logs as before; in Single only
   focus-visible cycle is used but focus itself still cycles among visible panes (no
@@ -482,8 +493,10 @@ temporary within-region zoom is separate via `zoomed: Option<PaneId>` toggled by
 collapsed stub. Pane title borders expose clickable `[▾/▸]` fold and `[□/▣]` zoom
 buttons (Main only zoom). Double-clicking a Files file row opens its preview in Main
 inside TUI (500 ms threshold; never launches external tools); under Orca terminals
-(`ORCA_VERSION`/`ORCA_APP_VERSION`/`ORCA_USER_DATA`/`ORCA_WORKSPACE_ID` or handle) file labels and preview titles prepend a
-blank braille-cell guard U+2800 so Orca's host file-tap popup does not steal clicks. `Ctrl-B`/`Ctrl-J` are removed from the primary keymap; layout
+with any of the six markers (`ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY`,
+`ORCA_APP_VERSION`, `ORCA_VERSION`, `ORCA_USER_DATA`, `ORCA_WORKSPACE_ID`) file labels
+and Preview/Edit titles carry a one-cell U+2800 blank guard whose layout accounts for
+that cell so Orca's host file-tap popup does not steal clicks. `Ctrl-B`/`Ctrl-J` are removed from the primary keymap; layout
 commands remain in Action Palette. Status suffix is
 `edit:<on|off>  all:<on|off>  zoom:<Pane|none>` (compact `e:/a:/z:`). Fallback modes
 reject `z`/`h` with `layout controls require wide layout` and retain state. Based on
@@ -530,7 +543,7 @@ Decision D92 adds an optional secondary tree entry without replacing the Details
 bar: every target row is expandable and shows a default-collapsed `Actions` group with
 Build/Test/Pack/Run/Clean (`ActionGroup`/`TargetAction` rows). Selecting an action row
 keeps parent target Details and highlights the matching action-bar button; Enter or
-mouse click runs `target:<id>#<verb>` with existing Clean confirmation/guards; direct
+mouse click runs `target:<id>` with verb `<verb>` with existing Clean confirmation/guards; direct
 `b/t/p/r/c` keys still act on the parent target, and target-level state stays on the
 parent row. Supported verbs come from an additive `describe` field projected from
 adapter capability cards (process uses per-verb manifest tables), stored in the query

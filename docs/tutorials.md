@@ -428,12 +428,14 @@ The full-screen UI shows a header with `execution: enabled` (or
 `execution: disabled (<reason>)`) and counts such as `targets: 6  tasks: 0  envs: 1`,
 then a responsive IDE shell at width >= 100 and body height >= 18: Workspace (top-left)
 and Files (bottom-left) sidebar, Main (context Details, file preview, or editor) on the
-right, and Logs below Main; narrow terminals fall back to Compact/Stacked/Single with
-Files hidden. Workspace Outline (`Targets (N)`, `Tasks (M)`, `Environments (N)`,
+right, and Logs below Main; narrow terminals fall back to Compact/Stacked/Single with four focusable views
+(Workspace, Files, Main, Logs); focused Files renders full body and the footer exposes
+a Files/Back toggle. Workspace Outline (`Targets (N)`, `Tasks (M)`, `Environments (N)`,
 `Dependencies (N)`, `Execution (N)`; expanded target nodes show a default-collapsed
-`Actions` group with Build/Test/Pack/Run/Clean plus `Needs`/`Used by`; unsupported
+Actions group with Build/Test/Pack/Run/Clean plus `Needs`/`Used by`; unsupported
 verbs stay listed `(disabled)` with `action disabled: <reason>`; action rows keep
-parent target Details highlighted in the action bar and run on Enter/click; tasks show
+parent target Details highlighted in the action bar and run (`target:<id>` with verb
+`<verb>`) on Enter/click; tasks show
 `Needs`/`Used by`; active env rows show `[active]`), Details (`selector`, `kind`, `adapter`,
 `needs`, direct `dependents`, effective `platforms`/`platformSet`, resolved
 `env`/`exec`/`deps` with `(default)` markers, doctor `tool`/`tool hint`; config nodes
@@ -460,7 +462,7 @@ the scrollable `Keybindings` help overlay, `Esc` handles modal/filter/Main-back/
 precedence, and `q` quits after reaping any active child. Workspace execution keys
 `b`/`t`/`p`/`r`/`c` build/test/pack/run/clean from Workspace focus or Main Details
 (task supports run only (r); config nodes are read-only). Details also shows a fixed
-action bar (`[Build b]` ... `[Clean c]`, task `[Run r]`, running `[Cancel x]`); click a
+Details action bar (`[Build b]` ... `[Clean c]`, task `[Run r]`, running `[Cancel x]`); click a
 button or press `Left`/`Right` to focus one and `Enter` to run it (`Esc` clears focus;
 narrow panes use compact `[b] [t] ...`). Disabled buttons keep the same reason as the
 palette, Clean still requires confirmation, and no Configure button is shown (v1 has no
@@ -468,7 +470,7 @@ configure execution verb). In the Workspace tree, expanding a target reveals a
 collapsed `Actions` group; its action rows execute the parent target verb on Enter or
 mouse click while unsupported adapter verbs remain listed disabled with the same
 `action disabled: <reason>` wording (`describe` now exposes the supported `verbs`).
-Logs also show a fixed action bar (`[Clear l]`, `[Follow f]`,
+Logs also show a fixed Logs action bar (`[Clear l]`, `[Follow f]`,
 `[Wrap w]`, `[Top g]`, `[Bottom G]`; compact `[l] [f] [w] [g] [G]` when narrow): click a
 button or use `Left`/`Right` focus plus `Enter`, with `l`/`g`/`G` direct keys; Clear
 empties only the in-memory log view and keeps `.polyorch/runs` artifacts. Files keys: `n` new file,
@@ -477,9 +479,12 @@ Edit keys: printable text, `Enter` newline, `Tab` spaces, arrows/Home/End/PgUp/P
 `Ctrl-S` save, `Ctrl-Z`/`Ctrl-Y` undo/redo, `Esc` exit with unsaved guard. Resize events
 redraw safely from the IDE shell through Compact, Stacked, Single, and tiny/zero areas.
 
-In Orca terminals, rendered file labels and preview titles prepend a blank braille-cell guard U+2800
-character so Orca's host file-link popup does not intercept TUI clicks; normal terminals
-render labels unchanged. Mouse: click visible panes/rows and expander glyphs (Files directory clicks toggle
+In Orca terminals (all six markers: `ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY`,
+`ORCA_APP_VERSION`, `ORCA_VERSION`, `ORCA_USER_DATA`, `ORCA_WORKSPACE_ID`;
+empty-value presence counts), rendered file labels and Preview and Edit titles prepend
+a one-cell blank braille-cell guard U+2800 whose layout accounts for that cell so
+Orca's host file-link popup does not intercept TUI clicks; normal terminals render
+labels unchanged. Mouse: click visible panes/rows and expander glyphs (Files directory clicks toggle
 expand/collapse; double-clicking a file row previews it in Main without external tools), pane title fold/zoom buttons, collapsed stubs and the W/F sidebar rail,
 reference jumps, target `Actions` group/action rows, Details and Logs action buttons, wheel hovered
 panes, scrollbar thumb drag/track click on overflowing panes, underlined footer action
@@ -493,13 +498,21 @@ The Action Palette opens with `Ctrl-P` or `:`, orders context actions first, fil
 title/id/shortcut, supports Up/Down and Enter/Esc, shows disabled reasons, has no quit
 action, and requires confirmation for `clean`.
 
-File management and editing are guarded: leading-dot directories such as `.pixi`/`.polyorch`/`.git` are visible in Files by
-default, while protected state directories stay view-only even with Show all and edit
+File management and editing are guarded: `[ro]` marks protected and no-write-bit
+files, edit attempts report `protected state directory is read-only` or
+`file is read-only`, main.edit stats the current path reporting `cannot check file:` or
+`file is not a regular file`, and new-file prompts reject duplicates with
+`file already exists`. default-visible dot directories such as
+`.pixi`/`.polyorch`/`.git` are visible in Files by default, while protected state directories stay view-only even with Show all and edit
 enabled, `--dry-run`/`--frozen` lock editing off (default/`--locked`
 allow the explicit edit gate), all reads/writes use strict `FsRoot` primitives (no
 symlink traversal), new files are memory-only drafts until exclusive first save, existing
 files preserve LF/CRLF and final newline, binary/non-UTF-8/oversized/mixed-EOL files are
 not editable, and saves refuse external changes/deletes (check-then-replace; no OS CAS).
+Saves use core `WriteOutcome` states reported as `saved <rel>`,
+`saved <rel> (durability best-effort)` (parent fsync unsupported), or
+`saved <rel> (durability unconfirmed)` (parent fsync error, committed file kept);
+Unsaved modal keys are `s/Enter save`, `d discard`, and `Esc cancel`.
 Preview/edit content is sanitized before rendering, selected local file contents stay
 memory-only and are never recorded in logs/status/events/provenance; no task, provider,
 or plugin credentials are read by the TUI. Full-screen-only features (mouse, outline
