@@ -141,7 +141,7 @@ version probes; the line-mode `list` adds `deps`/`exec` fields alongside `envs`,
 `defaulted` field-name list so inherited values can be marked `(default)`.
 
 Mouse is enabled by default with SGR capture and every action has a keyboard equivalent:
-click rows/panes/expander glyphs, reference jump, wheel hovered panes, scrollbar thumb
+click rows/panes/expander glyphs (clicking a Files directory row toggles expand/collapse), reference jump, wheel hovered panes, scrollbar thumb
 drag/track click on overflowing panes, and clickable underlined footer action hints plus
 the `Actions` entry. `--no-mouse` disables capture for
 keyboard-only use and terminal copy-paste/clipboard selection (mouse capture intercepts

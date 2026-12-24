@@ -458,7 +458,7 @@ Edit keys: printable text, `Enter` newline, `Tab` spaces, arrows/Home/End/PgUp/P
 `Ctrl-S` save, `Ctrl-Z`/`Ctrl-Y` undo/redo, `Esc` exit with unsaved guard. Resize events
 redraw safely from the IDE shell through Compact, Stacked, Single, and tiny/zero areas.
 
-Mouse: click visible panes/rows and expander glyphs, reference jumps, wheel hovered
+Mouse: click visible panes/rows and expander glyphs (Files directory clicks toggle expand/collapse), reference jumps, wheel hovered
 panes, scrollbar thumb drag/track click on overflowing panes, underlined footer action
 hints or `Actions`, and confirm/prompt popup controls; hidden/maximized-sibling rects
 are ignored, Edit swallows clicks except Main wheel scroll, and every mouse action has

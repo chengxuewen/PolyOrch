@@ -3160,6 +3160,30 @@ manifest = "alpha.toml"
     }
 
     #[test]
+    fn tty_fullscreen_files_mouse_expand_collapse() {
+        let ws = fs_workspace("ide-pty-files-mouse");
+        fs::create_dir_all(ws.join("sub")).unwrap();
+        fs::write(ws.join("sub/inside.txt"), "inside").unwrap();
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Files", Duration::from_secs(5));
+        session.expect_screen_for("sub", Duration::from_secs(5));
+        let panes = ide_rect(100, 30, "Workspace", IdeState::normal());
+        let files_inner = ide_inner(panes[1]);
+        // Click the first Files row (`sub`) to expand it.
+        session.send(&mouse_down(files_inner.0 + 2, files_inner.1));
+        session.send(&mouse_up(files_inner.0 + 2, files_inner.1));
+        session.expect_screen_for("inside.txt", Duration::from_secs(5));
+        // Click the same directory row again to collapse it.
+        session.send(&mouse_down(files_inner.0 + 2, files_inner.1));
+        session.send(&mouse_up(files_inner.0 + 2, files_inner.1));
+        session.expect_screen_not_for("inside.txt", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
     fn tty_fullscreen_edit_save_new_rename_delete_and_unsaved_guard() {
         let ws = fs_workspace("ide-pty-edit");
         let mut session = spawn_tui(&ws, &["tui"], &[]);

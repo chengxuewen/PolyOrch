@@ -6048,11 +6048,36 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
         PaneId::Files => {
             if point_in(inner, column, row) {
                 let index = app.files_scroll + (row - inner.y) as usize;
-                if index < app.filtered_file_indices().len() {
+                let row_data =
+                    app.filtered_file_indices()
+                        .get(index)
+                        .copied()
+                        .and_then(|row_index| {
+                            app.files
+                                .as_ref()
+                                .and_then(|tree| tree.rows().get(row_index))
+                                .cloned()
+                        });
+                if let Some(row_data) = row_data {
                     app.files_selection = index;
+                    app.focus_pane(PaneId::Files);
+                    if row_data.kind == FileRowKind::Dir {
+                        let result = app.files.as_mut().map(|tree| tree.toggle(&row_data.rel));
+                        app.invalidate_preview();
+                        if let Some(Err(err)) = result {
+                            app.set_status_error(sanitize_terminal_text(&err));
+                        }
+                        app.select_file_rel(&row_data.rel);
+                        app.ensure_files_selection_visible();
+                    } else {
+                        app.cancel_drag();
+                    }
+                } else {
+                    app.focus_pane(PaneId::Files);
                 }
+            } else {
+                app.focus_pane(PaneId::Files);
             }
-            app.focus_pane(PaneId::Files);
         }
         PaneId::Main => {
             app.focus_pane(PaneId::Main);
@@ -13961,6 +13986,111 @@ exec_binding = "host"
             many = many_targets_app(31);
             let _ = draw_at(&mut many, 100, 30);
         }
+    }
+
+    #[test]
+    fn ide_mouse_files_click_expands_and_collapses_directories() {
+        let (_flags, mut app) = ide_flags_app(
+            "ide-mouse-files",
+            &[("d/sub/f.txt", "f"), ("root.txt", "r")],
+        );
+        let _ = draw_at(&mut app, 100, 30);
+        app.focus_pane(PaneId::Files);
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner_pane(PaneId::Files);
+
+        // Row 0 is directory `d` (directories sort before files).
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                inner.x + 1,
+                inner.y,
+            ),
+            &Flags::default(),
+            0,
+        );
+        assert!(app.files.as_ref().unwrap().is_expanded("d"));
+        assert_eq!(app.selected_file_rel().as_deref(), Some("d"));
+        assert!(app
+            .filtered_file_indices()
+            .iter()
+            .any(|idx| app.files.as_ref().unwrap().rows()[*idx].rel == "d/sub"));
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner_pane(PaneId::Files);
+
+        // Row 1 is directory `d/sub`; clicking expands it.
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                inner.x + 3,
+                inner.y + 1,
+            ),
+            &Flags::default(),
+            0,
+        );
+        assert!(app.files.as_ref().unwrap().is_expanded("d/sub"));
+        assert!(app
+            .filtered_file_indices()
+            .iter()
+            .any(|idx| app.files.as_ref().unwrap().rows()[*idx].rel == "d/sub/f.txt"));
+        let _ = draw_at(&mut app, 100, 30);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner_pane(PaneId::Files);
+
+        // Clicking `d/sub` again collapses it; clicking `d` collapses root.
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                inner.x + 3,
+                inner.y + 1,
+            ),
+            &Flags::default(),
+            0,
+        );
+        assert!(!app.files.as_ref().unwrap().is_expanded("d/sub"));
+        assert!(!app
+            .filtered_file_indices()
+            .iter()
+            .any(|idx| app.files.as_ref().unwrap().rows()[*idx].rel == "d/sub/f.txt"));
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                inner.x + 1,
+                inner.y,
+            ),
+            &Flags::default(),
+            0,
+        );
+        assert!(!app.files.as_ref().unwrap().is_expanded("d"));
+        assert!(!app
+            .filtered_file_indices()
+            .iter()
+            .any(|idx| app.files.as_ref().unwrap().rows()[*idx].rel == "d/sub"));
+
+        // Clicking a regular file selects it but does not toggle any directory.
+        let row = app
+            .filtered_file_indices()
+            .iter()
+            .position(|idx| app.files.as_ref().unwrap().rows()[*idx].rel == "root.txt")
+            .unwrap();
+        handle_mouse_at(
+            &mut app,
+            mouse_event(
+                MouseEventKind::Down(MouseButton::Left),
+                inner.x + 1,
+                inner.y + row as u16,
+            ),
+            &Flags::default(),
+            0,
+        );
+        assert_eq!(app.selected_file_rel().as_deref(), Some("root.txt"));
+        assert!(!app.files.as_ref().unwrap().is_expanded("d"));
     }
 
     #[test]
