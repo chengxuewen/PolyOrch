@@ -865,7 +865,7 @@ pub(crate) fn run_stream_with_mode(
         }
     }
     if mode == StreamSignalMode::External
-        && crate::tui_fullscreen::debug_hook_enabled("POLYORCH_TUI_TEST_WORKER_PANIC")
+        && crate::tui_terminal::debug_hook_enabled("POLYORCH_TUI_TEST_WORKER_PANIC")
     {
         panic!("POLYORCH_TUI_TEST_WORKER_PANIC");
     }

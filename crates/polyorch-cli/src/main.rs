@@ -17,6 +17,7 @@ mod tui_exec;
 mod tui_files;
 mod tui_fullscreen;
 mod tui_layout;
+mod tui_terminal;
 mod util;
 
 use crate::tui_action::TargetCapability;
