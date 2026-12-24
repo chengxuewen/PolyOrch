@@ -33,15 +33,21 @@ pub(crate) fn sanitize_terminal_text(text: &str) -> String {
                 out.push_str(&format!("\\x{:02x}", c as u32));
             }
             c if ('\u{80}'..='\u{9f}').contains(&c)
+                || c == '\u{00ad}'
                 || c == '\u{061c}'
+                || c == '\u{180e}'
                 || ('\u{200b}'..='\u{200f}').contains(&c)
                 || c == '\u{2028}'
                 || c == '\u{2029}'
                 || ('\u{202a}'..='\u{202e}').contains(&c)
+                || c == '\u{2060}'
                 || ('\u{2066}'..='\u{2069}').contains(&c)
+                || ('\u{fe00}'..='\u{fe0f}').contains(&c)
                 || c == '\u{feff}'
+                || ('\u{fff9}'..='\u{fffb}').contains(&c)
                 || c == '\u{e0001}'
-                || ('\u{e0020}'..='\u{e007f}').contains(&c) =>
+                || ('\u{e0020}'..='\u{e007f}').contains(&c)
+                || ('\u{e0100}'..='\u{e01ef}').contains(&c) =>
             {
                 out.push_str(&format!("\\u{{{:04X}}}", c as u32));
             }
@@ -603,6 +609,38 @@ mod tests {
         }
         assert_eq!(sanitize_terminal_text("x\ty"), "x\ty");
         assert_eq!(sanitize_terminal_text("a\r\x1b"), "a\\r\\x1b");
+    }
+
+    #[test]
+    fn sanitize_escapes_extended_invisible_format_chars() {
+        let input = "a\u{00ad}b\u{180e}c\u{2060}d\u{fff9}e\u{fffa}f\u{fffb}g\u{fe00}h\u{fe0f}i\u{e0100}j\u{e01ef}k\x1b\u{009b}\u{202e}\u{2066}\u{feff}\u{e0001}\u{e007f}";
+        let escaped = sanitize_terminal_text(input);
+        for expected in [
+            "\\u{00AD}",
+            "\\u{180E}",
+            "\\u{2060}",
+            "\\u{FFF9}",
+            "\\u{FFFA}",
+            "\\u{FFFB}",
+            "\\u{FE00}",
+            "\\u{FE0F}",
+            "\\u{E0100}",
+            "\\u{E01EF}",
+            "\\x1b",
+            "\\u{009B}",
+            "\\u{202E}",
+            "\\u{2066}",
+            "\\u{FEFF}",
+            "\\u{E0001}",
+            "\\u{E007F}",
+        ] {
+            assert!(
+                escaped.contains(expected),
+                "missing {expected:?} in {escaped:?}"
+            );
+        }
+        assert_eq!(sanitize_terminal_text("x\ty"), "x\ty");
+        assert_eq!(sanitize_terminal_text("ok"), "ok");
     }
 
     #[test]

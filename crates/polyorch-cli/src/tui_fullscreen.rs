@@ -2820,51 +2820,52 @@ impl App {
         }
     }
 
-    fn palette_action_enabled(&self, action_id: &str) -> Result<(), &'static str> {
+    fn palette_action_enabled(&self, action_id: &str) -> Result<(), String> {
         let running = self.running.is_some();
         match action_id {
             "target.build" | "target.test" | "target.pack" | "target.run" | "target.clean" => {
                 if let Some(reason) = self.disabled {
-                    Err(reason)
+                    Err(reason.to_string())
                 } else if running {
-                    Err("execution already running")
+                    Err("execution already running".to_string())
                 } else {
-                    let selection = execution_context(self)?;
+                    let selection = execution_context(self).map_err(str::to_string)?;
                     match &selection {
                         Selection::Node(key) => match key.kind {
                             NodeKind::Target => {
-                                let verb = target_action_verb(action_id)
-                                    .ok_or("adapter does not support this verb")?;
-                                self.target_verb_enabled(key, verb)
+                                let verb = target_action_verb(action_id).ok_or_else(|| {
+                                    "adapter does not support this verb".to_string()
+                                })?;
+                                self.target_verb_enabled(key, verb).map_err(str::to_string)
                             }
-                            NodeKind::Task => Err("task supports run only (r)"),
+                            NodeKind::Task => Err("task supports run only (r)".to_string()),
                             NodeKind::Env | NodeKind::Deps | NodeKind::Exec => {
-                                Err("read-only config node selected")
+                                Err("read-only config node selected".to_string())
                             }
                         },
-                        Selection::Section(_) => Err("no target selected"),
+                        Selection::Section(_) => Err("no target selected".to_string()),
                         Selection::ActionGroup { .. } | Selection::TargetAction { .. } => {
-                            Err("no target selected")
+                            Err("no target selected".to_string())
                         }
                         Selection::Reference { .. } => {
-                            Err("reference row not executable (Enter jumps)")
+                            Err("reference row not executable (Enter jumps)".to_string())
                         }
                     }
                 }
             }
             "task.run" => {
                 if let Some(reason) = self.disabled {
-                    Err(reason)
+                    Err(reason.to_string())
                 } else if running {
-                    Err("execution already running")
+                    Err("execution already running".to_string())
                 } else {
-                    let selection = execution_context(self)?;
+                    let selection = execution_context(self).map_err(str::to_string)?;
                     match &selection {
                         Selection::Node(key) if key.kind == NodeKind::Task => Ok(()),
                         Selection::Node(key) if key.kind.is_config() => {
-                            Err("read-only config node selected")
+                            Err("read-only config node selected".to_string())
                         }
-                        _ => Err("select a task"),
+                        _ => Err("select a task".to_string()),
                     }
                 }
             }
@@ -2872,12 +2873,12 @@ impl App {
                 if running {
                     Ok(())
                 } else {
-                    Err("no running execution")
+                    Err("no running execution".to_string())
                 }
             }
             "view.refresh" => {
                 if running {
-                    Err("execution already running")
+                    Err("execution already running".to_string())
                 } else {
                     Ok(())
                 }
@@ -2886,55 +2887,66 @@ impl App {
                 Some(row) => match row.kind {
                     FileRowKind::File => Ok(()),
                     FileRowKind::Symlink | FileRowKind::Other | FileRowKind::Error => {
-                        Err("file is not a regular file")
+                        Err("file is not a regular file".to_string())
                     }
-                    FileRowKind::Dir => Err("no file selected"),
-                    FileRowKind::Truncated => Err("no file selected"),
+                    FileRowKind::Dir => Err("no file selected".to_string()),
+                    FileRowKind::Truncated => Err("no file selected".to_string()),
                 },
-                None => Err("no file selected"),
+                None => Err("no file selected".to_string()),
             },
-            "files.new" | "files.new_folder" => can_edit(self),
+            "files.new" | "files.new_folder" => can_edit(self).map_err(str::to_string),
             "files.rename" | "files.delete" => {
-                can_edit(self)?;
-                let row = self.selected_file_row().ok_or("no file selected")?;
+                can_edit(self).map_err(str::to_string)?;
+                let row = self
+                    .selected_file_row()
+                    .ok_or_else(|| "no file selected".to_string())?;
                 if is_protected_path(&row.rel) {
-                    return Err("protected state directory is read-only");
+                    return Err("protected state directory is read-only".to_string());
                 }
                 match row.kind {
                     FileRowKind::File | FileRowKind::Dir => Ok(()),
-                    _ => Err("file is not a regular file"),
+                    _ => Err("file is not a regular file".to_string()),
                 }
             }
             "files.edit" => {
-                can_edit(self)?;
-                let row = self.selected_file_row().ok_or("no file selected")?;
+                can_edit(self).map_err(str::to_string)?;
+                let row = self
+                    .selected_file_row()
+                    .ok_or_else(|| "no file selected".to_string())?;
                 if is_protected_path(&row.rel) {
-                    return Err("protected state directory is read-only");
+                    return Err("protected state directory is read-only".to_string());
                 }
                 match row.kind {
+                    FileRowKind::File if row.read_only => Err("file is read-only".to_string()),
                     FileRowKind::File => Ok(()),
-                    FileRowKind::Dir => Err("cannot edit a directory"),
-                    _ => Err("file is not a regular file"),
+                    FileRowKind::Dir => Err("cannot edit a directory".to_string()),
+                    _ => Err("file is not a regular file".to_string()),
                 }
             }
             "files.toggle_show_all" | "files.filter" => Ok(()),
             "main.toggle_wrap" | "main.back" => Ok(()),
             "main.edit" => {
-                can_edit(self)?;
+                can_edit(self).map_err(str::to_string)?;
                 match &self.main_view {
                     MainView::File(rel) => {
                         if is_protected_path(rel) {
-                            Err("protected state directory is read-only")
+                            Err("protected state directory is read-only".to_string())
+                        } else if let Some(tree) = self.files.as_ref() {
+                            match tree.is_read_only(rel) {
+                                Ok(true) => Err("file is read-only".to_string()),
+                                Ok(false) => Ok(()),
+                                Err(reason) => Err(reason),
+                            }
                         } else {
-                            Ok(())
+                            Err("workspace files unavailable".to_string())
                         }
                     }
-                    MainView::Details => Err("no file preview selected"),
+                    MainView::Details => Err("no file preview selected".to_string()),
                 }
             }
             "view.toggle_edit" => {
                 if self.edit_lock.is_some() {
-                    Err("editing disabled in this mode")
+                    Err("editing disabled in this mode".to_string())
                 } else {
                     Ok(())
                 }
@@ -2943,28 +2955,28 @@ impl App {
                 if self.layout_controls_available() {
                     Ok(())
                 } else {
-                    Err("layout controls require wide layout")
+                    Err("layout controls require wide layout".to_string())
                 }
             }
             "view.toggle_pane_collapse" => {
                 if !self.layout_controls_available() {
-                    Err("layout controls require wide layout")
+                    Err("layout controls require wide layout".to_string())
                 } else if self.focus == PaneId::Main {
-                    Err("Main pane cannot be collapsed")
+                    Err("Main pane cannot be collapsed".to_string())
                 } else {
                     Ok(())
                 }
             }
             "logs.clear" => {
                 if self.logs.is_empty() {
-                    Err("no logs to clear")
+                    Err("no logs to clear".to_string())
                 } else {
                     Ok(())
                 }
             }
             "logs.top" | "logs.bottom" => {
                 if self.logs.is_empty() {
-                    Err("no logs")
+                    Err("no logs".to_string())
                 } else {
                     Ok(())
                 }
@@ -2974,16 +2986,16 @@ impl App {
             "outline.expand_selected" | "outline.collapse_selected" => match &self.selection {
                 Selection::Section(_) | Selection::ActionGroup { .. } => Ok(()),
                 Selection::Node(key) if self.has_children(key) => Ok(()),
-                _ => Err("selection has no expandable children"),
+                _ => Err("selection has no expandable children".to_string()),
             },
             "outline.expand_all" | "outline.collapse_all" => {
                 if self.model.nodes.is_empty() {
-                    Err("no targets or tasks")
+                    Err("no targets or tasks".to_string())
                 } else {
                     Ok(())
                 }
             }
-            _ => Err("unknown action"),
+            _ => Err("unknown action".to_string()),
         }
     }
 
@@ -6555,9 +6567,9 @@ fn outline_click(
     keep_filter: bool,
     now_ms: u64,
 ) {
+    app.focus_pane(PaneId::Workspace);
     let inner = layout.inner_pane(PaneId::Workspace);
     if !point_in(inner, column, row) {
-        app.focus = PaneId::Workspace;
         return;
     }
     let rows = app.flatten_rows();
@@ -6566,7 +6578,6 @@ fn outline_click(
         return;
     };
     if let Row::ActionGroup { target } = &row_data {
-        app.focus = PaneId::Workspace;
         app.set_selection(
             Selection::ActionGroup {
                 target: target.clone(),
@@ -6580,7 +6591,6 @@ fn outline_click(
         return;
     }
     if let Row::Action { target, action_id } = &row_data {
-        app.focus = PaneId::Workspace;
         let selection = Selection::TargetAction {
             target: target.clone(),
             action_id,
@@ -6597,7 +6607,6 @@ fn outline_click(
         _ => false,
     };
     if expander_hit && expandable {
-        app.focus = PaneId::Workspace;
         match row_data {
             Row::Section { kind, .. } => {
                 app.set_selection(Selection::Section(kind), flags);
@@ -6634,16 +6643,13 @@ fn outline_click(
             }
         }
         Row::ActionGroup { target } => {
-            app.focus = PaneId::Workspace;
             app.set_selection(Selection::ActionGroup { target }, flags);
         }
         Row::Action { target, action_id } => {
-            app.focus = PaneId::Workspace;
             let selection = Selection::TargetAction { target, action_id };
             app.activate_target_action(selection, action_id, flags, now_ms);
         }
         Row::Reference { raw, .. } => {
-            app.focus = PaneId::Workspace;
             app.jump_reference_impl(&raw, flags, !keep_filter);
         }
         Row::ReferenceGroup { .. } | Row::Inert(_) => {}
@@ -7152,7 +7158,7 @@ fn files_lines(app: &App) -> Vec<Line<'static>> {
             }
         };
         let label = guarded_host_label(&sanitize_terminal_text(&row.label), guard);
-        let ro = if is_protected_path(&row.rel) {
+        let ro = if is_protected_path(&row.rel) || row.read_only {
             " [ro]"
         } else {
             ""
@@ -8264,14 +8270,19 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
                 return KeyOutcome::Continue;
             }
         }
-        if !app.filter_query.is_empty() {
+        if app.focus == PaneId::Files {
+            if !app.files_filter_query.is_empty() {
+                app.files_filter_query.clear();
+                app.files_selection = 0;
+                app.files_scroll = 0;
+                app.clamp_files_selection();
+            } else {
+                app.status.clear();
+                app.status_kind = StatusKind::Info;
+            }
+        } else if !app.filter_query.is_empty() {
             app.apply_filter_query(String::new());
             app.select_first_visible(flags);
-        } else if !app.files_filter_query.is_empty() {
-            app.files_filter_query.clear();
-            app.files_selection = 0;
-            app.files_scroll = 0;
-            app.clamp_files_selection();
         } else if app.focus == PaneId::Main {
             let target = app.last_navigator;
             app.focus_pane(target);
@@ -11441,7 +11452,7 @@ exec_binding = "host"
         app.focus_pane(PaneId::Workspace);
         assert_eq!(
             app.palette_action_enabled("target.build"),
-            Err("target capability unknown (describe unavailable)")
+            Err("target capability unknown (describe unavailable)".to_string())
         );
         let _ = app.dispatch_action("target.build", &flags, 0);
         assert_eq!(
@@ -11474,7 +11485,7 @@ exec_binding = "host"
         let expected = "action disabled: target capability unknown (describe unavailable)";
         assert_eq!(
             app.palette_action_enabled("target.build"),
-            Err("target capability unknown (describe unavailable)")
+            Err("target capability unknown (describe unavailable)".to_string())
         );
         assert_eq!(
             app.exec_plan_for_selection("build").unwrap_err(),
@@ -11690,7 +11701,7 @@ exec_binding = "host"
         );
         assert_eq!(
             app.palette_action_enabled("target.test"),
-            Err("adapter does not support verb `test`")
+            Err("adapter does not support verb `test`".to_string())
         );
         assert_eq!(app.target_verb_enabled(&beta, "test"), Ok(()));
         assert!(app.expanded.get(&alpha).copied().unwrap_or(false));
@@ -12906,7 +12917,10 @@ exec_binding = "host"
         app.focus_pane(PaneId::Workspace);
         let alpha = NodeKey::new(NodeKind::Target, "alpha");
         app.set_selection(Selection::Node(alpha.clone()), &flags);
-        assert_eq!(app.palette_action_enabled("target.build"), Err("CI"));
+        assert_eq!(
+            app.palette_action_enabled("target.build"),
+            Err("CI".to_string())
+        );
         let expected = "action disabled: CI";
 
         app.open_palette();
@@ -13145,6 +13159,390 @@ exec_binding = "host"
         apply_scrollbar_top(&mut app, &layout, PaneId::Main, 0);
         assert_eq!(app.main_scroll, 0);
         let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+    }
+
+    fn set_file_mode(path: &std::path::Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(path).unwrap().permissions();
+        perms.set_mode(mode);
+        std::fs::set_permissions(path, perms).unwrap();
+    }
+
+    #[test]
+    fn ide_readonly_markers_precedence_and_early_disabled_errors() {
+        let (flags, mut app) = ide_flags_app(
+            "readonly-markers",
+            &[
+                ("a.txt", "a"),
+                ("run.sh", "r"),
+                ("ro.txt", "ro"),
+                ("dir/x", "x"),
+                (".git/HEAD", "ref"),
+            ],
+        );
+        let root = ide_root(&flags);
+        set_file_mode(&root.join("run.sh"), 0o755);
+        set_file_mode(&root.join("ro.txt"), 0o444);
+        std::os::unix::fs::symlink("a.txt", root.join("link")).unwrap();
+        let fifo = root.join("pipe");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        app.refresh_files();
+        let _ = draw_at(&mut app, 100, 30);
+        app.focus_pane(PaneId::Files);
+        let text = buffer_text(&draw_at(&mut app, 100, 30));
+        assert!(text.contains("ro.txt [ro]"), "{text}");
+        assert!(text.contains(".git [ro]"), "{text}");
+        assert!(text.contains("a.txt"), "{text}");
+        assert!(!text.contains("a.txt [ro]"), "{text}");
+
+        ide_focus_file(&mut app, "a.txt");
+        let _ = app.dispatch_action("files.edit", &flags, 0);
+        assert_eq!(app.status, "action disabled: editing is off (Ctrl-E)");
+        app.main_view = MainView::File("a.txt".into());
+        let _ = app.dispatch_action("main.edit", &flags, 0);
+        assert_eq!(app.status, "action disabled: editing is off (Ctrl-E)");
+
+        app.edit_lock = Some("dry-run");
+        app.edit_enabled = true;
+        ide_focus_file(&mut app, "a.txt");
+        let _ = app.dispatch_action("files.edit", &flags, 0);
+        assert_eq!(app.status, "action disabled: editing disabled in this mode");
+        app.main_view = MainView::File(".git/HEAD".into());
+        let _ = app.dispatch_action("main.edit", &flags, 0);
+        assert_eq!(app.status, "action disabled: editing disabled in this mode");
+        app.edit_lock = None;
+        app.edit_enabled = false;
+
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        assert!(app.edit_enabled);
+        app.files
+            .as_mut()
+            .unwrap()
+            .set_expanded(".git", true)
+            .unwrap();
+        ide_focus_file(&mut app, ".git/HEAD");
+        let _ = app.dispatch_action("files.edit", &flags, 0);
+        assert_eq!(
+            app.status,
+            "action disabled: protected state directory is read-only"
+        );
+        app.main_view = MainView::File(".git/HEAD".into());
+        let _ = app.dispatch_action("main.edit", &flags, 0);
+        assert_eq!(
+            app.status,
+            "action disabled: protected state directory is read-only"
+        );
+
+        ide_focus_file(&mut app, "ro.txt");
+        let _ = app.dispatch_action("files.edit", &flags, 0);
+        assert_eq!(app.status, "action disabled: file is read-only");
+        app.main_view = MainView::File("ro.txt".into());
+        let _ = app.dispatch_action("main.edit", &flags, 0);
+        assert_eq!(app.status, "action disabled: file is read-only");
+
+        ide_focus_file(&mut app, "a.txt");
+        assert_eq!(app.palette_action_enabled("files.edit"), Ok(()));
+        app.main_view = MainView::File("a.txt".into());
+        assert_eq!(app.palette_action_enabled("main.edit"), Ok(()));
+        ide_focus_file(&mut app, "run.sh");
+        assert_eq!(app.palette_action_enabled("files.edit"), Ok(()));
+        app.main_view = MainView::File("run.sh".into());
+        assert_eq!(app.palette_action_enabled("main.edit"), Ok(()));
+
+        app.main_view = MainView::File("missing.txt".into());
+        let _ = app.dispatch_action("main.edit", &flags, 0);
+        assert!(
+            app.status
+                .starts_with("action disabled: cannot check file:"),
+            "{}",
+            app.status
+        );
+        app.main_view = MainView::File("link".into());
+        let _ = app.dispatch_action("main.edit", &flags, 0);
+        assert_eq!(app.status, "action disabled: file is not a regular file");
+        app.main_view = MainView::File("dir".into());
+        let _ = app.dispatch_action("main.edit", &flags, 0);
+        assert_eq!(app.status, "action disabled: file is not a regular file");
+        ide_focus_file(&mut app, "link");
+        let _ = app.dispatch_action("files.edit", &flags, 0);
+        assert_eq!(app.status, "action disabled: file is not a regular file");
+        ide_focus_file(&mut app, "pipe");
+        let _ = app.dispatch_action("files.edit", &flags, 0);
+        assert_eq!(app.status, "action disabled: file is not a regular file");
+        ide_focus_file(&mut app, "dir");
+        let _ = app.dispatch_action("files.edit", &flags, 0);
+        assert_eq!(app.status, "action disabled: cannot edit a directory");
+    }
+
+    #[test]
+    fn ide_f2_delete_match_palette_gates_for_protected_and_readonly() {
+        let (flags, mut app) = ide_flags_app(
+            "f2-delete-gates",
+            &[("a.txt", "a"), ("ro.txt", "ro"), (".git/HEAD", "ref")],
+        );
+        let root = ide_root(&flags);
+        set_file_mode(&root.join("ro.txt"), 0o444);
+        std::os::unix::fs::symlink("a.txt", root.join("link")).unwrap();
+        let fifo = root.join("pipe");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        app.refresh_files();
+        let _ = draw_at(&mut app, 100, 30);
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &flags,
+            0,
+        );
+        app.focus_pane(PaneId::Files);
+        app.files
+            .as_mut()
+            .unwrap()
+            .set_expanded(".git", true)
+            .unwrap();
+        let _ = draw_at(&mut app, 100, 30);
+
+        for (rel, reason) in [
+            (".git", "protected state directory is read-only"),
+            (".git/HEAD", "protected state directory is read-only"),
+            ("link", "file is not a regular file"),
+            ("pipe", "file is not a regular file"),
+        ] {
+            ide_focus_file(&mut app, rel);
+            assert_eq!(
+                app.palette_action_enabled("files.rename").unwrap_err(),
+                reason,
+                "{rel}"
+            );
+            assert_eq!(
+                app.palette_action_enabled("files.delete").unwrap_err(),
+                reason,
+                "{rel}"
+            );
+            app.file_prompt = None;
+            app.confirm = None;
+            app.status.clear();
+            let _ = handle_key(&mut app, key(KeyCode::F(2)), &flags, 0);
+            assert_eq!(app.status, format!("action disabled: {reason}"), "{rel}");
+            assert!(app.file_prompt.is_none(), "{rel}");
+            app.status.clear();
+            let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+            assert_eq!(app.status, format!("action disabled: {reason}"), "{rel}");
+            assert!(app.confirm.is_none(), "{rel}");
+        }
+
+        ide_focus_file(&mut app, "ro.txt");
+        assert_eq!(app.palette_action_enabled("files.rename"), Ok(()));
+        assert_eq!(app.palette_action_enabled("files.delete"), Ok(()));
+        let _ = handle_key(&mut app, key(KeyCode::F(2)), &flags, 0);
+        assert!(matches!(app.file_prompt, Some(FilePrompt::Rename { .. })));
+        ide_type_prompt(&mut app, &flags, "ro2.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+        assert!(root.join("ro2.txt").exists());
+        assert!(!root.join("ro.txt").exists());
+        ide_focus_file(&mut app, "ro2.txt");
+        let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
+        assert!(matches!(app.confirm, Some(ConfirmKind::Delete { .. })));
+        let _ = handle_key(&mut app, key(KeyCode::Char('y')), &flags, 0);
+        assert!(!root.join("ro2.txt").exists());
+    }
+
+    #[test]
+    fn ide_outline_click_uses_focus_pane_bookkeeping() {
+        let flags = workspace_flags("outline-click-bookkeeping", "");
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha", "beta"], &[]),
+            Ok(graph_json(
+                &[
+                    ("target", "alpha", &[]),
+                    ("target", "beta", &["target:alpha"]),
+                ],
+                &[("target:beta", "target:alpha")],
+            )),
+        );
+        app.expanded
+            .insert(NodeKey::new(NodeKind::Target, "beta"), true);
+        let _ = draw_at(&mut app, 100, 40);
+        let layout = app.last_layout.clone().unwrap();
+        let inner = layout.inner_pane(PaneId::Workspace);
+        let workspace_pane = layout.pane(PaneId::Workspace);
+        let reset = |app: &mut App| {
+            app.focus = PaneId::Main;
+            app.panel.last_sidebar_focus = PaneId::Files;
+            app.last_navigator = PaneId::Files;
+        };
+        let assert_bookkeeping = |app: &App, label: &str| {
+            assert_eq!(app.focus, PaneId::Workspace, "{label}");
+            assert_eq!(app.panel.last_sidebar_focus, PaneId::Workspace, "{label}");
+            assert_eq!(app.last_navigator, PaneId::Workspace, "{label}");
+        };
+        let row_y = |app: &App, row_index: usize| -> u16 {
+            inner.y + (row_index - app.outline_scroll) as u16
+        };
+
+        // Background outside the inner area.
+        reset(&mut app);
+        outline_click(
+            &mut app,
+            &layout,
+            workspace_pane.x,
+            workspace_pane.y,
+            &flags,
+            true,
+            0,
+        );
+        assert_bookkeeping(&app, "background");
+
+        // Blank inner row.
+        reset(&mut app);
+        let blank_y = inner.y + inner.height - 1;
+        outline_click(&mut app, &layout, inner.x + 2, blank_y, &flags, true, 0);
+        assert_bookkeeping(&app, "blank row");
+
+        // Section row.
+        app.expanded
+            .insert(NodeKey::new(NodeKind::Target, "beta"), true);
+        let _ = draw_at(&mut app, 100, 40);
+        reset(&mut app);
+        let rows = app.flatten_rows();
+        let section_index = rows
+            .iter()
+            .position(|row| {
+                matches!(
+                    row,
+                    Row::Section {
+                        kind: NodeKind::Target,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        let y = row_y(&app, section_index);
+        outline_click(&mut app, &layout, inner.x + 2, y, &flags, true, 0);
+        assert_eq!(app.selection, Selection::Section(NodeKind::Target));
+        assert_bookkeeping(&app, "section");
+
+        // Expander hit on section.
+        reset(&mut app);
+        outline_click(&mut app, &layout, inner.x, y, &flags, true, 0);
+        assert_bookkeeping(&app, "expander");
+
+        // Action group row.
+        app.set_section_expanded(NodeKind::Target, true);
+        app.expanded
+            .insert(NodeKey::new(NodeKind::Target, "beta"), true);
+        app.actions_expanded
+            .insert(NodeKey::new(NodeKind::Target, "beta"), false);
+        let _ = draw_at(&mut app, 100, 40);
+        reset(&mut app);
+        let rows = app.flatten_rows();
+        let group_index = rows
+            .iter()
+            .position(|row| matches!(row, Row::ActionGroup { target } if target.id == "beta"))
+            .unwrap();
+        let y = row_y(&app, group_index);
+        outline_click(&mut app, &layout, inner.x + 2, y, &flags, true, 0);
+        assert!(matches!(app.selection, Selection::ActionGroup { .. }));
+        assert_bookkeeping(&app, "action group");
+
+        // Action row.
+        app.actions_expanded
+            .insert(NodeKey::new(NodeKind::Target, "beta"), true);
+        let _ = draw_at(&mut app, 100, 40);
+        reset(&mut app);
+        let rows = app.flatten_rows();
+        let action_index = rows
+            .iter()
+            .position(|row| {
+                matches!(row, Row::Action { target, action_id } if target.id == "beta" && *action_id == "target.build")
+            })
+            .unwrap();
+        let y = row_y(&app, action_index);
+        outline_click(&mut app, &layout, inner.x + 2, y, &flags, true, 0);
+        assert!(matches!(app.selection, Selection::TargetAction { .. }));
+        assert_bookkeeping(&app, "action row");
+        drain_running(&mut app);
+
+        // Reference row.
+        app.expanded
+            .insert(NodeKey::new(NodeKind::Target, "beta"), true);
+        app.actions_expanded
+            .insert(NodeKey::new(NodeKind::Target, "beta"), true);
+        let _ = draw_at(&mut app, 100, 40);
+        reset(&mut app);
+        let rows = app.flatten_rows();
+        let reference_index = rows
+            .iter()
+            .position(|row| {
+                matches!(row, Row::Reference { from, group, .. } if from.id == "beta" && *group == RefGroup::Needs)
+            })
+            .unwrap();
+        let y = row_y(&app, reference_index);
+        outline_click(&mut app, &layout, inner.x + 2, y, &flags, true, 0);
+        assert_eq!(
+            app.selection,
+            Selection::Node(NodeKey::new(NodeKind::Target, "alpha"))
+        );
+        assert_bookkeeping(&app, "reference");
+
+        app.focus_pane(PaneId::Workspace);
+        app.focus_pane(PaneId::Main);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.focus, PaneId::Workspace);
+    }
+
+    #[test]
+    fn ide_esc_clears_focused_filter_first_all_panes() {
+        let (flags, mut app) = ide_flags_app("esc-filters", &[("a.txt", "a")]);
+        let _ = draw_at(&mut app, 100, 30);
+        let set_both = |app: &mut App| {
+            app.filter_query = "alpha".into();
+            app.files_filter_query = "a".into();
+            app.filter_active = false;
+            app.files_filter_active = false;
+        };
+
+        set_both(&mut app);
+        app.focus_pane(PaneId::Files);
+        app.set_status_info("boom");
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.files_filter_query.is_empty());
+        assert_eq!(app.filter_query, "alpha");
+        assert_eq!(app.focus, PaneId::Files);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.files_filter_query.is_empty());
+        assert_eq!(app.filter_query, "alpha");
+        assert!(app.status.is_empty());
+
+        for pane in [PaneId::Workspace, PaneId::Logs] {
+            set_both(&mut app);
+            app.focus_pane(pane);
+            app.set_status_info("boom");
+            let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+            assert!(app.filter_query.is_empty(), "{pane:?}");
+            assert_eq!(app.files_filter_query, "a", "{pane:?}");
+            let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+            assert_eq!(app.files_filter_query, "a", "{pane:?}");
+            assert!(app.status.is_empty(), "{pane:?}");
+        }
+
+        set_both(&mut app);
+        app.focus_pane(PaneId::Workspace);
+        app.focus_pane(PaneId::Main);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert!(app.filter_query.is_empty());
+        assert_eq!(app.files_filter_query, "a");
+        assert_eq!(app.focus, PaneId::Main);
+        let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+        assert_eq!(app.focus, PaneId::Workspace);
+        assert_eq!(app.files_filter_query, "a");
     }
 
     #[test]
@@ -14563,19 +14961,28 @@ exec_binding = "host"
         ] {
             assert_eq!(app.palette_action_enabled(id), Ok(()));
         }
-        assert_eq!(app.palette_action_enabled("task.run"), Err("select a task"));
+        assert_eq!(
+            app.palette_action_enabled("task.run"),
+            Err("select a task".to_string())
+        );
         assert_eq!(
             app.palette_action_enabled("execution.cancel"),
-            Err("no running execution")
+            Err("no running execution".to_string())
         );
         assert_eq!(app.palette_action_enabled("view.refresh"), Ok(()));
         assert_eq!(app.palette_action_enabled("view.filter"), Ok(()));
         assert_eq!(
             app.palette_action_enabled("logs.clear"),
-            Err("no logs to clear")
+            Err("no logs to clear".to_string())
         );
-        assert_eq!(app.palette_action_enabled("logs.top"), Err("no logs"));
-        assert_eq!(app.palette_action_enabled("logs.bottom"), Err("no logs"));
+        assert_eq!(
+            app.palette_action_enabled("logs.top"),
+            Err("no logs".to_string())
+        );
+        assert_eq!(
+            app.palette_action_enabled("logs.bottom"),
+            Err("no logs".to_string())
+        );
         assert_eq!(app.palette_action_enabled("logs.toggle_follow"), Ok(()));
         assert_eq!(app.palette_action_enabled("logs.toggle_wrap"), Ok(()));
         assert_eq!(
@@ -14605,11 +15012,11 @@ exec_binding = "host"
         leaf.selection = Selection::Node(NodeKey::new(NodeKind::Task, "leaf-task"));
         assert_eq!(
             leaf.palette_action_enabled("outline.expand_selected"),
-            Err("selection has no expandable children")
+            Err("selection has no expandable children".to_string())
         );
         assert_eq!(
             leaf.palette_action_enabled("outline.collapse_selected"),
-            Err("selection has no expandable children")
+            Err("selection has no expandable children".to_string())
         );
 
         // Task selection.
@@ -14623,7 +15030,7 @@ exec_binding = "host"
         ] {
             assert_eq!(
                 app.palette_action_enabled(id),
-                Err("task supports run only (r)")
+                Err("task supports run only (r)".to_string())
             );
         }
         assert_eq!(app.palette_action_enabled("task.run"), Ok(()));
@@ -14637,9 +15044,15 @@ exec_binding = "host"
             "target.run",
             "target.clean",
         ] {
-            assert_eq!(app.palette_action_enabled(id), Err("no target selected"));
+            assert_eq!(
+                app.palette_action_enabled(id),
+                Err("no target selected".to_string())
+            );
         }
-        assert_eq!(app.palette_action_enabled("task.run"), Err("select a task"));
+        assert_eq!(
+            app.palette_action_enabled("task.run"),
+            Err("select a task".to_string())
+        );
         assert_eq!(
             app.palette_action_enabled("outline.expand_selected"),
             Ok(())
@@ -14660,13 +15073,16 @@ exec_binding = "host"
         ] {
             assert_eq!(
                 app.palette_action_enabled(id),
-                Err("reference row not executable (Enter jumps)")
+                Err("reference row not executable (Enter jumps)".to_string())
             );
         }
-        assert_eq!(app.palette_action_enabled("task.run"), Err("select a task"));
+        assert_eq!(
+            app.palette_action_enabled("task.run"),
+            Err("select a task".to_string())
+        );
         assert_eq!(
             app.palette_action_enabled("outline.expand_selected"),
-            Err("selection has no expandable children")
+            Err("selection has no expandable children".to_string())
         );
 
         // Running state.
@@ -14691,17 +15107,17 @@ exec_binding = "host"
         ] {
             assert_eq!(
                 app.palette_action_enabled(id),
-                Err("execution already running")
+                Err("execution already running".to_string())
             );
         }
         assert_eq!(
             app.palette_action_enabled("task.run"),
-            Err("execution already running")
+            Err("execution already running".to_string())
         );
         assert_eq!(app.palette_action_enabled("execution.cancel"), Ok(()));
         assert_eq!(
             app.palette_action_enabled("view.refresh"),
-            Err("execution already running")
+            Err("execution already running".to_string())
         );
         assert_eq!(app.palette_action_enabled("view.filter"), Ok(()));
 
@@ -14712,11 +15128,11 @@ exec_binding = "host"
         );
         assert_eq!(
             empty.palette_action_enabled("outline.expand_all"),
-            Err("no targets or tasks")
+            Err("no targets or tasks".to_string())
         );
         assert_eq!(
             empty.palette_action_enabled("outline.collapse_all"),
-            Err("no targets or tasks")
+            Err("no targets or tasks".to_string())
         );
     }
 
@@ -15743,7 +16159,7 @@ exec_binding = "host"
         ] {
             assert_eq!(
                 app.palette_action_enabled(id),
-                Err("read-only config node selected"),
+                Err("read-only config node selected".to_string()),
                 "{id}"
             );
         }
@@ -16100,7 +16516,7 @@ exec_binding = "host"
         ] {
             assert_eq!(
                 app.palette_action_enabled(id),
-                Err("editing is off (Ctrl-E)"),
+                Err("editing is off (Ctrl-E)".to_string()),
                 "{id}"
             );
         }
@@ -16110,7 +16526,7 @@ exec_binding = "host"
         assert_eq!(app.status, "action disabled: editing is off (Ctrl-E)");
         assert_eq!(
             app.palette_action_enabled("main.edit"),
-            Err("editing is off (Ctrl-E)")
+            Err("editing is off (Ctrl-E)".to_string())
         );
         app.focus_pane(PaneId::Files);
         let _ = draw_at(&mut app, 100, 30);
@@ -16175,7 +16591,7 @@ exec_binding = "host"
         );
         assert_eq!(
             locked.palette_action_enabled("view.toggle_edit"),
-            Err("editing disabled in this mode")
+            Err("editing disabled in this mode".to_string())
         );
         ide_focus_file(&mut locked, "a.txt");
         let _ = handle_key(&mut locked, key(KeyCode::Char('e')), &flags, 0);
@@ -16298,7 +16714,7 @@ exec_binding = "host"
         assert!(app.edit.is_none());
         assert_eq!(
             app.palette_action_enabled("files.edit"),
-            Err("protected state directory is read-only")
+            Err("protected state directory is read-only".to_string())
         );
         let _ = handle_key(&mut app, key(KeyCode::Delete), &flags, 0);
         assert_eq!(
@@ -17142,7 +17558,7 @@ exec_binding = "host"
         app.focus_pane(PaneId::Main);
         assert_eq!(
             app.palette_action_enabled("view.toggle_pane_collapse"),
-            Err("Main pane cannot be collapsed")
+            Err("Main pane cannot be collapsed".to_string())
         );
         app.focus_pane(PaneId::Workspace);
         assert_eq!(
@@ -17383,7 +17799,7 @@ exec_binding = "host"
         assert_eq!(app.status, "action disabled: Main pane cannot be collapsed");
         assert_eq!(
             app.palette_action_enabled("view.toggle_pane_collapse"),
-            Err("Main pane cannot be collapsed")
+            Err("Main pane cannot be collapsed".to_string())
         );
         // Logs collapse/expand round-trip.
         app.focus_pane(PaneId::Logs);
@@ -17411,11 +17827,11 @@ exec_binding = "host"
         }
         assert_eq!(
             app.palette_action_enabled("view.toggle_zoom"),
-            Err("layout controls require wide layout")
+            Err("layout controls require wide layout".to_string())
         );
         assert_eq!(
             app.palette_action_enabled("view.toggle_pane_collapse"),
-            Err("layout controls require wide layout")
+            Err("layout controls require wide layout".to_string())
         );
         let _ = handle_key(&mut app, ctrl('e'), &flags, 0);
         assert!(!app.edit_enabled);
@@ -17736,7 +18152,7 @@ exec_binding = "host"
             );
             assert_eq!(
                 app.palette_action_enabled("target.build"),
-                Err("execution needs a Workspace target")
+                Err("execution needs a Workspace target".to_string())
             );
             app.status.clear();
             let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
@@ -17771,7 +18187,7 @@ exec_binding = "host"
         );
         assert_eq!(
             app.palette_action_enabled("target.build"),
-            Err("task supports run only (r)")
+            Err("task supports run only (r)".to_string())
         );
         app.status.clear();
         let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
@@ -17787,7 +18203,7 @@ exec_binding = "host"
         config.set_selection(Selection::Node(NodeKey::new(NodeKind::Env, "dev")), &flags);
         assert_eq!(
             config.palette_action_enabled("target.build"),
-            Err("read-only config node selected")
+            Err("read-only config node selected".to_string())
         );
         config.status.clear();
         let _ = handle_key(&mut config, key(KeyCode::Char('b')), &flags, 0);
@@ -17805,7 +18221,7 @@ exec_binding = "host"
         app.set_selection(Selection::Section(NodeKind::Target), &flags);
         assert_eq!(
             app.palette_action_enabled("target.build"),
-            Err("no target selected")
+            Err("no target selected".to_string())
         );
         app.status.clear();
         let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
@@ -17820,7 +18236,7 @@ exec_binding = "host"
         );
         assert_eq!(
             app.palette_action_enabled("target.build"),
-            Err("reference row not executable (Enter jumps)")
+            Err("reference row not executable (Enter jumps)".to_string())
         );
         app.status.clear();
         let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
@@ -18390,7 +18806,7 @@ exec_binding = "host"
         assert_eq!(app.palette_action_enabled("target.build"), Ok(()));
         assert_eq!(
             app.palette_action_enabled("target.test"),
-            Err("adapter does not support verb `test`")
+            Err("adapter does not support verb `test`".to_string())
         );
 
         // Target rows are expandable; Actions starts collapsed.
@@ -18905,17 +19321,17 @@ exec_binding = "host"
         app.focus_pane(PaneId::Logs);
         assert_eq!(
             app.palette_action_enabled("target.build"),
-            Err("execution needs a Workspace target")
+            Err("execution needs a Workspace target".to_string())
         );
         app.focus_pane(PaneId::Files);
         assert_eq!(
             app.palette_action_enabled("files.edit"),
-            Err("editing is off (Ctrl-E)")
+            Err("editing is off (Ctrl-E)".to_string())
         );
         let _ = draw_at(&mut app, 70, 20);
         assert_eq!(
             app.palette_action_enabled("view.toggle_zoom"),
-            Err("layout controls require wide layout")
+            Err("layout controls require wide layout".to_string())
         );
         app.focus_pane(PaneId::Workspace);
         app.set_selection(
@@ -18924,7 +19340,7 @@ exec_binding = "host"
         );
         assert_eq!(
             app.palette_action_enabled("target.build"),
-            Err("task supports run only (r)")
+            Err("task supports run only (r)".to_string())
         );
     }
 

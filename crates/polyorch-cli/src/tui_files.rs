@@ -7,6 +7,15 @@ use std::path::Path;
 pub(crate) const FILE_PREVIEW_LIMIT_BYTES: u64 = 262_144;
 pub(crate) const FILE_ENTRY_LIMIT: usize = 2000;
 const PROTECTED_DIRS: [&str; 3] = [".git", ".polyorch", ".pixi"];
+pub(crate) const MAX_PROTECTED_SCAN_ENTRIES: usize = 100_000;
+pub(crate) const MAX_PROTECTED_SCAN_DEPTH: usize = 64;
+
+#[derive(Clone, Copy)]
+struct ScanLimits {
+    max_entries: usize,
+    max_depth: usize,
+    max_per_dir: usize,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FileRowKind {
@@ -25,6 +34,7 @@ pub(crate) struct FileRow {
     pub kind: FileRowKind,
     pub depth: usize,
     pub expanded: bool,
+    pub read_only: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,6 +181,7 @@ impl FileTree {
                     kind: FileRowKind::Error,
                     depth,
                     expanded: false,
+                    read_only: false,
                 });
                 continue;
             }
@@ -187,6 +198,7 @@ impl FileTree {
                         kind: FileRowKind::Dir,
                         depth,
                         expanded,
+                        read_only: false,
                     });
                     if expanded {
                         self.walk(&child_rel, depth + 1, rows, error);
@@ -198,6 +210,7 @@ impl FileTree {
                     kind: FileRowKind::File,
                     depth,
                     expanded: false,
+                    read_only: entry.mode & 0o222 == 0,
                 }),
                 FileKind::Symlink => rows.push(FileRow {
                     rel: child_rel,
@@ -205,6 +218,7 @@ impl FileTree {
                     kind: FileRowKind::Symlink,
                     depth,
                     expanded: false,
+                    read_only: false,
                 }),
                 FileKind::Other => rows.push(FileRow {
                     rel: child_rel,
@@ -212,6 +226,7 @@ impl FileTree {
                     kind: FileRowKind::Other,
                     depth,
                     expanded: false,
+                    read_only: false,
                 }),
             }
         }
@@ -222,8 +237,23 @@ impl FileTree {
                 kind: FileRowKind::Truncated,
                 depth,
                 expanded: false,
+                read_only: false,
             });
         }
+    }
+
+    pub(crate) fn is_read_only(&self, rel: &str) -> Result<bool, String> {
+        if is_protected_path(rel) {
+            return Ok(true);
+        }
+        let stat = self
+            .root
+            .stat_strict(rel)
+            .map_err(|err| format!("cannot check file: {}", err.to_string()))?;
+        if stat.kind != FileKind::File {
+            return Err("file is not a regular file".to_string());
+        }
+        Ok(stat.mode & 0o222 == 0)
     }
 
     pub(crate) fn preview(&self, rel: &str) -> Result<FilePreview, String> {
@@ -256,24 +286,66 @@ impl FileTree {
         })
     }
 
-    fn contains_protected_descendant(&self, rel: &str) -> Result<bool, String> {
+    fn protected_scan(
+        &self,
+        rel: &str,
+        depth: usize,
+        remaining: &mut usize,
+        limits: ScanLimits,
+    ) -> Result<bool, String> {
+        if depth >= limits.max_depth {
+            return Err(
+                "directory exceeds protected-state scan depth; refusing recursive mutation"
+                    .to_string(),
+            );
+        }
+        if *remaining == 0 {
+            return Err(
+                "directory exceeds protected-state scan entry budget; refusing recursive mutation"
+                    .to_string(),
+            );
+        }
         let listing = self
             .root
-            .read_dir_strict(rel, FILE_ENTRY_LIMIT)
+            .read_dir_strict(rel, limits.max_per_dir)
             .map_err(|err| err.to_string())?;
+        if listing.truncated {
+            return Err("directory listing truncated; refusing recursive mutation".to_string());
+        }
+        if listing.entries.len() > *remaining {
+            return Err(
+                "directory exceeds protected-state scan entry budget; refusing recursive mutation"
+                    .to_string(),
+            );
+        }
+        *remaining -= listing.entries.len();
         for entry in listing.entries {
             if !entry.name_is_utf8 {
-                continue;
+                return Err(
+                    "directory contains non-UTF-8 entries; refusing recursive mutation".to_string(),
+                );
             }
             let child = join_rel(rel, &entry.name);
             if is_protected_path(&child) {
                 return Ok(true);
             }
-            if entry.kind == FileKind::Dir && self.contains_protected_descendant(&child)? {
+            if entry.kind == FileKind::Dir
+                && self.protected_scan(&child, depth + 1, remaining, limits)?
+            {
                 return Ok(true);
             }
         }
-        Ok(listing.truncated)
+        Ok(false)
+    }
+
+    fn contains_protected_descendant(&self, rel: &str) -> Result<bool, String> {
+        let limits = ScanLimits {
+            max_entries: MAX_PROTECTED_SCAN_ENTRIES,
+            max_depth: MAX_PROTECTED_SCAN_DEPTH,
+            max_per_dir: FILE_ENTRY_LIMIT,
+        };
+        let mut remaining = limits.max_entries;
+        self.protected_scan(rel, 0, &mut remaining, limits)
     }
 
     fn ensure_not_protected(&self, rel: &str, check_descendants: bool) -> Result<(), String> {
@@ -307,12 +379,18 @@ impl FileTree {
         if !valid_component(new_name) {
             return Err("invalid file name".to_string());
         }
-        let is_dir = self
-            .rows
-            .iter()
-            .find(|row| row.rel == rel)
-            .map(|row| row.kind == FileRowKind::Dir)
-            .unwrap_or(false);
+        if is_protected_path(rel) {
+            return Err("protected state directory is read-only".to_string());
+        }
+        let stat = self
+            .root
+            .stat_strict(rel)
+            .map_err(|err| format!("cannot check file: {}", err.to_string()))?;
+        let is_dir = match stat.kind {
+            FileKind::File => false,
+            FileKind::Dir => true,
+            _ => return Err("file is not a regular file".to_string()),
+        };
         self.ensure_not_protected(rel, is_dir)?;
         let parent = parent_of(rel);
         let target = join_rel(parent, new_name);
@@ -344,12 +422,18 @@ impl FileTree {
     }
 
     pub(crate) fn delete(&mut self, rel: &str) -> Result<(), String> {
-        let is_dir = self
-            .rows
-            .iter()
-            .find(|row| row.rel == rel)
-            .map(|row| row.kind == FileRowKind::Dir)
-            .unwrap_or(false);
+        if is_protected_path(rel) {
+            return Err("protected state directory is read-only".to_string());
+        }
+        let stat = self
+            .root
+            .stat_strict(rel)
+            .map_err(|err| format!("cannot check file: {}", err.to_string()))?;
+        let is_dir = match stat.kind {
+            FileKind::File => false,
+            FileKind::Dir => true,
+            _ => return Err("file is not a regular file".to_string()),
+        };
         self.ensure_not_protected(rel, is_dir)?;
         if is_dir {
             self.root
@@ -385,6 +469,199 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    fn set_mode(path: &std::path::Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(path).unwrap().permissions();
+        perms.set_mode(mode);
+        std::fs::set_permissions(path, perms).unwrap();
+    }
+
+    #[test]
+    fn file_tree_marks_read_only_and_protected_priority() {
+        let dir = temp_ws("readonly");
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join(".git/HEAD"), b"ref").unwrap();
+        std::fs::create_dir(dir.join("rodir")).unwrap();
+        std::fs::write(dir.join("ro.txt"), b"ro").unwrap();
+        std::fs::write(dir.join("rw.txt"), b"rw").unwrap();
+        set_mode(&dir.join("ro.txt"), 0o444);
+        set_mode(&dir.join("rodir"), 0o555);
+        let mut tree = FileTree::open(&dir).unwrap();
+        let row = |tree: &FileTree, rel: &str| {
+            tree.rows()
+                .iter()
+                .find(|row| row.rel == rel)
+                .unwrap()
+                .clone()
+        };
+        assert!(row(&tree, "ro.txt").read_only);
+        assert!(!row(&tree, "rw.txt").read_only);
+        assert!(!row(&tree, "rodir").read_only);
+        assert!(!row(&tree, ".git").read_only);
+        assert!(is_protected_path(".git/HEAD"));
+        assert!(tree.is_read_only(".git/HEAD").unwrap());
+        assert!(tree.is_read_only("ro.txt").unwrap());
+        assert!(!tree.is_read_only("rw.txt").unwrap());
+        assert_eq!(
+            tree.is_read_only("rodir").unwrap_err(),
+            "file is not a regular file"
+        );
+        set_mode(&dir.join("rw.txt"), 0o444);
+        tree.refresh().unwrap();
+        assert!(tree.is_read_only("rw.txt").unwrap());
+        set_mode(&dir.join("rodir"), 0o755);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn file_tree_protected_scan_fails_closed_on_non_utf8_and_truncated_listing() {
+        use std::os::unix::ffi::OsStringExt;
+        let dir = temp_ws("scan-fail");
+        std::fs::create_dir_all(dir.join("tree")).unwrap();
+        std::fs::write(dir.join("tree/ok"), b"x").unwrap();
+        let bad = std::ffi::OsString::from_vec(vec![0xff, b'x']);
+        std::fs::write(dir.join("tree").join(&bad), b"x").unwrap();
+        std::fs::create_dir_all(dir.join("proj/.git")).unwrap();
+        std::fs::write(dir.join("proj/.git/HEAD"), b"ref").unwrap();
+        let mut tree = FileTree::open(&dir).unwrap();
+        assert_eq!(
+            tree.delete("tree").unwrap_err(),
+            "directory contains non-UTF-8 entries; refusing recursive mutation"
+        );
+
+        std::fs::create_dir_all(dir.join("many")).unwrap();
+        std::fs::write(dir.join("many/a"), b"a").unwrap();
+        std::fs::write(dir.join("many/b"), b"b").unwrap();
+        std::fs::write(dir.join("many/c"), b"c").unwrap();
+        let limits = ScanLimits {
+            max_entries: 100,
+            max_depth: 16,
+            max_per_dir: 2,
+        };
+        let mut remaining = 100;
+        assert_eq!(
+            tree.protected_scan("many", 0, &mut remaining, limits)
+                .unwrap_err(),
+            "directory listing truncated; refusing recursive mutation"
+        );
+        std::fs::write(dir.join("many/c"), b"c").unwrap();
+        std::fs::remove_file(dir.join("many/c")).unwrap();
+        let mut remaining = 100;
+        assert!(!tree
+            .protected_scan("many", 0, &mut remaining, limits)
+            .unwrap());
+        assert_eq!(
+            tree.delete("proj").unwrap_err(),
+            "directory contains a protected state directory"
+        );
+        assert!(dir.join("proj/.git/HEAD").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn file_tree_protected_scan_enforces_entry_budget_depth_and_constants() {
+        assert_eq!(MAX_PROTECTED_SCAN_ENTRIES, 100_000);
+        assert_eq!(MAX_PROTECTED_SCAN_DEPTH, 64);
+        assert_eq!(FILE_ENTRY_LIMIT, 2000);
+        let dir = temp_ws("scan-limits");
+        std::fs::create_dir_all(dir.join("budget")).unwrap();
+        for name in ["a", "b", "c"] {
+            std::fs::write(dir.join("budget").join(name), b"x").unwrap();
+        }
+        let tree = FileTree::open(&dir).unwrap();
+        let limits = ScanLimits {
+            max_entries: 3,
+            max_depth: 64,
+            max_per_dir: 10,
+        };
+        let mut remaining = 3;
+        assert!(!tree
+            .protected_scan("budget", 0, &mut remaining, limits)
+            .unwrap());
+        let mut remaining = 2;
+        assert_eq!(
+            tree.protected_scan("budget", 0, &mut remaining, limits)
+                .unwrap_err(),
+            "directory exceeds protected-state scan entry budget; refusing recursive mutation"
+        );
+        let mut remaining = 0;
+        assert_eq!(
+            tree.protected_scan("budget", 0, &mut remaining, limits)
+                .unwrap_err(),
+            "directory exceeds protected-state scan entry budget; refusing recursive mutation"
+        );
+        let limits = ScanLimits {
+            max_entries: 100,
+            max_depth: 64,
+            max_per_dir: 10,
+        };
+        let mut remaining = 100;
+        assert!(!tree
+            .protected_scan("budget", 63, &mut remaining, limits)
+            .unwrap());
+        let mut remaining = 100;
+        assert_eq!(
+            tree.protected_scan("budget", 64, &mut remaining, limits)
+                .unwrap_err(),
+            "directory exceeds protected-state scan depth; refusing recursive mutation"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn file_tree_rename_delete_use_stat_strict_and_reject_symlink_other() {
+        let dir = temp_ws("stat-kinds");
+        std::fs::write(dir.join("f.txt"), b"f").unwrap();
+        std::fs::write(dir.join("ro.txt"), b"ro").unwrap();
+        set_mode(&dir.join("ro.txt"), 0o444);
+        std::fs::write(dir.join("swap.txt"), b"s").unwrap();
+        std::fs::write(dir.join("target.txt"), b"t").unwrap();
+        std::os::unix::fs::symlink("f.txt", dir.join("link")).unwrap();
+        let fifo = dir.join("pipe");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        std::fs::create_dir_all(dir.join("proj/.git")).unwrap();
+        std::fs::write(dir.join("proj/.git/HEAD"), b"ref").unwrap();
+        let mut tree = FileTree::open(&dir).unwrap();
+        for rel in ["link", "pipe"] {
+            assert_eq!(
+                tree.delete(rel).unwrap_err(),
+                "file is not a regular file",
+                "{rel}"
+            );
+            assert_eq!(
+                tree.rename(rel, "moved").unwrap_err(),
+                "file is not a regular file",
+                "{rel}"
+            );
+        }
+        std::fs::remove_file(dir.join("swap.txt")).unwrap();
+        std::os::unix::fs::symlink("target.txt", dir.join("swap.txt")).unwrap();
+        assert_eq!(
+            tree.delete("swap.txt").unwrap_err(),
+            "file is not a regular file"
+        );
+        assert_eq!(
+            tree.rename("swap.txt", "swap2.txt").unwrap_err(),
+            "file is not a regular file"
+        );
+        assert!(tree.rename("ro.txt", "ro2.txt").is_ok());
+        assert!(!dir.join("ro.txt").exists());
+        assert!(dir.join("ro2.txt").exists());
+        assert!(tree.delete("ro2.txt").is_ok());
+        assert!(!dir.join("ro2.txt").exists());
+        assert_eq!(
+            tree.delete("proj").unwrap_err(),
+            "directory contains a protected state directory"
+        );
+        assert_eq!(
+            tree.rename("proj", "proj2").unwrap_err(),
+            "directory contains a protected state directory"
+        );
+        assert!(dir.join("proj/.git/HEAD").exists());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
