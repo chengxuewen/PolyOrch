@@ -1517,3 +1517,12 @@ one; none skipped:
 
 Recorded in `docs/plans/tui-hardening/DESIGN.md` and `PLAN.md`; plan task-body
 revision and full negative-proof matrix remain open; no code changed.
+
+### D93 addendum: plan revision (2026-12-24)
+
+`docs/plans/tui-hardening/DESIGN.md` and `PLAN.md` were revised to fold D93,
+both user-adjudicated walkthrough rounds, the five-role review findings, the
+pre-flight test migration matrix, the acceptance/test coverage matrix, and the
+complete negative-proof matrix into 12 executable tasks (1a/1b, 2-6, 7a/7b,
+8-10). Implementation is still not started; real Orca GUI acceptance and
+documented metadata/concurrency/SIGQUIT limitations remain open.
