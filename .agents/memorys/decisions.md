@@ -1350,3 +1350,26 @@ with `action disabled: no logs` when empty. Log viewport/scrollbar geometry and 
 mapping reserve the action row (also generalized for Details content row). In-memory UI
 state only; no schema or dependency changes.
 
+
+## D92: Workspace target Actions group with action bar kept (2026-12-24)
+
+User-adjudicated one by one (three items):
+1. **Tree model (C):** keep A's semantic Workspace tree and Details action bar, and add a
+   default-collapsed `Actions` group under each target (A+C). Actions remain an optional
+   secondary tree entry; action bar, shortcuts, palette, and footer stay primary and share
+   the same action definitions/enablement/dispatch.
+2. **Action selection (A):** selecting an action row selects a target+verb entry but keeps
+   Details showing the parent target's details and highlights the matching action-bar
+   button; Enter or mouse click runs that verb on the parent target (`target:<id>#<verb>`).
+   Direct `b/t/p/r/c` keys still act on the parent target; target-level state remains on
+   the parent row; Clean keeps its two-step confirmation; unsaved/running/mode guards
+   stay unchanged.
+3. **Verb availability (B):** show all five target verbs in `Actions`, but verbs the
+   adapter does not support are disabled with their reason `action disabled: <reason>`
+   (same rule as palette/footer). This requires a unified per-target supported-verb
+   capability source before/with tree work so tree, action bar, palette, and shortcuts
+   agree; no schema change is implied.
+
+Implementation is pending explicit authorization after this adjudication; no code changed
+in the adjudication turn.
+
