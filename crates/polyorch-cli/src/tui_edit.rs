@@ -485,6 +485,7 @@ impl EditSession {
         }
         self.original_bytes = data;
         self.dirty = false;
+        self.insert_group_open = false;
     }
 
     pub(crate) fn save(&mut self, root: &FsRoot) -> Result<WriteOutcome, String> {
@@ -1005,6 +1006,7 @@ mod tests {
             assert!(new.name.is_none());
             assert!(!new.new_file);
             assert!(!new.dirty);
+            assert!(!new.insert_group_open);
             assert_eq!(new.original_bytes, data);
 
             std::fs::write(dir.join("e.txt"), b"old").unwrap();
@@ -1015,6 +1017,7 @@ mod tests {
             assert_eq!(existing.current_rel().as_deref(), Some("e.txt"));
             assert!(!existing.new_file);
             assert!(!existing.dirty);
+            assert!(!existing.insert_group_open);
             assert_eq!(existing.original_bytes, data);
             assert_eq!(existing.lines[0], "!old");
         }
@@ -1037,6 +1040,17 @@ mod tests {
         assert!(!real.dirty);
         assert_eq!(real.original_bytes, b"!orig");
         assert_eq!(std::fs::read(dir.join("real.txt")).unwrap(), b"!orig");
+
+        std::fs::write(dir.join("grouped.txt"), b"").unwrap();
+        let mut grouped = EditSession::open(&r, "grouped.txt").unwrap();
+        grouped.insert_char('a').unwrap();
+        grouped.insert_char('b').unwrap();
+        assert!(grouped.insert_group_open);
+        grouped.save(&r).unwrap();
+        assert!(!grouped.insert_group_open);
+        grouped.insert_char('c').unwrap();
+        assert!(grouped.undo());
+        assert_eq!(grouped.text(), "ab");
         std::fs::remove_dir_all(&dir).ok();
     }
 

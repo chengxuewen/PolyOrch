@@ -22,15 +22,6 @@ if [ "${1:-}" = "--self-test" ]; then
   cat > "$tmp/wrapper.sh" <<EOF
 #!/usr/bin/env bash
 if [ "\$1" = tui ] && { [ "\$2" = -h ] || [ "\$2" = --help ]; }; then
-  printf 'full-screen --plain\n'
-  exit 0
-fi
-exec "$PWD/polyorch.sh" "\$@"
-EOF
-  chmod +x "$tmp/wrapper.sh"
-  cat > "$tmp/wrapper.sh" <<EOF
-#!/usr/bin/env bash
-if [ "\$1" = tui ] && { [ "\$2" = -h ] || [ "\$2" = --help ]; }; then
   if [ "\${POLYORCH_STRIP_MARKER:-0}" = "1" ]; then
     "$PWD/polyorch.sh" tui -h | sed 's/Files\/Back/Files toggle/g'
   else

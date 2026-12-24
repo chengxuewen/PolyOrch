@@ -2223,6 +2223,10 @@ fn ide_palette_clean_confirmation_closes_palette() {
     );
     assert!(!app.palette_open);
     assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+    assert_eq!(
+        palette_prompt(&app),
+        "Clean target:alpha? Y/Enter confirm, N/Esc cancel"
+    );
     let _ = handle_key(
         &mut app,
         key_event(KeyCode::Esc, KeyModifiers::NONE),
@@ -10452,10 +10456,15 @@ fn ide_orca_guard_detection_uses_injected_six_markers() {
     assert!(orca_file_link_guard_from_vars(
         |key| key == "ORCA_TERMINAL_HANDLE"
     ));
-    assert_eq!(
-        orca_file_link_guard_from_env(),
-        orca_file_link_guard_from_vars(|key| std::env::var_os(key).is_some())
-    );
+    for marker in markers {
+        assert!(
+            orca_file_link_guard_from_env_lookup(|key| {
+                (key == marker).then(std::ffi::OsString::new)
+            }),
+            "empty-value presence for {marker}"
+        );
+    }
+    assert!(!orca_file_link_guard_from_env_lookup(|_| None));
 }
 
 #[test]

@@ -673,6 +673,6 @@ git commit -s -m "test(tui): add hardening evidence and final verification"
 - Six CI lanes (`fast`, `msrv`, `integration`, `security`, `system`, `perf`) all rc=0.
 - `cargo build --locked -p polyorch-cli --bin polyorch` rc=0; debug binary rebuilt.
 - Exact checks: `git diff --quiet 59b446c..HEAD -- Cargo.toml Cargo.lock` rc=0; added
-  `#[ignore]` count 0; all 48 negative-proof mutations observed red then restored green.
+  `#[ignore]` count 0; all 50 negative-proof mutations observed red then restored green.
 - Task 9 `tui_fullscreen` count preserved 162/162; Task 10 evidence and proof matrix in
   [`../../governance/tui-hardening-evidence.md`](../../governance/tui-hardening-evidence.md).

@@ -1802,8 +1802,14 @@ fn orca_file_link_guard_from_vars(mut lookup: impl FnMut(&str) -> bool) -> bool 
     ORCA_LINK_GUARD_MARKERS.iter().any(|key| lookup(key))
 }
 
+fn orca_file_link_guard_from_env_lookup(
+    mut lookup: impl FnMut(&str) -> Option<std::ffi::OsString>,
+) -> bool {
+    orca_file_link_guard_from_vars(|key| lookup(key).is_some())
+}
+
 fn orca_file_link_guard_from_env() -> bool {
-    orca_file_link_guard_from_vars(|key| std::env::var_os(key).is_some())
+    orca_file_link_guard_from_env_lookup(|key| std::env::var_os(key))
 }
 
 const HOST_LINK_GUARD: &str = "\u{2800}";
@@ -2000,7 +2006,7 @@ fn selection_selector(selection: &Selection) -> String {
 fn palette_prompt(app: &App) -> String {
     if let Some(ConfirmKind::Clean { target }) = &app.confirm {
         format!(
-            "Clean {}? Enter again to confirm, Esc cancel",
+            "Clean {}? Y/Enter confirm, N/Esc cancel",
             sanitize_terminal_text(&selection_selector(target))
         )
     } else {

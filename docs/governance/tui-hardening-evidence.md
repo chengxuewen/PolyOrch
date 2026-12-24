@@ -9,7 +9,7 @@
 ## Status
 
 Implemented locally 2026-12-24 (commits on `next`; no push/public release/remote CI
-claim). Full gate chain, six CI lanes, exact repository checks, and all 48 planted
+claim). Full gate chain, six CI lanes, exact repository checks, and all 50 planted
 negative proofs passed locally. Real Orca GUI acceptance remains explicitly open.
 
 ## Acceptance Matrix (R1-R12 + 16 walkthrough rulings)
@@ -68,10 +68,10 @@ recorded locally under `/tmp/opencode/run_proofs.py` and `/tmp/opencode/t10-proo
 | 6 | skip clearing capabilities on batch load Err | `cargo test --locked -p polyorch-cli --bin polyorch ide_capability_batch_error_clears -- --test-threads=1` | rc=101 red | rc=0 green |
 | 7 | skip explicit selection/refresh capability retry | `cargo test --locked -p polyorch-cli --bin polyorch ide_capability_retries_once -- --test-threads=1` | rc=101 red | rc=0 green |
 | 8 | target_capabilities loads config per target | `cargo test --locked -p polyorch-cli --bin polyorch target_capabilities_batch -- --test-threads=1` | rc=101 red | rc=0 green |
+| 9 | break refresh batch hydration | `cargo test --locked -p polyorch-cli --bin polyorch ide_refresh_hydrates_expanded_targets -- --test-threads=1` | rc=101 red | rc=0 green |
 | 10 | restore overlap/rail rect branch | `cargo test --locked -p polyorch-cli --bin polyorch ide_both_sidebar_collapsed_logs_and_main_zoom -- --test-threads=1` | rc=101 red | rc=0 green |
 | 11 | disable footer Files/Back toggle | `cargo test --locked -p polyorch-cli --bin polyorch ide_fallback_focus_files_footer_toggle_and_previous_pane -- --test-threads=1` | rc=101 red | rc=0 green |
 | 12 | break tiny fallback line | `cargo test --locked -p polyorch-cli --bin polyorch ide_tiny_help_palette_footer_fallback -- --test-threads=1` | rc=101 red | rc=0 green |
-| 9 | break refresh batch hydration | `cargo test --locked -p polyorch-cli --bin polyorch ide_refresh_hydrates_expanded_targets -- --test-threads=1` | rc=101 red | rc=0 green |
 | 13 | clear retained zoom in fallback focus | `cargo test --locked -p polyorch-cli --bin polyorch ide_fallback_ignores_retained_collapse -- --test-threads=1` | rc=101 red | rc=0 green |
 | 14 | hide prompt error | `cargo test --locked -p polyorch-cli --bin polyorch ide_new_file_prompt_duplicate -- --test-threads=1` | rc=101 red | rc=0 green |
 | 15 | break modal error row priority | `cargo test --locked -p polyorch-cli --bin polyorch ide_modal_error_rows_priority -- --test-threads=1` | rc=101 red | rc=0 green |
@@ -81,36 +81,35 @@ recorded locally under `/tmp/opencode/run_proofs.py` and `/tmp/opencode/t10-proo
 | 19 | reintroduce duplicate EOF send | `cargo test --locked -p polyorch-cli --bin polyorch read_bounded_lines_emits_unterminated -- --test-threads=1` | rc=101 red | rc=0 green |
 | 20 | remove idle wait counter | `cargo test --locked -p polyorch-cli --bin polyorch idle -- --test-threads=1` | rc=101 red | rc=0 green |
 | 21 | reverse force cancel order / keep receiver | `cargo test --locked -p polyorch-cli --bin polyorch force_cancel_drops_receiver -- --test-threads=1` | rc=124 red | rc=0 green |
-| 24 | remove debug-build gate from hook helper | `cargo test --locked -p polyorch-cli --bin polyorch debug_env_hook_gate -- --test-threads=1` | rc=101 red | rc=0 green |
 | 22 | remove draw cleanup abort | `cargo test --locked -p polyorch-cli --test tui_exec tty_fullscreen_draw_error_after_start_aborts_child_group -- --test-threads=1` | rc=101 red | rc=0 green |
 | 23 | remove poll cleanup abort | `cargo test --locked -p polyorch-cli --test tui_exec tty_fullscreen_poll_error_after_start_aborts_child_group -- --test-threads=1` | rc=101 red | rc=0 green |
+| 24 | remove debug-build gate from hook helper | `cargo test --locked -p polyorch-cli --bin polyorch debug_env_hook_gate -- --test-threads=1` | rc=101 red | rc=0 green |
 | 25 | remove disabled execution gate | `cargo test --locked -p polyorch-cli --bin polyorch ide_execution_disabled_gate -- --test-threads=1` | rc=101 red | rc=0 green |
 | 26 | remove edit limit check | `cargo test --locked -p polyorch-cli --bin polyorch edit_insert_limit_counts_disk_eol_bytes -- --test-threads=1` | rc=101 red | rc=0 green |
 | 27 | remove save-side read-only re-stat | `cargo test --locked -p polyorch-cli --bin polyorch edit_save_refuses_external_read_only -- --test-threads=1` | rc=101 red | rc=0 green |
 | 28 | remove edit open read-only guard | `cargo test --locked -p polyorch-cli --bin polyorch edit_open_rejects_read_only -- --test-threads=1` | rc=101 red | rc=0 green |
 | 29 | break undo step cap | `cargo test --locked -p polyorch-cli --bin polyorch edit_undo_limits_enforced -- --test-threads=1` | rc=101 red | rc=0 green |
 | 30 | break undo grouping/Tab snapshot | `cargo test --locked -p polyorch-cli --bin polyorch edit_undo_groups_insertions -- --test-threads=1` | rc=101 red | rc=0 green |
-| 30 | break undo grouping/Tab snapshot | `cargo test --locked -p polyorch-cli --bin polyorch edit_tab_insert_at_limit -- --test-threads=1` | rc=101 red | rc=0 green |
-| 31 | remove CRLF preview strip | `cargo test --locked -p polyorch-cli --bin polyorch file_preview_strips_crlf -- --test-threads=1` | rc=101 red | rc=0 green |
-| 32 | break edit width/scrollbar reservation | `cargo test --locked -p polyorch-cli --bin polyorch ide_edit_exact_width_cursor -- --test-threads=1` | rc=101 red | rc=0 green |
-| 33 | skip non-UTF8 scan fail-closed | `cargo test --locked -p polyorch-cli --bin polyorch file_tree_protected_scan_fails_closed -- --test-threads=1` | rc=101 red | rc=0 green |
-| 34 | ignore protected-scan depth check | `cargo test --locked -p polyorch-cli --bin polyorch file_tree_protected_scan_enforces_entry_budget -- --test-threads=1` | rc=101 red | rc=0 green |
-| 35 | bypass stat_strict current-kind check in delete | `cargo test --locked -p polyorch-cli --bin polyorch file_tree_rename_delete_use_stat_strict -- --test-threads=1` | rc=101 red | rc=0 green |
-| 36 | remove F2/Delete protected parity gate | `cargo test --locked -p polyorch-cli --bin polyorch ide_f2_delete_match_palette_gates -- --test-threads=1` | rc=101 red | rc=0 green |
-| 37 | use direct app.focus instead of focus_pane in outline click | `cargo test --locked -p polyorch-cli --bin polyorch ide_outline_click_uses_focus_pane -- --test-threads=1` | rc=101 red | rc=0 green |
-| 38 | restore workspace-first Esc filter order | `cargo test --locked -p polyorch-cli --bin polyorch ide_esc_clears_focused_filter -- --test-threads=1` | rc=101 red | rc=0 green |
-| 39 | break read-only/protected precedence | `cargo test --locked -p polyorch-cli --bin polyorch ide_readonly_markers_precedence -- --test-threads=1` | rc=101 red | rc=0 green |
-| 40 | remove sanitizer invisible range | `cargo test --locked -p polyorch-cli --bin polyorch sanitize_escapes_extended -- --test-threads=1` | rc=101 red | rc=0 green |
-| 41 | map write_file_exact_mode parent sync error to Err | `cargo test --locked -p polyorch-core --lib write_file_exact_mode_maps_parent_sync_outcomes -- --test-threads=1` | rc=101 red | rc=0 green |
-| 42 | map create unconfirmed to Err/unlink | `cargo test --locked -p polyorch-core --lib create_file_exclusive_maps_outcomes -- --test-threads=1` | rc=101 red | rc=0 green |
-| 43 | break apply_save_result state transition | `cargo test --locked -p polyorch-cli --bin polyorch edit_apply_save_result_reconciles -- --test-threads=1` | rc=101 red | rc=0 green |
-| 44 | break save_status_text mapping | `cargo test --locked -p polyorch-cli --bin polyorch save_status_text_maps_three_outcomes -- --test-threads=1` | rc=101 red | rc=0 green |
-| 45 | remove Orca injectable marker coverage | `cargo test --locked -p polyorch-cli --bin polyorch ide_orca_guard_detection -- --test-threads=1` | rc=101 red | rc=0 green |
-| 46 | remove wrapper marker | `cargo test --locked -p polyorch-cli --test tui_view tui_wrapper_help -- --test-threads=1` | rc=101 red | rc=0 green |
-| 46 | remove wrapper marker | `bash scripts/check-entry.sh` | rc=1 red | rc=0 green |
-| 47 | remove docs marker | `cargo test --locked -p polyorch-cli --test tui_view tui_contract_docs_match -- --test-threads=1` | rc=101 red | rc=0 green |
-| 48 | leave stale Files hidden / zero width claim | `cargo test --locked -p polyorch-cli --test tui_view tui_docs_forbid_stale -- --test-threads=1` | rc=101 red | rc=0 green |
-
+| 31 | break undo grouping/Tab snapshot | `cargo test --locked -p polyorch-cli --bin polyorch edit_tab_insert_at_limit -- --test-threads=1` | rc=101 red | rc=0 green |
+| 32 | remove CRLF preview strip | `cargo test --locked -p polyorch-cli --bin polyorch file_preview_strips_crlf -- --test-threads=1` | rc=101 red | rc=0 green |
+| 33 | break edit width/scrollbar reservation | `cargo test --locked -p polyorch-cli --bin polyorch ide_edit_exact_width_cursor -- --test-threads=1` | rc=101 red | rc=0 green |
+| 34 | skip non-UTF8 scan fail-closed | `cargo test --locked -p polyorch-cli --bin polyorch file_tree_protected_scan_fails_closed -- --test-threads=1` | rc=101 red | rc=0 green |
+| 35 | ignore protected-scan depth check | `cargo test --locked -p polyorch-cli --bin polyorch file_tree_protected_scan_enforces_entry_budget -- --test-threads=1` | rc=101 red | rc=0 green |
+| 36 | bypass stat_strict current-kind check in delete | `cargo test --locked -p polyorch-cli --bin polyorch file_tree_rename_delete_use_stat_strict -- --test-threads=1` | rc=101 red | rc=0 green |
+| 37 | remove F2/Delete protected parity gate | `cargo test --locked -p polyorch-cli --bin polyorch ide_f2_delete_match_palette_gates -- --test-threads=1` | rc=101 red | rc=0 green |
+| 38 | use direct app.focus instead of focus_pane in outline click | `cargo test --locked -p polyorch-cli --bin polyorch ide_outline_click_uses_focus_pane -- --test-threads=1` | rc=101 red | rc=0 green |
+| 39 | restore workspace-first Esc filter order | `cargo test --locked -p polyorch-cli --bin polyorch ide_esc_clears_focused_filter -- --test-threads=1` | rc=101 red | rc=0 green |
+| 40 | break read-only/protected precedence | `cargo test --locked -p polyorch-cli --bin polyorch ide_readonly_markers_precedence -- --test-threads=1` | rc=101 red | rc=0 green |
+| 41 | remove sanitizer invisible range | `cargo test --locked -p polyorch-cli --bin polyorch sanitize_escapes_extended -- --test-threads=1` | rc=101 red | rc=0 green |
+| 42 | map write_file_exact_mode parent sync error to Err | `cargo test --locked -p polyorch-core --lib write_file_exact_mode_maps_parent_sync_outcomes -- --test-threads=1` | rc=101 red | rc=0 green |
+| 43 | map create unconfirmed to Err/unlink | `cargo test --locked -p polyorch-core --lib create_file_exclusive_maps_outcomes -- --test-threads=1` | rc=101 red | rc=0 green |
+| 44 | break apply_save_result state transition | `cargo test --locked -p polyorch-cli --bin polyorch edit_apply_save_result_reconciles -- --test-threads=1` | rc=101 red | rc=0 green |
+| 45 | break save_status_text mapping | `cargo test --locked -p polyorch-cli --bin polyorch save_status_text_maps_three_outcomes -- --test-threads=1` | rc=101 red | rc=0 green |
+| 46 | remove Orca injectable marker coverage | `cargo test --locked -p polyorch-cli --bin polyorch ide_orca_guard_detection -- --test-threads=1` | rc=101 red | rc=0 green |
+| 47 | remove wrapper marker | `cargo test --locked -p polyorch-cli --test tui_view tui_wrapper_help -- --test-threads=1` | rc=101 red | rc=0 green |
+| 48 | remove wrapper marker | `bash scripts/check-entry.sh` | rc=1 red | rc=0 green |
+| 49 | remove docs marker | `cargo test --locked -p polyorch-cli --test tui_view tui_contract_docs_match -- --test-threads=1` | rc=101 red | rc=0 green |
+| 50 | leave stale Files hidden / zero width claim | `cargo test --locked -p polyorch-cli --test tui_view tui_docs_forbid_stale -- --test-threads=1` | rc=101 red | rc=0 green |
 ## Gate Results (2026-12-24, local host)
 
 - `cargo fmt --all -- --check`: rc=0.
