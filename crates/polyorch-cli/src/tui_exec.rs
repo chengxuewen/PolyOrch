@@ -1,11 +1,14 @@
 //! TUI execution command parsing, safety gating, line classification, and
 //! streaming child execution over the existing CLI engine.
 
+use std::cell::Cell;
+use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Read, Write};
+use std::os::fd::{AsRawFd, RawFd};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::mpsc::{self, SyncSender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -108,6 +111,7 @@ enum StreamKind {
     Stderr,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct StreamLine {
     stream: StreamKind,
     text: String,
@@ -429,15 +433,116 @@ fn event_type_is(line: &str, expected: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn read_bounded_lines<R: Read + std::os::fd::AsRawFd>(
-    mut reader: R,
+const STREAM_IDLE_WAIT: Duration = Duration::from_millis(20);
+
+#[cfg(test)]
+thread_local! {
+    static IDLE_WAIT_COUNT: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_idle_wait_count() {
+    IDLE_WAIT_COUNT.with(|count| count.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn take_idle_wait_count() -> usize {
+    IDLE_WAIT_COUNT.with(|count| count.replace(0))
+}
+
+fn bump_idle_wait_counter() {
+    #[cfg(test)]
+    IDLE_WAIT_COUNT.with(|count| count.set(count.get() + 1));
+}
+
+pub(crate) fn stream_idle_wait_step(bump: &mut impl FnMut(), sleep: &mut impl FnMut(Duration)) {
+    sleep(STREAM_IDLE_WAIT);
+    bump();
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum StreamEvent {
+    Data(Vec<u8>),
+    Eof,
+    Pending,
+}
+
+trait StreamSource {
+    fn poll_read(&mut self, timeout: Duration) -> io::Result<StreamEvent>;
+}
+
+struct FdStreamSource<R: Read + AsRawFd> {
+    reader: R,
+    fd: RawFd,
+}
+
+impl<R: Read + AsRawFd> FdStreamSource<R> {
+    fn new(reader: R) -> Self {
+        let fd = reader.as_raw_fd();
+        Self { reader, fd }
+    }
+}
+
+impl<R: Read + AsRawFd> StreamSource for FdStreamSource<R> {
+    fn poll_read(&mut self, timeout: Duration) -> io::Result<StreamEvent> {
+        let mut pfd = libc::pollfd {
+            fd: self.fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let timeout_ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+        let rc = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+        if rc < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                return Ok(StreamEvent::Pending);
+            }
+            return Err(err);
+        }
+        if rc == 0 {
+            return Ok(StreamEvent::Pending);
+        }
+        if pfd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) == 0 {
+            return Ok(StreamEvent::Pending);
+        }
+        let mut chunk = [0u8; 8192];
+        match self.reader.read(&mut chunk) {
+            Ok(0) => Ok(StreamEvent::Eof),
+            Ok(n) => Ok(StreamEvent::Data(chunk[..n].to_vec())),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(StreamEvent::Pending),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+#[cfg(test)]
+struct ScriptedStreamSource {
+    script: VecDeque<io::Result<StreamEvent>>,
+}
+
+#[cfg(test)]
+impl ScriptedStreamSource {
+    fn new(script: Vec<io::Result<StreamEvent>>) -> Self {
+        Self {
+            script: script.into(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl StreamSource for ScriptedStreamSource {
+    fn poll_read(&mut self, _timeout: Duration) -> io::Result<StreamEvent> {
+        self.script.pop_front().unwrap_or(Ok(StreamEvent::Eof))
+    }
+}
+
+fn read_bounded_lines<S: StreamSource>(
+    mut source: S,
     stream: StreamKind,
     tx: SyncSender<StreamLine>,
     stop: std::sync::Arc<AtomicBool>,
 ) {
-    let fd = reader.as_raw_fd();
     let mut buf: Vec<u8> = Vec::with_capacity(8192);
-    let mut chunk = [0u8; 8192];
     let mut truncated = false;
 
     let send_line = |text: String| -> bool {
@@ -456,69 +561,87 @@ fn read_bounded_lines<R: Read + std::os::fd::AsRawFd>(
             }
         }
     };
+    let mut flush_final = |buf: &mut Vec<u8>, truncated: &mut bool| {
+        if !buf.is_empty() || *truncated {
+            let mut text = String::from_utf8_lossy(buf).into_owned();
+            if *truncated {
+                text.push_str(TRUNCATED_MARKER);
+            }
+            let _ = send_line(text);
+            buf.clear();
+            *truncated = false;
+        }
+    };
 
     loop {
         if stop.load(Ordering::SeqCst) {
-            break;
+            return;
         }
-        let mut pfd = libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let rc = unsafe { libc::poll(&mut pfd, 1, 50) };
-        if rc < 0 {
-            let err = io::Error::last_os_error();
-            if err.kind() == io::ErrorKind::Interrupted {
-                continue;
+        match source.poll_read(Duration::from_millis(50)) {
+            Ok(StreamEvent::Pending) => continue,
+            Ok(StreamEvent::Eof) => {
+                flush_final(&mut buf, &mut truncated);
+                return;
             }
-            break;
-        }
-        if rc == 0 {
-            continue;
-        }
-        if pfd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) == 0 {
-            continue;
-        }
-        let n = match reader.read(&mut chunk) {
-            Ok(0) => {
-                if !buf.is_empty() || truncated {
-                    let mut text = String::from_utf8_lossy(&buf).into_owned();
-                    if truncated {
-                        text.push_str(TRUNCATED_MARKER);
+            Ok(StreamEvent::Data(chunk)) => {
+                for &byte in &chunk {
+                    if byte == b'\n' {
+                        let mut text = String::from_utf8_lossy(&buf).into_owned();
+                        if truncated {
+                            text.push_str(TRUNCATED_MARKER);
+                        }
+                        if !send_line(text) {
+                            return;
+                        }
+                        buf.clear();
+                        truncated = false;
+                    } else if buf.len() < MAX_LINE_BYTES {
+                        buf.push(byte);
+                    } else {
+                        truncated = true;
                     }
-                    let _ = send_line(text);
                 }
-                break;
             }
-            Ok(n) => n,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
-        };
-        for &byte in &chunk[..n] {
-            if byte == b'\n' {
-                let mut text = String::from_utf8_lossy(&buf).into_owned();
-                if truncated {
-                    text.push_str(TRUNCATED_MARKER);
-                }
-                if !send_line(text) {
-                    return;
-                }
-                buf.clear();
-                truncated = false;
-            } else if buf.len() < MAX_LINE_BYTES {
-                buf.push(byte);
-            } else {
-                truncated = true;
+            Err(_) => {
+                flush_final(&mut buf, &mut truncated);
+                return;
             }
         }
     }
-    if !buf.is_empty() || truncated {
-        let mut text = String::from_utf8_lossy(&buf).into_owned();
-        if truncated {
-            text.push_str(TRUNCATED_MARKER);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StreamPoll {
+    Item(StreamLine),
+    Idle,
+    Disconnected,
+}
+
+pub(crate) fn poll_stream_rx(
+    rx: &mut Option<Receiver<StreamLine>>,
+    rx_closed: &mut bool,
+    timeout: Duration,
+) -> StreamPoll {
+    if *rx_closed {
+        bump_idle_wait_counter();
+        return StreamPoll::Idle;
+    }
+    let Some(receiver) = rx.as_ref() else {
+        *rx_closed = true;
+        bump_idle_wait_counter();
+        return StreamPoll::Disconnected;
+    };
+    match receiver.recv_timeout(timeout) {
+        Ok(item) => StreamPoll::Item(item),
+        Err(RecvTimeoutError::Timeout) => {
+            bump_idle_wait_counter();
+            StreamPoll::Idle
         }
-        let _ = send_line(text);
+        Err(RecvTimeoutError::Disconnected) => {
+            *rx_closed = true;
+            bump_idle_wait_counter();
+            StreamPoll::Disconnected
+        }
     }
 }
 
@@ -739,12 +862,8 @@ pub(crate) fn run_stream_with_mode(
             }
         }
     }
-    if cfg!(debug_assertions)
-        && mode == StreamSignalMode::External
-        && std::env::var("POLYORCH_TUI_TEST_WORKER_PANIC")
-            .ok()
-            .as_deref()
-            == Some("1")
+    if mode == StreamSignalMode::External
+        && crate::tui_fullscreen::debug_hook_enabled("POLYORCH_TUI_TEST_WORKER_PANIC")
     {
         panic!("POLYORCH_TUI_TEST_WORKER_PANIC");
     }
@@ -764,7 +883,12 @@ pub(crate) fn run_stream_with_mode(
         if let Some(stdout) = stdout {
             let reader_stop = std::sync::Arc::clone(&stop);
             handles.push(scope.spawn(move || {
-                read_bounded_lines(stdout, StreamKind::Stdout, tx_out, reader_stop)
+                read_bounded_lines(
+                    FdStreamSource::new(stdout),
+                    StreamKind::Stdout,
+                    tx_out,
+                    reader_stop,
+                )
             }));
         } else {
             drop(tx_out);
@@ -772,16 +896,22 @@ pub(crate) fn run_stream_with_mode(
         if let Some(stderr) = stderr {
             let reader_stop = std::sync::Arc::clone(&stop);
             handles.push(scope.spawn(move || {
-                read_bounded_lines(stderr, StreamKind::Stderr, tx_err, reader_stop)
+                read_bounded_lines(
+                    FdStreamSource::new(stderr),
+                    StreamKind::Stderr,
+                    tx_err,
+                    reader_stop,
+                )
             }));
         } else {
             drop(tx_err);
         }
+        let mut rx = Some(rx);
         let mut rx_closed = false;
         loop {
             let mut drained = 0usize;
             while drained < 1024 {
-                match rx.try_recv() {
+                match rx.as_ref().expect("rx present").try_recv() {
                     Ok(item) => {
                         drained += 1;
                         if !write_failed && !emit_stream_item(item, output, &mut saw_run_finished) {
@@ -853,15 +983,18 @@ pub(crate) fn run_stream_with_mode(
             if drained > 0 {
                 continue;
             }
-            match rx.recv_timeout(Duration::from_millis(20)) {
-                Ok(item) => {
+            match poll_stream_rx(&mut rx, &mut rx_closed, Duration::from_millis(20)) {
+                StreamPoll::Item(item) => {
                     if !emit_stream_item(item, output, &mut saw_run_finished) {
                         write_failed = true;
                     }
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    rx_closed = true;
+                StreamPoll::Idle | StreamPoll::Disconnected => {
+                    if !(child_finished && rx_closed) {
+                        stream_idle_wait_step(&mut bump_idle_wait_counter, &mut |delay| {
+                            std::thread::sleep(delay);
+                        });
+                    }
                 }
             }
         }
@@ -1001,6 +1134,116 @@ mod tests {
         let elapsed = started.elapsed();
         let _ = fs::remove_file(&path);
         (code, String::from_utf8_lossy(&out).into_owned(), elapsed)
+    }
+
+    fn collect_stream(rx: Receiver<StreamLine>) -> Vec<String> {
+        let mut out = Vec::new();
+        while let Ok(item) = rx.recv_timeout(Duration::from_millis(50)) {
+            out.push(item.text);
+        }
+        out
+    }
+
+    #[test]
+    fn read_bounded_lines_emits_unterminated_final_line_once_eof_and_error() {
+        let _serial = serial();
+        let (tx, rx) = mpsc::sync_channel(16);
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let source = ScriptedStreamSource::new(vec![
+            Ok(StreamEvent::Data(b"x".to_vec())),
+            Ok(StreamEvent::Eof),
+        ]);
+        read_bounded_lines(source, StreamKind::Stdout, tx, stop);
+        assert_eq!(collect_stream(rx), vec!["x".to_string()]);
+
+        let (tx, rx) = mpsc::sync_channel(16);
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let source = ScriptedStreamSource::new(vec![
+            Ok(StreamEvent::Data(b"y".to_vec())),
+            Err(io::Error::other("read failure")),
+        ]);
+        read_bounded_lines(source, StreamKind::Stdout, tx, stop);
+        assert_eq!(collect_stream(rx), vec!["y".to_string()]);
+
+        let (tx, rx) = mpsc::sync_channel(16);
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let long = vec![b'a'; MAX_LINE_BYTES + 10];
+        let source = ScriptedStreamSource::new(vec![
+            Ok(StreamEvent::Pending),
+            Ok(StreamEvent::Data(long)),
+            Ok(StreamEvent::Eof),
+        ]);
+        read_bounded_lines(source, StreamKind::Stdout, tx, stop);
+        let lines = collect_stream(rx);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].ends_with(TRUNCATED_MARKER), "{}", lines[0].len());
+    }
+
+    #[test]
+    fn poll_stream_rx_idle_on_closed_receiver_and_increments_wait_counter() {
+        let _serial = serial();
+        reset_idle_wait_count();
+        let (_tx, rx) = mpsc::sync_channel::<StreamLine>(1);
+        let mut rx = Some(rx);
+        let mut closed = true;
+        assert_eq!(
+            poll_stream_rx(&mut rx, &mut closed, Duration::from_millis(1)),
+            StreamPoll::Idle
+        );
+        assert_eq!(take_idle_wait_count(), 1);
+
+        let (tx, rx) = mpsc::sync_channel::<StreamLine>(1);
+        drop(tx);
+        let mut rx = Some(rx);
+        let mut closed = false;
+        reset_idle_wait_count();
+        assert_eq!(
+            poll_stream_rx(&mut rx, &mut closed, Duration::from_millis(1)),
+            StreamPoll::Disconnected
+        );
+        assert!(closed);
+        assert_eq!(take_idle_wait_count(), 1);
+
+        let (tx, rx) = mpsc::sync_channel::<StreamLine>(1);
+        tx.send(StreamLine {
+            stream: StreamKind::Stdout,
+            text: "hello".into(),
+        })
+        .unwrap();
+        let mut rx = Some(rx);
+        let mut closed = false;
+        match poll_stream_rx(&mut rx, &mut closed, Duration::from_millis(1)) {
+            StreamPoll::Item(item) => assert_eq!(item.text, "hello"),
+            other => panic!("unexpected poll result {other:?}"),
+        }
+        assert_eq!(
+            poll_stream_rx(&mut rx, &mut closed, Duration::from_millis(1)),
+            StreamPoll::Idle
+        );
+    }
+
+    #[test]
+    fn stream_idle_wait_step_uses_backoff_and_thread_local_count() {
+        let _serial = serial();
+        reset_idle_wait_count();
+        let mut sleeps = Vec::new();
+        let mut bumps = 0usize;
+        stream_idle_wait_step(&mut || bumps += 1, &mut |delay| sleeps.push(delay));
+        assert_eq!(sleeps, vec![Duration::from_millis(20)]);
+        assert_eq!(bumps, 1);
+        stream_idle_wait_step(&mut bump_idle_wait_counter, &mut |_| {});
+        assert_eq!(take_idle_wait_count(), 1);
+        stream_idle_wait_step(&mut bump_idle_wait_counter, &mut |_| {});
+        let other = std::thread::spawn(|| {
+            let before = take_idle_wait_count();
+            stream_idle_wait_step(&mut bump_idle_wait_counter, &mut |_| {});
+            let after = take_idle_wait_count();
+            (before, after)
+        })
+        .join()
+        .unwrap();
+        assert_eq!(other, (0, 1));
+        assert_eq!(take_idle_wait_count(), 1);
     }
 
     #[test]

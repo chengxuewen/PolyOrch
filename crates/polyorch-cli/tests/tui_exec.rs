@@ -2232,6 +2232,72 @@ exec_binding = "host"
     }
 
     #[test]
+    fn tty_fullscreen_draw_error_after_start_aborts_child_group() {
+        let (ws, _) = python_workspace("draw-error-after-start", "");
+        let body = basic_uv_script(&ws);
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(
+            &ws,
+            &["tui"],
+            &[
+                ("PATH", path_env.as_str()),
+                ("POLYORCH_TUI_TEST_DRAW_ERROR_AFTER_START", "1"),
+            ],
+        );
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(1), "screen:\n{}", session.screen());
+        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(5));
+        assert!(
+            wait_pid_gone(pid, Duration::from_secs(5)),
+            "uv pid {pid} alive after draw error"
+        );
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_poll_error_after_start_aborts_child_group() {
+        let (ws, _) = python_workspace("poll-error-after-start", "");
+        let body = basic_uv_script(&ws);
+        write_executable(&ws.join("fakebin/uv"), &body);
+        let path_env = format!(
+            "{}:{}",
+            ws.join("fakebin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(
+            &ws,
+            &["tui"],
+            &[
+                ("PATH", path_env.as_str()),
+                ("POLYORCH_TUI_TEST_POLL_ERROR_AFTER_START", "1"),
+            ],
+        );
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("b");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(1), "screen:\n{}", session.screen());
+        let pid = wait_pid_file(&ws.join("uv.pid"), Duration::from_secs(5));
+        assert!(
+            wait_pid_gone(pid, Duration::from_secs(5)),
+            "uv pid {pid} alive after poll error"
+        );
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
     fn tty_fullscreen_workspace_outline_tasks() {
         let ws = outline_workspace("outline-tasks");
         let mut session = spawn_tui(&ws, &["tui"], &[]);

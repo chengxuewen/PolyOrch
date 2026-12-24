@@ -64,6 +64,20 @@ static MOUSE_ENABLE: &[u8] = b"\x1b[?1000h\x1b[?1002h\x1b[?1015h\x1b[?1006h";
 static MOUSE_DISABLE: &[u8] = b"\x1b[?1006l\x1b[?1015l\x1b[?1002l\x1b[?1000l";
 static MOUSE_FIRST_ENABLE: &[u8] = b"\x1b[?1000h";
 
+pub(crate) fn debug_hook_enabled_with(
+    name: &str,
+    debug_build: bool,
+    mut lookup: impl FnMut(&str) -> bool,
+) -> bool {
+    debug_build && lookup(name)
+}
+
+pub(crate) fn debug_hook_enabled(name: &str) -> bool {
+    debug_hook_enabled_with(name, cfg!(debug_assertions), |key| {
+        std::env::var_os(key).is_some()
+    })
+}
+
 pub(crate) fn color_enabled(flag_no_color: bool, no_color_val: Option<&OsStr>) -> bool {
     if flag_no_color {
         return false;
@@ -138,12 +152,7 @@ impl TerminalOps for RealOps {
     }
 
     fn enable_mouse(&mut self) -> io::Result<()> {
-        if cfg!(debug_assertions)
-            && std::env::var("POLYORCH_TUI_TEST_MOUSE_FAIL")
-                .ok()
-                .as_deref()
-                == Some("1")
-        {
+        if debug_hook_enabled("POLYORCH_TUI_TEST_MOUSE_FAIL") {
             write_stdout(MOUSE_FIRST_ENABLE)?;
             return Err(io::Error::other("simulated mouse capture failure"));
         }
@@ -1952,7 +1961,7 @@ struct RunningJob {
     verb: &'static str,
     selector: String,
     node_key: Option<NodeKey>,
-    rx: Receiver<UiEvent>,
+    rx: Option<Receiver<UiEvent>>,
     cancel: CancelState,
     retry_signal: Option<i32>,
     handle: Option<JoinHandle<()>>,
@@ -2496,6 +2505,7 @@ impl App {
                 ),
             );
         }
+        app.disabled = None;
         app
     }
 
@@ -2814,7 +2824,9 @@ impl App {
         let running = self.running.is_some();
         match action_id {
             "target.build" | "target.test" | "target.pack" | "target.run" | "target.clean" => {
-                if running {
+                if let Some(reason) = self.disabled {
+                    Err(reason)
+                } else if running {
                     Err("execution already running")
                 } else {
                     let selection = execution_context(self)?;
@@ -2841,7 +2853,9 @@ impl App {
                 }
             }
             "task.run" => {
-                if running {
+                if let Some(reason) = self.disabled {
+                    Err(reason)
+                } else if running {
                     Err("execution already running")
                 } else {
                     let selection = execution_context(self)?;
@@ -3994,6 +4008,10 @@ impl App {
     }
 
     fn start_execution(&mut self, verb: &'static str, flags: &Flags) {
+        if let Some(reason) = self.disabled {
+            self.set_status_error(format!("action disabled: {reason}"));
+            return;
+        }
         if self.running.is_some() {
             self.set_status_error("execution already running");
             return;
@@ -4015,6 +4033,14 @@ impl App {
     }
 
     fn spawn_execution(&mut self, plan: ExecPlan, flags: &Flags) {
+        if let Some(reason) = self.disabled {
+            self.set_status_error(format!("action disabled: {reason}"));
+            return;
+        }
+        if self.running.is_some() {
+            self.set_status_error("execution already running");
+            return;
+        }
         let ExecPlan {
             verb,
             selector,
@@ -4062,7 +4088,7 @@ impl App {
             verb,
             selector,
             node_key: Some(node),
-            rx,
+            rx: Some(rx),
             cancel: CancelState::default(),
             retry_signal: None,
             handle: Some(handle),
@@ -5040,6 +5066,10 @@ impl App {
     }
 
     fn request_execution(&mut self, verb: &'static str, flags: &Flags, now_ms: u64) -> KeyOutcome {
+        if let Some(reason) = self.disabled {
+            self.set_status_error(format!("action disabled: {reason}"));
+            return KeyOutcome::Continue;
+        }
         if self.running.is_some() {
             self.set_status_error("execution already running");
             return KeyOutcome::Continue;
@@ -8315,12 +8345,20 @@ fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
     let mut job = app.running.take()?;
     let mut done: Option<(&'static str, String, i32)> = None;
     for _ in 0..MAX_DRAIN_PER_TICK {
-        match job.rx.try_recv() {
+        let Some(rx) = job.rx.as_ref() else {
+            app.logs.push(format!(
+                "error {}: execution channel disconnected",
+                job.verb
+            ));
+            done = Some((job.verb, job.selector.clone(), 1));
+            break;
+        };
+        match rx.try_recv() {
             Ok(UiEvent::Line(line)) => {
                 let panic_line = line.starts_with("task ") && line.contains(" start ");
                 app.logs.push(line);
-                if cfg!(debug_assertions)
-                    && panic_line
+                if panic_line
+                    && debug_hook_enabled("POLYORCH_TUI_TEST_PANIC")
                     && std::env::var("POLYORCH_TUI_TEST_PANIC").ok().as_deref()
                         == Some("after-child-start")
                 {
@@ -8358,6 +8396,8 @@ fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
         }
         CancelAction::Force => {
             let _ = abort_active_child();
+            let rx = job.rx.take();
+            drop(rx);
             if let Some(handle) = job.handle.take() {
                 let _ = handle.join();
             }
@@ -8481,6 +8521,8 @@ fn event_loop(
     let mut dirty = true;
     let mut run_started_ms: Option<u64> = None;
     let mut last_running_tick = 0u64;
+    let mut child_started_ms: Option<u64> = None;
+    let mut post_start_hook_fired = false;
     loop {
         let now_ms = clock_start.elapsed().as_millis() as u64;
         let mut event_seen = false;
@@ -8571,6 +8613,30 @@ fn event_loop(
         let service_changed = before_logs != app.logs.len()
             || before_status != app.status
             || before_running != app.running.is_some();
+        if app.running.is_some() && child_started_ms.is_none() {
+            let started = app
+                .logs
+                .entries
+                .iter()
+                .any(|entry| entry.text.starts_with("task ") && entry.text.contains(" start "));
+            if started {
+                child_started_ms = Some(now_ms);
+            }
+        }
+        let mut draw_error_after_start = false;
+        if app.running.is_some() && !post_start_hook_fired {
+            if let Some(started) = child_started_ms {
+                if now_ms.saturating_sub(started) >= 150 {
+                    if debug_hook_enabled("POLYORCH_TUI_TEST_POLL_ERROR_AFTER_START") {
+                        return Err(io::Error::other("POLYORCH_TUI_TEST_POLL_ERROR_AFTER_START"));
+                    }
+                    if debug_hook_enabled("POLYORCH_TUI_TEST_DRAW_ERROR_AFTER_START") {
+                        post_start_hook_fired = true;
+                        draw_error_after_start = true;
+                    }
+                }
+            }
+        }
         let mut timer_due = false;
         if let Some(job) = app.running.as_ref() {
             if !job.cancel.pending() && now_ms.saturating_sub(last_running_tick) >= 250 {
@@ -8585,22 +8651,19 @@ fn event_loop(
             }
         }
         dirty = dirty || should_redraw(first_draw, event_seen, service_changed, timer_due);
-        if first_draw || dirty {
+        if first_draw || dirty || draw_error_after_start {
             terminal.draw(|frame| draw(frame, app))?;
             dirty = false;
+            if draw_error_after_start {
+                return Err(io::Error::other("POLYORCH_TUI_TEST_DRAW_ERROR_AFTER_START"));
+            }
             if first_draw {
                 first_draw = false;
-                if cfg!(debug_assertions) {
-                    if let Some("1") = std::env::var("POLYORCH_TUI_TEST_PANIC").ok().as_deref() {
-                        panic!("POLYORCH_TUI_TEST_PANIC");
-                    }
-                    if std::env::var("POLYORCH_TUI_TEST_DRAW_ERROR")
-                        .ok()
-                        .as_deref()
-                        == Some("1")
-                    {
-                        return Err(io::Error::other("POLYORCH_TUI_TEST_DRAW_ERROR"));
-                    }
+                if debug_hook_enabled("POLYORCH_TUI_TEST_PANIC") {
+                    panic!("POLYORCH_TUI_TEST_PANIC");
+                }
+                if debug_hook_enabled("POLYORCH_TUI_TEST_DRAW_ERROR") {
+                    return Err(io::Error::other("POLYORCH_TUI_TEST_DRAW_ERROR"));
                 }
             }
         }
@@ -8666,8 +8729,14 @@ pub(crate) fn run(flags: &Flags) -> i32 {
     session.restore();
     signal_guard.restore();
     match outcome {
-        Ok(Ok(code)) => code,
+        Ok(Ok(code)) => {
+            if code != 0 {
+                let _ = abort_active_child();
+            }
+            code
+        }
         Ok(Err(error)) => {
+            let _ = abort_active_child();
             eprintln!("error tui: {}", sanitize_terminal_text(&error.to_string()));
             1
         }
@@ -9649,7 +9718,7 @@ exec_binding = "host"
             verb: "build",
             selector: "target:beta".into(),
             node_key: Some(beta),
-            rx,
+            rx: Some(rx),
             cancel: CancelState::default(),
             retry_signal: None,
             handle: None,
@@ -9704,7 +9773,7 @@ exec_binding = "host"
             verb: "build",
             selector: "target:beta".into(),
             node_key: Some(beta.clone()),
-            rx,
+            rx: Some(rx),
             cancel: CancelState::default(),
             retry_signal: None,
             handle: None,
@@ -12487,7 +12556,7 @@ exec_binding = "host"
             verb: "build",
             selector: "target:alpha".into(),
             node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
-            rx,
+            rx: Some(rx),
             cancel: CancelState::default(),
             retry_signal: None,
             handle: None,
@@ -12706,6 +12775,171 @@ exec_binding = "host"
     }
 
     #[test]
+    fn debug_env_hook_gate_is_disabled_when_not_debug() {
+        assert!(!debug_hook_enabled_with(
+            "POLYORCH_TUI_TEST_X",
+            false,
+            |_| true
+        ));
+        assert!(debug_hook_enabled_with("POLYORCH_TUI_TEST_X", true, |_| {
+            true
+        }));
+        assert!(!debug_hook_enabled_with(
+            "POLYORCH_TUI_TEST_X",
+            true,
+            |_| false
+        ));
+    }
+
+    #[test]
+    fn force_cancel_drops_receiver_before_join_without_deadlock() {
+        let flags = workspace_flags("force-cancel-order", "");
+        let mut app = App::from_queries(
+            &flags,
+            &list_json(&["alpha"], &[]),
+            Ok(graph_json(&[("target", "alpha", &[])], &[])),
+        );
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(1);
+        let receiver_dropped = std::sync::Arc::new(AtomicBool::new(false));
+        let dropped_clone = std::sync::Arc::clone(&receiver_dropped);
+        let handle = std::thread::spawn(move || {
+            let mut index = 0usize;
+            loop {
+                match tx.send(UiEvent::Line(format!("line-{index}"))) {
+                    Ok(()) => {
+                        index += 1;
+                        if index > 100_000 {
+                            break;
+                        }
+                    }
+                    Err(_) => {
+                        dropped_clone.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                }
+            }
+        });
+        let mut cancel = CancelState::default();
+        cancel.request(0, false);
+        app.running = Some(RunningJob {
+            verb: "build",
+            selector: "target:alpha".into(),
+            node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
+            rx: Some(rx),
+            cancel,
+            retry_signal: None,
+            handle: Some(handle),
+        });
+        let started = Instant::now();
+        let code = service_running(&mut app, 6000);
+        assert_eq!(code, Some(1));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "force cancel hung: {:?}",
+            started.elapsed()
+        );
+        assert!(receiver_dropped.load(Ordering::SeqCst));
+        assert!(app.status.contains("force killing"), "{}", app.status);
+        assert!(app.running.is_none());
+    }
+
+    #[test]
+    fn ide_execution_disabled_gate_blocks_all_start_paths_and_cancel_rules() {
+        let (flags, mut app) = ide_flags_app("exec-disabled", &[("a.txt", "a")]);
+        app.disabled = Some("CI");
+        app.focus_pane(PaneId::Workspace);
+        let alpha = NodeKey::new(NodeKind::Target, "alpha");
+        app.set_selection(Selection::Node(alpha.clone()), &flags);
+        assert_eq!(app.palette_action_enabled("target.build"), Err("CI"));
+        let expected = "action disabled: CI";
+
+        app.open_palette();
+        type_text(&mut app, &flags, "build");
+        let _ = handle_key(
+            &mut app,
+            key_event(KeyCode::Enter, KeyModifiers::NONE),
+            &flags,
+            0,
+        );
+        assert_eq!(app.status, expected);
+        assert!(app.running.is_none());
+        app.close_palette();
+
+        app.status.clear();
+        let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
+        assert_eq!(app.status, expected);
+        assert!(app.running.is_none());
+
+        app.status.clear();
+        let _ = app.dispatch_action("task.run", &flags, 0);
+        assert_eq!(app.status, expected);
+        assert!(app.running.is_none());
+
+        app.status.clear();
+        let _ = app.execute_pending(PendingAction::ExecutionStart("build"), &flags, 0);
+        assert_eq!(app.status, expected);
+        assert!(app.running.is_none());
+
+        app.status.clear();
+        app.start_execution("build", &flags);
+        assert_eq!(app.status, expected);
+        assert!(app.running.is_none());
+
+        app.status.clear();
+        app.confirm = Some(ConfirmKind::Clean {
+            target: Selection::Node(alpha.clone()),
+        });
+        let _ = app.confirm_accept(&flags, 0);
+        assert_eq!(app.status, expected);
+        assert!(app.confirm.is_none());
+        assert!(app.running.is_none());
+
+        app.status.clear();
+        let _ = app.dispatch_action("target.clean", &flags, 0);
+        assert_eq!(app.status, expected);
+        assert!(app.confirm.is_none());
+        assert!(app.running.is_none());
+
+        let (edit_flags, mut dirty) = ide_flags_app("exec-disabled-dirty", &[("a.txt", "a")]);
+        let _ = handle_key(
+            &mut dirty,
+            key_event(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            &edit_flags,
+            0,
+        );
+        ide_focus_file(&mut dirty, "a.txt");
+        let _ = handle_key(&mut dirty, key(KeyCode::Enter), &edit_flags, 0);
+        let _ = handle_key(&mut dirty, key(KeyCode::Char('e')), &edit_flags, 0);
+        let _ = handle_key(&mut dirty, key(KeyCode::Char('!')), &edit_flags, 0);
+        assert!(dirty.edit_dirty());
+        dirty.disabled = Some("CI");
+        dirty.confirm = None;
+        dirty.status.clear();
+        let _ = dirty.request_execution("build", &edit_flags, 0);
+        assert_eq!(dirty.status, expected);
+        assert!(dirty.confirm.is_none());
+        assert!(dirty.running.is_none());
+
+        let (tx, rx) = mpsc::sync_channel::<UiEvent>(1);
+        let _ = tx;
+        app.running = Some(RunningJob {
+            verb: "build",
+            selector: "target:alpha".into(),
+            node_key: Some(alpha),
+            rx: Some(rx),
+            cancel: CancelState::default(),
+            retry_signal: None,
+            handle: None,
+        });
+        assert_eq!(app.palette_action_enabled("execution.cancel"), Ok(()));
+        app.status.clear();
+        let _ = handle_key(&mut app, key(KeyCode::Char('x')), &flags, 0);
+        assert!(app.status.starts_with("cancelling"), "{}", app.status);
+        assert!(app.running.as_ref().unwrap().cancel.pending());
+        app.running = None;
+    }
+
+    #[test]
     fn palette_orders_context_actions_first() {
         let mut app = app_for(
             list_json(&["alpha"], &["build"]),
@@ -12819,7 +13053,7 @@ exec_binding = "host"
             verb: "build",
             selector: "target:beta".into(),
             node_key: Some(beta),
-            rx,
+            rx: Some(rx),
             cancel: CancelState::default(),
             retry_signal: None,
             handle: None,
@@ -13655,7 +13889,7 @@ exec_binding = "host"
                 verb: "build",
                 selector: "target:alpha".into(),
                 node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
-                rx,
+                rx: Some(rx),
                 cancel: CancelState::default(),
                 retry_signal: None,
                 handle: None,
@@ -14235,7 +14469,7 @@ exec_binding = "host"
             verb: "build",
             selector: "target:alpha".into(),
             node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
-            rx,
+            rx: Some(rx),
             cancel: CancelState::default(),
             retry_signal: None,
             handle: None,
@@ -15053,7 +15287,7 @@ exec_binding = "host"
             verb: "build",
             selector: "target:alpha".into(),
             node_key: Some(alpha.clone()),
-            rx,
+            rx: Some(rx),
             cancel: CancelState::default(),
             retry_signal: None,
             handle: None,
@@ -15080,7 +15314,7 @@ exec_binding = "host"
             verb: "build",
             selector: "target:alpha".into(),
             node_key: Some(alpha.clone()),
-            rx,
+            rx: Some(rx),
             cancel: CancelState::default(),
             retry_signal: None,
             handle: None,
@@ -15132,6 +15366,7 @@ exec_binding = "host"
                 ),
             );
         }
+        app.disabled = None;
         app
     }
 
@@ -17892,7 +18127,7 @@ exec_binding = "host"
             verb: "build",
             selector: "target:alpha".into(),
             node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
-            rx,
+            rx: Some(rx),
             cancel: CancelState::default(),
             retry_signal: None,
             handle: None,
