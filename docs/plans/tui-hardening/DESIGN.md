@@ -111,6 +111,57 @@ Additional contract clarifications:
 - Task 1 is split into 1a and 1b as listed above; plan task numbering keeps
   `1a`/`1b` labels and subsequent tasks unchanged.
 
+### User-Adjudicated Walkthrough Round 2 (2026-12-24, user-adjudicated one by one)
+
+These eight rulings resolve the open implementation details from the first
+walkthrough and supersede Round 1 item 4 (Unsaved compact thresholds) and Round 1
+item 8 (Task 1b modal scope) where they differ. All eight were answered by the
+user; none were skipped. The task text still needs a full revision pass before
+implementation.
+
+| # | Ruling | Key note |
+|---|---|---|
+| 1 | **C** | Protected path precedence: protected paths report `action disabled: protected state directory is read-only`; ordinary `mode & 0o222 == 0` files report `action disabled: file is read-only`; both use `[ro]` and keep `EditSession::open` as final guard. |
+| 2 | **A** | Add strict existence helper in core: explicit Missing allows draft, Exists reports `file already exists`, other stat/check errors report `cannot check file: <reason>` and keep prompt open; first save exclusive create remains TOCTOU guard. |
+| 3 | **A** | Unsaved modal widths corrected: full `[ Save ]  [ Discard ]  [ Cancel ]` at >=33; single-space compact `[Save] [Discard] [Cancel]` = 25 cols at 25-32; text-only keyboard hint below 25. Supersedes Round 1 item 4 27-32/<27 numbers. |
+| 4 | **A** | App holds one `capabilities: HashMap<NodeKey, TargetCapability>` enablement source; refresh fills it via one-config batch helper; successful selected `describe` updates the same map; Unknown/cached Err retries only on explicit selection/refresh once; `DescribeInfo` no longer decides enablement. |
+| 5 | **B** | Core write/create return `WriteOutcome::{Synced, DurabilityUnsupported, DurabilityUnconfirmed}`; `Err` means not committed; committed new file is not unlinked on unconfirmed durability; `EditSession::save` reconciles saved state and status for all three outcomes; failpoint tests cover each. |
+| 6 | **C** | Task 1b owns only Normal key map/modifiers/action routing; Task 4 owns all Confirm/Prompt keys + modal rendering/buttons/errors. Supersedes Round 1 item 8 wording that put modal discipline in 1b. |
+| 7 | **A** | Fallback full-body Files keeps existing Esc filter/status semantics; fallback footer has clickable `Files`/`Back` toggle (via `view.focus_files`) switching between Files and previous pane; palette row remains reachable. |
+| 8 | **A** | Extract internal `StreamSource`/stream-event abstraction (`Data/Eof/Pending/Err`) with production fd+poll wrapper; scripted in-process tests drive `read_bounded_lines` and worker loop; keep PTY tests for observable behavior only. |
+
+Round 2 contract clarifications:
+
+- Read-only precedence is protected first; the action layer prefixes both reasons
+  with `action disabled: `. `[ro]` marks both protected paths and no-write-bit
+  files; `main.edit` resolves the current file path via strict stat/row lookup;
+  cached mode staleness is caught by `EditSession::open`/save.
+- NewFile submit uses a strict core existence helper distinguishing Missing,
+  Exists, and Other errors; it never treats a permission/ELOOP error as missing.
+  The prompt stays open on Exists/Other with sanitized error; draft creation only
+  follows explicit Missing.
+- Unsaved modal compact buttons use one space (25 display columns); thresholds
+  are >=33 full, 25-32 compact, <25 text-only keyboard hint. Per-frame hit rects
+  cover Save/Discard/Cancel only for Unsaved; `Enter` saves in Unsaved.
+- Capability enablement reads only the App capability map; batch refresh replaces
+  it atomically, successful selected describe updates one key, and retry of
+  Unknown/Err happens once per explicit selection/refresh (never during draw).
+  `DescribeInfo` remains for display/details only.
+- `WriteOutcome` is returned by strict replace/create. Pre-commit errors still
+  clean temp files; post-commit `DurabilityUnconfirmed` leaves the committed file
+  in place, and `EditSession::save` updates saved state (`original_bytes`,
+  `dirty`, new-file transition) with an explicit durability status message.
+  `DurabilityUnsupported` is the documented best-effort filesystem case.
+- Modal keys/rendering belong to Task 4; Task 1b only handles Normal keys,
+  modifier discipline, and direct execution routing.
+- Fallback Files Esc behavior stays uniform with Ide (clear filter/status first);
+  the footer `Files`/`Back` hint toggles via `view.focus_files` between Files and
+  the previous non-Files pane; Ide `view.focus_files` focuses/expands Files.
+- Stream input uses an internal `StreamSource`/event abstraction so scripted
+  Data/Eof/Pending/Err sequences test EOF/read-error/early-close/cancel; the
+  production wrapper preserves existing fd+poll behavior and PTY tests remain
+  observable-only.
+
 ## Exact Behavioral Contracts
 
 ### Actions and verbs

@@ -30,6 +30,32 @@
 > plan-text revision before implementation. No item was skipped; implementation
 > has not started.
 
+### User-Adjudicated Walkthrough Round 2 (2026-12-24, user-adjudicated one by one)
+
+| # | Ruling | Key note |
+|---|---|---|
+| 1 | **C** | Protected path precedence: protected paths report `action disabled: protected state directory is read-only`; ordinary `mode & 0o222 == 0` files report `action disabled: file is read-only`; both use `[ro]` and keep `EditSession::open` as final guard. |
+| 2 | **A** | Add strict existence helper in core: explicit Missing allows draft, Exists reports `file already exists`, other stat/check errors report `cannot check file: <reason>` and keep prompt open; first save exclusive create remains TOCTOU guard. |
+| 3 | **A** | Unsaved modal widths corrected: full `[ Save ]  [ Discard ]  [ Cancel ]` at >=33; single-space compact `[Save] [Discard] [Cancel]` = 25 cols at 25-32; text-only keyboard hint below 25. Supersedes Round 1 item 4 27-32/<27 numbers. |
+| 4 | **A** | App holds one `capabilities: HashMap<NodeKey, TargetCapability>` enablement source; refresh fills it via one-config batch helper; successful selected `describe` updates the same map; Unknown/cached Err retries only on explicit selection/refresh once; `DescribeInfo` no longer decides enablement. |
+| 5 | **B** | Core write/create return `WriteOutcome::{Synced, DurabilityUnsupported, DurabilityUnconfirmed}`; `Err` means not committed; committed new file is not unlinked on unconfirmed durability; `EditSession::save` reconciles saved state and status for all three outcomes; failpoint tests cover each. |
+| 6 | **C** | Task 1b owns only Normal key map/modifiers/action routing; Task 4 owns all Confirm/Prompt keys + modal rendering/buttons/errors. Supersedes Round 1 item 8 wording that put modal discipline in 1b. |
+| 7 | **A** | Fallback full-body Files keeps existing Esc filter/status semantics; fallback footer has clickable `Files`/`Back` toggle (via `view.focus_files`) switching between Files and previous pane; palette row remains reachable. |
+| 8 | **A** | Extract internal `StreamSource`/stream-event abstraction (`Data/Eof/Pending/Err`) with production fd+poll wrapper; scripted in-process tests drive `read_bounded_lines` and worker loop; keep PTY tests for observable behavior only. |
+
+> **Open items before implementation (re-review disposition):** task bodies still
+> require the full revision pass: fold both walkthrough rounds into task YAML/
+> steps, add the test-fixture migration matrix for capability/disabled/0444/undo/
+> layout/PTY tests, exact Normal key-to-action map (`r` target/task duality,
+> outline action selection), `view.focus_files` 36th action/footer toggle and
+> Esc semantics, Task 2 batch helper/interface/cached-Err retry, Task 4 modal
+> key+geometry ownership, Task 5 StreamSource seam/in-process tests and force
+> order, Task 6 width call graph/CRLF/read-only,[ro] tests, Task 7 WriteOutcome/
+> fsync failpoint/`create_file_exclusive` no-unlink-on-unconfirmed, per-directory
+> protected-scan truncation fail-closed, Task 8 exact marker/URL-pin/Orca/selector-
+> scope/D92 clarification, Task 10 complete negative-proof matrix; real Orca GUI
+> acceptance remains open. No adjudication item was skipped.
+
 ## Global Constraints
 
 - Branch `next`; no push, public tag/release, or remote CI claim; commits use `git commit -s` and C9 shape `type(scope): lowercase imperative`, subject <=72 chars, bullets <=72 chars; artifacts are English (C4).

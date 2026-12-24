@@ -10,7 +10,7 @@
 | `instructions[]` total | 53542 | 65536 (64 KiB) | hard cap; only essential core mounted |
 | `.agents/memorys/status.md` | 7814 | 8000 | resident digest cap |
 | `AGENTS.md` | 16336 | 16384 (16 KiB) | compact entry map + generated digest |
-| active `.agents/memorys/decisions.md` | 105168 | 256000 | append ledger tail |
+| active `.agents/memorys/decisions.md` | 107281 | 256000 | append ledger tail |
 | decision chunks | 1 chunks | each <= 256000 B, <= 64 entries | verbatim history under `.agents/memorys/decisions/` |
 | `docs/architecture.md` | 43287 | 65536 | design baseline |
 | other `docs/**/*.md` | - | 131072 (128 KiB); plans 262144 | split oversized docs |

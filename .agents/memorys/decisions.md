@@ -1482,3 +1482,38 @@ answered by the user one by one; none skipped:
 Recorded in `docs/plans/tui-hardening/DESIGN.md` and
 `docs/plans/tui-hardening/PLAN.md`. Remaining five-role review findings still
 need the plan-text revision before implementation; no code changed.
+
+### D93 addendum: second user-adjudicated walkthrough round (2026-12-24, one by one)
+
+Eight follow-up items from the plan re-review were answered by the user one by
+one; none skipped:
+
+1. **C** — protected path reason first: `action disabled: protected state
+   directory is read-only`; ordinary no-write-bit file: `action disabled: file
+   is read-only`; both `[ro]`, `EditSession::open` final guard.
+2. **A** — core strict existence helper distinguishes Missing/Exists/Other;
+   prompt keeps open on Exists (`file already exists`) and Other (`cannot check
+   file: <reason>`); explicit Missing only creates draft; exclusive save remains
+   TOCTOU guard.
+3. **A** — Unsaved compact label `[Save] [Discard] [Cancel]` is single-space 25
+   columns: >=33 full labels, 25-32 compact, <25 text-only; supersedes Round 1
+   item 4's 27-32/<27 wording.
+4. **A** — single App `capabilities: HashMap<NodeKey, TargetCapability>` map is
+   sole enablement source; batch refresh fills from one config load, successful
+   selected describe updates same key, Unknown/Err retries once on explicit
+   selection/refresh; `DescribeInfo` display-only.
+5. **B** — core write/create return `WriteOutcome::{Synced, DurabilityUnsupported,
+   DurabilityUnconfirmed}`; `Err` means uncommitted; committed file stays on
+   unconfirmed durability; `EditSession::save` reconciles saved state/status and
+   failpoint tests cover outcomes.
+6. **C** — Task 1b owns Normal keys/modifier discipline/direct execution only;
+   Task 4 owns all Confirm/Prompt keys plus modal rendering/buttons/errors;
+   supersedes Round 1 item 8 wording.
+7. **A** — fallback Files keeps existing Esc semantics; fallback footer clickable
+   `Files`/`Back` toggle via `view.focus_files` between Files and previous pane.
+8. **A** — internal `StreamSource`/event (`Data/Eof/Pending/Err`) seam; production
+   wraps fd+poll, scripted in-process tests drive reader/worker; PTY observable
+   behavior only.
+
+Recorded in `docs/plans/tui-hardening/DESIGN.md` and `PLAN.md`; plan task-body
+revision and full negative-proof matrix remain open; no code changed.
