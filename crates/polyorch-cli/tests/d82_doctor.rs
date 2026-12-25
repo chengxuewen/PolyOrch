@@ -896,6 +896,26 @@ deps = "pixiv"
     );
     assert_eq!(code, 0, "{doc}");
     assert!(!cache.exists(), "doctor must not create the tool cache");
+    let envelope = ws.join("doctor-envelope.json");
+    fs::write(&envelope, serde_json::to_vec(&doc).unwrap()).unwrap();
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let validated = Command::new("python3")
+        .current_dir(&repo)
+        .args([
+            "-c",
+            "import importlib.util,json,sys; s=importlib.util.spec_from_file_location('v','scripts/ci/validate-schemas.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); schema=json.load(open('schemas/query.schema.json')); doc=json.load(open(sys.argv[1])); errs=m.validate(doc,schema); print(errs); sys.exit(1 if errs else 0)",
+            envelope.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        validated.status.success(),
+        "doctor envelope violates query schema: {}",
+        String::from_utf8_lossy(&validated.stdout)
+    );
 
     let sysv = find_check(&doc, "deps:sysv");
     assert_eq!(sysv["toolchain"], "-");
@@ -968,12 +988,24 @@ deps = "pixiv"
     assert_eq!(overridden["toolchain"], "sys");
     assert_eq!(overridden["toolchainProvider"], "system");
     assert_eq!(overridden["toolSource"], "toolchain");
+    assert_eq!(overridden["toolchainOverride"], true);
     assert!(
         !overridden["hint"]
             .as_str()
             .unwrap_or("")
             .contains("toolchain differs from target env"),
         "matching target env should not warn: {overridden}"
+    );
+    let (code, same_doc, _) = run_json_env(
+        &ws,
+        &["doctor", "--toolchain", "pixi", "--json"],
+        &path,
+        &[("POLYORCH_CACHE_DIR", cache_str.as_str())],
+    );
+    assert_eq!(code, 0, "{same_doc}");
+    assert_eq!(
+        find_check(&same_doc, "deps:pixiv")["toolchainOverride"],
+        false
     );
     let (code, mismatch_doc, _) = run_json_env(
         &ws,
@@ -991,15 +1023,18 @@ deps = "pixiv"
         "{mismatched}"
     );
 
-    // Invalid explicit CONAN_HOME is reported without reading ambient Conan state.
+    // A symlinked workspace Conan home is reported as invalid without following it.
+    fs::create_dir_all(ws.join(".polyorch/conan-home")).unwrap();
+    std::os::unix::fs::symlink(
+        ws.join("ambient-conan"),
+        ws.join(".polyorch/conan-home/conanenv"),
+    )
+    .unwrap();
     let (code, env_doc, _) = run_json_env(
         &ws,
         &["doctor", "--json"],
         &path,
-        &[
-            ("POLYORCH_CACHE_DIR", cache_str.as_str()),
-            ("CONAN_HOME", "relative/conan-home"),
-        ],
+        &[("POLYORCH_CACHE_DIR", cache_str.as_str())],
     );
     assert_eq!(code, 0, "{env_doc}");
     let conanenv = find_check(&env_doc, "deps:conanenv");
@@ -1008,6 +1043,6 @@ deps = "pixiv"
     assert!(conanenv["hint"]
         .as_str()
         .unwrap()
-        .contains("CONAN_HOME must be an absolute path"));
+        .contains("must not be a symlink"));
     let _ = fs::remove_dir_all(&ws);
 }

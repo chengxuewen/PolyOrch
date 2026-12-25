@@ -1206,6 +1206,36 @@ fn deps_install_prewarms_initializes_and_emits_events() {
         .as_str()
         .unwrap()
         .starts_with("sha256:"));
+    let deps_tools = local_state["depsTools"]
+        .as_array()
+        .expect("depsTools records");
+    for dep_id in ["cn", "vp"] {
+        let item = deps_tools
+            .iter()
+            .find(|item| item["id"] == dep_id)
+            .unwrap_or_else(|| panic!("missing depsTools record {dep_id}: {deps_tools:?}"));
+        assert_eq!(item["toolSource"], "toolchain");
+        assert!(item["path"]
+            .as_str()
+            .is_some_and(|p| p.contains(".pixi/envs/default/bin")));
+    }
+    let prov_path = last["provenancePath"].as_str().unwrap();
+    let provenance: Value =
+        serde_json::from_str(&fs::read_to_string(ws.join(prov_path)).unwrap()).unwrap();
+    for dep_id in ["cn", "vp"] {
+        let task = provenance["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|task| task["taskId"] == dep_id)
+            .expect("deps provenance task");
+        assert!(
+            task["toolchains"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty()),
+            "{task}"
+        );
+    }
     let lock_text = fs::read_to_string(ws.join("polyorch.lock")).unwrap();
     assert!(!lock_text.contains(&ws.display().to_string()));
     let _ = fs::remove_dir_all(&ws);
@@ -1217,6 +1247,16 @@ fn deps_install_locked_frozen_mode_matrix() {
     let (ws, fakebin, _pixi_trace, env_trace, host_trace) =
         setup_deps_install_workspace("install-matrix", None);
     let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["deps", "install", "--dry-run", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    let dry = json_output(&out);
+    assert_eq!(
+        dry["diagnostics"][0]["code"], "POLYORCH_USAGE_INVALID_ARGUMENT",
+        "{dry}"
+    );
+    assert!(!ws.join("polyorch.lock").exists());
+    assert!(!ws.join(".polyorch").exists());
+    assert!(!env_trace.exists());
     let out = run_with_path(
         &ws,
         &path,

@@ -986,7 +986,14 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                         return Err(config_err(error));
                     }
                 };
-                let tool_source = cfg.resolve_dep_tool_source(id, flags.toolchain.as_deref());
+                let tool_source = cfg
+                    .resolve_dep_tool_source(id, flags.toolchain.as_deref())
+                    .map_err(config_err)?;
+                let base_toolchain = cfg.resolve_dep_toolchain(id, None).ok().flatten();
+                let toolchain_override = matches!(
+                    (&flags.toolchain, &base_toolchain),
+                    (Some(flag), base) if base.as_deref() != Some(flag.as_str())
+                );
                 let toolchain_provider = toolchain_id
                     .as_ref()
                     .and_then(|tc| cfg.env.get(tc))
@@ -1067,7 +1074,7 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                             json!(toolchain_id.clone().unwrap_or_else(|| "-".into()));
                         item["toolchainProvider"] = json!(toolchain_provider);
                         item["toolSource"] = json!(tool_source);
-                        item["toolchainOverride"] = json!(flags.toolchain.is_some());
+                        item["toolchainOverride"] = json!(toolchain_override);
                         if let Some(probe) = item_extra.take() {
                             item["tool"] = json!(probe.tool);
                             item["toolVersion"] = json!(probe.tool_version);
@@ -1124,7 +1131,7 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                 item["toolchain"] = json!(toolchain_id.clone().unwrap_or_else(|| "-".into()));
                 item["toolchainProvider"] = json!(toolchain_provider);
                 item["toolSource"] = json!(tool_source);
-                item["toolchainOverride"] = json!(flags.toolchain.is_some());
+                item["toolchainOverride"] = json!(toolchain_override);
                 if let Some(detail_value) = detail {
                     item["detail"] = json!(detail_value);
                 }
@@ -1743,12 +1750,13 @@ fn deps_doctor_probe(
             ctx = ctx.with_env("PATH", path);
         }
     }
-    if tool_source == "system" || toolchain_provider == Some("system") {
+    if tool_source == "system"
+        || (tool_source == "toolchain" && toolchain_provider == Some("system"))
+    {
         for key in [
             "VCPKG_ROOT",
             "VCPKG_DOWNLOADS",
             "VCPKG_DEFAULT_BINARY_CACHE",
-            "CONAN_HOME",
         ] {
             if let Ok(value) = env::var(key) {
                 ctx = ctx.with_env(key, value);
@@ -1869,30 +1877,23 @@ fn deps_doctor_probe(
         None
     };
     let conan_home = if binding.provider == "conan" {
-        if let Some(rel) = &binding.conan_home {
-            Some(root.join(rel))
+        let home = if let Some(rel) = &binding.conan_home {
+            root.join(rel)
         } else {
-            let explicit = if tool_source == "system" || toolchain_provider == Some("system") {
-                env::var("CONAN_HOME")
-                    .ok()
-                    .filter(|value| !value.is_empty())
-            } else {
+            root.join(".polyorch/conan-home").join(dep_id)
+        };
+        if let Ok(meta) = fs::symlink_metadata(&home) {
+            if meta.file_type().is_symlink() {
+                hints.push(format!(
+                    "deps.{dep_id} Conan home must not be a symlink: {}",
+                    home.display()
+                ));
                 None
-            };
-            match explicit {
-                Some(value) => {
-                    let path = PathBuf::from(&value);
-                    if path.is_absolute() {
-                        Some(path)
-                    } else {
-                        hints.push(format!(
-                            "deps.{dep_id} CONAN_HOME must be an absolute path or removed; using workspace-local home is required"
-                        ));
-                        None
-                    }
-                }
-                None => Some(root.join(".polyorch/conan-home").join(dep_id)),
+            } else {
+                Some(home)
             }
+        } else {
+            Some(home)
         }
     } else {
         None

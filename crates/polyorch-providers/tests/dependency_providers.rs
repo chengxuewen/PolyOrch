@@ -431,6 +431,7 @@ fn vcpkg_tool_source_resolution_and_root_discovery() {
         .with_program("vcpkg");
     let c_managed = ctx(&ws, Mode::Default)
         .with_env("PATH", "/usr/bin:/bin")
+        .with_env("VCPKG_ROOT", explicit.path.to_string_lossy())
         .with_tool_source(ToolSource::Managed {
             path: mexec.clone(),
             version: "2026-11-30".into(),
@@ -514,7 +515,8 @@ fn conan_home_isolation_profile_digest_and_init() {
     let path = format!("{}:/usr/bin:/bin", bin.path.display());
     let c = ctx(&ws, Mode::Default)
         .with_env("PATH", &path)
-        .with_env("HOME", ambient.path.to_string_lossy());
+        .with_env("HOME", ambient.path.to_string_lossy())
+        .with_env("CONAN_HOME", ambient_conan.to_string_lossy());
     let provider = ConanProvider::from_binding("cpp", None, None, None, None)
         .unwrap()
         .with_program(fake.to_string_lossy().into_owned());
@@ -538,6 +540,7 @@ fn conan_home_isolation_profile_digest_and_init() {
     let profile = home.join("profiles/default");
     assert!(profile.is_file());
     assert!(trace_text.contains(&format!("CONAN_HOME={}", home.display())));
+    assert!(!trace_text.contains(&format!("CONAN_HOME={}", ambient_conan.display())));
     assert!(trace_text.contains(&format!("HOME={}", ambient.path.display())));
     assert_eq!(fs::read_dir(&ambient_conan).unwrap().count(), 0);
     let profile_bytes = fs::read(&profile).unwrap();
@@ -590,6 +593,21 @@ fn conan_home_isolation_profile_digest_and_init() {
     assert!(provider.verify_locked(&frozen).unwrap().verified);
     assert_eq!(fs::read_to_string(&trace).unwrap(), trace_before_frozen);
 
+    // Frozen verification fails closed if the selected toolchain lacks conan.
+    let empty_bin = TempDir::new("conan-empty-bin");
+    let missing_frozen = ctx(&ws, Mode::Frozen)
+        .with_env("PATH", empty_bin.path.to_string_lossy())
+        .with_env("HOME", ambient.path.to_string_lossy());
+    let missing_provider = ConanProvider::from_binding("cpp", None, None, None, None).unwrap();
+    assert_eq!(
+        missing_provider
+            .verify_locked(&missing_frozen)
+            .unwrap_err()
+            .code(),
+        "POLYORCH_TOOL_MISSING"
+    );
+    assert_eq!(fs::read_to_string(&trace).unwrap(), trace_before_frozen);
+
     // Deleting the generated profile fails frozen verification and reruns detect on default.
     fs::remove_file(&profile).unwrap();
     assert_eq!(
@@ -623,4 +641,18 @@ fn conan_home_isolation_profile_digest_and_init() {
         "CONAN_HOME={}",
         ws2.path.join("custom-conan-home").display()
     )));
+
+    // Symlinked workspace Conan home is rejected under frozen verification.
+    let ws3 = conan_workspace("conan-symlink-home");
+    fs::create_dir_all(ws3.path.join(".polyorch/conan-home")).unwrap();
+    std::os::unix::fs::symlink(
+        ws3.path.join("outside-conan-home"),
+        ws3.path.join(".polyorch/conan-home/cpp"),
+    )
+    .unwrap();
+    let c3 = ctx(&ws3, Mode::Frozen).with_env("PATH", &path);
+    assert_eq!(
+        provider.verify_locked(&c3).unwrap_err().code(),
+        "POLYORCH_PROVIDER_CONAN_HOME_INVALID"
+    );
 }

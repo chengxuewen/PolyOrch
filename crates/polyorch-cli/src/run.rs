@@ -2802,6 +2802,10 @@ pub(crate) fn execute(
 
 pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
     install_signal_handlers();
+    if flags.dry_run {
+        let e = usage_err("--dry-run is not supported for deps install");
+        pre_run_error(flags, "deps install", &e);
+    }
     let (root, manifest, config) = match crate::load_config(flags) {
         Ok(v) => v,
         Err(e) => pre_run_error(flags, "deps install", &e),
@@ -3016,9 +3020,37 @@ pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
                             &[],
                         );
                         succeeded += 1;
+                        let binding = config.deps.get(dep_id);
+                        let tool_name = binding
+                            .map(|binding| binding.provider.clone())
+                            .unwrap_or_else(|| "unknown".to_string());
+                        let tool_version = binding
+                            .and_then(|binding| binding.tool_version.clone())
+                            .unwrap_or_else(|| {
+                                let source = config
+                                    .resolve_dep_tool_source(dep_id, flags.toolchain.as_deref())
+                                    .unwrap_or("system");
+                                if source == "toolchain" {
+                                    "toolchain".to_string()
+                                } else {
+                                    "system".to_string()
+                                }
+                            });
+                        let mut toolchain = json!({
+                            "name": tool_name,
+                            "version": tool_version,
+                        });
+                        if let Some(record) =
+                            crate::lockfile::read_local_state_dep_tool(&root, dep_id)
+                        {
+                            if let Some(path) = record.get("path").and_then(Value::as_str) {
+                                toolchain["path"] = json!(path);
+                            }
+                        }
                         prov_tasks.push(json!({
                             "taskId": dep_id,
                             "kind": "exec",
+                            "toolchains": [toolchain],
                             "classification": {"coreComputed": [], "reported": []}
                         }));
                         dependency_results.push(item);

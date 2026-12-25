@@ -1190,24 +1190,29 @@ impl Config {
         Ok(selected.map(str::to_string))
     }
 
-    pub fn dep_tool_source(&self, dep_id: &str) -> &'static str {
+    pub fn dep_tool_source(&self, dep_id: &str) -> Result<&'static str, ConfigError> {
         self.resolve_dep_tool_source(dep_id, None)
     }
 
-    pub fn resolve_dep_tool_source(&self, dep_id: &str, override_id: Option<&str>) -> &'static str {
-        let Some(binding) = self.deps.get(dep_id) else {
-            return "system";
-        };
+    pub fn resolve_dep_tool_source(
+        &self,
+        dep_id: &str,
+        override_id: Option<&str>,
+    ) -> Result<&'static str, ConfigError> {
+        let binding = self
+            .deps
+            .get(dep_id)
+            .ok_or_else(|| unknown_ref(format!("unknown deps binding `{dep_id}`")))?;
         if let Some(tool) = binding.tool.as_deref() {
-            return match tool {
+            return Ok(match tool {
                 "managed" => "managed",
                 "toolchain" => "toolchain",
                 _ => "system",
-            };
+            });
         }
-        match self.resolve_dep_toolchain(dep_id, override_id) {
-            Ok(Some(_)) => "toolchain",
-            _ => "system",
+        match self.resolve_dep_toolchain(dep_id, override_id)? {
+            Some(_) => Ok("toolchain"),
+            None => Ok("system"),
         }
     }
 
@@ -1569,6 +1574,14 @@ fn validate_bindings(config: &Config) -> Result<(), ConfigError> {
             if tool == "managed" && binding.provider == "conan" {
                 return Err(invalid_value(format!(
                     "deps.{id}.tool = managed is not supported for conan; use system or a pixi toolchain env"
+                )));
+            }
+            if tool == "toolchain"
+                && binding.toolchain.is_none()
+                && config.defaults.toolchain.is_none()
+            {
+                return Err(invalid_value(format!(
+                    "deps.{id}.tool = toolchain requires a toolchain env binding"
                 )));
             }
         }

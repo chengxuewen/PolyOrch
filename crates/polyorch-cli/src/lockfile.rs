@@ -896,6 +896,96 @@ fn write_local_state_plugins(
     polyorch_core::provenance::write_private_json(&path, &state)
 }
 
+fn find_program_on_path(program: &str, path_value: &str) -> Option<PathBuf> {
+    for dir in path_value.split(':') {
+        if dir.is_empty() {
+            continue;
+        }
+        let candidate = Path::new(dir).join(program);
+        if let Ok(meta) = fs::metadata(&candidate) {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if meta.is_file() && meta.permissions().mode() & 0o111 != 0 {
+                    return Some(candidate);
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                if meta.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn read_local_state_dep_tool(root: &Path, dep_id: &str) -> Option<Value> {
+    let text = fs::read_to_string(root.join(".polyorch/local-state.json")).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    value
+        .get("depsTools")?
+        .as_array()?
+        .iter()
+        .find(|record| record.get("id").and_then(Value::as_str) == Some(dep_id))
+        .cloned()
+}
+
+fn write_local_state_dep_tool(root: &Path, platform: &str, record: Value) -> Result<(), PolyError> {
+    let path = root.join(".polyorch/local-state.json");
+    let mut state = if path.is_file() {
+        let text = fs::read_to_string(&path).map_err(|e| PolyError::io("read local-state", &e))?;
+        let parsed: Value = serde_json::from_str(&text).map_err(|e| {
+            PolyError::validation(Diagnostic::error(
+                "POLYORCH_LOCK_MISMATCH",
+                format!("local-state.json is invalid: {e}"),
+            ))
+        })?;
+        if !parsed.is_object() {
+            return Err(PolyError::validation(Diagnostic::error(
+                "POLYORCH_LOCK_MISMATCH",
+                "local-state.json must be a JSON object",
+            )));
+        }
+        parsed
+    } else {
+        json!({
+            "schemaVersion": 1,
+            "platform": platform,
+            "tools": [],
+            "providers": [],
+            "plugins": [],
+            "updatedAt": "",
+        })
+    };
+    let map = state.as_object_mut().expect("local-state object");
+    map.insert("schemaVersion".into(), json!(1));
+    map.insert("platform".into(), json!(platform));
+    for key in ["tools", "providers", "plugins"] {
+        if !map.contains_key(key) {
+            map.insert(key.into(), json!([]));
+        }
+    }
+    let mut records = map
+        .get("depsTools")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let id = record.get("id").and_then(Value::as_str).unwrap_or("");
+    records.retain(|item| item.get("id").and_then(Value::as_str) != Some(id));
+    records.push(record);
+    records.sort_by(|a, b| {
+        a.get("id")
+            .and_then(Value::as_str)
+            .cmp(&b.get("id").and_then(Value::as_str))
+    });
+    map.insert("depsTools".into(), Value::Array(records));
+    map.insert("updatedAt".into(), json!(crate::util::now_rfc3339()));
+    polyorch_core::provenance::ensure_private_dir(&root.join(".polyorch"))?;
+    polyorch_core::provenance::write_private_json(&path, &state)
+}
+
 /// Resolve logical plugin identities (portable lock) and verify local executable digests.
 fn plugin_resolution(
     root: &Path,
@@ -1315,8 +1405,11 @@ pub(crate) fn process_dependencies_selected(
         let toolchain_id = config
             .resolve_dep_toolchain(id, toolchain_override)
             .map_err(config_err)?;
-        let tool_source = config.resolve_dep_tool_source(id, toolchain_override);
+        let tool_source = config
+            .resolve_dep_tool_source(id, toolchain_override)
+            .map_err(config_err)?;
         let mut ctx = provider_context(root, platform, mode);
+        let mut managed_path: Option<PathBuf> = None;
         if let Some(toolchain) = &toolchain_id {
             let env_result = env_results.iter().find(|r| &r.id == toolchain).ok_or_else(|| {
                 PolyError::validation(
@@ -1372,6 +1465,7 @@ pub(crate) fn process_dependencies_selected(
                     version,
                     tool_mode,
                 )?;
+                managed_path = Some(path.clone());
                 ctx = ctx.with_tool_source(ProviderToolSource::Managed {
                     path,
                     version: version.to_string(),
@@ -1444,6 +1538,29 @@ pub(crate) fn process_dependencies_selected(
             )),
             _ => None,
         };
+        if mode != LockMode::Frozen {
+            let tool_path = if tool_source == "managed" {
+                managed_path
+            } else if tool_source == "toolchain" {
+                ctx.env
+                    .get("PATH")
+                    .and_then(|path| find_program_on_path(&binding.provider, path))
+            } else {
+                env::var("PATH")
+                    .ok()
+                    .and_then(|path| find_program_on_path(&binding.provider, &path))
+            };
+            let record = json!({
+                "id": id,
+                "provider": binding.provider,
+                "toolSource": tool_source,
+                "toolchain": toolchain_id,
+                "toolVersion": binding.tool_version,
+                "path": tool_path.map(|path| path.to_string_lossy().into_owned()),
+                "updatedAt": crate::util::now_rfc3339(),
+            });
+            write_local_state_dep_tool(root, platform, record)?;
+        }
         results.push(ProviderRunResult {
             id: id.clone(),
             logs,

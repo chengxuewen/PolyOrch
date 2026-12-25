@@ -909,10 +909,13 @@ manifest = "legacy/vcpkg.json"
             .as_deref(),
         Some("dev")
     );
-    assert_eq!(cfg.dep_tool_source("fmt"), "managed");
-    assert_eq!(cfg.resolve_dep_tool_source("zlib", None), "toolchain");
+    assert_eq!(cfg.dep_tool_source("fmt").unwrap(), "managed");
     assert_eq!(
-        cfg.resolve_dep_tool_source("zlib", Some("sys")),
+        cfg.resolve_dep_tool_source("zlib", None).unwrap(),
+        "toolchain"
+    );
+    assert_eq!(
+        cfg.resolve_dep_tool_source("zlib", Some("sys")).unwrap(),
         "toolchain"
     );
 }
@@ -945,6 +948,7 @@ toolchain = "missing"
         "[deps.bad]\nprovider = \"vcpkg\"\nmanifest = \"vcpkg.json\"\ntool = \"managed\"\ntool_version = \"latest\"\n",
         "[deps.bad]\nprovider = \"conan\"\nmanifest = \"conanfile.py\"\ntool = \"managed\"\ntool_version = \"2.0\"\n",
         "[deps.bad]\nprovider = \"vcpkg\"\nmanifest = \"vcpkg.json\"\ntool = \"bogus\"\n",
+        "[deps.bad]\nprovider = \"vcpkg\"\nmanifest = \"vcpkg.json\"\ntool = \"toolchain\"\n",
         "[deps.bad]\nprovider = \"vcpkg\"\nmanifest = \"vcpkg.json\"\nconan_home = \"conan-home\"\n",
     ] {
         assert_eq!(

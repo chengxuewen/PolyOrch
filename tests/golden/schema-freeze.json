@@ -40,7 +40,7 @@
     "polyorch-lock.schema.json": "7d08f6482502492c0ee4404b599f595b4213b8562fe2330ec2eabd47cadfbccd",
     "polyorch.schema.json": "8ec943ab5697de408f34329b0d914796d09b163c3d3a4d780e71a1aa808ea125",
     "provenance.schema.json": "82569091474f050098c29c2f964fb850e3639a3d33d84a5f089a23e473330390",
-    "query.schema.json": "c4e3bc6806cb8a1fa3dc7b6d3ed46acd462d5f7bfdaf0aea493cae86ee2d50b7"
+    "query.schema.json": "608042e0da53aa3c20252c159651b723777393778a52225e58a20fa6dc7fb733"
   },
   "totalFixtures": 86
 }

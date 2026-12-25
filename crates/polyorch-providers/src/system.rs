@@ -92,7 +92,6 @@ impl SystemProvider {
             "VCPKG_ROOT",
             "VCPKG_DOWNLOADS",
             "VCPKG_DEFAULT_BINARY_CACHE",
-            "CONAN_HOME",
         ] {
             if let Some(value) = ctx
                 .env

@@ -498,6 +498,36 @@
                       },
                       "tool": {
                         "type": "string"
+                      },
+                      "toolchain": {
+                        "type": "string"
+                      },
+                      "toolchainProvider": {
+                        "type": "string"
+                      },
+                      "toolchainOverride": {
+                        "type": "boolean"
+                      },
+                      "toolSource": {
+                        "type": "string"
+                      },
+                      "toolVersion": {
+                        "type": "string"
+                      },
+                      "toolPath": {
+                        "type": "string"
+                      },
+                      "vcpkgRoot": {
+                        "type": "string"
+                      },
+                      "conanHome": {
+                        "type": "string"
+                      },
+                      "usedByDeps": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     }
                   }

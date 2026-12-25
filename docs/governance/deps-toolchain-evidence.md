@@ -14,7 +14,7 @@
   via config or launch flags (`--env`/`--toolchain`); TUI exposes only
   `deps.install`/`deps.verify` lifecycle actions; global `polyorch tool install/remove/
   list/verify` stays on CLI.
-- Generated Conan profile ruling: default/locked materialization runs
+- Generated Conan profile ruling: default materialization runs
   `conan profile detect --force` into the workspace-local home once when `profile` is
   omitted, records the digest in `.polyorch/local-state.json` (`conanProfiles`), reuses it
   while unchanged, refuses missing/changed profiles under `--locked`/`--frozen`, and
@@ -46,18 +46,21 @@
   `vcpkg-glibc` tool URL SHA-256
   `3a5511d35669995261b4e9befe2a947d0f30633b5cd7f316cdbe27d21aff7d81`, tool version
   `2026-11-30-43a535d19973ad34883828ded8ccac274e6905ed`); atomic private-cache
-  install/verify/remove with root marker + both digests; core archive extractor safely
-  ignores PAX global metadata headers (real upstream snapshot contains one).
+  install/verify/remove with root marker + archive/tool/snapshot tree digests (ports/scripts/triplets/versions/.vcpkg-root); core archive
+  extractor safely ignores PAX global metadata headers (real upstream snapshot contains one).
 - Provider init/invoke: vcpkg resolves `VCPKG_ROOT` from explicit env, executable
   ancestor `.vcpkg-root`, or `<env-prefix>/share/vcpkg`; missing root fails
   `POLYORCH_PROVIDER_VCPKG_ROOT_MISSING`; downloads/binary cache map to
-  `.polyorch/cache/vcpkg/<binding-id>/` unless env supplies them. Conan uses
+  `.polyorch/cache/vcpkg/<binding-id>/` unless env supplies them; managed tool source
+  always uses the pinned bundle root (ignoring ambient `VCPKG_ROOT`). Conan always uses
   `.polyorch/conan-home/<binding-id>` (or workspace-relative `conan_home`), never reads
-  ambient `~/.conan2` implicitly, passes `CONAN_HOME` cleanly, and records/verifies
-  generated profile digests in local-state.
+  ambient `~/.conan2` or an ambient `CONAN_HOME`, rejects symlinked homes, passes
+  `CONAN_HOME` cleanly, and records/verifies generated profile digests in local-state.
+  Dependency tool identity (`depsTools`) is recorded in local-state and dependency
+  provenance task records.
 - CLI: `polyorch deps install [--locked|--frozen] [deps-id...]` emits `deps-install`
-  NDJSON/provenance with env and deps task ids, composes `--env`/`--toolchain`, and
-  auto-ensures managed vcpkg only in default mode. Doctor adds deps
+  NDJSON/provenance with env and deps task ids, composes `--env`/`--toolchain`, rejects
+  `--dry-run` before any write, and auto-ensures managed vcpkg only in default mode. Doctor adds deps
   `toolchain`/`toolchainProvider`/`toolchainOverride`/`toolSource`/`toolVersion`/`tool`/
   `toolPath`/`vcpkgRoot`/`conanHome` and hints; env checks add `usedByDeps`.
 - TUI: Dependencies Details show toolchain/source/tool/version/root/home/hint; Environment
@@ -82,6 +85,7 @@
 | Doctor | `cargo test --locked -p polyorch-cli --test d82_doctor -- --test-threads=1` | 11 passed (toolchain/source/tool/root/home/hints) |
 | TUI details/actions | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1` | 165 passed |
 | TUI PTY | `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1` | 69 passed (stream/cancel/terminal restore incl. `tty_fullscreen_deps_install_action_stream_and_cancel`) |
+| Schema contract | doctor envelope validated against `schemas/query.schema.json` in `d82_doctor` | PASS (query golden refreshed) |
 | Workspace | `cargo test --workspace --locked` | rc=0; 50 groups, 620 passed, 0 failed/ignored |
 | Lint | `cargo clippy --workspace --all-targets --locked -- -D warnings` | PASS |
 | Governance gates | `bash scripts/check.sh --strict` | 38/38 PASS on clean tree (local generated ignored `examples/*/.polyorch` artifacts trigger gate-i18n C4 and yield 37/38 until moved aside) |
@@ -117,5 +121,23 @@ red, the file restored from backup, and the same test observed green.
 
 ## Fresh-context review disposition
 
-To be filled after the final fresh-context whole-branch review (Blocking/Important fixes
-or recorded deferred minors).
+A fresh-context read-only whole-branch review of `dbecfbb..HEAD` was run after Task 7.
+All Blocking/Important findings were addressed before final verification:
+
+- **Blocking:** added doctor check fields (`toolchain`, `toolchainProvider`,
+  `toolchainOverride`, `toolSource`, `toolVersion`, `toolPath`, `vcpkgRoot`,
+  `conanHome`, `usedByDeps`) to `schemas/query.schema.json`, refreshed schema golden, and
+  added an envelope validation assertion in `d82_doctor`.
+- **Important:** Conan `verify_locked` now resolves the tool path (stat-only) so frozen
+  verification fails `POLYORCH_TOOL_MISSING` when the selected env lacks `conan`; vcpkg
+  bundle metadata now stores/verifies `rootDigest` over the immutable snapshot paths plus
+  identity fields; managed vcpkg ignores ambient `VCPKG_ROOT` and Conan ignores ambient
+  `CONAN_HOME`/`~/.conan2`; `deps install --dry-run` exits 2 before writes.
+- **Minors fixed:** `(override)` only when `--toolchain` differs from effective config;
+  frozen Conan rejects symlinked homes; `tool = "toolchain"` requires a declared
+  toolchain/default at config validation and `resolve_dep_tool_source` returns config
+  errors; local-state `depsTools` + provenance `toolchains` records added; docs drift
+  corrected (architecture/modules/cli/adapters/example/evidence).
+- **Deferred:** none open from this review; platform runner/remote CI evidence remains
+  deferred as recorded in the plan. Final gates were rerun after these fixes (see status
+  table and lane logs).

@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use polyorch_core::archive::{extract_tar_gz, ArchiveLimits};
 use polyorch_core::diag::{Diagnostic, PolyError};
-use polyorch_core::digest::digest_file;
+use polyorch_core::digest::{digest_file, digest_paths};
 use polyorch_core::fs::FsRoot;
 use polyorch_core::provenance::ensure_private_dir;
 use serde_json::{json, Value};
@@ -375,6 +375,23 @@ fn validate_metadata_rel(field: &str, rel: &str) -> Result<(), PolyError> {
     Ok(())
 }
 
+fn vcpkg_snapshot_digest(root_dir: &Path) -> Result<String, PolyError> {
+    let paths: Vec<String> = ["ports", "scripts", "triplets", "versions", ".vcpkg-root"]
+        .iter()
+        .map(|path| (*path).to_string())
+        .collect();
+    digest_paths(root_dir, &paths).map_err(|error| {
+        tool_error(
+            "POLYORCH_TOOL_DIGEST_MISMATCH",
+            format!(
+                "cannot digest installed vcpkg snapshot `{}`: {}",
+                root_dir.display(),
+                error.diagnostic.message
+            ),
+        )
+    })
+}
+
 fn verify_metadata(dir: &Path, entry: Option<&CatalogEntry>) -> Result<Value, PolyError> {
     let meta = read_metadata(dir)?;
     let kind = meta
@@ -439,6 +456,27 @@ fn verify_metadata(dir: &Path, entry: Option<&CatalogEntry>) -> Result<Value, Po
                 ),
             )
             .with_detail(json!({"name": entry.name, "version": entry.version, "recorded": catalog_sha, "expected": entry.sha256})));
+        }
+        if meta.get("name").and_then(Value::as_str) != Some(entry.name.as_str())
+            || meta.get("version").and_then(Value::as_str) != Some(entry.version.as_str())
+            || meta.get("platform").and_then(Value::as_str) != Some(entry.platform.as_str())
+        {
+            return Err(tool_error(
+                "POLYORCH_TOOL_DIGEST_MISMATCH",
+                "installed tool metadata identity differs from pinned catalog",
+            )
+            .with_detail(json!({
+                "recorded": {
+                    "name": meta["name"],
+                    "version": meta["version"],
+                    "platform": meta["platform"],
+                },
+                "expected": {
+                    "name": entry.name,
+                    "version": entry.version,
+                    "platform": entry.platform,
+                },
+            })));
         }
     }
     let executable = dir.join(executable_rel);
@@ -512,6 +550,26 @@ fn verify_metadata(dir: &Path, entry: Option<&CatalogEntry>) -> Result<Value, Po
             )
             .with_detail(json!({"executableSha256": recorded, "toolSha256": tool_sha})));
         }
+        let recorded_root_digest =
+            meta.get("rootDigest")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    tool_error(
+                        "POLYORCH_TOOL_DIGEST_MISMATCH",
+                        "bundle metadata missing rootDigest",
+                    )
+                })?;
+        let actual_root_digest = vcpkg_snapshot_digest(&root_dir)?;
+        if actual_root_digest != recorded_root_digest {
+            return Err(tool_error(
+                "POLYORCH_TOOL_DIGEST_MISMATCH",
+                format!("installed vcpkg root digest mismatch for `{root_rel}`"),
+            )
+            .with_detail(json!({
+                "recorded": recorded_root_digest,
+                "actual": actual_root_digest,
+            })));
+        }
         if let Some(entry) = entry {
             let entry_tool_url = entry.tool_url.as_deref().ok_or_else(|| {
                 tool_error(
@@ -568,6 +626,7 @@ fn verify_metadata(dir: &Path, entry: Option<&CatalogEntry>) -> Result<Value, Po
             "toolUrl": tool_url,
             "toolSha256": tool_sha,
             "toolVersion": meta.get("toolVersion").cloned().unwrap_or(Value::Null),
+            "rootDigest": recorded_root_digest,
         }));
     }
     Ok(json!({
@@ -596,6 +655,7 @@ fn install_response(entry: &CatalogEntry, verified: &Value, already_installed: b
             "toolUrl": verified["toolUrl"],
             "toolSha256": verified["toolSha256"],
             "toolVersion": verified["toolVersion"],
+            "rootDigest": verified["rootDigest"],
             "alreadyInstalled": already_installed,
         });
     }
@@ -625,6 +685,7 @@ fn installed_summary(meta: &Value) -> Value {
             "toolUrl": meta["toolUrl"],
             "toolSha256": meta["toolSha256"],
             "toolVersion": meta["toolVersion"],
+            "rootDigest": meta["rootDigest"],
         });
     }
     json!({
@@ -970,6 +1031,7 @@ fn install_vcpkg_bundle(
             )
             .with_detail(json!({"expected": tool_sha, "actual": executable_sha})));
         }
+        let root_digest = vcpkg_snapshot_digest(&staged_root)?;
         let meta = json!({
             "schemaVersion": 1,
             "kind": "bundle",
@@ -983,6 +1045,7 @@ fn install_vcpkg_bundle(
             "toolSha256": tool_sha,
             "toolVersion": entry.tool_version,
             "root": "root",
+            "rootDigest": root_digest,
             "executable": "root/vcpkg",
             "executableSha256": executable_sha,
             "installedAt": crate::util::now_rfc3339(),
@@ -1006,6 +1069,7 @@ fn install_vcpkg_bundle(
             "toolUrl": tool_url,
             "toolSha256": tool_sha,
             "toolVersion": entry.tool_version,
+            "rootDigest": root_digest,
             "alreadyInstalled": false,
         }))
     })();
@@ -1825,6 +1889,10 @@ mod tests {
         assert_eq!(installed["executable"], "root/vcpkg");
         assert_eq!(installed["executableSha256"], hex_digest(tool_bytes));
         assert_eq!(installed["catalogSha256"], hex_digest(&repo_archive));
+        assert!(installed["rootDigest"]
+            .as_str()
+            .unwrap()
+            .starts_with("sha256:"));
         assert_eq!(installed["portsCommit"], commit);
         assert_eq!(
             installed["toolUrl"],
@@ -1882,6 +1950,16 @@ mod tests {
             "POLYORCH_TOOL_MISSING"
         );
         fs::write(dir.join("root/.vcpkg-root"), b"").unwrap();
+
+        // Tampered cached ports snapshot fails offline reverify.
+        let ports_file = dir.join("root/ports/demo/vcpkg.json");
+        let ports_before = fs::read(&ports_file).unwrap();
+        fs::write(&ports_file, b"{\"name\":\"tampered\"}\n").unwrap();
+        assert_eq!(
+            verify_tools(&cache, &catalog, None).unwrap_err().code(),
+            "POLYORCH_TOOL_DIGEST_MISMATCH"
+        );
+        fs::write(&ports_file, ports_before).unwrap();
 
         // Tampered cached executable fails offline reverify.
         fs::write(dir.join("root/vcpkg"), b"#!/bin/sh\necho tampered\n").unwrap();

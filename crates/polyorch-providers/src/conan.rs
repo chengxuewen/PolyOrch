@@ -206,21 +206,21 @@ impl ConanProvider {
 
     fn resolve_conan_home(&self, ctx: &RunContext) -> Result<PathBuf, ProviderError> {
         let root = absolute_workspace_root(&ctx.workspace_root);
-        if let Some(home) = &self.conan_home {
-            return Ok(root.join(home));
-        }
-        if let Some(home) = ctx.env.get("CONAN_HOME").filter(|value| !value.is_empty()) {
-            let path = PathBuf::from(home);
-            if home.contains('\0') || !path.is_absolute() {
+        let home = if let Some(home) = &self.conan_home {
+            root.join(home)
+        } else {
+            root.join(".polyorch/conan-home").join(&self.binding_id)
+        };
+        if let Ok(meta) = fs::symlink_metadata(&home) {
+            if meta.file_type().is_symlink() {
                 return Err(ProviderError::new(
                     HOME_INVALID,
-                    format!("CONAN_HOME must be an absolute path (got `{home}`)"),
+                    format!("Conan home must not be a symlink: {}", home.display()),
                 )
                 .with_detail(json!({"provider": PROVIDER_ID, "conanHome": home})));
             }
-            return Ok(path);
         }
-        Ok(root.join(".polyorch/conan-home").join(&self.binding_id))
+        Ok(home)
     }
 
     fn generated_profile_path(&self, home: &Path) -> PathBuf {
@@ -514,6 +514,7 @@ impl DependencyProvider for ConanProvider {
             )
             .with_detail(json!({"provider": PROVIDER_ID, "conanHome": home})));
         }
+        let _ = resolve_tool(PROVIDER_ID, &self.program, ctx)?;
         if self.profile.is_none() {
             let profile_path = self.generated_profile_path(&home);
             let root = absolute_workspace_root(&ctx.workspace_root);

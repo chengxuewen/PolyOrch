@@ -12,7 +12,7 @@
 | `AGENTS.md` | 16336 | 16384 (16 KiB) | compact entry map + generated digest |
 | active `.agents/memorys/decisions.md` | 111122 | 256000 | append ledger tail |
 | decision chunks | 1 chunks | each <= 256000 B, <= 64 entries | verbatim history under `.agents/memorys/decisions/` |
-| `docs/architecture.md` | 43287 | 65536 | design baseline |
+| `docs/architecture.md` | 43330 | 65536 | design baseline |
 | other `docs/**/*.md` | - | 131072 (128 KiB); plans 262144 | split oversized docs |
 
 ## Always-on instructions (owner: maintainer)

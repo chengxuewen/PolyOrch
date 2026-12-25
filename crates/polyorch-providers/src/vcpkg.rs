@@ -456,19 +456,22 @@ impl DependencyProvider for VcpkgProvider {
 /// Resolve the vcpkg root from explicit env, executable ancestors, or env prefix share/vcpkg.
 pub fn resolve_vcpkg_root(ctx: &RunContext, program: &Path) -> Result<PathBuf, ProviderError> {
     let workspace = absolute_workspace_root(&ctx.workspace_root);
+    let managed = matches!(ctx.tool_source, Some(crate::ToolSource::Managed { .. }));
     let mut checked = Vec::new();
-    if let Some(explicit) = ctx.env.get("VCPKG_ROOT").filter(|v| !v.is_empty()) {
-        let candidate = PathBuf::from(explicit);
-        let candidate = if candidate.is_absolute() {
-            candidate
-        } else {
-            workspace.join(candidate)
-        };
-        checked.push(candidate.to_string_lossy().into_owned());
-        if candidate.is_dir() && candidate.join(".vcpkg-root").is_file() {
-            return Ok(candidate);
+    if !managed {
+        if let Some(explicit) = ctx.env.get("VCPKG_ROOT").filter(|v| !v.is_empty()) {
+            let candidate = PathBuf::from(explicit);
+            let candidate = if candidate.is_absolute() {
+                candidate
+            } else {
+                workspace.join(candidate)
+            };
+            checked.push(candidate.to_string_lossy().into_owned());
+            if candidate.is_dir() && candidate.join(".vcpkg-root").is_file() {
+                return Ok(candidate);
+            }
+            return Err(vcpkg_root_missing(ctx, program, &checked));
         }
-        return Err(vcpkg_root_missing(ctx, program, &checked));
     }
     let mut current = program.parent();
     while let Some(dir) = current {

@@ -346,8 +346,10 @@ Rules (D64 #1-#5/#12):
 - Bindings are single-provider per binding: `[env.<id>] provider = "pixi"` with typed
   `manifest` (default `pixi.toml`), `lockfile` (default `pixi.lock`), `environment`
   (default `default`), or explicit `provider = "system"`; `[exec.<id>] provider = "host"`;
-  `[deps.<id>] provider = "vcpkg"` Phase 2a-2. Multiple named bindings are selectable per
-  target/task; `system` never silently substitutes locked Pixi.
+  `[deps.<id>]` with `provider = "vcpkg"|"conan"` and optional typed
+  `manifest`/`lockfile`/`profile`/`triplet`/`toolchain`/`tool`/`tool_version`/`conan_home`
+  fields (plus optional `[defaults].toolchain`). Multiple named bindings are selectable
+  per target/task; `system` never silently substitutes locked Pixi.
 - Targets resolve `env` and `exec` explicitly from own fields or `[defaults]`; `deps`
   optional. `requires_host` supported. Typed adapter selectors only (CMake preset/native
   target; Cargo package/profile/features native names; Phase 2b language adapters:

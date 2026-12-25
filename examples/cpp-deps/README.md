@@ -64,8 +64,9 @@ contribution points at the effective triplet directory (`<prefix>/<triplet>`), w
 `VCPKG_INSTALLED_DIR` remains the binding root. Conan contributes its toolchain and output
 prefix directly to CMake.
 
-The default `system` toolchain keeps host-tool compatibility; `--toolchain pixi` resolves
-provider tools strictly from the selected Pixi environment (no host PATH fallback), and
-`--frozen` verifies existing env/tool/prefix/profile state without tool invocation or
-network. A full local smoke runner reuses this workspace via
+The default `system` toolchain keeps host-tool compatibility (and is rejected by
+`--frozen` because system env is non-hermetic). `--toolchain pixi` resolves provider tools
+strictly from the selected Pixi environment (no host PATH fallback); with `--env pixi
+--toolchain pixi`, `--frozen` verifies existing env/tool/prefix/profile state without
+tool invocation or network. A full local smoke runner reuses this workspace via
 `scripts/ci/test-deps-real.sh`.

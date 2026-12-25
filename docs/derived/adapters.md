@@ -135,8 +135,9 @@ as substitute for PolyOrch freshness check).
   private 0700 cache/secure allowlist extraction/atomic move/flock; `tool
   list|verify|remove`; offline `verify` allowed under locked/frozen, install/remove
   default-only; offline `tool verify` rechecks cached executable digests and the vcpkg
-  root marker; managed entries are not auto-selected by env providers in this slice
-  (explicit cache surface only).
+  root tree/marker; managed entries are not auto-selected by env providers in this slice
+  (explicit cache surface only); only explicit `[deps.<id>] tool = "managed"` triggers
+  default-mode auto-ensure via `polyorch deps install`/execution.
 - No `mode = auto|managed|system|path`, no implicit adapter-default discovery, no core
   delegation to rustup/mise/proto, no managed compilers/container engines/plugin binaries,
   no toolchain bundling.
