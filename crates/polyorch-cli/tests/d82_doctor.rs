@@ -966,7 +966,7 @@ deps = "pixiv"
     assert_eq!(conanc["toolSource"], "system");
     assert_eq!(
         conanc["conanHome"],
-        ws.join("conan/home").to_string_lossy().as_ref()
+        ws.join("conan/home/system").to_string_lossy().as_ref()
     );
     assert_eq!(conanc["tool"], "conan version 9.9.9");
     assert_eq!(conanc["status"], "ok", "{conanc}");
@@ -1024,10 +1024,10 @@ deps = "pixiv"
     );
 
     // A symlinked workspace Conan home is reported as invalid without following it.
-    fs::create_dir_all(ws.join(".polyorch/conan-home")).unwrap();
+    fs::create_dir_all(ws.join(".polyorch/conan-home/conanenv")).unwrap();
     std::os::unix::fs::symlink(
         ws.join("ambient-conan"),
-        ws.join(".polyorch/conan-home/conanenv"),
+        ws.join(".polyorch/conan-home/conanenv/sys"),
     )
     .unwrap();
     let (code, env_doc, _) = run_json_env(

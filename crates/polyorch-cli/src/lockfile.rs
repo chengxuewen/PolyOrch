@@ -922,14 +922,23 @@ fn find_program_on_path(program: &str, path_value: &str) -> Option<PathBuf> {
     None
 }
 
-pub(crate) fn read_local_state_dep_tool(root: &Path, dep_id: &str) -> Option<Value> {
+pub(crate) fn read_local_state_dep_tool(
+    root: &Path,
+    provider: &str,
+    dep_id: &str,
+    toolchain_id: &str,
+) -> Option<Value> {
     let text = fs::read_to_string(root.join(".polyorch/local-state.json")).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
     value
         .get("depsTools")?
         .as_array()?
         .iter()
-        .find(|record| record.get("id").and_then(Value::as_str) == Some(dep_id))
+        .find(|record| {
+            record.get("provider").and_then(Value::as_str) == Some(provider)
+                && record.get("id").and_then(Value::as_str) == Some(dep_id)
+                && record.get("toolchain").and_then(Value::as_str) == Some(toolchain_id)
+        })
         .cloned()
 }
 
@@ -973,13 +982,29 @@ fn write_local_state_dep_tool(root: &Path, platform: &str, record: Value) -> Res
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let provider = record.get("provider").and_then(Value::as_str).unwrap_or("");
     let id = record.get("id").and_then(Value::as_str).unwrap_or("");
-    records.retain(|item| item.get("id").and_then(Value::as_str) != Some(id));
+    let toolchain = record
+        .get("toolchain")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    records.retain(|item| {
+        !(item.get("provider").and_then(Value::as_str) == Some(provider)
+            && item.get("id").and_then(Value::as_str) == Some(id)
+            && item.get("toolchain").and_then(Value::as_str) == Some(toolchain))
+    });
     records.push(record);
     records.sort_by(|a, b| {
-        a.get("id")
-            .and_then(Value::as_str)
-            .cmp(&b.get("id").and_then(Value::as_str))
+        (
+            a.get("provider").and_then(Value::as_str),
+            a.get("id").and_then(Value::as_str),
+            a.get("toolchain").and_then(Value::as_str),
+        )
+            .cmp(&(
+                b.get("provider").and_then(Value::as_str),
+                b.get("id").and_then(Value::as_str),
+                b.get("toolchain").and_then(Value::as_str),
+            ))
     });
     map.insert("depsTools".into(), Value::Array(records));
     map.insert("updatedAt".into(), json!(crate::util::now_rfc3339()));
@@ -1418,7 +1443,9 @@ pub(crate) fn process_dependencies_selected(
         let tool_source = config
             .resolve_dep_tool_source(id, toolchain_override)
             .map_err(config_err)?;
-        let mut ctx = provider_context(root, platform, mode);
+        let effective_toolchain = toolchain_id.clone().unwrap_or_else(|| "system".to_string());
+        let mut ctx =
+            provider_context(root, platform, mode).with_toolchain_id(effective_toolchain.clone());
         let mut managed_path: Option<PathBuf> = None;
         if let Some(toolchain) = &toolchain_id {
             let env_result = env_results.iter().find(|r| &r.id == toolchain).ok_or_else(|| {
@@ -1439,7 +1466,16 @@ pub(crate) fn process_dependencies_selected(
                     })),
                 )
             })?;
-            ctx = provider_context_with_env(root, platform, mode, &env_result.env_delta);
+            let env_fingerprint = env_result
+                .env_delta
+                .iter()
+                .map(|(key, value)| format!("{key}={value}\n"))
+                .collect::<String>();
+            ctx = provider_context_with_env(root, platform, mode, &env_result.env_delta)
+                .with_toolchain_id(effective_toolchain.clone())
+                .with_env_fingerprint(polyorch_core::digest::digest_bytes(
+                    env_fingerprint.as_bytes(),
+                ));
         }
         if let Some(sink) = log_sink {
             ctx = ctx.with_log_sink(sink.clone());
@@ -1547,7 +1583,11 @@ pub(crate) fn process_dependencies_selected(
         }
         let prefix = match binding.provider.as_str() {
             "vcpkg" | "conan" => Some(root.join(
-                polyorch_providers::dependency::dependency_prefix_rel(&binding.provider, id),
+                polyorch_providers::dependency::dependency_prefix_rel(
+                    &binding.provider,
+                    id,
+                    &effective_toolchain,
+                ),
             )),
             _ => None,
         };
@@ -1567,7 +1607,7 @@ pub(crate) fn process_dependencies_selected(
                 "id": id,
                 "provider": binding.provider,
                 "toolSource": tool_source,
-                "toolchain": toolchain_id,
+                "toolchain": effective_toolchain,
                 "toolVersion": binding.tool_version,
                 "path": tool_path.map(|path| path.to_string_lossy().into_owned()),
                 "updatedAt": crate::util::now_rfc3339(),

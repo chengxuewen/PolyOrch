@@ -164,7 +164,7 @@ fn vcpkg_dependency_provider_end_to_end_and_lock_contract() {
     );
     let deps_env = fs::read_to_string(ws.join("deps-env.txt")).unwrap();
     assert!(
-        deps_env.ends_with("/.polyorch/deps/vcpkg/cpp"),
+        deps_env.ends_with("/.polyorch/deps/vcpkg/cpp/system"),
         "{deps_env}"
     );
     let trace_text = fs::read_to_string(&trace).unwrap();
@@ -222,7 +222,7 @@ fn vcpkg_dependency_provider_end_to_end_and_lock_contract() {
     assert_eq!(trace_before, fs::read_to_string(&trace).unwrap());
 
     // Missing prefix fails frozen verification; missing tool fails default/locked.
-    fs::remove_dir_all(ws.join(".polyorch/deps/vcpkg/cpp")).unwrap();
+    fs::remove_dir_all(ws.join(".polyorch/deps/vcpkg/cpp/system")).unwrap();
     let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--frozen", "--json"]);
     assert_eq!(out.status.code(), Some(2));
     let v = terminal_json(&out);
@@ -274,7 +274,7 @@ fn missing_vcpkg_fails_without_silent_fallback() {
         .filter_map(|d| d["code"].as_str())
         .collect();
     assert!(codes.contains(&"POLYORCH_TOOL_MISSING"), "{codes:?}");
-    assert!(!ws.join(".polyorch/deps/vcpkg/cpp").exists());
+    assert!(!ws.join(".polyorch/deps/vcpkg/cpp/system").exists());
     let _ = fs::remove_dir_all(&ws);
 }
 
@@ -350,7 +350,7 @@ outputs = ["conan-env.txt"]
     write_executable(
         &fakebin.join("conan"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/conan.trace'\nprintf 'CONAN_HOME=%s\\n' \"$CONAN_HOME\" >> '{}/conan.trace'\nmkdir -p .polyorch/deps/conan/cpp\ntouch .polyorch/deps/conan/cpp/conan_toolchain.cmake\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/conan.trace'\nprintf 'CONAN_HOME=%s\\n' \"$CONAN_HOME\" >> '{}/conan.trace'\nout=''\nprev=''\nfor arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\nmkdir -p \"$out\"\ntouch \"$out/conan_toolchain.cmake\"\nexit 0\n",
             ws.display(),
             ws.display()
         ),
@@ -370,18 +370,18 @@ outputs = ["conan-env.txt"]
     assert!(
         trace_text.contains(&format!(
             "CONAN_HOME={}",
-            ws.join("custom-conan-home").display()
+            ws.join("custom-conan-home/system").display()
         )),
         "{trace_text}"
     );
-    assert!(ws.join("custom-conan-home").is_dir());
+    assert!(ws.join("custom-conan-home/system").is_dir());
     let conan_env = fs::read_to_string(ws.join("conan-env.txt")).unwrap();
     assert!(
-        conan_env.contains(".polyorch/deps/conan/cpp/conan_toolchain.cmake"),
+        conan_env.contains(".polyorch/deps/conan/cpp/system/conan_toolchain.cmake"),
         "{conan_env}"
     );
     assert!(
-        conan_env.contains(".polyorch/deps/conan/cpp"),
+        conan_env.contains(".polyorch/deps/conan/cpp/system"),
         "{conan_env}"
     );
     let lock: Value =
@@ -614,15 +614,15 @@ outputs = ["deps-b.txt"]
         );
         let value = fs::read_to_string(ws.join(format!("deps-{id}.txt"))).unwrap();
         assert!(
-            value.ends_with(&format!("/.polyorch/deps/vcpkg/{id}")),
+            value.ends_with(&format!("/.polyorch/deps/vcpkg/{id}/system")),
             "binding {id}: {value}"
         );
     }
-    assert!(ws.join(".polyorch/deps/vcpkg/a").is_dir());
-    assert!(ws.join(".polyorch/deps/vcpkg/b").is_dir());
+    assert!(ws.join(".polyorch/deps/vcpkg/a/system").is_dir());
+    assert!(ws.join(".polyorch/deps/vcpkg/b/system").is_dir());
     let trace_text = fs::read_to_string(&trace).unwrap();
-    assert!(trace_text.contains(".polyorch/deps/vcpkg/a"));
-    assert!(trace_text.contains(".polyorch/deps/vcpkg/b"));
+    assert!(trace_text.contains(".polyorch/deps/vcpkg/a/system"));
+    assert!(trace_text.contains(".polyorch/deps/vcpkg/b/system"));
     let lock: Value =
         serde_json::from_str(&fs::read_to_string(ws.join("polyorch.lock")).unwrap()).unwrap();
     let ids: Vec<&str> = lock["platforms"]["linux-x64"]["providers"]["deps"]
@@ -755,7 +755,7 @@ fn deps_toolchain_env_activation_reaches_provider_context() {
     );
     let deps_env = fs::read_to_string(case.ws.join("deps-env.txt")).unwrap();
     assert!(
-        deps_env.ends_with("/.polyorch/deps/vcpkg/cpp"),
+        deps_env.ends_with("/.polyorch/deps/vcpkg/cpp/tc"),
         "{deps_env}"
     );
     let pixi_trace = fs::read_to_string(&case.pixi_trace).unwrap_or_default();
@@ -812,7 +812,7 @@ fn deps_toolchain_missing_tool_fails_closed_no_host_fallback() {
         !case.host_trace.exists(),
         "host vcpkg must not be used as a fallback"
     );
-    assert!(!case.ws.join(".polyorch/deps/vcpkg/cpp").exists());
+    assert!(!case.ws.join(".polyorch/deps/vcpkg/cpp/tc").exists());
     let _ = fs::remove_dir_all(&case.ws);
 }
 
@@ -900,6 +900,36 @@ fn cli_toolchain_override_switches_dep_resolution() {
         v["diagnostics"][0]["code"], "POLYORCH_CONFIG_UNKNOWN_ENV_BINDING",
         "{v}"
     );
+    let _ = fs::remove_dir_all(&case.ws);
+}
+
+#[test]
+fn deps_toolchain_switch_keeps_composite_local_state_records() {
+    let case = setup_toolchain_case("toolchain-state-switch", true, false);
+    let path = format!("{}:{}", case.fakebin.display(), clean_host_path());
+    let out = run_with_path(&case.ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    let out = run_with_path(
+        &case.ws,
+        &path,
+        &["run", "task:show_deps", "--toolchain", "tc", "--json"],
+    );
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    assert!(case.ws.join(".polyorch/deps/vcpkg/cpp/system").is_dir());
+    assert!(case.ws.join(".polyorch/deps/vcpkg/cpp/tc").is_dir());
+    let state: Value = serde_json::from_str(
+        &fs::read_to_string(case.ws.join(".polyorch/local-state.json")).unwrap(),
+    )
+    .unwrap();
+    let records = state["depsTools"].as_array().expect("depsTools records");
+    for toolchain in ["system", "tc"] {
+        assert!(
+            records.iter().any(|r| {
+                r["provider"] == "vcpkg" && r["id"] == "cpp" && r["toolchain"] == toolchain
+            }),
+            "missing {toolchain} record: {records:?}"
+        );
+    }
     let _ = fs::remove_dir_all(&case.ws);
 }
 
@@ -1119,7 +1149,7 @@ provider = "host"
     write_executable(
         &env_bin.join("conan"),
         &format!(
-            "#!/bin/sh\nprintf 'conan %s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"profile\" ] && [ \"$2\" = \"detect\" ]; then\n  printf 'conan-profile-detect\\n'\n  /bin/mkdir -p \"$CONAN_HOME/profiles\"\n  printf '[settings]\\nos=Linux\\n' > \"$CONAN_HOME/profiles/default\"\n  exit 0\nfi\nif [ \"$1\" = \"install\" ]; then\n  printf 'conan-install\\n'\n  /bin/mkdir -p .polyorch/deps/conan/cn\n  /bin/touch .polyorch/deps/conan/cn/conan_toolchain.cmake\n  exit 0\nfi\nexit 0\n",
+            "#!/bin/sh\nprintf 'conan %s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"profile\" ] && [ \"$2\" = \"detect\" ]; then\n  printf 'conan-profile-detect\\n'\n  /bin/mkdir -p \"$CONAN_HOME/profiles\"\n  printf '[settings]\\nos=Linux\\n' > \"$CONAN_HOME/profiles/default\"\n  exit 0\nfi\nif [ \"$1\" = \"install\" ]; then\n  printf 'conan-install\\n'\n  out=''\n  prev=''\n  for arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\n  /bin/mkdir -p \"$out\"\n  /bin/touch \"$out/conan_toolchain.cmake\"\n  exit 0\nfi\nexit 0\n",
             env_trace.display()
         ),
     );
@@ -1193,11 +1223,11 @@ fn deps_install_prewarms_initializes_and_emits_events() {
     );
     assert!(env_trace.contains("conan install"), "{env_trace}");
     assert!(!host_trace.exists(), "host vcpkg should not run");
-    assert!(ws.join(".polyorch/deps/vcpkg/vp").is_dir());
+    assert!(ws.join(".polyorch/deps/vcpkg/vp/tc").is_dir());
     assert!(ws
-        .join(".polyorch/deps/conan/cn/conan_toolchain.cmake")
+        .join(".polyorch/deps/conan/cn/tc/conan_toolchain.cmake")
         .is_file());
-    let profile = ws.join(".polyorch/conan-home/cn/profiles/default");
+    let profile = ws.join(".polyorch/conan-home/cn/tc/profiles/default");
     assert!(profile.is_file());
     let local_state: Value =
         serde_json::from_str(&fs::read_to_string(ws.join(".polyorch/local-state.json")).unwrap())
@@ -1206,7 +1236,7 @@ fn deps_install_prewarms_initializes_and_emits_events() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|item| item["id"] == "cn")
+        .find(|item| item["id"] == "cn" && item["toolchain"] == "tc")
         .expect("conan profile record");
     assert_eq!(record["profile"], "profiles/default");
     assert!(record["profileDigest"]
@@ -1219,7 +1249,7 @@ fn deps_install_prewarms_initializes_and_emits_events() {
     for dep_id in ["cn", "vp"] {
         let item = deps_tools
             .iter()
-            .find(|item| item["id"] == dep_id)
+            .find(|item| item["id"] == dep_id && item["toolchain"] == "tc")
             .unwrap_or_else(|| panic!("missing depsTools record {dep_id}: {deps_tools:?}"));
         assert_eq!(item["toolSource"], "toolchain");
         assert!(item["path"]
@@ -1290,7 +1320,7 @@ fn deps_install_locked_frozen_mode_matrix() {
     );
     let trace_before = fs::read_to_string(&env_trace).unwrap();
     let local_before = fs::read(ws.join(".polyorch/local-state.json")).unwrap();
-    let profile_before = fs::read(ws.join(".polyorch/conan-home/cn/profiles/default")).unwrap();
+    let profile_before = fs::read(ws.join(".polyorch/conan-home/cn/tc/profiles/default")).unwrap();
     let out = run_with_path(
         &ws,
         &path,
@@ -1318,7 +1348,7 @@ fn deps_install_locked_frozen_mode_matrix() {
         local_before
     );
     assert_eq!(
-        fs::read(ws.join(".polyorch/conan-home/cn/profiles/default")).unwrap(),
+        fs::read(ws.join(".polyorch/conan-home/cn/tc/profiles/default")).unwrap(),
         profile_before
     );
 

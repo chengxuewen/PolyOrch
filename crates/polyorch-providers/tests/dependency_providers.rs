@@ -64,7 +64,7 @@ fn vcpkg_probe_is_read_only_no_manifest_transcription() {
     assert!(!probe_json.contains("fmt"));
     assert!(probe.contributions.iter().any(|c| matches!(
         c,
-        ProviderContribution::Prefix { path, .. } if path == ".polyorch/deps/vcpkg/cpp/x64-linux"
+        ProviderContribution::Prefix { path, .. } if path == ".polyorch/deps/vcpkg/cpp/system/x64-linux"
     )));
     assert!(probe.contributions.iter().any(|c| matches!(
         c,
@@ -72,7 +72,7 @@ fn vcpkg_probe_is_read_only_no_manifest_transcription() {
     )));
     assert_eq!(fs::read(ws.path.join("vcpkg.json")).unwrap(), before);
     assert!(!ws.path.join(".polyorch").exists());
-    assert!(!ws.path.join(".polyorch/deps/vcpkg/cpp").exists());
+    assert!(!ws.path.join(".polyorch/deps/vcpkg/cpp/system").exists());
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn conan_probe_and_identity_are_native_file_authoritative() {
     assert!(probe.contributions.iter().any(|c| matches!(
         c,
         ProviderContribution::ToolchainFile { path, .. }
-            if path == ".polyorch/deps/conan/cpp/conan_toolchain.cmake"
+            if path == ".polyorch/deps/conan/cpp/system/conan_toolchain.cmake"
     )));
     assert!(!ws.path.join(".polyorch").exists());
     assert!(ConanProvider::from_binding("cpp", None, None, None, Some("x64-linux")).is_err());
@@ -189,13 +189,13 @@ fn contribution_composition_and_conflicts_are_namespaced() {
     );
     assert!(merged
         .prefixes
-        .contains(&".polyorch/deps/vcpkg/cpp/x64-linux".to_string()));
+        .contains(&".polyorch/deps/vcpkg/cpp/system/x64-linux".to_string()));
     assert!(merged
         .prefixes
-        .contains(&".polyorch/deps/conan/cpp".to_string()));
+        .contains(&".polyorch/deps/conan/cpp/system".to_string()));
     assert_eq!(
         merged.toolchain_files,
-        vec![".polyorch/deps/conan/cpp/conan_toolchain.cmake".to_string()]
+        vec![".polyorch/deps/conan/cpp/system/conan_toolchain.cmake".to_string()]
     );
     assert_eq!(merged.lock_identities.len(), 2);
     assert_eq!(
@@ -281,7 +281,7 @@ fn clean_env_isolates_ambient_credentials_and_native_files_stay_unchanged() {
     assert!(!args_line.contains("--frozen"));
 
     // Missing prefix is rejected, and frozen never invokes the provider tool.
-    fs::remove_dir_all(ws.path.join(".polyorch/deps/vcpkg/cpp")).unwrap();
+    fs::remove_dir_all(ws.path.join(".polyorch/deps/vcpkg/cpp/system")).unwrap();
     let error = provider
         .verify_locked(&ctx(&ws, Mode::Locked).with_env("PATH", &path))
         .expect_err("prefix missing");
@@ -316,7 +316,7 @@ fn native_file_mutation_is_detected_for_both_providers() {
     let fake_conan = bin.path.join("conan");
     write_executable(
         &fake_conan,
-        "#!/bin/sh\nmkdir -p .polyorch/deps/conan/cpp\ntouch .polyorch/deps/conan/cpp/conan_toolchain.cmake\nprintf '\\n' >> conan.lock\nexit 0\n",
+        "#!/bin/sh\nout=''\nprev=''\nfor arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\nmkdir -p \"$out\"\ntouch \"$out/conan_toolchain.cmake\"\nprintf '\\n' >> conan.lock\nexit 0\n",
     );
     let cprovider = ConanProvider::from_binding("cpp", None, None, Some("conan-profile"), None)
         .unwrap()
@@ -336,7 +336,7 @@ fn conan_materialize_verify_and_frozen_are_tool_free_when_frozen() {
         &fake,
         &trace_script(
             &trace,
-            "mkdir -p .polyorch/deps/conan/cpp\ntouch .polyorch/deps/conan/cpp/conan_toolchain.cmake\nexit 0",
+            "out=''\nprev=''\nfor arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\nmkdir -p \"$out\"\ntouch \"$out/conan_toolchain.cmake\"\nexit 0",
         ),
     );
     let provider = ConanProvider::from_binding("cpp", None, None, Some("conan-profile"), None)
@@ -349,7 +349,7 @@ fn conan_materialize_verify_and_frozen_are_tool_free_when_frozen() {
     let trace_text = fs::read_to_string(&trace).unwrap();
     assert!(trace_text.contains("install conanfile.py --lockfile conan.lock"));
     assert!(trace_text.contains("--profile:host conan-profile"));
-    assert!(trace_text.contains("--output-folder .polyorch/deps/conan/cpp"));
+    assert!(trace_text.contains("--output-folder .polyorch/deps/conan/cpp/system"));
     let verified = provider.verify_locked(&c).unwrap();
     assert!(verified.verified);
     let trace_before = fs::read_to_string(&trace).unwrap();
@@ -443,7 +443,7 @@ fn vcpkg_tool_source_resolution_and_root_discovery() {
         trace_text.contains(&format!("VCPKG_ROOT={}", mroot.display())),
         "{trace_text}"
     );
-    let cache_root = ws.path.join(".polyorch/cache/vcpkg/cpp");
+    let cache_root = ws.path.join(".polyorch/cache/vcpkg/cpp/system");
     assert!(
         trace_text.contains(&format!(
             "VCPKG_DOWNLOADS={}",
@@ -508,7 +508,7 @@ fn conan_home_isolation_profile_digest_and_init() {
     write_executable(
         &fake,
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{trace}'\nenv | sort >> '{trace}'\nif [ \"$1\" = \"profile\" ] && [ \"$2\" = \"detect\" ]; then\n  mkdir -p \"$CONAN_HOME/profiles\"\n  printf '[settings]\\nos=Linux\\n' > \"$CONAN_HOME/profiles/default\"\n  exit 0\nfi\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .polyorch/deps/conan/cpp\n  touch .polyorch/deps/conan/cpp/conan_toolchain.cmake\n  exit 0\nfi\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{trace}'\nenv | sort >> '{trace}'\nif [ \"$1\" = \"profile\" ] && [ \"$2\" = \"detect\" ]; then\n  mkdir -p \"$CONAN_HOME/profiles\"\n  printf '[settings]\\nos=Linux\\n' > \"$CONAN_HOME/profiles/default\"\n  exit 0\nfi\nif [ \"$1\" = \"install\" ]; then\n  out=''\n  prev=''\n  for arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\n  mkdir -p \"$out\"\n  touch \"$out/conan_toolchain.cmake\"\n  exit 0\nfi\nexit 0\n",
             trace = trace.display()
         ),
     );
@@ -536,7 +536,7 @@ fn conan_home_isolation_profile_digest_and_init() {
         !trace_text.contains("--profile:host"),
         "generated profile should not pass explicit profile flags: {trace_text}"
     );
-    let home = ws.path.join(".polyorch/conan-home/cpp");
+    let home = ws.path.join(".polyorch/conan-home/cpp/system");
     let profile = home.join("profiles/default");
     assert!(profile.is_file());
     assert!(trace_text.contains(&format!("CONAN_HOME={}", home.display())));
@@ -553,7 +553,7 @@ fn conan_home_isolation_profile_digest_and_init() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|item| item["id"] == "cpp")
+        .find(|item| item["id"] == "cpp" && item["toolchain"] == "system")
         .expect("conanProfiles record");
     assert_eq!(record["home"], home.to_string_lossy().as_ref());
     assert_eq!(record["profile"], "profiles/default");
@@ -635,19 +635,19 @@ fn conan_home_isolation_profile_digest_and_init() {
         .unwrap();
     let c2 = ctx(&ws2, Mode::Default).with_env("PATH", &path);
     provider2.materialize_locked(&c2).unwrap();
-    assert!(ws2.path.join("custom-conan-home").is_dir());
+    assert!(ws2.path.join("custom-conan-home/system").is_dir());
     let trace_text = fs::read_to_string(&trace).unwrap();
     assert!(trace_text.contains(&format!(
         "CONAN_HOME={}",
-        ws2.path.join("custom-conan-home").display()
+        ws2.path.join("custom-conan-home/system").display()
     )));
 
     // Symlinked workspace Conan home is rejected under frozen verification.
     let ws3 = conan_workspace("conan-symlink-home");
-    fs::create_dir_all(ws3.path.join(".polyorch/conan-home")).unwrap();
+    fs::create_dir_all(ws3.path.join(".polyorch/conan-home/cpp")).unwrap();
     std::os::unix::fs::symlink(
         ws3.path.join("outside-conan-home"),
-        ws3.path.join(".polyorch/conan-home/cpp"),
+        ws3.path.join(".polyorch/conan-home/cpp/system"),
     )
     .unwrap();
     let c3 = ctx(&ws3, Mode::Frozen).with_env("PATH", &path);
@@ -655,4 +655,173 @@ fn conan_home_isolation_profile_digest_and_init() {
         provider.verify_locked(&c3).unwrap_err().code(),
         "POLYORCH_PROVIDER_CONAN_HOME_INVALID"
     );
+}
+
+#[test]
+fn dependency_state_is_toolchain_scoped_and_vcpkg_scratch_stays_in_workspace() {
+    let ws = vcpkg_workspace("vcpkg-toolchain-scope");
+    let tool_root = TempDir::new("vcpkg-toolchain-root");
+    fs::write(tool_root.path.join(".vcpkg-root"), b"").unwrap();
+    let trace = tool_root.path.join("trace.log");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nenv | sort >> '{}'\nroot=''\nbuild=''\npackages=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; --x-buildtrees-root=*) build=\"${{arg#--x-buildtrees-root=}}\";; --x-packages-root=*) packages=\"${{arg#--x-packages-root=}}\";; esac; done\n[ -n \"$root\" ] && mkdir -p \"$root\"\n[ -n \"$build\" ] && mkdir -p \"$build\"\n[ -n \"$packages\" ] && mkdir -p \"$packages\"\nexit 0\n",
+        trace.display(),
+        trace.display()
+    );
+    let fake = tool_root.path.join("vcpkg");
+    write_executable(&fake, &script);
+    let provider = VcpkgProvider::from_binding("cpp", None, None, None, Some("x64-linux"))
+        .unwrap()
+        .with_program(fake.to_string_lossy().into_owned());
+    for tc in ["system", "pixi"] {
+        let c = ctx(&ws, Mode::Default).with_toolchain_id(tc).with_env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", tool_root.path.display()),
+        );
+        let outcome = provider.materialize_locked(&c).unwrap();
+        assert!(outcome.success);
+        let prefix = format!(".polyorch/deps/vcpkg/cpp/{tc}/x64-linux");
+        assert!(outcome.contributions.iter().any(|c| matches!(
+            c,
+            ProviderContribution::Prefix { path, .. } if path == &prefix
+        )));
+        let cache = ws.path.join(format!(".polyorch/cache/vcpkg/cpp/{tc}"));
+        assert!(cache.join("buildtrees").is_dir());
+        assert!(cache.join("packages").is_dir());
+        let trace_text = fs::read_to_string(&trace).unwrap();
+        assert!(trace_text.contains(&format!(
+            "--x-buildtrees-root={}",
+            cache.join("buildtrees").display()
+        )));
+        assert!(trace_text.contains(&format!(
+            "--x-packages-root={}",
+            cache.join("packages").display()
+        )));
+        assert!(
+            trace_text.contains(&format!(
+                "VCPKG_DOWNLOADS={}",
+                cache.join("downloads").display()
+            )),
+            "missing VCPKG_DOWNLOADS in trace:\n{trace_text}"
+        );
+    }
+    assert!(!tool_root.path.join("buildtrees").exists());
+    assert!(!tool_root.path.join("packages").exists());
+    let root_after = fs::read_dir(&tool_root.path)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect::<Vec<_>>();
+    assert!(!root_after
+        .iter()
+        .any(|name| name == "buildtrees" || name == "packages"));
+
+    // Manifest change invalidates frozen verification via the stored fingerprint.
+    fs::write(ws.path.join("vcpkg.json"), "{\"name\":\"changed\"}").unwrap();
+    let frozen = ctx(&ws, Mode::Frozen).with_toolchain_id("pixi").with_env(
+        "PATH",
+        format!("{}:/usr/bin:/bin", tool_root.path.display()),
+    );
+    assert_eq!(
+        provider.verify_locked(&frozen).unwrap_err().code(),
+        "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED"
+    );
+}
+
+#[test]
+fn conan_home_profile_and_state_records_are_toolchain_scoped() {
+    let ws = conan_workspace("conan-toolchain-scope");
+    let local_state = ws.path.join(".polyorch/local-state.json");
+    fs::create_dir_all(ws.path.join(".polyorch")).unwrap();
+    fs::write(
+        &local_state,
+        r#"{"schemaVersion":1,"platform":"linux-x64","tools":[],"providers":[],"plugins":[{"id":"keep-plugin"}],"keep":true,"conanProfiles":[{"id":"cpp","home":"legacy","profileDigest":"legacy"}]}"#,
+    )
+    .unwrap();
+    let bin = TempDir::new("conan-toolchain-bin");
+    let trace = bin.path.join("trace.log");
+    let fake = bin.path.join("conan");
+    write_executable(
+        &fake,
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nenv | sort >> '{}'\nif [ \"$1\" = \"profile\" ] && [ \"$2\" = \"detect\" ]; then\n  mkdir -p \"$CONAN_HOME/profiles\"\n  printf '[settings]\\nos=Linux\\n' > \"$CONAN_HOME/profiles/default\"\n  exit 0\nfi\nif [ \"$1\" = \"install\" ]; then\n  out=''\n  prev=''\n  for arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\n  mkdir -p \"$out\"\n  touch \"$out/conan_toolchain.cmake\"\n  exit 0\nfi\nexit 0\n",
+            trace.display(),
+            trace.display()
+        ),
+    );
+    let path = format!("{}:/usr/bin:/bin", bin.path.display());
+    let provider = ConanProvider::from_binding("cpp", None, None, None, None)
+        .unwrap()
+        .with_program(fake.to_string_lossy().into_owned());
+
+    for tc in ["system", "pixi"] {
+        let c = ctx(&ws, Mode::Default)
+            .with_toolchain_id(tc)
+            .with_env("PATH", &path);
+        let outcome = provider.materialize_locked(&c).unwrap();
+        assert!(outcome.success);
+        let home = ws.path.join(format!(".polyorch/conan-home/cpp/{tc}"));
+        assert!(home.join("profiles/default").is_file());
+        let prefix = format!(".polyorch/deps/conan/cpp/{tc}");
+        assert!(outcome.contributions.iter().any(|c| matches!(
+            c,
+            ProviderContribution::Prefix { path, .. } if path == &prefix
+        )));
+        let trace_text = fs::read_to_string(&trace).unwrap();
+        assert!(trace_text.contains(&format!("CONAN_HOME={}", home.display())));
+    }
+
+    let state: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&local_state).unwrap()).unwrap();
+    assert_eq!(state["keep"], true);
+    assert_eq!(state["plugins"][0]["id"], "keep-plugin");
+    let profiles = state["conanProfiles"].as_array().unwrap();
+    assert!(profiles
+        .iter()
+        .any(|r| r["id"] == "cpp" && r["toolchain"] == "system"));
+    assert!(profiles
+        .iter()
+        .any(|r| r["id"] == "cpp" && r["toolchain"] == "pixi"));
+    assert!(
+        profiles.iter().any(|r| r["home"] == "legacy"),
+        "legacy record must be preserved"
+    );
+    let states = state["dependencyStates"]
+        .as_array()
+        .expect("dependencyStates records");
+    assert!(states.iter().any(|r| r["provider"] == "conan"
+        && r["id"] == "cpp"
+        && r["toolchain"] == "system"
+        && r["fingerprint"].is_string()));
+    assert!(states.iter().any(|r| r["provider"] == "conan"
+        && r["id"] == "cpp"
+        && r["toolchain"] == "pixi"
+        && r["fingerprint"].is_string()));
+
+    // Manifest change invalidates frozen verification via fingerprint mismatch.
+    fs::write(ws.path.join("conanfile.py"), "# changed\n").unwrap();
+    let frozen = ctx(&ws, Mode::Frozen)
+        .with_toolchain_id("pixi")
+        .with_env("PATH", &path);
+    assert_eq!(
+        provider.verify_locked(&frozen).unwrap_err().code(),
+        "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED"
+    );
+
+    // Explicit conan_home is a base directory scoped by toolchain.
+    let ws2 = conan_workspace("conan-explicit-scope");
+    let provider2 = ConanProvider::from_binding("cpp", None, None, Some("conan-profile"), None)
+        .unwrap()
+        .with_program(fake.to_string_lossy().into_owned())
+        .with_conan_home("custom-conan-home")
+        .unwrap();
+    let c2 = ctx(&ws2, Mode::Default)
+        .with_toolchain_id("pixi")
+        .with_env("PATH", &path);
+    provider2.materialize_locked(&c2).unwrap();
+    assert!(ws2.path.join("custom-conan-home/pixi").is_dir());
+    let trace_text = fs::read_to_string(&trace).unwrap();
+    assert!(trace_text.contains(&format!(
+        "CONAN_HOME={}",
+        ws2.path.join("custom-conan-home/pixi").display()
+    )));
 }

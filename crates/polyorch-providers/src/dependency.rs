@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Map, Value};
 
 use crate::{
     absolute_workspace_root, resolve_workspace_rel, validate_workspace_rel, CapabilityCard,
@@ -17,9 +17,190 @@ use crate::{
 pub const NATIVE_FILE_MUTATED: &str = "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED";
 pub const TOOL_MISSING: &str = "POLYORCH_TOOL_MISSING";
 
-/// Binding-scoped local materialization prefix for vcpkg/Conan providers.
-pub fn dependency_prefix_rel(provider: &str, binding_id: &str) -> String {
-    format!(".polyorch/deps/{provider}/{binding_id}")
+/// Binding+toolchain scoped local materialization prefix for vcpkg/Conan providers.
+pub fn dependency_prefix_rel(provider: &str, binding_id: &str, toolchain_id: &str) -> String {
+    format!(".polyorch/deps/{provider}/{binding_id}/{toolchain_id}")
+}
+
+/// Effective dependency toolchain binding id (host/system when omitted).
+pub fn effective_toolchain_id(ctx: &RunContext) -> &str {
+    ctx.toolchain_id.as_deref().unwrap_or("system")
+}
+
+/// Workspace-local dependency cache root for a provider binding+toolchain.
+pub fn dependency_cache_rel(provider: &str, binding_id: &str, toolchain_id: &str) -> String {
+    format!(".polyorch/cache/{provider}/{binding_id}/{toolchain_id}")
+}
+
+pub(crate) const DEPENDENCY_STATE_LAYOUT_VERSION: u32 = 2;
+
+pub(crate) fn dependency_fingerprint(
+    provider: &str,
+    binding_id: &str,
+    toolchain_id: &str,
+    details: Value,
+) -> String {
+    let input = json!({
+        "layoutVersion": DEPENDENCY_STATE_LAYOUT_VERSION,
+        "provider": provider,
+        "id": binding_id,
+        "toolchain": toolchain_id,
+        "details": details,
+    });
+    polyorch_core::digest::digest_bytes(input.to_string().as_bytes())
+}
+
+pub(crate) fn context_tool_identity(ctx: &RunContext) -> Value {
+    match &ctx.tool_source {
+        Some(ToolSource::System) => json!({"source": "system"}),
+        Some(ToolSource::Toolchain { binding }) => {
+            json!({"source": "toolchain", "binding": binding})
+        }
+        Some(ToolSource::Managed { path, version }) => json!({
+            "source": "managed",
+            "version": version,
+            "path": path.to_string_lossy(),
+        }),
+        None => json!({"source": "none"}),
+    }
+}
+
+pub(crate) fn load_local_state(root: &Path) -> Option<Value> {
+    let text = fs::read_to_string(root.join(".polyorch/local-state.json")).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    value.is_object().then_some(value)
+}
+
+pub(crate) fn update_local_state(
+    root: &Path,
+    platform: &str,
+    error_code: &str,
+    mutate: impl FnOnce(&mut Map<String, Value>),
+) -> Result<(), ProviderError> {
+    let path = root.join(".polyorch/local-state.json");
+    let mut state = if path.is_file() {
+        let text = fs::read_to_string(&path).map_err(|error| {
+            ProviderError::new(error_code, format!("cannot read local-state.json: {error}"))
+        })?;
+        let parsed: Value = serde_json::from_str(&text).map_err(|error| {
+            ProviderError::new(error_code, format!("local-state.json is invalid: {error}"))
+        })?;
+        if !parsed.is_object() {
+            return Err(ProviderError::new(
+                error_code,
+                "local-state.json must be a JSON object",
+            ));
+        }
+        parsed
+    } else {
+        json!({
+            "schemaVersion": 1,
+            "platform": platform,
+            "tools": [],
+            "providers": [],
+            "plugins": [],
+            "updatedAt": "",
+        })
+    };
+    let map = state.as_object_mut().expect("local-state object");
+    for key in ["schemaVersion", "platform", "tools", "providers", "plugins"] {
+        if key == "schemaVersion" {
+            map.insert(key.into(), json!(1));
+        } else if key == "platform" {
+            map.insert(key.into(), json!(platform));
+        } else if !map.contains_key(key) {
+            map.insert(key.into(), json!([]));
+        }
+    }
+    mutate(map);
+    polyorch_core::provenance::ensure_private_dir(&root.join(".polyorch")).map_err(|error| {
+        ProviderError::new(
+            error_code,
+            format!(
+                "cannot create local-state directory: {}",
+                error.diagnostic.message
+            ),
+        )
+    })?;
+    polyorch_core::provenance::write_private_json(&path, &state).map_err(|error| {
+        ProviderError::new(
+            error_code,
+            format!(
+                "cannot write local-state.json: {}",
+                error.diagnostic.message
+            ),
+        )
+    })
+}
+
+pub(crate) fn write_dependency_state(
+    root: &Path,
+    platform: &str,
+    provider: &str,
+    binding_id: &str,
+    toolchain_id: &str,
+    fingerprint: &str,
+    details: Value,
+    error_code: &str,
+) -> Result<(), ProviderError> {
+    update_local_state(root, platform, error_code, |map| {
+        let mut records = map
+            .get("dependencyStates")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        records.retain(|record| {
+            !(record.get("provider").and_then(Value::as_str) == Some(provider)
+                && record.get("id").and_then(Value::as_str) == Some(binding_id)
+                && record.get("toolchain").and_then(Value::as_str) == Some(toolchain_id))
+        });
+        records.push(json!({
+            "provider": provider,
+            "id": binding_id,
+            "toolchain": toolchain_id,
+            "layoutVersion": DEPENDENCY_STATE_LAYOUT_VERSION,
+            "fingerprint": fingerprint,
+            "details": details,
+        }));
+        records.sort_by(|a, b| {
+            (
+                a.get("provider").and_then(Value::as_str),
+                a.get("id").and_then(Value::as_str),
+                a.get("toolchain").and_then(Value::as_str),
+            )
+                .cmp(&(
+                    b.get("provider").and_then(Value::as_str),
+                    b.get("id").and_then(Value::as_str),
+                    b.get("toolchain").and_then(Value::as_str),
+                ))
+        });
+        map.insert("dependencyStates".into(), Value::Array(records));
+    })
+}
+
+pub(crate) fn dependency_state_matches(
+    root: &Path,
+    provider: &str,
+    binding_id: &str,
+    toolchain_id: &str,
+    fingerprint: &str,
+) -> bool {
+    let Some(state) = load_local_state(root) else {
+        return false;
+    };
+    state
+        .get("dependencyStates")
+        .and_then(Value::as_array)
+        .is_some_and(|records| {
+            records.iter().any(|record| {
+                record.get("provider").and_then(Value::as_str) == Some(provider)
+                    && record.get("id").and_then(Value::as_str) == Some(binding_id)
+                    && record.get("toolchain").and_then(Value::as_str) == Some(toolchain_id)
+                    && record.get("layoutVersion").and_then(Value::as_u64)
+                        == Some(u64::from(DEPENDENCY_STATE_LAYOUT_VERSION))
+                    && record.get("fingerprint").and_then(Value::as_str) == Some(fingerprint)
+            })
+        })
 }
 
 pub(crate) fn validate_dependency_binding_id(

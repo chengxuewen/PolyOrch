@@ -1736,11 +1736,13 @@ fn deps_doctor_probe(
     let toolchain_provider = toolchain_id
         .and_then(|id| cfg.env.get(id))
         .map(|binding| binding.provider.as_str());
+    let effective_toolchain = toolchain_id.unwrap_or("system");
     let mut ctx = polyorch_providers::RunContext::new(
         root,
         polyorch_core::platform::host_platform_id(),
         polyorch_providers::Mode::Default,
-    );
+    )
+    .with_toolchain_id(effective_toolchain);
     if let Some(tc) = toolchain_id {
         if let Some(search) = env_tool_search(root, cfg, tc) {
             ctx = ctx.with_env("PATH", search.path_value);
@@ -1878,9 +1880,11 @@ fn deps_doctor_probe(
     };
     let conan_home = if binding.provider == "conan" {
         let home = if let Some(rel) = &binding.conan_home {
-            root.join(rel)
+            root.join(rel).join(effective_toolchain)
         } else {
-            root.join(".polyorch/conan-home").join(dep_id)
+            root.join(".polyorch/conan-home")
+                .join(dep_id)
+                .join(effective_toolchain)
         };
         if let Ok(meta) = fs::symlink_metadata(&home) {
             if meta.file_type().is_symlink() {

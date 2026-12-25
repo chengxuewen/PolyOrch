@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::dependency::{
-    dependency_prefix_rel, read_workspace_file, resolve_tool, run_native_tool, snapshot_unchanged,
-    validate_dependency_binding_id, validate_dependency_manifest, DependencyProvider,
-    ProviderExplanation, ResolvedDependencies,
+    context_tool_identity, dependency_fingerprint, dependency_prefix_rel, dependency_state_matches,
+    effective_toolchain_id, load_local_state, read_workspace_file, resolve_tool, run_native_tool,
+    snapshot_unchanged, update_local_state, validate_dependency_binding_id,
+    validate_dependency_manifest, write_dependency_state, DependencyProvider, ProviderExplanation,
+    ResolvedDependencies,
 };
 use crate::{
     absolute_workspace_root, merge_contributions, CapabilityCard, ContributionKind, Face,
@@ -192,24 +194,27 @@ impl ConanProvider {
         })
     }
 
-    fn prefix_rel(&self) -> String {
-        dependency_prefix_rel(PROVIDER_ID, &self.binding_id)
+    fn prefix_rel(&self, ctx: &RunContext) -> String {
+        dependency_prefix_rel(PROVIDER_ID, &self.binding_id, effective_toolchain_id(ctx))
     }
 
-    fn toolchain_rel(&self) -> String {
-        format!("{}/conan_toolchain.cmake", self.prefix_rel())
+    fn toolchain_rel(&self, ctx: &RunContext) -> String {
+        format!("{}/conan_toolchain.cmake", self.prefix_rel(ctx))
     }
 
     fn prefix_abs(&self, ctx: &RunContext) -> PathBuf {
-        absolute_workspace_root(&ctx.workspace_root).join(self.prefix_rel())
+        absolute_workspace_root(&ctx.workspace_root).join(self.prefix_rel(ctx))
     }
 
     fn resolve_conan_home(&self, ctx: &RunContext) -> Result<PathBuf, ProviderError> {
         let root = absolute_workspace_root(&ctx.workspace_root);
+        let toolchain = effective_toolchain_id(ctx);
         let home = if let Some(home) = &self.conan_home {
-            root.join(home)
+            root.join(home).join(toolchain)
         } else {
-            root.join(".polyorch/conan-home").join(&self.binding_id)
+            root.join(".polyorch/conan-home")
+                .join(&self.binding_id)
+                .join(toolchain)
         };
         if let Ok(meta) = fs::symlink_metadata(&home) {
             if meta.file_type().is_symlink() {
@@ -221,6 +226,29 @@ impl ConanProvider {
             }
         }
         Ok(home)
+    }
+
+    fn state_details(&self, ctx: &RunContext, state: &ConanState) -> Value {
+        json!({
+            "manifest": self.manifest,
+            "lockfile": self.lockfile,
+            "profile": self.profile,
+            "manifestDigest": state.manifest_digest,
+            "lockfileDigest": state.lockfile_digest,
+            "lockVersion": state.lock_version,
+            "profileDigest": state.profile_digest,
+            "tool": context_tool_identity(ctx),
+            "envFingerprint": ctx.env_fingerprint,
+        })
+    }
+
+    fn state_fingerprint(&self, ctx: &RunContext, state: &ConanState) -> String {
+        dependency_fingerprint(
+            PROVIDER_ID,
+            &self.binding_id,
+            effective_toolchain_id(ctx),
+            self.state_details(ctx, state),
+        )
     }
 
     fn generated_profile_path(&self, home: &Path) -> PathBuf {
@@ -258,11 +286,11 @@ impl ConanProvider {
             },
             ProviderContribution::Prefix {
                 provider: PROVIDER_ID.into(),
-                path: self.prefix_rel(),
+                path: self.prefix_rel(ctx),
             },
             ProviderContribution::ToolchainFile {
                 provider: PROVIDER_ID.into(),
-                path: self.toolchain_rel(),
+                path: self.toolchain_rel(ctx),
             },
             ProviderContribution::LockIdentity {
                 provider: PROVIDER_ID.into(),
@@ -328,11 +356,18 @@ impl ConanProvider {
             home.to_string_lossy().into_owned(),
         );
         let mut logs = String::new();
+        let toolchain = effective_toolchain_id(ctx);
         if self.profile.is_none() {
             let profile_path = self.generated_profile_path(&home);
             match ctx.mode {
                 Mode::Default => {
-                    if !generated_profile_valid(&root, &self.binding_id, &home, &profile_path) {
+                    if !generated_profile_valid(
+                        &root,
+                        &self.binding_id,
+                        toolchain,
+                        &home,
+                        &profile_path,
+                    ) {
                         let args = vec![
                             "profile".to_string(),
                             "detect".to_string(),
@@ -374,6 +409,7 @@ impl ConanProvider {
                             &root,
                             &ctx.platform,
                             &self.binding_id,
+                            &toolchain.to_string(),
                             &home,
                             &profile_path,
                             &digest,
@@ -381,7 +417,13 @@ impl ConanProvider {
                     }
                 }
                 Mode::Locked => {
-                    if !generated_profile_valid(&root, &self.binding_id, &home, &profile_path) {
+                    if !generated_profile_valid(
+                        &root,
+                        &self.binding_id,
+                        toolchain,
+                        &home,
+                        &profile_path,
+                    ) {
                         return Err(verify_failure(
                             ctx.mode,
                             "generated Conan profile is missing or changed; run default materialization",
@@ -402,7 +444,7 @@ impl ConanProvider {
             "--lockfile".to_string(),
             self.lockfile.clone(),
             "--output-folder".to_string(),
-            self.prefix_rel(),
+            self.prefix_rel(ctx),
         ];
         if let Some(profile) = &self.profile {
             args.push("--profile:host".to_string());
@@ -435,6 +477,17 @@ impl ConanProvider {
         if let (Some(profile), Some(bytes)) = (&state.profile_path, &state.profile_bytes) {
             snapshot_unchanged(&root, profile, bytes, PROVIDER_ID)?;
         }
+        let fingerprint = self.state_fingerprint(ctx, &state);
+        write_dependency_state(
+            &root,
+            &ctx.platform,
+            PROVIDER_ID,
+            &self.binding_id,
+            toolchain,
+            &fingerprint,
+            self.state_details(ctx, &state),
+            INSTALL_FAILED,
+        )?;
         Ok(MaterializeOutcome {
             provider: PROVIDER_ID.into(),
             success: true,
@@ -506,6 +559,8 @@ impl DependencyProvider for ConanProvider {
 
     fn verify_locked(&self, ctx: &RunContext) -> Result<VerifyOutcome, ProviderError> {
         let state = self.load_state(ctx)?;
+        let root = absolute_workspace_root(&ctx.workspace_root);
+        let toolchain_id = effective_toolchain_id(ctx);
         let home = self.resolve_conan_home(ctx)?;
         if !home.is_dir() {
             return Err(verify_failure(
@@ -517,8 +572,8 @@ impl DependencyProvider for ConanProvider {
         let _ = resolve_tool(PROVIDER_ID, &self.program, ctx)?;
         if self.profile.is_none() {
             let profile_path = self.generated_profile_path(&home);
-            let root = absolute_workspace_root(&ctx.workspace_root);
-            if !generated_profile_valid(&root, &self.binding_id, &home, &profile_path) {
+            if !generated_profile_valid(&root, &self.binding_id, toolchain_id, &home, &profile_path)
+            {
                 return Err(verify_failure(
                     ctx.mode,
                     "generated Conan profile is missing or changed",
@@ -527,23 +582,45 @@ impl DependencyProvider for ConanProvider {
                     "provider": PROVIDER_ID,
                     "conanHome": home,
                     "profile": "profiles/default",
+                    "toolchain": toolchain_id,
                 })));
             }
         }
         let prefix = self.prefix_abs(ctx);
-        let toolchain = absolute_workspace_root(&ctx.workspace_root).join(self.toolchain_rel());
+        let toolchain = root.join(self.toolchain_rel(ctx));
         if !prefix.is_dir() || !toolchain.is_file() {
             return Err(verify_failure(
                 ctx.mode,
                 format!(
                     "Conan dependency output folder `{}` or toolchain file is missing",
-                    self.prefix_rel()
+                    self.prefix_rel(ctx)
                 ),
             )
             .with_detail(json!({
                 "provider": PROVIDER_ID,
-                "prefix": self.prefix_rel(),
-                "toolchain": self.toolchain_rel(),
+                "prefix": self.prefix_rel(ctx),
+                "toolchain": self.toolchain_rel(ctx),
+            })));
+        }
+        let fingerprint = self.state_fingerprint(ctx, &state);
+        if !dependency_state_matches(
+            &root,
+            PROVIDER_ID,
+            &self.binding_id,
+            toolchain_id,
+            &fingerprint,
+        ) {
+            return Err(verify_failure(
+                ctx.mode,
+                format!(
+                    "Conan dependency state for `{}` is missing or changed",
+                    self.binding_id
+                ),
+            )
+            .with_detail(json!({
+                "provider": PROVIDER_ID,
+                "id": self.binding_id,
+                "toolchain": toolchain_id,
             })));
         }
         Ok(VerifyOutcome {
@@ -606,10 +683,11 @@ fn profile_digest(path: &Path) -> Result<String, ProviderError> {
 fn generated_profile_valid(
     root: &Path,
     binding_id: &str,
+    toolchain_id: &str,
     home: &Path,
     profile_path: &Path,
 ) -> bool {
-    let Some(record) = load_generated_profile_record(root, binding_id) else {
+    let Some(record) = load_generated_profile_record(root, binding_id, toolchain_id) else {
         return false;
     };
     let home_text = home.to_string_lossy();
@@ -627,109 +705,65 @@ fn generated_profile_valid(
         .unwrap_or(false)
 }
 
-fn load_generated_profile_record(root: &Path, binding_id: &str) -> Option<Value> {
-    let text = fs::read_to_string(root.join(".polyorch/local-state.json")).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
+fn load_generated_profile_record(
+    root: &Path,
+    binding_id: &str,
+    toolchain_id: &str,
+) -> Option<Value> {
+    let value = load_local_state(root)?;
     value
         .get("conanProfiles")?
         .as_array()?
         .iter()
-        .find(|record| record.get("id").and_then(Value::as_str) == Some(binding_id))
+        .find(|record| {
+            record.get("id").and_then(Value::as_str) == Some(binding_id)
+                && record.get("toolchain").and_then(Value::as_str) == Some(toolchain_id)
+        })
         .cloned()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sibling(manifest: &str, sibling_name: &str) -> String {
+    match manifest.rsplit_once('/') {
+        Some((dir, _)) if !dir.is_empty() => format!("{dir}/{sibling_name}"),
+        _ => sibling_name.to_string(),
+    }
 }
 
 fn write_generated_profile_record(
     root: &Path,
     platform: &str,
     binding_id: &str,
+    toolchain_id: &str,
     home: &Path,
     profile_path: &Path,
     digest: &str,
 ) -> Result<(), ProviderError> {
-    let path = root.join(".polyorch/local-state.json");
-    let mut state = if path.is_file() {
-        let text = fs::read_to_string(&path).map_err(|error| {
-            ProviderError::new(
-                INSTALL_FAILED,
-                format!("cannot read local-state.json: {error}"),
-            )
-        })?;
-        let parsed: Value = serde_json::from_str(&text).map_err(|error| {
-            ProviderError::new(
-                INSTALL_FAILED,
-                format!("local-state.json is invalid: {error}"),
-            )
-        })?;
-        if !parsed.is_object() {
-            return Err(ProviderError::new(
-                INSTALL_FAILED,
-                "local-state.json must be a JSON object",
-            ));
-        }
-        parsed
-    } else {
-        json!({
-            "schemaVersion": 1,
-            "platform": platform,
-            "tools": [],
-            "providers": [],
-            "plugins": [],
-            "updatedAt": "",
-        })
-    };
-    let map = state.as_object_mut().expect("local-state object");
-    map.insert("schemaVersion".into(), json!(1));
-    map.insert("platform".into(), json!(platform));
-    for key in ["tools", "providers", "plugins"] {
-        if !map.contains_key(key) {
-            map.insert(key.into(), json!([]));
-        }
-    }
-    let mut profiles = map
-        .get("conanProfiles")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    profiles.retain(|record| record.get("id").and_then(Value::as_str) != Some(binding_id));
     let profile_rel = profile_path
         .strip_prefix(home)
         .map(|rel| rel.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "profiles/default".to_string());
-    profiles.push(json!({
-        "id": binding_id,
-        "provider": PROVIDER_ID,
-        "home": home.to_string_lossy(),
-        "profile": profile_rel,
-        "profileDigest": digest,
-        "generated": true,
-    }));
-    map.insert("conanProfiles".into(), Value::Array(profiles));
-    polyorch_core::provenance::ensure_private_dir(&root.join(".polyorch")).map_err(|error| {
-        ProviderError::new(
-            INSTALL_FAILED,
-            format!(
-                "cannot create local-state directory: {}",
-                error.diagnostic.message
-            ),
-        )
-    })?;
-    polyorch_core::provenance::write_private_json(&path, &state).map_err(|error| {
-        ProviderError::new(
-            INSTALL_FAILED,
-            format!(
-                "cannot write local-state.json: {}",
-                error.diagnostic.message
-            ),
-        )
-    })?;
-    Ok(())
-}
-
-fn sibling(manifest: &str, sibling_name: &str) -> String {
-    match manifest.rsplit_once('/') {
-        Some((dir, _)) if !dir.is_empty() => format!("{dir}/{sibling_name}"),
-        _ => sibling_name.to_string(),
-    }
+    update_local_state(root, platform, INSTALL_FAILED, |map| {
+        let mut profiles = map
+            .get("conanProfiles")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        profiles.retain(|record| {
+            !(record.get("id").and_then(Value::as_str) == Some(binding_id)
+                && record.get("toolchain").and_then(Value::as_str) == Some(toolchain_id))
+        });
+        profiles.push(json!({
+            "id": binding_id,
+            "toolchain": toolchain_id,
+            "provider": PROVIDER_ID,
+            "home": home.to_string_lossy(),
+            "profile": profile_rel,
+            "profileDigest": digest,
+            "generated": true,
+        }));
+        map.insert("conanProfiles".into(), Value::Array(profiles));
+    })
 }
 
 // Keep Path imported for callers that reason over host paths in diagnostics.

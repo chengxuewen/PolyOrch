@@ -3371,9 +3371,20 @@ pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
                             "name": tool_name,
                             "version": tool_version,
                         });
-                        if let Some(record) =
-                            crate::lockfile::read_local_state_dep_tool(&root, dep_id)
-                        {
+                        let provider = binding
+                            .map(|binding| binding.provider.as_str())
+                            .unwrap_or("");
+                        let dep_toolchain = config
+                            .resolve_dep_toolchain(dep_id, flags.toolchain.as_deref())
+                            .ok()
+                            .flatten()
+                            .unwrap_or_else(|| "system".to_string());
+                        if let Some(record) = crate::lockfile::read_local_state_dep_tool(
+                            &root,
+                            provider,
+                            dep_id,
+                            &dep_toolchain,
+                        ) {
                             if let Some(path) = record.get("path").and_then(Value::as_str) {
                                 toolchain["path"] = json!(path);
                             }

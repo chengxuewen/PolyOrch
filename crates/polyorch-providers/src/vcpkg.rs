@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::dependency::{
-    dependency_prefix_rel, read_workspace_file, resolve_tool, run_native_tool, snapshot_unchanged,
-    validate_dependency_binding_id, validate_dependency_manifest, validate_optional_triplet,
+    context_tool_identity, dependency_cache_rel, dependency_fingerprint, dependency_prefix_rel,
+    dependency_state_matches, effective_toolchain_id, read_workspace_file, resolve_tool,
+    run_native_tool, snapshot_unchanged, validate_dependency_binding_id,
+    validate_dependency_manifest, validate_optional_triplet, write_dependency_state,
     DependencyProvider, ProviderExplanation, ResolvedDependencies,
 };
 use crate::{
@@ -159,12 +161,12 @@ impl VcpkgProvider {
         })
     }
 
-    fn prefix_rel(&self) -> String {
-        dependency_prefix_rel(PROVIDER_ID, &self.binding_id)
+    fn prefix_rel(&self, ctx: &RunContext) -> String {
+        dependency_prefix_rel(PROVIDER_ID, &self.binding_id, effective_toolchain_id(ctx))
     }
 
     fn prefix_abs(&self, ctx: &RunContext) -> PathBuf {
-        absolute_workspace_root(&ctx.workspace_root).join(self.prefix_rel())
+        absolute_workspace_root(&ctx.workspace_root).join(self.prefix_rel(ctx))
     }
 
     fn effective_triplet(&self, ctx: &RunContext) -> String {
@@ -184,9 +186,32 @@ impl VcpkgProvider {
     }
 
     fn cache_root(&self, ctx: &RunContext) -> PathBuf {
-        absolute_workspace_root(&ctx.workspace_root)
-            .join(".polyorch/cache/vcpkg")
-            .join(&self.binding_id)
+        absolute_workspace_root(&ctx.workspace_root).join(dependency_cache_rel(
+            PROVIDER_ID,
+            &self.binding_id,
+            effective_toolchain_id(ctx),
+        ))
+    }
+
+    fn state_details(&self, ctx: &RunContext, state: &VcpkgState) -> Value {
+        json!({
+            "manifest": self.manifest,
+            "manifestDigest": state.manifest_digest,
+            "triplet": self.effective_triplet(ctx),
+            "configTriplet": self.triplet,
+            "builtinBaseline": state.builtin_baseline,
+            "tool": context_tool_identity(ctx),
+            "envFingerprint": ctx.env_fingerprint,
+        })
+    }
+
+    fn state_fingerprint(&self, ctx: &RunContext, state: &VcpkgState) -> String {
+        dependency_fingerprint(
+            PROVIDER_ID,
+            &self.binding_id,
+            effective_toolchain_id(ctx),
+            self.state_details(ctx, state),
+        )
     }
 
     fn vcpkg_env(&self, ctx: &RunContext, root: Option<&Path>) -> BTreeMap<String, String> {
@@ -226,7 +251,7 @@ impl VcpkgProvider {
         state: &VcpkgState,
         root: Option<&Path>,
     ) -> Vec<ProviderContribution> {
-        let prefix_rel = self.prefix_rel();
+        let prefix_rel = self.prefix_rel(ctx);
         let installed_prefix_rel = format!("{prefix_rel}/{}", self.effective_triplet(ctx));
         vec![
             ProviderContribution::EnvDelta {
@@ -271,6 +296,9 @@ impl VcpkgProvider {
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| root.clone());
+        let cache_root = self.cache_root(ctx);
+        let buildtrees = cache_root.join("buildtrees");
+        let packages = cache_root.join("packages");
         fs::create_dir_all(&prefix).map_err(|error| {
             ProviderError::new(
                 INSTALL_FAILED,
@@ -294,10 +322,23 @@ impl VcpkgProvider {
                 })?;
             }
         }
+        for dir in [&buildtrees, &packages] {
+            fs::create_dir_all(dir).map_err(|error| {
+                ProviderError::new(
+                    INSTALL_FAILED,
+                    format!(
+                        "cannot create vcpkg scratch directory `{}`: {error}",
+                        dir.display()
+                    ),
+                )
+            })?;
+        }
         let mut args = vec!["install".to_string()];
         args.push(format!("--triplet={}", self.effective_triplet(ctx)));
         args.push(format!("--x-manifest-root={}", manifest_root.display()));
         args.push(format!("--x-install-root={}", prefix.display()));
+        args.push(format!("--x-buildtrees-root={}", buildtrees.display()));
+        args.push(format!("--x-packages-root={}", packages.display()));
         let output = run_native_tool(
             PROVIDER_ID,
             INSTALL_FAILED,
@@ -317,6 +358,17 @@ impl VcpkgProvider {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
+        let fingerprint = self.state_fingerprint(ctx, &state);
+        write_dependency_state(
+            &root,
+            &ctx.platform,
+            PROVIDER_ID,
+            &self.binding_id,
+            effective_toolchain_id(ctx),
+            &fingerprint,
+            self.state_details(ctx, &state),
+            INSTALL_FAILED,
+        )?;
         Ok(MaterializeOutcome {
             provider: PROVIDER_ID.into(),
             success: true,
@@ -406,13 +458,42 @@ impl DependencyProvider for VcpkgProvider {
                 code,
                 format!(
                     "vcpkg dependency prefix `{}` is not materialized",
-                    self.prefix_rel()
+                    self.prefix_rel(ctx)
                 ),
             )
-            .with_detail(json!({"provider": PROVIDER_ID, "prefix": self.prefix_rel()})));
+            .with_detail(json!({"provider": PROVIDER_ID, "prefix": self.prefix_rel(ctx)})));
         }
         let program = resolve_tool(PROVIDER_ID, &self.program, ctx)?;
-        let root = resolve_vcpkg_root(ctx, &program)?;
+        let root_dir = resolve_vcpkg_root(ctx, &program)?;
+        let workspace = absolute_workspace_root(&ctx.workspace_root);
+        let fingerprint = self.state_fingerprint(ctx, &state);
+        if !dependency_state_matches(
+            &workspace,
+            PROVIDER_ID,
+            &self.binding_id,
+            effective_toolchain_id(ctx),
+            &fingerprint,
+        ) {
+            let code = if ctx.mode == Mode::Frozen {
+                "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED"
+            } else {
+                VERIFY_FAILED
+            };
+            return Err(ProviderError::new(
+                code,
+                format!(
+                    "vcpkg dependency state for `{}` is missing or changed",
+                    self.binding_id
+                ),
+            )
+            .with_help("Run default materialization before --frozen.")
+            .with_detail(json!({
+                "provider": PROVIDER_ID,
+                "id": self.binding_id,
+                "toolchain": effective_toolchain_id(ctx),
+            })));
+        }
+        let root = root_dir;
         Ok(VerifyOutcome {
             provider: PROVIDER_ID.into(),
             verified: true,

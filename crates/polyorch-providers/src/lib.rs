@@ -134,6 +134,8 @@ pub struct RunContext {
     pub cwd: PathBuf,
     pub env: BTreeMap<String, String>,
     pub tool_source: Option<ToolSource>,
+    pub toolchain_id: Option<String>,
+    pub env_fingerprint: Option<String>,
     pub log_sink: Option<ProviderLogSink>,
 }
 
@@ -146,6 +148,8 @@ impl PartialEq for RunContext {
             && self.cwd == other.cwd
             && self.env == other.env
             && self.tool_source == other.tool_source
+            && self.toolchain_id == other.toolchain_id
+            && self.env_fingerprint == other.env_fingerprint
     }
 }
 
@@ -168,6 +172,8 @@ impl RunContext {
             cwd,
             env: BTreeMap::new(),
             tool_source: None,
+            toolchain_id: None,
+            env_fingerprint: None,
             log_sink: None,
         }
     }
@@ -179,6 +185,16 @@ impl RunContext {
 
     pub fn with_tool_source(mut self, source: ToolSource) -> Self {
         self.tool_source = Some(source);
+        self
+    }
+
+    pub fn with_toolchain_id(mut self, id: impl Into<String>) -> Self {
+        self.toolchain_id = Some(id.into());
+        self
+    }
+
+    pub fn with_env_fingerprint(mut self, fingerprint: impl Into<String>) -> Self {
+        self.env_fingerprint = Some(fingerprint.into());
         self
     }
 
