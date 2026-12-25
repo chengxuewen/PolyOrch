@@ -616,3 +616,268 @@ outputs = ["deps-b.txt"]
     assert_eq!(ids, vec!["a", "b"]);
     let _ = fs::remove_dir_all(&ws);
 }
+
+struct ToolchainCase {
+    ws: PathBuf,
+    fakebin: PathBuf,
+    host_trace: PathBuf,
+    pixi_trace: PathBuf,
+    pixi_vcpkg_trace: PathBuf,
+}
+
+fn setup_toolchain_case(
+    tag: &str,
+    pixi_has_vcpkg: bool,
+    with_dep_toolchain: bool,
+) -> ToolchainCase {
+    let ws = temp_ws(tag);
+    let fixture = repo().join("tests/fixtures/workspace-min");
+    copy(&fixture.join("pixi.toml"), &ws.join("pixi.toml"));
+    copy(&fixture.join("pixi.lock"), &ws.join("pixi.lock"));
+    copy(
+        &repo().join("tests/fixtures/deps-vcpkg/vcpkg.json"),
+        &ws.join("vcpkg.json"),
+    );
+    let toolchain_line = if with_dep_toolchain {
+        "toolchain = \"tc\"\n"
+    } else {
+        ""
+    };
+    fs::write(
+        ws.join("polyorch.toml"),
+        format!(
+            r#"[workspace]
+name = "deps-toolchain"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "sys"
+exec = "host"
+
+[env.sys]
+provider = "system"
+
+[env.tc]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.cpp]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+{toolchain_line}
+[exec.host]
+provider = "host"
+
+[tasks.show_deps]
+kind = "exec"
+command = ["/bin/sh", "-c", "printf '%s\\n%s' \"$PATH\" \"$VCPKG_INSTALLED_DIR\" > deps-env.txt"]
+env_binding = "sys"
+exec_binding = "host"
+deps_binding = "cpp"
+outputs = ["deps-env.txt"]
+"#
+        ),
+    )
+    .unwrap();
+    fs::write(ws.join("src.txt"), "hello\n").unwrap();
+    let fakebin = ws.join("fakebin");
+    let host_trace = ws.join("host-vcpkg.trace");
+    let pixi_trace = ws.join("pixi.trace");
+    let pixi_vcpkg_trace = ws.join("pixi-vcpkg.trace");
+    write_executable(
+        &fakebin.join("pixi"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{pixi_trace}'\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'; fi\nexit 0\n",
+            pixi_trace = pixi_trace.display()
+        ),
+    );
+    write_executable(
+        &fakebin.join("vcpkg"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{host_trace}'\nexit 0\n",
+            host_trace = host_trace.display()
+        ),
+    );
+    if pixi_has_vcpkg {
+        write_executable(
+            &ws.join(".pixi/envs/default/bin/vcpkg"),
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{trace}'\nprintf 'PATH=%s\\n' \"$PATH\" >> '{trace}'\nprintf 'VCPKG_INSTALLED_DIR=%s\\n' \"$VCPKG_INSTALLED_DIR\" >> '{trace}'\nexit 0\n",
+                trace = pixi_vcpkg_trace.display()
+            ),
+        );
+    }
+    ToolchainCase {
+        ws,
+        fakebin,
+        host_trace,
+        pixi_trace,
+        pixi_vcpkg_trace,
+    }
+}
+
+#[test]
+fn deps_toolchain_env_activation_reaches_provider_context() {
+    let case = setup_toolchain_case("toolchain-ctx", true, true);
+    let path = format!("{}:{}", case.fakebin.display(), clean_host_path());
+    let out = run_with_path(&case.ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let deps_env = fs::read_to_string(case.ws.join("deps-env.txt")).unwrap();
+    assert!(
+        deps_env.ends_with("/.polyorch/deps/vcpkg/cpp"),
+        "{deps_env}"
+    );
+    let pixi_trace = fs::read_to_string(&case.pixi_trace).unwrap_or_default();
+    assert!(
+        pixi_trace.contains("install"),
+        "toolchain env was not materialized: {pixi_trace}"
+    );
+    let provider_trace =
+        fs::read_to_string(&case.pixi_vcpkg_trace).expect("toolchain env vcpkg should run");
+    assert!(
+        provider_trace.contains("install --triplet=x64-linux"),
+        "{provider_trace}"
+    );
+    let path_line = provider_trace
+        .lines()
+        .find(|line| line.starts_with("PATH="))
+        .unwrap_or_default();
+    assert!(
+        path_line.contains(".pixi/envs/default/bin"),
+        "provider PATH did not use toolchain env: {path_line}"
+    );
+    assert!(
+        !path_line.contains("fakebin"),
+        "provider PATH leaked host PATH: {path_line}"
+    );
+    assert!(
+        !case.host_trace.exists(),
+        "host vcpkg should not run when toolchain env supplies the tool"
+    );
+    let _ = fs::remove_dir_all(&case.ws);
+}
+
+#[test]
+fn deps_toolchain_missing_tool_fails_closed_no_host_fallback() {
+    let case = setup_toolchain_case("toolchain-missing", false, true);
+    let path = format!("{}:{}", case.fakebin.display(), clean_host_path());
+    let out = run_with_path(&case.ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    let v = json_output(&out);
+    let diag = v["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["code"] == "POLYORCH_TOOL_MISSING")
+        .unwrap_or_else(|| panic!("missing POLYORCH_TOOL_MISSING: {v}"));
+    assert_eq!(diag["detail"]["toolchain"], "tc", "{diag}");
+    assert!(
+        diag["help"]
+            .as_str()
+            .is_some_and(|help| help.contains("tc")),
+        "{diag}"
+    );
+    assert!(
+        !case.host_trace.exists(),
+        "host vcpkg must not be used as a fallback"
+    );
+    assert!(!case.ws.join(".polyorch/deps/vcpkg/cpp").exists());
+    let _ = fs::remove_dir_all(&case.ws);
+}
+
+#[test]
+fn cli_toolchain_override_switches_dep_resolution() {
+    let case = setup_toolchain_case("toolchain-override", true, false);
+    let path = format!("{}:{}", case.fakebin.display(), clean_host_path());
+    let out = run_with_path(&case.ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        case.host_trace.exists(),
+        "legacy config should use host vcpkg without --toolchain"
+    );
+    assert!(
+        !case.pixi_trace.exists(),
+        "unreferenced pixi env should not materialize without --toolchain"
+    );
+    assert!(!case.pixi_vcpkg_trace.exists());
+
+    // --env only overrides target/task env; it does not switch deps toolchain.
+    let out = run_with_path(
+        &case.ws,
+        &path,
+        &["run", "task:show_deps", "--env", "tc", "--json"],
+    );
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    assert!(
+        !case.pixi_vcpkg_trace.exists(),
+        "--env must not change dependency tool resolution"
+    );
+
+    let host_trace_before = fs::read_to_string(&case.host_trace).unwrap_or_default();
+    let out = run_with_path(
+        &case.ws,
+        &path,
+        &["run", "task:show_deps", "--toolchain", "tc", "--json"],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        case.pixi_vcpkg_trace.exists(),
+        "--toolchain tc should use pixi env vcpkg"
+    );
+    assert_eq!(
+        host_trace_before,
+        fs::read_to_string(&case.host_trace).unwrap_or_default(),
+        "host vcpkg must not run under --toolchain tc"
+    );
+
+    // --env and --toolchain compose.
+    let out = run_with_path(
+        &case.ws,
+        &path,
+        &[
+            "run",
+            "task:show_deps",
+            "--env",
+            "sys",
+            "--toolchain",
+            "tc",
+            "--json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+
+    let out = run_with_path(
+        &case.ws,
+        &path,
+        &["list", "--toolchain", "missing", "--json"],
+    );
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    let v = json_output(&out);
+    assert_eq!(
+        v["diagnostics"][0]["code"], "POLYORCH_CONFIG_UNKNOWN_ENV_BINDING",
+        "{v}"
+    );
+    let _ = fs::remove_dir_all(&case.ws);
+}

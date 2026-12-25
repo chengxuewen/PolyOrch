@@ -54,6 +54,7 @@ pub(crate) struct Flags {
     pub(crate) verbose: bool,
     pub(crate) platform: Option<String>,
     pub(crate) env: Option<String>,
+    pub(crate) toolchain: Option<String>,
     pub(crate) manifest: Option<String>,
     pub(crate) source: Option<String>,
     pub(crate) jobs: Option<u32>,
@@ -66,7 +67,7 @@ pub(crate) struct Flags {
 }
 
 fn usage() -> &'static str {
-    "usage: polyorch <command> [args] [--json --locked --frozen --platform <id> --env <binding-id> --manifest <path> --dry-run --plain --no-mouse --no-color --verbose --source <path>]"
+    "usage: polyorch <command> [args] [--json --locked --frozen --platform <id> --env <binding-id> --toolchain <binding-id> --manifest <path> --dry-run --plain --no-mouse --no-color --verbose --source <path>]"
 }
 
 fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
@@ -86,6 +87,7 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
             "--keep-going" => f.keep_going = true,
             "--platform"
             | "--env"
+            | "--toolchain"
             | "--manifest"
             | "--source"
             | "--jobs"
@@ -103,6 +105,7 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
                 match a.as_str() {
                     "--platform" => f.platform = Some(v.clone()),
                     "--env" => f.env = Some(v.clone()),
+                    "--toolchain" => f.toolchain = Some(v.clone()),
                     "--manifest" => f.manifest = Some(v.clone()),
                     "--source" => f.source = Some(v.clone()),
                     "--jobs" => {
@@ -301,6 +304,7 @@ pub(crate) fn load_config(flags: &Flags) -> Result<(PathBuf, PathBuf, Config), P
     let config = Config::load(&manifest).map_err(config_err)?;
     config.validate_semantics().map_err(config_err)?;
     env_select::validate_env_override(&config, flags.env.as_deref())?;
+    env_select::validate_toolchain_override(&config, flags.toolchain.as_deref())?;
     let cli_version = env!("CARGO_PKG_VERSION");
     if !polyorch_config::version_satisfies(cli_version, &config.workspace.polyorch) {
         return Err(PolyError::validation(Diagnostic::error(
@@ -390,6 +394,7 @@ fn query_command_intent(argv: &[String]) -> Option<String> {
         match a.as_str() {
             "--platform"
             | "--env"
+            | "--toolchain"
             | "--manifest"
             | "--source"
             | "--jobs"
@@ -1980,7 +1985,7 @@ fn main() {
     let code = if cmd == "init" {
         cmd_init(&flags)
     } else if cmd == "mcp" {
-        if flags.env.is_some() {
+        if flags.env.is_some() || flags.toolchain.is_some() {
             if let Err(e) = load_config(&flags) {
                 pre_run_error(&flags, "mcp", &e);
             }
@@ -1997,7 +2002,7 @@ fn main() {
             Err(e) => pre_run_error(&flags, "tui", &e),
         }
     } else if cmd == "ide" {
-        if flags.env.is_some() {
+        if flags.env.is_some() || flags.toolchain.is_some() {
             if let Err(e) = load_config(&flags) {
                 pre_run_error(&flags, "ide", &e);
             }

@@ -1035,6 +1035,7 @@ fn query_json_failures_emit_query_envelope_execution_keeps_ndjson() {
         (&["env", "show", "--json"], "env-show"),
         (&["fs", "copy", "--json", "--bogus"], "fs-copy"),
         (&["schema", "--json", "--platform"], "schema"),
+        (&["schema", "--json", "--toolchain"], "schema"),
     ];
     for (args, command) in cases {
         let out = run(&ws, args);

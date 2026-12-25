@@ -2161,11 +2161,15 @@ pub(crate) fn execute(
     if let Err(e) = check_platform_prerequisites(&config, &plan, &platform) {
         pre_run_error(flags, command, &e);
     }
-    let active_env_ids =
-        match crate::env_select::active_env_ids(&config, &plan, flags.env.as_deref()) {
-            Ok(v) => v,
-            Err(e) => pre_run_error(flags, command, &e),
-        };
+    let active_env_ids = match crate::env_select::active_env_ids(
+        &config,
+        &plan,
+        flags.env.as_deref(),
+        flags.toolchain.as_deref(),
+    ) {
+        Ok(v) => v,
+        Err(e) => pre_run_error(flags, command, &e),
+    };
     let env_bindings: Vec<String> = active_env_ids.iter().cloned().collect();
     let active_env_slice = env_bindings.clone();
     let plan_digest = plan
@@ -2229,7 +2233,14 @@ pub(crate) fn execute(
         Ok(r) => r,
         Err(e) => pre_run_error(flags, command, &e),
     };
-    let dependency_results = match process_dependencies(&root, &config, &platform, mode) {
+    let dependency_results = match process_dependencies(
+        &root,
+        &config,
+        &platform,
+        mode,
+        &provider_results,
+        flags.toolchain.as_deref(),
+    ) {
         Ok(r) => r,
         Err(e) => pre_run_error(flags, command, &e),
     };

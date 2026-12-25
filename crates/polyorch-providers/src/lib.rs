@@ -97,6 +97,12 @@ impl Mode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolSource {
+    System,
+    Toolchain { binding: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunContext {
     pub mode: Mode,
     pub platform: String,
@@ -104,6 +110,7 @@ pub struct RunContext {
     pub state_dir: PathBuf,
     pub cwd: PathBuf,
     pub env: BTreeMap<String, String>,
+    pub tool_source: Option<ToolSource>,
 }
 
 impl RunContext {
@@ -122,11 +129,17 @@ impl RunContext {
             state_dir,
             cwd,
             env: BTreeMap::new(),
+            tool_source: None,
         }
     }
 
     pub fn with_env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.env.insert(key.into(), value.into());
+        self
+    }
+
+    pub fn with_tool_source(mut self, source: ToolSource) -> Self {
+        self.tool_source = Some(source);
         self
     }
 }

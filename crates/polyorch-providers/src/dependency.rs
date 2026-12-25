@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::{
     absolute_workspace_root, output_with_retry, resolve_workspace_rel, validate_workspace_rel,
     CapabilityCard, LockIdentity, MaterializeOutcome, ProviderContribution, ProviderError,
-    ProviderProbe, ResolvedTool, RunContext, VerifyOutcome,
+    ProviderProbe, ResolvedTool, RunContext, ToolSource, VerifyOutcome,
 };
 
 pub const NATIVE_FILE_MUTATED: &str = "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED";
@@ -130,14 +130,18 @@ pub(crate) fn resolve_tool(
         if is_executable(&resolved) {
             return Ok(resolved);
         }
-        return Err(tool_missing(provider, program));
+        return Err(tool_missing(provider, program, ctx));
     }
-    let path_value = ctx
-        .env
-        .get("PATH")
-        .cloned()
-        .or_else(|| std::env::var("PATH").ok())
-        .unwrap_or_default();
+    let path_value = match &ctx.tool_source {
+        Some(ToolSource::System) => std::env::var("PATH").unwrap_or_default(),
+        Some(ToolSource::Toolchain { .. }) => ctx.env.get("PATH").cloned().unwrap_or_default(),
+        None => ctx
+            .env
+            .get("PATH")
+            .cloned()
+            .or_else(|| std::env::var("PATH").ok())
+            .unwrap_or_default(),
+    };
     for dir in path_value.split(':') {
         if dir.is_empty() {
             continue;
@@ -147,10 +151,27 @@ pub(crate) fn resolve_tool(
             return Ok(candidate);
         }
     }
-    Err(tool_missing(provider, program))
+    Err(tool_missing(provider, program, ctx))
 }
 
-fn tool_missing(provider: &str, program: &str) -> ProviderError {
+fn tool_missing(provider: &str, program: &str, ctx: &RunContext) -> ProviderError {
+    if let Some(ToolSource::Toolchain { binding }) = &ctx.tool_source {
+        return ProviderError::new(
+            TOOL_MISSING,
+            format!(
+                "provider `{provider}` requires executable `{program}` in toolchain env `{binding}`"
+            ),
+        )
+        .with_help(format!(
+            "Add `{program}` to the selected toolchain env binding `{binding}` or set deps.<id>.tool = \"system\"; PolyOrch never falls back to host PATH or downloads provider tools implicitly."
+        ))
+        .with_detail(json!({
+            "provider": provider,
+            "tool": program,
+            "toolSource": "toolchain",
+            "toolchain": binding,
+        }));
+    }
     ProviderError::new(
         TOOL_MISSING,
         format!("provider `{provider}` requires executable `{program}` on PATH"),

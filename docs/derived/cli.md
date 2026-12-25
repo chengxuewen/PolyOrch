@@ -35,7 +35,7 @@ separate action). `why` is not a v1 command (removed, no alias; unknown command 
 Workspace discovery searches upward for `polyorch.toml` unless `--manifest <path>` (the
 path to `polyorch.toml`) is given. Flags: `--json`, `--locked`, `--frozen` (mutually
 exclusive; frozen implies locked), `--platform <canonical-id>` (single slice; default
-host), `--env <binding-id>` (override declared `[env.*]` binding for the invocation; unknown ids exit 2; affects target/task/doctor/TUI display and active provider materialization/frozen checks while `polyorch.lock` still records all declared env providers), `--dry-run`, `--plain` (TUI line-mode fallback), `--no-mouse` (TUI-only: disable mouse capture; no-op for CLI/line output), `--no-color` (TUI-only no-op for CLI/line output; also disabled by non-empty `NO_COLOR`), `--verbose` (log level/path
+host), `--env <binding-id>` (override declared `[env.*]` binding for the invocation; unknown ids exit 2; affects target/task/doctor/TUI display and active provider materialization/frozen checks while `polyorch.lock` still records all declared env providers), `--toolchain <env-binding-id>` (override `defaults.toolchain` and every `deps.<id>.toolchain` for one invocation; unknown ids exit 2 with `POLYORCH_CONFIG_UNKNOWN_ENV_BINDING`; composes with `--env`), `--dry-run`, `--plain` (TUI line-mode fallback), `--no-mouse` (TUI-only: disable mouse capture; no-op for CLI/line output), `--no-color` (TUI-only no-op for CLI/line output; also disabled by non-empty `NO_COLOR`), `--verbose` (log level/path
 documented), dev override `--source <path>` / `POLYORCH_DEV_SOURCE`. `--no-mouse` and
 `--no-color` are never forwarded to child processes. Phase 2a-2 parallel
 scheduler flags:

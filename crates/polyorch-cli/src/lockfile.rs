@@ -27,7 +27,7 @@ use polyorch_lock::{
 use polyorch_providers::{
     ConanProvider, CondaProvider, ContainerProvider, DependencyProvider, EnvironmentProvider,
     ExecutionProvider, Mode as ProviderMode, PixiProvider, ProviderContribution, ProviderError,
-    RunContext as ProviderContext, SystemProvider, VcpkgProvider,
+    RunContext as ProviderContext, SystemProvider, ToolSource as ProviderToolSource, VcpkgProvider,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -471,6 +471,19 @@ pub(crate) fn provider_mode(mode: LockMode) -> ProviderMode {
 
 fn provider_context(root: &Path, platform: &str, mode: LockMode) -> ProviderContext {
     ProviderContext::new(root, platform, provider_mode(mode))
+}
+
+pub(crate) fn provider_context_with_env(
+    root: &Path,
+    platform: &str,
+    mode: LockMode,
+    env_delta: &BTreeMap<String, String>,
+) -> ProviderContext {
+    let mut ctx = provider_context(root, platform, mode);
+    for (key, value) in env_delta {
+        ctx = ctx.with_env(key.clone(), value.clone());
+    }
+    ctx
 }
 
 pub(crate) fn provider_to_poly(e: ProviderError) -> PolyError {
@@ -1266,11 +1279,74 @@ pub(crate) fn process_dependencies(
     config: &Config,
     platform: &str,
     mode: LockMode,
+    env_results: &[ProviderRunResult],
+    toolchain_override: Option<&str>,
 ) -> Result<Vec<ProviderRunResult>, PolyError> {
     let mut results = Vec::new();
     for (id, binding) in &config.deps {
+        let toolchain_id = config
+            .resolve_dep_toolchain(id, toolchain_override)
+            .map_err(config_err)?;
+        let tool_source = config.resolve_dep_tool_source(id, toolchain_override);
+        let mut ctx = provider_context(root, platform, mode);
+        if let Some(toolchain) = &toolchain_id {
+            let env_result = env_results.iter().find(|r| &r.id == toolchain).ok_or_else(|| {
+                PolyError::validation(
+                    Diagnostic::error(
+                        "POLYORCH_TOOL_MISSING",
+                        format!(
+                            "dependency `{id}` toolchain env `{toolchain}` was not materialized"
+                        ),
+                    )
+                    .with_help(format!(
+                        "Run `polyorch env install --env {toolchain}` or use a toolchain binding that is active for this invocation."
+                    ))
+                    .with_detail(json!({
+                        "provider": binding.provider,
+                        "toolchain": toolchain,
+                        "reason": "toolchain-env-not-materialized",
+                    })),
+                )
+            })?;
+            ctx = provider_context_with_env(root, platform, mode, &env_result.env_delta);
+        }
+        match tool_source {
+            "system" => ctx = ctx.with_tool_source(ProviderToolSource::System),
+            "toolchain" => {
+                let Some(toolchain) = &toolchain_id else {
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_CONFIG_INVALID_VALUE",
+                        format!("deps.{id}.tool = toolchain requires a toolchain env binding"),
+                    )));
+                };
+                ctx = ctx.with_tool_source(ProviderToolSource::Toolchain {
+                    binding: toolchain.clone(),
+                });
+            }
+            "managed" => {
+                return Err(PolyError::validation(
+                    Diagnostic::error(
+                        "POLYORCH_TOOL_MISSING",
+                        format!("dependency `{id}` managed tool is not installed"),
+                    )
+                    .with_help(format!(
+                        "Install the pinned managed tool for dependency `{id}` in default mode."
+                    ))
+                    .with_detail(json!({
+                        "provider": binding.provider,
+                        "toolchain": toolchain_id,
+                        "toolSource": "managed",
+                    })),
+                ));
+            }
+            _ => {
+                return Err(PolyError::validation(Diagnostic::error(
+                    "POLYORCH_CONFIG_INVALID_VALUE",
+                    format!("deps.{id}.tool has unsupported source `{tool_source}`"),
+                )));
+            }
+        }
         let provider = make_dependency_provider(id, binding)?;
-        let ctx = provider_context(root, platform, mode);
         let probe = provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
         let merged = polyorch_providers::merge_contributions(&probe.contributions)
             .map_err(provider_to_poly)?;
