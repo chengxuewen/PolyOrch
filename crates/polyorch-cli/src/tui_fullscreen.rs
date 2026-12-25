@@ -2141,6 +2141,9 @@ struct DetailActionHit {
 struct App {
     model: WorkspaceModel,
     disabled: Option<&'static str>,
+    session_override: Option<String>,
+    startup_env: Option<String>,
+    startup_toolchain: Option<String>,
     selection: Selection,
     focus: PaneId,
     states: HashMap<NodeKey, NodeState>,
@@ -2267,6 +2270,9 @@ impl App {
         let mut app = Self {
             model,
             disabled: crate::tui_exec::disabled_reason(flags),
+            session_override: None,
+            startup_env: flags.env.clone(),
+            startup_toolchain: flags.toolchain.clone(),
             selection,
             focus: PaneId::Workspace,
             states: HashMap::new(),
@@ -2367,8 +2373,40 @@ impl App {
         app
     }
 
+    fn effective_flags(&self, flags: &Flags) -> Flags {
+        let mut effective = flags.clone();
+        if let Some(id) = &self.session_override {
+            effective.env = Some(id.clone());
+            effective.toolchain = Some(id.clone());
+        }
+        effective
+    }
+
+    fn selected_env_id(&self) -> Option<String> {
+        match &self.selection {
+            Selection::Node(key) if key.kind == NodeKind::Env => Some(key.id.clone()),
+            _ => None,
+        }
+    }
+
+    fn activate_env_id(&mut self, id: &str) {
+        let default = self.startup_env.as_deref() == Some(id)
+            && self.startup_toolchain.as_deref() == Some(id);
+        self.session_override = if default { None } else { Some(id.to_string()) };
+    }
+
+    fn reset_env_id(&mut self, _flags: &Flags) -> KeyOutcome {
+        if self.session_override.is_none() {
+            self.set_status_error("action disabled: no session override");
+            return KeyOutcome::Continue;
+        }
+        self.session_override = None;
+        KeyOutcome::Continue
+    }
+
     fn ensure_selected_describe(&mut self, flags: &Flags) {
-        self.ensure_describe_for_selection(&self.selection.clone(), flags);
+        let flags = self.effective_flags(flags);
+        self.ensure_describe_for_selection(&self.selection.clone(), &flags);
     }
 
     fn ensure_describe_for_selection(&mut self, selection: &Selection, flags: &Flags) {
@@ -2623,6 +2661,26 @@ impl App {
                     }
                 }
             }
+            "env.activate" => {
+                if running {
+                    Err("execution already running".to_string())
+                } else if self.selected_env_id().is_some() {
+                    Ok(())
+                } else {
+                    Err("select an environment binding".to_string())
+                }
+            }
+            "env.reset" => {
+                if running {
+                    Err("execution already running".to_string())
+                } else if self.session_override.is_none() {
+                    Err("no session override".to_string())
+                } else if self.selected_env_id().is_some() {
+                    Ok(())
+                } else {
+                    Err("select an environment binding".to_string())
+                }
+            }
             "execution.cancel" => {
                 if running {
                     Ok(())
@@ -2823,6 +2881,27 @@ impl App {
             }
             "deps.install" | "deps.verify" => {
                 let _ = self.request_deps_action(action_id, flags);
+            }
+            "env.activate" => {
+                if let Some(id) = self.selected_env_id() {
+                    self.activate_env_id(&id);
+                    self.refresh_effective(flags);
+                    let suffix = if self.session_override.is_some() {
+                        "session override"
+                    } else {
+                        "startup default"
+                    };
+                    self.set_status_success(format!("environment activated: {id} ({suffix})"));
+                }
+            }
+            "env.reset" => {
+                if self.session_override.is_none() {
+                    self.set_status_error("action disabled: no session override");
+                } else {
+                    let _ = self.reset_env_id(flags);
+                    self.refresh_effective(flags);
+                    self.set_status_success("environment reset to startup default");
+                }
             }
             "execution.cancel" => {
                 if self.running.is_some() {
@@ -3205,7 +3284,8 @@ impl App {
     }
 
     fn hydrate_capabilities(&mut self, flags: &Flags) {
-        let result = crate::target_capabilities(flags);
+        let flags = self.effective_flags(flags);
+        let result = crate::target_capabilities(&flags);
         self.apply_capability_result(result);
     }
 
@@ -3218,8 +3298,9 @@ impl App {
         if key.kind.is_config() || self.details.contains_key(key) {
             return;
         }
+        let flags = self.effective_flags(flags);
         let selector = key.selector();
-        match query_data("describe", Some(&selector), flags) {
+        match query_data("describe", Some(&selector), &flags) {
             Ok(data) => {
                 let info = DescribeInfo::from_value(&data, &selector);
                 if key.kind == NodeKind::Target {
@@ -3350,7 +3431,7 @@ impl App {
     }
 
     fn detail_lines(&self) -> Vec<String> {
-        match &self.selection {
+        let mut lines = match &self.selection {
             Selection::Section(_) => vec!["no node selected".to_string()],
             Selection::Node(key) => detail_lines_for_node(key, self.details.get(key), &self.model),
             Selection::ActionGroup { target } | Selection::TargetAction { target, .. } => {
@@ -3368,7 +3449,16 @@ impl App {
                     ),
                 ]
             }
+        };
+        if let Some(id) = &self.session_override {
+            if !matches!(
+                self.selection,
+                Selection::Section(_) | Selection::Reference { .. }
+            ) {
+                lines.push(format!("session override: {id}"));
+            }
         }
+        lines
     }
 
     fn jump_reference(&mut self, raw: &str, flags: &Flags) {
@@ -3815,7 +3905,7 @@ impl App {
             selector,
             node,
         } = plan;
-        let flags_clone = flags.clone();
+        let flags_clone = self.effective_flags(flags);
         let worker_selector = selector.clone();
         let (tx, rx) = mpsc::sync_channel::<UiEvent>(UI_CHANNEL_BOUND);
         let handle = std::thread::spawn(move || {
@@ -3958,22 +4048,28 @@ impl App {
         self.apply_refresh(&list, graph, doctor, flags);
     }
 
-    fn refresh(&mut self, flags: &Flags) {
-        if !self.guard_edit(PendingAction::Refresh) {
-            return;
-        }
-        let list = query_data("list", None, flags).map_err(|error| render_error("list", &error));
+    fn refresh_effective(&mut self, flags: &Flags) {
+        let effective = self.effective_flags(flags);
+        let list =
+            query_data("list", None, &effective).map_err(|error| render_error("list", &error));
         let graph = if list.is_ok() {
-            query_data("graph", None, flags).map_err(|error| render_error("graph", &error))
+            query_data("graph", None, &effective).map_err(|error| render_error("graph", &error))
         } else {
             Err(String::new())
         };
         let doctor = if list.is_ok() && graph.is_ok() {
-            query_data("doctor", None, flags).map_err(|error| render_error("doctor", &error))
+            query_data("doctor", None, &effective).map_err(|error| render_error("doctor", &error))
         } else {
             Err(String::new())
         };
-        self.refresh_from_queries_with_doctor(list, graph, doctor, flags);
+        self.refresh_from_queries_with_doctor(list, graph, doctor, &effective);
+    }
+
+    fn refresh(&mut self, flags: &Flags) {
+        if !self.guard_edit(PendingAction::Refresh) {
+            return;
+        }
+        self.refresh_effective(flags);
     }
 
     fn current_layout_mode(&self) -> LayoutMode {
@@ -5603,6 +5699,13 @@ fn footer_token_plan(
                     footer_action_hint("deps.verify"),
                     footer_action_hint("view.filter"),
                 ]
+            } else if matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Env) {
+                let mut hints = vec![footer_action_hint("env.activate")];
+                if app.session_override.is_some() {
+                    hints.push(footer_action_hint("env.reset"));
+                }
+                hints.push(footer_action_hint("view.filter"));
+                hints
             } else {
                 vec![
                     footer_action_hint("target.build"),
@@ -5783,6 +5886,12 @@ fn details_action_ids(app: &App) -> Vec<&'static str> {
         Selection::Node(key) if key.kind == NodeKind::Deps => {
             ids.push("deps.install");
             ids.push("deps.verify");
+        }
+        Selection::Node(key) if key.kind == NodeKind::Env => {
+            ids.push("env.activate");
+            if app.session_override.is_some() {
+                ids.push("env.reset");
+            }
         }
         _ => {}
     }
@@ -7928,6 +8037,15 @@ fn direct_action_id(app: &App, key: KeyEvent) -> Option<&'static str> {
             Selection::Node(key) if key.kind == NodeKind::Task => "task.run",
             _ => "target.run",
         }),
+        KeyCode::Char('a') if matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Env) => {
+            Some("env.activate")
+        }
+        KeyCode::Char('d')
+            if matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Env)
+                && app.session_override.is_some() =>
+        {
+            Some("env.reset")
+        }
         KeyCode::Char('i') if matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Deps) => {
             Some("deps.install")
         }
@@ -8560,6 +8678,14 @@ pub(crate) fn run(flags: &Flags) -> i32 {
     let graph = query_data("graph", None, flags).map_err(|error| render_error("graph", &error));
     let doctor = query_data("doctor", None, flags).map_err(|error| render_error("doctor", &error));
     let mut app = App::from_queries_with_doctor(flags, &list, graph, doctor);
+    if let Ok((_, _, cfg)) = crate::load_config(flags) {
+        if app.startup_env.is_none() {
+            app.startup_env = cfg.defaults.env.clone();
+        }
+        if app.startup_toolchain.is_none() {
+            app.startup_toolchain = cfg.defaults.toolchain.clone();
+        }
+    }
     app.hydrate_capabilities(flags);
     app.ensure_selected_describe(flags);
     install_panic_hook();

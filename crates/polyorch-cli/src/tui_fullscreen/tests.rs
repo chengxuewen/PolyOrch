@@ -1834,7 +1834,7 @@ fn footer_click_dispatches_actions_and_opens_palette() {
 
     let mut config = config_app();
     config.set_selection(
-        Selection::Node(NodeKey::new(NodeKind::Env, "dev")),
+        Selection::Node(NodeKey::new(NodeKind::Exec, "host")),
         &Flags::default(),
     );
     let _ = draw_at(&mut config, 100, 30);
@@ -6165,7 +6165,7 @@ fn filter_mouse_click_selects_and_wheel_scrolls_only() {
 }
 
 #[test]
-fn action_registry_covers_38_actions_and_derives_target_verbs() {
+fn action_registry_covers_40_actions_and_derives_target_verbs() {
     let actions = crate::tui_action::all_actions();
     let target_ids = crate::tui_action::target_action_ids();
     assert_eq!(
@@ -6196,7 +6196,7 @@ fn action_registry_covers_38_actions_and_derives_target_verbs() {
     assert_eq!(focus.title, "Focus Files");
     assert_eq!(focus.shortcut, None);
     assert_eq!(focus.footer_label, "Files");
-    assert_eq!(actions.len(), 38);
+    assert_eq!(actions.len(), 40);
     let expected_ids = [
         "target.build",
         "target.test",
@@ -6206,6 +6206,8 @@ fn action_registry_covers_38_actions_and_derives_target_verbs() {
         "task.run",
         "deps.install",
         "deps.verify",
+        "env.activate",
+        "env.reset",
         "execution.cancel",
         "view.refresh",
         "view.filter",
@@ -6448,14 +6450,14 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     assert_eq!(app.input_mode(), InputMode::Palette);
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (38/38)"), "{text}");
+    assert!(text.contains("Actions (40/40)"), "{text}");
     assert!(text.contains("Build target"), "{text}");
     assert!(text.contains("[b]"), "{text}");
     assert!(!text.contains("No matching actions"));
     type_text(&mut app, &flags, "refresh");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (1/38)"), "{text}");
+    assert!(text.contains("Actions (1/40)"), "{text}");
     assert!(text.contains("Refresh workspace"), "{text}");
     let _ = handle_key(
         &mut app,
@@ -6472,7 +6474,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     let text = buffer_text(&terminal);
     assert!(text.contains("Run task"), "{text}");
     assert!(text.contains("(disabled: select a task)"), "{text}");
-    assert!(text.contains("Actions (1/38)"), "{text}");
+    assert!(text.contains("Actions (1/40)"), "{text}");
     let _ = handle_key(
         &mut app,
         key_event(KeyCode::Enter, KeyModifiers::NONE),
@@ -6494,7 +6496,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     type_text(&mut app, &flags, "zzzz");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (0/38)"), "{text}");
+    assert!(text.contains("Actions (0/40)"), "{text}");
     assert!(text.contains("No matching actions"), "{text}");
     let before_status = app.status.clone();
     let _ = handle_key(
@@ -6528,7 +6530,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     type_text(&mut app, &flags, "F5");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (1/38)"), "{text}");
+    assert!(text.contains("Actions (1/40)"), "{text}");
     assert!(text.contains("Refresh workspace"), "{text}");
     let _ = handle_key(
         &mut app,
@@ -10029,7 +10031,8 @@ fn ide_details_action_bar_selection_matrix_running_disabled_and_cancel() {
     let text = buffer_text(&draw_at(&mut app, 100, 30));
     assert!(text.contains("selector: env:dev"), "{text}");
     assert!(!text.contains("[Build b]"), "{text}");
-    assert!(app.detail_action_hits.is_empty());
+    assert_eq!(app.detail_action_hits.len(), 1);
+    assert_eq!(app.detail_action_hits[0].action_id, "env.activate");
 
     let (_flags2, mut running) = ide_flags_app("ide-details-actions-running", &[("a.txt", "x")]);
     running.set_selection(
@@ -10910,4 +10913,46 @@ fn ide_deps_install_verify_actions_dispatch_and_gate() {
     );
     let _ = app.dispatch_action("deps.install", &flags, 0);
     assert_eq!(app.status, "action disabled: select a dependency binding");
+}
+
+#[test]
+fn ide_env_actions_link_session_override_and_reset() {
+    let mut app = config_app();
+    let flags = Flags::default();
+    app.startup_env = Some("dev".into());
+    app.startup_toolchain = Some("dev".into());
+    let env = NodeKey::new(NodeKind::Env, "alt");
+    app.set_selection(Selection::Node(env), &flags);
+    assert_eq!(details_action_ids(&app), vec!["env.activate"]);
+    assert_eq!(app.palette_action_enabled("env.activate"), Ok(()));
+    assert_eq!(
+        app.palette_action_enabled("env.reset"),
+        Err("no session override".to_string())
+    );
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('a'))),
+        Some("env.activate")
+    );
+    app.activate_env_id("alt");
+    let effective = app.effective_flags(&flags);
+    assert_eq!(effective.env.as_deref(), Some("alt"));
+    assert_eq!(effective.toolchain.as_deref(), Some("alt"));
+    assert_eq!(app.palette_action_enabled("env.reset"), Ok(()));
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('d'))),
+        Some("env.reset")
+    );
+    assert_eq!(details_action_ids(&app), vec!["env.activate", "env.reset"]);
+    assert!(app
+        .detail_lines()
+        .iter()
+        .any(|line| line == "session override: alt"));
+    app.activate_env_id("dev");
+    assert!(app.session_override.is_none());
+    app.activate_env_id("alt");
+    let _ = app.reset_env_id(&flags);
+    assert!(app.session_override.is_none());
+    let effective = app.effective_flags(&flags);
+    assert!(effective.env.is_none());
+    assert!(effective.toolchain.is_none());
 }

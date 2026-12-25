@@ -95,6 +95,18 @@ static NON_TARGET_ACTIONS: &[ActionDef] = &[
         footer_label: "Verify",
     },
     ActionDef {
+        id: "env.activate",
+        title: "Activate environment",
+        shortcut: Some("a"),
+        footer_label: "Activate",
+    },
+    ActionDef {
+        id: "env.reset",
+        title: "Reset environment to default",
+        shortcut: Some("d"),
+        footer_label: "Reset",
+    },
+    ActionDef {
         id: "execution.cancel",
         title: "Cancel execution",
         shortcut: Some("x"),
