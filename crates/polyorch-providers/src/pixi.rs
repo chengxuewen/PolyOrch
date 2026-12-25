@@ -481,7 +481,7 @@ impl PixiProvider {
             .current_dir(&cwd)
             .env_clear()
             .envs(command_env(ctx));
-        let output = crate::output_with_retry(&mut command).map_err(|error| {
+        let output = crate::output_streamed_with_retry(&mut command, ctx).map_err(|error| {
             ProviderError::new(
                 INSTALL_CODE,
                 format!("failed to execute `{}`: {error}", self.program),

@@ -133,6 +133,13 @@ fn run_with_path(ws: &Path, path: &str, args: &[&str]) -> Output {
         .unwrap()
 }
 
+fn terminal_json(out: &Output) -> Value {
+    json_lines(out)
+        .last()
+        .cloned()
+        .expect("execution NDJSON must end with runFinished")
+}
+
 fn json_output(out: &Output) -> Value {
     let text = String::from_utf8_lossy(&out.stdout);
     serde_json::from_str(text.trim()).unwrap_or_else(|e| {
@@ -218,7 +225,7 @@ fn vcpkg_dependency_provider_end_to_end_and_lock_contract() {
     fs::remove_dir_all(ws.join(".polyorch/deps/vcpkg/cpp")).unwrap();
     let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--frozen", "--json"]);
     assert_eq!(out.status.code(), Some(2));
-    let v = json_output(&out);
+    let v = terminal_json(&out);
     let codes: Vec<&str> = v["diagnostics"]
         .as_array()
         .unwrap()
@@ -259,7 +266,7 @@ fn missing_vcpkg_fails_without_silent_fallback() {
     let path = format!("{}:{}", fakebin.display(), clean_host_path());
     let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
     assert_eq!(out.status.code(), Some(2), "{:?}", out);
-    let v = json_output(&out);
+    let v = terminal_json(&out);
     let codes: Vec<&str> = v["diagnostics"]
         .as_array()
         .unwrap()
@@ -787,7 +794,7 @@ fn deps_toolchain_missing_tool_fails_closed_no_host_fallback() {
     let path = format!("{}:{}", case.fakebin.display(), clean_host_path());
     let out = run_with_path(&case.ws, &path, &["run", "task:show_deps", "--json"]);
     assert_eq!(out.status.code(), Some(2), "{:?}", out);
-    let v = json_output(&out);
+    let v = terminal_json(&out);
     let diag = v["diagnostics"]
         .as_array()
         .unwrap()
@@ -981,7 +988,7 @@ outputs = ["deps-env.txt"]
     // Default mode auto-ensures the configured managed bundle from the pinned catalog.
     let out = run(&["run", "task:show_deps", "--json"], &mirror_url);
     assert_eq!(out.status.code(), Some(2), "{:?}", out);
-    let v = json_output(&out);
+    let v = terminal_json(&out);
     assert_eq!(
         v["diagnostics"][0]["code"], "POLYORCH_TOOL_DIGEST_MISMATCH",
         "{v}"
@@ -995,7 +1002,7 @@ outputs = ["deps-env.txt"]
     for (flag, mode) in [("--locked", "locked"), ("--frozen", "frozen")] {
         let out = run(&["run", "task:show_deps", flag, "--json"], &missing_mirror);
         assert_eq!(out.status.code(), Some(2), "{flag}: {:?}", out);
-        let v = json_output(&out);
+        let v = terminal_json(&out);
         let diag = v["diagnostics"]
             .as_array()
             .unwrap()
@@ -1151,9 +1158,9 @@ fn deps_install_prewarms_initializes_and_emits_events() {
     assert_eq!(
         started,
         vec![
-            ("tc".to_string(), "env:tc".to_string()),
-            ("cn".to_string(), "deps:cn".to_string()),
-            ("vp".to_string(), "deps:vp".to_string()),
+            ("env-tc".to_string(), "env:tc".to_string()),
+            ("deps-cn".to_string(), "deps:cn".to_string()),
+            ("deps-vp".to_string(), "deps:vp".to_string()),
         ]
     );
     let finished: Vec<String> = lines
@@ -1161,7 +1168,7 @@ fn deps_install_prewarms_initializes_and_emits_events() {
         .filter(|line| line["type"] == "taskFinished")
         .map(|line| line["taskId"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(finished, vec!["tc", "cn", "vp"]);
+    assert_eq!(finished, vec!["env-tc", "deps-cn", "deps-vp"]);
     let last = lines.last().unwrap();
     assert_eq!(last["type"], "runFinished");
     assert_eq!(last["status"], "success");
@@ -1227,7 +1234,7 @@ fn deps_install_prewarms_initializes_and_emits_events() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|task| task["taskId"] == dep_id)
+            .find(|task| task["taskId"] == format!("deps-{dep_id}"))
             .expect("deps provenance task");
         assert!(
             task["toolchains"]
@@ -1433,10 +1440,22 @@ fn vcpkg_provider_logs_are_surfaced_during_execution() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+    let lines = json_lines(&out);
+    let logs: String = lines
+        .iter()
+        .filter(|line| line["type"] == "taskLog" && line["taskId"] == "deps-cpp")
+        .filter_map(|line| line["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("");
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("vcpkg-provider-log"),
-        "provider logs missing from stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
+        logs.contains("vcpkg-provider-log"),
+        "provider logs missing from taskLog events: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line["type"] == "taskStarted" && line["taskId"] == "deps-cpp"),
+        "missing provider taskStarted: {lines:?}"
     );
     let _ = fs::remove_dir_all(&ws);
 }

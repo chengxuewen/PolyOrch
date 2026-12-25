@@ -318,6 +318,9 @@ exposed via `runDir`/`provenancePath` fields:
 
 v1 does not automatically prune old run directories; delete old
 `.polyorch/runs/<run-id>/` directories manually if disk cleanup is needed.
+Provider materialization (`env-<id>`/`deps-<id>` tasks) runs after `runStarted`; native
+tool output is streamed line-by-line as `taskLog` events and captured logs are written
+under `.polyorch/runs/<run-id>/logs/` for build/test/run and `deps install`.
 `doctor` reports config/version/lock/env/exec/target checks with actionable hints; deps
 checks add `toolchain`, `toolchainProvider`, `toolSource`, `toolVersion`, `tool`,
 `toolPath` (local diagnostic), `vcpkgRoot`, `conanHome`, and toolchain/tool/root/home

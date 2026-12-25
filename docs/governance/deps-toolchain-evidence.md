@@ -84,9 +84,9 @@
 | Tool store | `cargo test --locked -p polyorch-cli --bin polyorch tool -- --test-threads=1`; `--test t2a2_tool` | 8 + 2 passed (bundle local install/verify/remove, unsafe entries, pins) |
 | Doctor | `cargo test --locked -p polyorch-cli --test d82_doctor -- --test-threads=1` | 11 passed (toolchain/source/tool/root/home/hints) |
 | TUI details/actions | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1` | 165 passed |
-| TUI PTY | `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1` | 69 passed (stream/cancel/terminal restore incl. `tty_fullscreen_deps_install_action_stream_and_cancel`) |
+| TUI PTY | `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1` | 70 passed (stream/cancel/terminal restore incl. live provider log tests) |
 | Schema contract | doctor envelope validated against `schemas/query.schema.json` in `d82_doctor` | PASS (query golden refreshed) |
-| Workspace | `cargo test --workspace --locked` | rc=0; 50 groups, 621 passed, 0 failed/ignored |
+| Workspace | `cargo test --workspace --locked` | rc=0; 50 groups, 622 passed, 0 failed/ignored |
 | Lint | `cargo clippy --workspace --all-targets --locked -- -D warnings` | PASS |
 | Governance gates | `bash scripts/check.sh --strict` | 38/38 PASS on clean tree (local generated ignored `examples/*/.polyorch` artifacts trigger gate-i18n C4 and yield 37/38 until moved aside) |
 | CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS locally (2026-12-25) |
@@ -138,6 +138,12 @@ All Blocking/Important findings were addressed before final verification:
   toolchain/default at config validation and `resolve_dep_tool_source` returns config
   errors; local-state `depsTools` + provenance `toolchains` records added; docs drift
   corrected (architecture/modules/cli/adapters/example/evidence).
+- **Post-review follow-up (approved option B):** provider materialization was moved into
+  the run event phase and implemented as live structured provider tasks: a thread-safe
+  `EventSink`, `ProviderLogSink` on `RunContext`, line-streamed native command execution
+  (`output_streamed_with_retry`), and shared `ProviderTaskStream` emission for
+  build/test/run and `deps install`; added live PTY streaming/cancel tests and a provider
+  log task regression test.
 - **Deferred:** none open from this review; platform runner/remote CI evidence remains
   deferred as recorded in the plan. Final gates were rerun after these fixes (see status
   table and lane logs).

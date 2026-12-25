@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
-    absolute_workspace_root, output_with_retry, resolve_workspace_rel, validate_workspace_rel,
-    CapabilityCard, LockIdentity, MaterializeOutcome, ProviderContribution, ProviderError,
-    ProviderProbe, ResolvedTool, RunContext, ToolSource, VerifyOutcome,
+    absolute_workspace_root, resolve_workspace_rel, validate_workspace_rel, CapabilityCard,
+    LockIdentity, MaterializeOutcome, ProviderContribution, ProviderError, ProviderProbe,
+    ResolvedTool, RunContext, ToolSource, VerifyOutcome,
 };
 
 pub const NATIVE_FILE_MUTATED: &str = "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED";
@@ -219,7 +219,7 @@ pub(crate) fn run_native_tool(
         .current_dir(cwd)
         .env_clear()
         .envs(provider_command_env(ctx));
-    let output = output_with_retry(&mut command).map_err(|error| {
+    let output = crate::output_streamed_with_retry(&mut command, ctx).map_err(|error| {
         ProviderError::new(
             fail_code,
             format!("failed to execute provider `{provider}` tool: {error}"),

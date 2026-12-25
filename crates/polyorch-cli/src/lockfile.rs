@@ -27,7 +27,8 @@ use polyorch_lock::{
 use polyorch_providers::{
     ConanProvider, CondaProvider, ContainerProvider, DependencyProvider, EnvironmentProvider,
     ExecutionProvider, Mode as ProviderMode, PixiProvider, ProviderContribution, ProviderError,
-    RunContext as ProviderContext, SystemProvider, ToolSource as ProviderToolSource, VcpkgProvider,
+    ProviderLogSink, RunContext as ProviderContext, SystemProvider,
+    ToolSource as ProviderToolSource, VcpkgProvider,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1269,6 +1270,7 @@ pub(crate) fn process_providers(
     platform: &str,
     mode: LockMode,
     only: Option<&[String]>,
+    log_sink: Option<&ProviderLogSink>,
 ) -> Result<Vec<ProviderRunResult>, PolyError> {
     let mut results = Vec::new();
     for (id, binding) in &config.env {
@@ -1284,7 +1286,10 @@ pub(crate) fn process_providers(
             )));
         }
         let provider = make_provider(binding)?;
-        let ctx = provider_context(root, platform, mode);
+        let mut ctx = provider_context(root, platform, mode);
+        if let Some(sink) = log_sink {
+            ctx = ctx.with_log_sink(sink.clone());
+        }
         provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
         let mut logs = String::new();
         let mut prefix = None;
@@ -1367,6 +1372,7 @@ pub(crate) fn process_providers(
     Ok(results)
 }
 
+#[allow(dead_code)]
 pub(crate) fn process_dependencies(
     root: &Path,
     config: &Config,
@@ -1374,6 +1380,7 @@ pub(crate) fn process_dependencies(
     mode: LockMode,
     env_results: &[ProviderRunResult],
     toolchain_override: Option<&str>,
+    log_sink: Option<&ProviderLogSink>,
 ) -> Result<Vec<ProviderRunResult>, PolyError> {
     process_dependencies_selected(
         root,
@@ -1383,9 +1390,11 @@ pub(crate) fn process_dependencies(
         env_results,
         toolchain_override,
         None,
+        log_sink,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn process_dependencies_selected(
     root: &Path,
     config: &Config,
@@ -1394,6 +1403,7 @@ pub(crate) fn process_dependencies_selected(
     env_results: &[ProviderRunResult],
     toolchain_override: Option<&str>,
     only: Option<&[String]>,
+    log_sink: Option<&ProviderLogSink>,
 ) -> Result<Vec<ProviderRunResult>, PolyError> {
     let mut results = Vec::new();
     for (id, binding) in &config.deps {
@@ -1430,6 +1440,9 @@ pub(crate) fn process_dependencies_selected(
                 )
             })?;
             ctx = provider_context_with_env(root, platform, mode, &env_result.env_delta);
+        }
+        if let Some(sink) = log_sink {
+            ctx = ctx.with_log_sink(sink.clone());
         }
         match tool_source {
             "system" => ctx = ctx.with_tool_source(ProviderToolSource::System),

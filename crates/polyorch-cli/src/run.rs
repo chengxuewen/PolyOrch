@@ -3,9 +3,9 @@
 use crate::exporters::{write_run_exports, TaskRecord};
 use crate::lockfile::{
     apply_lock_identity, build_plan_with_native_deps, config_err, core_platform_prerequisites,
-    expected_lock, make_adapter, make_container_runner, process_dependencies,
-    process_dependencies_selected, process_exec_providers, process_providers, provider_status,
-    provider_to_poly, resolve_dev_override, validate_platform, DevOverrideInfo, ProviderRunResult,
+    expected_lock, make_adapter, make_container_runner, process_dependencies_selected,
+    process_exec_providers, process_providers, provider_status, provider_to_poly,
+    resolve_dev_override, validate_platform, DevOverrideInfo, ProviderRunResult,
 };
 use crate::util::{chunk_text, normalize_output_path, now_rfc3339, sanitize_id_path};
 use crate::{diagnostic_json, lock_mode, pre_run_error, usage_err, Flags};
@@ -23,6 +23,7 @@ use polyorch_core::release::{ReleaseGuard, StatusKind};
 use polyorch_core::scheduler::{run_command, RunCommandSpec, WorkspaceLock};
 use polyorch_lock::model::Lockfile;
 use polyorch_lock::{check_mode, Mode as LockMode};
+use polyorch_providers::ProviderLogSink;
 use polyorch_script::{EngineOptions, ScriptTaskSpec};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,7 +32,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 static CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -80,7 +81,12 @@ impl TaskStatus {
     }
 }
 
+#[derive(Clone)]
 struct EventSink {
+    inner: Arc<Mutex<EventSinkState>>,
+}
+
+struct EventSinkState {
     json: bool,
     seq: u64,
     events: Vec<Value>,
@@ -89,29 +95,35 @@ struct EventSink {
 impl EventSink {
     fn new(json: bool) -> Self {
         Self {
-            json,
-            seq: 1,
-            events: Vec::new(),
+            inner: Arc::new(Mutex::new(EventSinkState {
+                json,
+                seq: 1,
+                events: Vec::new(),
+            })),
         }
     }
 
-    fn emit(&mut self, typ: &str, mut fields: Map<String, Value>) {
+    fn emit(&self, typ: &str, mut fields: Map<String, Value>) {
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut map = Map::new();
         map.insert("schemaVersion".into(), json!(1));
-        map.insert("seq".into(), json!(self.seq));
+        map.insert("seq".into(), json!(inner.seq));
         map.insert("type".into(), json!(typ));
         map.insert("timestamp".into(), json!(now_rfc3339()));
         map.append(&mut fields);
         let value = Value::Object(map);
-        if self.json {
+        if inner.json {
             println!("{}", serde_json::to_string(&value).unwrap());
         }
-        self.events.push(value);
-        self.seq += 1;
+        inner.events.push(value);
+        inner.seq += 1;
     }
 
     fn run_started(
-        &mut self,
+        &self,
         command: &str,
         mode: LockMode,
         platform: &str,
@@ -129,7 +141,7 @@ impl EventSink {
         self.emit("runStarted", fields);
     }
 
-    fn task_started(&mut self, task_id: &str, kind: &str, ref_: &str, verb: Option<&str>) {
+    fn task_started(&self, task_id: &str, kind: &str, ref_: &str, verb: Option<&str>) {
         let mut fields = Map::new();
         fields.insert("taskId".into(), json!(task_id));
         fields.insert("kind".into(), json!(kind));
@@ -140,7 +152,7 @@ impl EventSink {
         self.emit("taskStarted", fields);
     }
 
-    fn task_log(&mut self, task_id: &str, stream: &str, text: &str) {
+    fn task_log(&self, task_id: &str, stream: &str, text: &str) {
         let mut fields = Map::new();
         fields.insert("taskId".into(), json!(task_id));
         fields.insert("stream".into(), json!(stream));
@@ -148,14 +160,14 @@ impl EventSink {
         self.emit("taskLog", fields);
     }
 
-    fn task_diagnostic(&mut self, task_id: &str, diagnostic: &Diagnostic) {
+    fn task_diagnostic(&self, task_id: &str, diagnostic: &Diagnostic) {
         let mut fields = Map::new();
         fields.insert("taskId".into(), json!(task_id));
         fields.insert("diagnostic".into(), diagnostic_json(diagnostic));
         self.emit("taskDiagnostic", fields);
     }
 
-    fn task_artifact(&mut self, task_id: &str, artifact: &Value) {
+    fn task_artifact(&self, task_id: &str, artifact: &Value) {
         let mut fields = Map::new();
         fields.insert("taskId".into(), json!(task_id));
         fields.insert("artifact".into(), artifact.clone());
@@ -164,7 +176,7 @@ impl EventSink {
 
     #[allow(clippy::too_many_arguments)]
     fn task_finished(
-        &mut self,
+        &self,
         task_id: &str,
         status: TaskStatus,
         exit_code: i32,
@@ -188,7 +200,7 @@ impl EventSink {
 
     #[allow(clippy::too_many_arguments)]
     fn run_finished(
-        &mut self,
+        &self,
         status: RunStatus,
         exit_code: i32,
         counts: Value,
@@ -212,7 +224,11 @@ impl EventSink {
     }
 
     fn write_events(&self, run_dir: &Path) {
-        let text = self
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let text = inner
             .events
             .iter()
             .map(|e| serde_json::to_string(e).unwrap_or_else(|_| "{}".into()))
@@ -1889,7 +1905,7 @@ fn write_task_logs(
 
 #[allow(clippy::too_many_arguments)]
 fn emit_task_logs(
-    events: &mut EventSink,
+    events: &EventSink,
     root: &Path,
     run_dir: &Path,
     run_id: &str,
@@ -1907,6 +1923,325 @@ fn emit_task_logs(
         events.task_log(task_id, "stderr", &chunk);
     }
     write_task_logs(root, run_dir, run_id, task_id, &stdout_red, &stderr_red)
+}
+
+struct ProviderTaskStream {
+    events: EventSink,
+    task_id: String,
+    ref_: String,
+    started: Arc<AtomicBool>,
+    streamed: Arc<AtomicBool>,
+}
+
+impl ProviderTaskStream {
+    fn new(events: &EventSink, task_id: String, ref_: String) -> (Self, ProviderLogSink) {
+        let started = Arc::new(AtomicBool::new(false));
+        let streamed = Arc::new(AtomicBool::new(false));
+        let sink_events = events.clone();
+        let sink_task_id = task_id.clone();
+        let sink_ref = ref_.clone();
+        let cb_started = Arc::clone(&started);
+        let cb_streamed = Arc::clone(&streamed);
+        let sink = ProviderLogSink::new(move |stream, text| {
+            if !cb_started.swap(true, Ordering::SeqCst) {
+                sink_events.task_started(&sink_task_id, "exec", &sink_ref, None);
+            }
+            cb_streamed.store(true, Ordering::SeqCst);
+            sink_events.task_log(&sink_task_id, stream, text);
+        });
+        (
+            Self {
+                events: events.clone(),
+                task_id,
+                ref_,
+                started,
+                streamed,
+            },
+            sink,
+        )
+    }
+
+    fn start(&self) {
+        if !self.started.swap(true, Ordering::SeqCst) {
+            self.events
+                .task_started(&self.task_id, "exec", &self.ref_, None);
+        }
+    }
+
+    fn finish_success(
+        &self,
+        root: &Path,
+        run_dir: &Path,
+        run_id: &str,
+        logs: &str,
+        duration_ms: u64,
+    ) -> Vec<String> {
+        let started = self.started.load(Ordering::SeqCst);
+        if !started && logs.is_empty() {
+            return Vec::new();
+        }
+        if !started {
+            self.events
+                .task_started(&self.task_id, "exec", &self.ref_, None);
+        }
+        let redactor = SecretRedactor::default();
+        let log_paths = if self.streamed.load(Ordering::SeqCst) {
+            let redacted = redactor.redact(logs);
+            write_task_logs(root, run_dir, run_id, &self.task_id, &redacted, "").unwrap_or_default()
+        } else {
+            emit_task_logs(
+                &self.events,
+                root,
+                run_dir,
+                run_id,
+                &self.task_id,
+                &redactor,
+                logs,
+                "",
+            )
+            .unwrap_or_default()
+        };
+        self.events.task_finished(
+            &self.task_id,
+            TaskStatus::Success,
+            0,
+            duration_ms,
+            &log_paths,
+            &[],
+        );
+        log_paths
+    }
+
+    fn finish_failure(
+        &self,
+        root: &Path,
+        run_dir: &Path,
+        run_id: &str,
+        logs: &str,
+        error: &PolyError,
+        duration_ms: u64,
+    ) -> Vec<String> {
+        if !self.started.load(Ordering::SeqCst) {
+            self.events
+                .task_started(&self.task_id, "exec", &self.ref_, None);
+        }
+        let redactor = SecretRedactor::default();
+        let log_paths = if !logs.is_empty() && self.streamed.load(Ordering::SeqCst) {
+            let redacted = redactor.redact(logs);
+            write_task_logs(root, run_dir, run_id, &self.task_id, &redacted, "").unwrap_or_default()
+        } else if !logs.is_empty() {
+            emit_task_logs(
+                &self.events,
+                root,
+                run_dir,
+                run_id,
+                &self.task_id,
+                &redactor,
+                logs,
+                "",
+            )
+            .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        self.events
+            .task_diagnostic(&self.task_id, &error.diagnostic);
+        self.events.task_finished(
+            &self.task_id,
+            TaskStatus::Failed,
+            error.exit_code,
+            duration_ms,
+            &log_paths,
+            &[],
+        );
+        log_paths
+    }
+
+    fn provenance_task(&self) -> Value {
+        json!({
+            "taskId": self.task_id,
+            "kind": "exec",
+            "classification": {"coreComputed": [], "reported": []}
+        })
+    }
+}
+
+struct ProviderPhaseOutcome {
+    env_results: Vec<ProviderRunResult>,
+    dependency_results: Vec<ProviderRunResult>,
+    succeeded: u32,
+    failed: u32,
+    prov_tasks: Vec<Value>,
+    diagnostics: Vec<Diagnostic>,
+    failure: Option<PolyError>,
+}
+
+fn stream_provider_task(
+    events: &EventSink,
+    task_id: String,
+    ref_: String,
+) -> (ProviderTaskStream, ProviderLogSink) {
+    ProviderTaskStream::new(events, task_id, ref_)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_provider_phase(
+    root: &Path,
+    config: &Config,
+    platform: &str,
+    mode: LockMode,
+    active_env_ids: &BTreeSet<String>,
+    toolchain_override: Option<&str>,
+    events: &EventSink,
+    run_dir: &Path,
+    run_id: &str,
+) -> ProviderPhaseOutcome {
+    let mut outcome = ProviderPhaseOutcome {
+        env_results: Vec::new(),
+        dependency_results: Vec::new(),
+        succeeded: 0,
+        failed: 0,
+        prov_tasks: Vec::new(),
+        diagnostics: Vec::new(),
+        failure: None,
+    };
+    for id in config.env.keys() {
+        if !active_env_ids.contains(id) {
+            continue;
+        }
+        let task_id = format!("env-{id}");
+        let (task, sink) = stream_provider_task(events, task_id, format!("env:{id}"));
+        let started = Instant::now();
+        match process_providers(
+            root,
+            config,
+            platform,
+            mode,
+            Some(std::slice::from_ref(id)),
+            Some(&sink),
+        ) {
+            Ok(items) => {
+                if let Some(item) = items.into_iter().next() {
+                    let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                    task.finish_success(root, run_dir, run_id, &item.logs, duration);
+                    if task.started.load(Ordering::SeqCst) {
+                        outcome.succeeded += 1;
+                        outcome.prov_tasks.push(task.provenance_task());
+                    }
+                    outcome.env_results.push(item);
+                }
+            }
+            Err(error) => {
+                let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                task.finish_failure(root, run_dir, run_id, "", &error, duration);
+                outcome.failed += 1;
+                outcome.diagnostics.push(error.diagnostic.clone());
+                outcome.failure = Some(error);
+                return outcome;
+            }
+        }
+    }
+    for dep_id in config.deps.keys() {
+        let task_id = format!("deps-{dep_id}");
+        let (task, sink) = stream_provider_task(events, task_id, format!("deps:{dep_id}"));
+        let started = Instant::now();
+        match process_dependencies_selected(
+            root,
+            config,
+            platform,
+            mode,
+            &outcome.env_results,
+            toolchain_override,
+            Some(std::slice::from_ref(dep_id)),
+            Some(&sink),
+        ) {
+            Ok(items) => {
+                if let Some(item) = items.into_iter().next() {
+                    let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                    task.finish_success(root, run_dir, run_id, &item.logs, duration);
+                    if task.started.load(Ordering::SeqCst) {
+                        outcome.succeeded += 1;
+                        outcome.prov_tasks.push(task.provenance_task());
+                    }
+                    outcome.dependency_results.push(item);
+                }
+            }
+            Err(error) => {
+                let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                task.finish_failure(root, run_dir, run_id, "", &error, duration);
+                outcome.failed += 1;
+                outcome.diagnostics.push(error.diagnostic.clone());
+                outcome.failure = Some(error);
+                return outcome;
+            }
+        }
+    }
+    outcome
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_pre_task_failure(
+    flags: &Flags,
+    command: &str,
+    root: &Path,
+    run_dir: &Path,
+    run_id: &str,
+    mode: LockMode,
+    platform: &str,
+    started_at: &str,
+    origin: Origin,
+    prov_tasks: Vec<Value>,
+    diagnostics: Vec<Diagnostic>,
+    failure: &PolyError,
+    env_bindings: Vec<String>,
+    events: &EventSink,
+    succeeded: u32,
+    failed: u32,
+) -> i32 {
+    let exit_code = failure.exit_code;
+    let status = if exit_code == 2 {
+        RunStatus::ValidationFailed
+    } else {
+        RunStatus::Failed
+    };
+    let finished_at = now_rfc3339();
+    write_provenance(
+        root,
+        run_dir,
+        run_id,
+        command,
+        mode,
+        platform,
+        status,
+        exit_code,
+        started_at,
+        &finished_at,
+        origin,
+        false,
+        None,
+        prov_tasks,
+        Vec::new(),
+        Vec::new(),
+        env_bindings,
+    );
+    let counts = json!({
+        "tasks": succeeded + failed,
+        "succeeded": succeeded,
+        "failed": failed,
+        "skipped": 0,
+        "cancelled": 0,
+        "timedOut": 0
+    });
+    events.run_finished(status, exit_code, counts, &diagnostics, run_id);
+    events.write_events(run_dir);
+    if !flags.json {
+        eprintln!(
+            "polyorch {command}: {}: {}",
+            failure.code(),
+            failure.diagnostic.message
+        );
+    }
+    exit_code
 }
 
 fn protected_paths(config: &Config) -> Vec<String> {
@@ -1983,21 +2318,6 @@ fn skip_diagnostic(node: &polyorch_core::graph::PlanNode, platform: &str) -> Dia
         diag = diag.with_target(target.clone());
     }
     diag
-}
-
-fn emit_provider_logs(
-    provider_results: &[ProviderRunResult],
-    dependency_results: &[ProviderRunResult],
-) {
-    for result in provider_results.iter().chain(dependency_results.iter()) {
-        if result.logs.is_empty() {
-            continue;
-        }
-        eprint!("{}", result.logs);
-        if !result.logs.ends_with('\n') {
-            eprintln!();
-        }
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2186,7 +2506,6 @@ pub(crate) fn execute(
         Err(e) => pre_run_error(flags, command, &e),
     };
     let env_bindings: Vec<String> = active_env_ids.iter().cloned().collect();
-    let active_env_slice = env_bindings.clone();
     let plan_digest = plan
         .plan_digest
         .clone()
@@ -2238,31 +2557,90 @@ pub(crate) fn execute(
             Err(e) => pre_run_error(flags, command, &e),
         }
     };
-    let provider_results = match process_providers(
-        &root,
-        &config,
-        &platform,
-        mode,
-        Some(active_env_slice.as_slice()),
-    ) {
-        Ok(r) => r,
+    let run_id = format!(
+        "r-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    );
+    let run_dir = match provenance::create_run_dir(&root, &run_id) {
+        Ok(p) => p,
         Err(e) => pre_run_error(flags, command, &e),
     };
-    let dependency_results = match process_dependencies(
+    let events = EventSink::new(flags.json);
+    events.run_started(
+        command,
+        mode,
+        &platform,
+        &run_id,
+        &plan_digest,
+        &env_bindings,
+    );
+    let failure_origin = if dev_override.is_some() {
+        Origin::Dev
+    } else {
+        Origin::Unverified
+    };
+    let phase = run_provider_phase(
         &root,
         &config,
         &platform,
         mode,
-        &provider_results,
+        &active_env_ids,
         flags.toolchain.as_deref(),
-    ) {
-        Ok(r) => r,
-        Err(e) => pre_run_error(flags, command, &e),
-    };
-    if let Err(e) = process_exec_providers(&root, &config, &platform, mode) {
-        pre_run_error(flags, command, &e);
+        &events,
+        &run_dir,
+        &run_id,
+    );
+    if let Some(failure) = &phase.failure {
+        return finish_pre_task_failure(
+            flags,
+            command,
+            &root,
+            &run_dir,
+            &run_id,
+            mode,
+            &platform,
+            &started_at,
+            failure_origin,
+            phase.prov_tasks.clone(),
+            phase.diagnostics.clone(),
+            failure,
+            env_bindings.clone(),
+            &events,
+            phase.succeeded,
+            phase.failed,
+        );
     }
-    emit_provider_logs(&provider_results, &dependency_results);
+    let provider_results = phase.env_results;
+    let dependency_results = phase.dependency_results;
+    let mut succeeded = phase.succeeded;
+    let mut failed = phase.failed;
+    let mut provenance_tasks = phase.prov_tasks;
+    let mut run_diagnostics = phase.diagnostics;
+    if let Err(error) = process_exec_providers(&root, &config, &platform, mode) {
+        run_diagnostics.push(error.diagnostic.clone());
+        return finish_pre_task_failure(
+            flags,
+            command,
+            &root,
+            &run_dir,
+            &run_id,
+            mode,
+            &platform,
+            &started_at,
+            failure_origin,
+            provenance_tasks,
+            run_diagnostics,
+            &error,
+            env_bindings,
+            &events,
+            succeeded,
+            failed,
+        );
+    }
     let status_info = provider_status(
         &config,
         &platform,
@@ -2270,41 +2648,38 @@ pub(crate) fn execute(
         &provider_results,
         &dependency_results,
     );
-    if let Err(e) = check_mode(
+    if let Err(error) = check_mode(
         &actual_lock,
         &expected,
         mode,
         &status_info,
         dev_override.as_ref().map(|d| &d.lock),
     ) {
-        pre_run_error(flags, command, &e);
+        run_diagnostics.push(error.diagnostic.clone());
+        return finish_pre_task_failure(
+            flags,
+            command,
+            &root,
+            &run_dir,
+            &run_id,
+            mode,
+            &platform,
+            &started_at,
+            failure_origin,
+            provenance_tasks,
+            run_diagnostics,
+            &error,
+            env_bindings,
+            &events,
+            succeeded,
+            failed,
+        );
     }
 
     // Valid platform with all requested work skipped: terminal skipped exit 3, no execution.
     if plan.active_nodes().next().is_none() {
-        let run_id = format!(
-            "r-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        );
-        let run_dir = match provenance::create_run_dir(&root, &run_id) {
-            Ok(p) => p,
-            Err(e) => pre_run_error(flags, command, &e),
-        };
-        let mut events = EventSink::new(flags.json);
-        events.run_started(
-            command,
-            mode,
-            &platform,
-            &run_id,
-            &plan_digest,
-            &env_bindings,
-        );
-        let mut diags = Vec::new();
-        let mut prov_tasks = Vec::new();
+        let mut diags = run_diagnostics;
+        let mut prov_tasks = provenance_tasks;
         let mut task_records: Vec<TaskRecord> = Vec::new();
         let mut skipped = 0u32;
         for node in &plan.nodes {
@@ -2334,8 +2709,12 @@ pub(crate) fn execute(
             }));
         }
         let counts = json!({
-            "tasks": skipped, "succeeded": 0, "failed": 0,
-            "skipped": skipped, "cancelled": 0, "timedOut": 0
+            "tasks": succeeded + failed + skipped,
+            "succeeded": succeeded,
+            "failed": failed,
+            "skipped": skipped,
+            "cancelled": 0,
+            "timedOut": 0
         });
         let finished_at = now_rfc3339();
         write_provenance(
@@ -2372,38 +2751,12 @@ pub(crate) fn execute(
         return 3;
     }
 
-    let run_id = format!(
-        "r-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    );
-    let run_dir = match provenance::create_run_dir(&root, &run_id) {
-        Ok(p) => p,
-        Err(e) => pre_run_error(flags, command, &e),
-    };
-    let mut events = EventSink::new(flags.json);
-    events.run_started(
-        command,
-        mode,
-        &platform,
-        &run_id,
-        &plan_digest,
-        &env_bindings,
-    );
-
-    let mut succeeded = 0u32;
-    let mut failed = 0u32;
     let mut skipped = 0u32;
     let mut cancelled_count = 0u32;
     let mut timed_out_count = 0u32;
     let mut secret_names: Vec<String> = Vec::new();
     let mut declared_outputs: Vec<String> = Vec::new();
-    let mut run_diagnostics: Vec<Diagnostic> = Vec::new();
     let mut task_records: Vec<TaskRecord> = Vec::new();
-    let mut provenance_tasks: Vec<Value> = Vec::new();
     let mut provenance_artifacts: Vec<ArtifactInfo> = Vec::new();
     let mut first_error: Option<PolyError> = None;
     let mut terminal_status: Option<RunStatus> = None;
@@ -2495,7 +2848,7 @@ pub(crate) fn execute(
         };
 
         let log_paths = match emit_task_logs(
-            &mut events,
+            &events,
             &root,
             &run_dir,
             &run_id,
@@ -2919,7 +3272,7 @@ pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
         .map(|p| p.target_graph_digest.clone())
         .unwrap_or_else(|| digest_bytes(run_id.as_bytes()));
     let started_at = now_rfc3339();
-    let mut events = EventSink::new(flags.json);
+    let events = EventSink::new(flags.json);
     events.run_started(
         "deps-install",
         mode,
@@ -2936,72 +3289,52 @@ pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut failure: Option<PolyError> = None;
     for env_id in &env_ids {
+        let (task, sink) =
+            ProviderTaskStream::new(&events, format!("env-{env_id}"), format!("env:{env_id}"));
+        let task_id = task.task_id.clone();
+        task.start();
         let started = Instant::now();
-        events.task_started(env_id, "exec", &format!("env:{env_id}"), None);
         let outcome = process_providers(
             &root,
             &config,
             &platform,
             mode,
             Some(std::slice::from_ref(env_id)),
+            Some(&sink),
         );
         match outcome {
             Ok(items) => {
                 if let Some(item) = items.into_iter().next() {
-                    let redactor = SecretRedactor::default();
-                    let stdout = item.logs.clone();
-                    let log_paths = emit_task_logs(
-                        &mut events,
-                        &root,
-                        &run_dir,
-                        &run_id,
-                        env_id,
-                        &redactor,
-                        &stdout,
-                        "",
-                    )
-                    .unwrap_or_default();
-                    events.task_finished(
-                        env_id,
-                        TaskStatus::Success,
-                        0,
-                        started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                        &log_paths,
-                        &[],
-                    );
+                    let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                    task.finish_success(&root, &run_dir, &run_id, &item.logs, duration);
                     succeeded += 1;
-                    prov_tasks.push(json!({
-                        "taskId": env_id,
-                        "kind": "exec",
-                        "classification": {"coreComputed": [], "reported": []}
-                    }));
+                    prov_tasks.push(task.provenance_task());
                     env_results.push(item);
                 } else {
-                    events.task_finished(env_id, TaskStatus::Success, 0, 0, &[], &[]);
+                    events.task_finished(&task_id, TaskStatus::Success, 0, 0, &[], &[]);
                     succeeded += 1;
                 }
             }
             Err(e) => {
+                let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                task.finish_failure(&root, &run_dir, &run_id, "", &e, duration);
                 failed += 1;
                 diagnostics.push(e.diagnostic.clone());
                 failure = Some(e.clone());
-                events.task_diagnostic(env_id, &e.diagnostic);
-                events.task_finished(
-                    env_id,
-                    TaskStatus::Failed,
-                    e.exit_code,
-                    started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                    &[],
-                    &[],
-                );
                 break;
             }
         }
     }
     if failure.is_none() {
         for dep_id in &dep_ids {
+            let (task, sink) = ProviderTaskStream::new(
+                &events,
+                format!("deps-{dep_id}"),
+                format!("deps:{dep_id}"),
+            );
+            let task_id = task.task_id.clone();
+            task.start();
             let started = Instant::now();
-            events.task_started(dep_id, "exec", &format!("deps:{dep_id}"), None);
             let outcome = process_dependencies_selected(
                 &root,
                 &config,
@@ -3010,31 +3343,13 @@ pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
                 &env_results,
                 flags.toolchain.as_deref(),
                 Some(std::slice::from_ref(dep_id)),
+                Some(&sink),
             );
             match outcome {
                 Ok(items) => {
                     if let Some(item) = items.into_iter().next() {
-                        let redactor = SecretRedactor::default();
-                        let stdout = item.logs.clone();
-                        let log_paths = emit_task_logs(
-                            &mut events,
-                            &root,
-                            &run_dir,
-                            &run_id,
-                            dep_id,
-                            &redactor,
-                            &stdout,
-                            "",
-                        )
-                        .unwrap_or_default();
-                        events.task_finished(
-                            dep_id,
-                            TaskStatus::Success,
-                            0,
-                            started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                            &log_paths,
-                            &[],
-                        );
+                        let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                        task.finish_success(&root, &run_dir, &run_id, &item.logs, duration);
                         succeeded += 1;
                         let binding = config.deps.get(dep_id);
                         let tool_name = binding
@@ -3064,30 +3379,23 @@ pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
                             }
                         }
                         prov_tasks.push(json!({
-                            "taskId": dep_id,
+                            "taskId": task_id,
                             "kind": "exec",
                             "toolchains": [toolchain],
                             "classification": {"coreComputed": [], "reported": []}
                         }));
                         dependency_results.push(item);
                     } else {
-                        events.task_finished(dep_id, TaskStatus::Success, 0, 0, &[], &[]);
+                        events.task_finished(&task_id, TaskStatus::Success, 0, 0, &[], &[]);
                         succeeded += 1;
                     }
                 }
                 Err(e) => {
+                    let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                    task.finish_failure(&root, &run_dir, &run_id, "", &e, duration);
                     failed += 1;
                     diagnostics.push(e.diagnostic.clone());
                     failure = Some(e.clone());
-                    events.task_diagnostic(dep_id, &e.diagnostic);
-                    events.task_finished(
-                        dep_id,
-                        TaskStatus::Failed,
-                        e.exit_code,
-                        started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                        &[],
-                        &[],
-                    );
                     break;
                 }
             }
@@ -3256,7 +3564,7 @@ pub(crate) fn cmd_env_install(flags: &Flags) -> i32 {
         .map(|p| p.target_graph_digest.clone())
         .unwrap_or_else(|| digest_bytes(run_id.as_bytes()));
     let started_at = now_rfc3339();
-    let mut events = EventSink::new(flags.json);
+    let events = EventSink::new(flags.json);
     events.run_started(
         "env-install",
         mode,
@@ -3272,65 +3580,38 @@ pub(crate) fn cmd_env_install(flags: &Flags) -> i32 {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut failure: Option<PolyError> = None;
     for id in &ids {
+        let (task, sink) =
+            ProviderTaskStream::new(&events, format!("env-{id}"), format!("env:{id}"));
+        let task_id = task.task_id.clone();
+        task.start();
         let started = Instant::now();
-        events.task_started(id, "exec", &format!("env:{id}"), None);
         let outcome = process_providers(
             &root,
             &config,
             &platform,
             mode,
             Some(std::slice::from_ref(id)),
+            Some(&sink),
         );
         match outcome {
             Ok(items) => {
                 if let Some(item) = items.into_iter().next() {
-                    let redactor = SecretRedactor::default();
-                    let stdout = item.logs.clone();
-                    let stderr = String::new();
-                    let log_paths = emit_task_logs(
-                        &mut events,
-                        &root,
-                        &run_dir,
-                        &run_id,
-                        id,
-                        &redactor,
-                        &stdout,
-                        &stderr,
-                    )
-                    .unwrap_or_default();
-                    events.task_finished(
-                        id,
-                        TaskStatus::Success,
-                        0,
-                        started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                        &log_paths,
-                        &[],
-                    );
+                    let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                    task.finish_success(&root, &run_dir, &run_id, &item.logs, duration);
                     succeeded += 1;
-                    prov_tasks.push(json!({
-                        "taskId": id,
-                        "kind": "exec",
-                        "classification": {"coreComputed": [], "reported": []}
-                    }));
+                    prov_tasks.push(task.provenance_task());
                     results.push(item);
                 } else {
-                    events.task_finished(id, TaskStatus::Success, 0, 0, &[], &[]);
+                    events.task_finished(&task_id, TaskStatus::Success, 0, 0, &[], &[]);
                     succeeded += 1;
                 }
             }
             Err(e) => {
+                let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                task.finish_failure(&root, &run_dir, &run_id, "", &e, duration);
                 failed += 1;
                 diagnostics.push(e.diagnostic.clone());
                 failure = Some(e.clone());
-                events.task_diagnostic(id, &e.diagnostic);
-                events.task_finished(
-                    id,
-                    TaskStatus::Failed,
-                    e.exit_code,
-                    started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                    &[],
-                    &[],
-                );
                 break;
             }
         }

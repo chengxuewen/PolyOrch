@@ -3789,9 +3789,81 @@ triplet = "x64-linux"
         session.expect_screen_for("[Verify v]", Duration::from_secs(5));
         session.send("i");
         session.expect_screen_for("running deps-install vp", Duration::from_secs(5));
-        session.expect_screen_for("task vp start", Duration::from_secs(5));
+        session.expect_screen_for("task deps-vp start", Duration::from_secs(5));
+        session.expect_screen_for(
+            "log deps-vp stdout: dep-stream-start",
+            Duration::from_secs(5),
+        );
         session.send("x");
         session.expect_screen_for("deps-install vp cancelled", Duration::from_secs(10));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+    #[test]
+    fn tty_fullscreen_build_streams_deps_logs_live() {
+        let ws = temp_ws("ide-pty-build-deps-live");
+        fs::write(
+            ws.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            ws.join("vcpkg.json"),
+            r#"{"name":"acme","version-string":"1.0.0","builtin-baseline":"0000000000000000000000000000000000000000","dependencies":[]}"#,
+        )
+        .unwrap();
+        fs::write(
+            ws.join("polyorch.toml"),
+            r#"[workspace]
+name = "deps-build-live"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "sys"
+exec = "host"
+
+[env.sys]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.alpha]
+adapter = "process"
+manifest = "alpha.toml"
+
+[deps.vp]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+"#,
+        )
+        .unwrap();
+        let fakebin = ws.join("fakebin");
+        write_executable(
+            &fakebin.join("vcpkg"),
+            "#!/bin/sh\nprintf 'dep-live-start\\n'\n/bin/sleep 5\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\"\nprintf 'dep-live-end\\n'\nexit 0\n",
+        );
+        fs::write(fakebin.join(".vcpkg-root"), b"").unwrap();
+        let path = format!(
+            "{}:{}",
+            fakebin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path.as_str())]);
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("running build target:alpha", Duration::from_secs(5));
+        session.expect_screen_for("task deps-vp start", Duration::from_secs(5));
+        session.expect_screen_for("log deps-vp stdout: dep-live-start", Duration::from_secs(5));
+        session.send("x");
+        session.expect_screen_for("build target:alpha cancelled", Duration::from_secs(10));
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());

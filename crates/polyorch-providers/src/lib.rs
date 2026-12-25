@@ -6,9 +6,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::{Command, Output, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -103,7 +104,28 @@ pub enum ToolSource {
     Managed { path: PathBuf, version: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+type ProviderLogFn = dyn Fn(&str, &str) + Send + Sync;
+
+#[derive(Clone)]
+pub struct ProviderLogSink(Arc<ProviderLogFn>);
+
+impl fmt::Debug for ProviderLogSink {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ProviderLogSink(..)")
+    }
+}
+
+impl ProviderLogSink {
+    pub fn new(f: impl Fn(&str, &str) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+
+    pub fn emit(&self, stream: &str, text: &str) {
+        (self.0)(stream, text);
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct RunContext {
     pub mode: Mode,
     pub platform: String,
@@ -112,7 +134,22 @@ pub struct RunContext {
     pub cwd: PathBuf,
     pub env: BTreeMap<String, String>,
     pub tool_source: Option<ToolSource>,
+    pub log_sink: Option<ProviderLogSink>,
 }
+
+impl PartialEq for RunContext {
+    fn eq(&self, other: &Self) -> bool {
+        self.mode == other.mode
+            && self.platform == other.platform
+            && self.workspace_root == other.workspace_root
+            && self.state_dir == other.state_dir
+            && self.cwd == other.cwd
+            && self.env == other.env
+            && self.tool_source == other.tool_source
+    }
+}
+
+impl Eq for RunContext {}
 
 impl RunContext {
     pub fn new(
@@ -131,6 +168,7 @@ impl RunContext {
             cwd,
             env: BTreeMap::new(),
             tool_source: None,
+            log_sink: None,
         }
     }
 
@@ -141,6 +179,11 @@ impl RunContext {
 
     pub fn with_tool_source(mut self, source: ToolSource) -> Self {
         self.tool_source = Some(source);
+        self
+    }
+
+    pub fn with_log_sink(mut self, sink: ProviderLogSink) -> Self {
+        self.log_sink = Some(sink);
         self
     }
 }
@@ -644,6 +687,69 @@ pub(crate) fn output_with_retry(
             other => return other,
         }
     }
+}
+
+pub(crate) fn output_streamed_with_retry(
+    command: &mut Command,
+    ctx: &RunContext,
+) -> std::io::Result<Output> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut attempt = 0;
+    let mut child = loop {
+        match command.spawn() {
+            Err(error) if error.raw_os_error() == Some(26) && attempt < 5 => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(10 * attempt));
+            }
+            other => break other?,
+        }
+    };
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| std::io::Error::other("streamed stdout pipe missing"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| std::io::Error::other("streamed stderr pipe missing"))?;
+    let sink_out = ctx.log_sink.clone();
+    let sink_err = ctx.log_sink.clone();
+    let out_handle = std::thread::spawn(move || read_stream_lines(stdout, "stdout", sink_out));
+    let err_handle = std::thread::spawn(move || read_stream_lines(stderr, "stderr", sink_err));
+    let status = child.wait()?;
+    let stdout = out_handle.join().unwrap_or_default();
+    let stderr = err_handle.join().unwrap_or_default();
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn read_stream_lines<R: std::io::Read>(
+    reader: R,
+    stream: &'static str,
+    sink: Option<ProviderLogSink>,
+) -> Vec<u8> {
+    let mut reader = BufReader::new(reader);
+    let mut out = Vec::new();
+    loop {
+        let mut line = Vec::new();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) => break,
+            Ok(_) => {
+                out.extend_from_slice(&line);
+                if let Some(sink) = &sink {
+                    sink.emit(stream, &String::from_utf8_lossy(&line));
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    out
 }
 
 pub(crate) fn command_env(ctx: &RunContext) -> BTreeMap<String, String> {
