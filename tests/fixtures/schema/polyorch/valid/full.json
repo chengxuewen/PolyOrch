@@ -8,7 +8,8 @@
   "defaults": {
     "env": "dev",
     "exec": "host",
-    "platform_set": "linux"
+    "platform_set": "linux",
+    "toolchain": "dev"
   },
   "platform_sets": {
     "linux": {
@@ -145,13 +146,18 @@
     "cpp": {
       "provider": "vcpkg",
       "manifest": "native/vcpkg.json",
-      "triplet": "x64-linux"
+      "triplet": "x64-linux",
+      "toolchain": "dev",
+      "tool": "managed",
+      "tool_version": "2026-11-30"
     },
     "py": {
       "provider": "conan",
       "manifest": "native/conanfile.py",
       "lockfile": "native/conan.lock",
-      "profile": "native/conan-profile"
+      "profile": "native/conan-profile",
+      "toolchain": "dev",
+      "conan_home": "conan-home"
     }
   }
 }

@@ -2,7 +2,7 @@
 
 > Generated from `schemas/diagnostics.json` by `scripts/ci/check-diagnostics.py --write`. Do not hand-edit.
 
-Registry schemaVersion: 1; entries: 123.
+Registry schemaVersion: 1; entries: 124.
 
 | Code | Severity | Area | Summary | Help |
 |---|---|---|---|---|
@@ -33,6 +33,7 @@ Registry schemaVersion: 1; entries: 123.
 | `POLYORCH_CONFIG_MULTIPLE_PRIMARY_ADAPTER` | error | CONFIG | Target declares more than one primary adapter. | Target declares more than one primary adapter. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
 | `POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED` | error | CONFIG | CLI version does not satisfy the workspace polyorch requirement. | CLI version does not satisfy the workspace polyorch requirement. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
 | `POLYORCH_CONFIG_PROVIDER_FALLBACK_FORBIDDEN` | error | CONFIG | Multiple providers or fallback lists are not allowed. | Multiple providers or fallback lists are not allowed. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
+| `POLYORCH_CONFIG_UNKNOWN_ENV_BINDING` | error | CONFIG | Configuration references an unknown environment binding. | Declare the referenced `[env.<id>]` binding (provider `system` or `pixi`) or fix the toolchain reference in `polyorch.toml`, then rerun `polyorch doctor`. |
 | `POLYORCH_CONFIG_UNKNOWN_KEY` | error | CONFIG | Configuration contains an unknown key. | Configuration contains an unknown key. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
 | `POLYORCH_CONFIG_UNKNOWN_PLATFORM` | error | CONFIG | Platform id is not a canonical PolyOrch platform. | Platform id is not a canonical PolyOrch platform. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
 | `POLYORCH_CONFIG_UNKNOWN_REF` | error | CONFIG | Configuration references an undefined id. | Configuration references an undefined id. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |

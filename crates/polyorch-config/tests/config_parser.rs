@@ -852,3 +852,130 @@ fn node_package_manager_validation() {
         );
     }
 }
+
+#[test]
+fn deps_toolchain_tool_fields_parse_and_validate() {
+    let src = with_extra(
+        r#"
+[env.sys]
+provider = "system"
+
+[deps.fmt]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+toolchain = "dev"
+tool = "managed"
+tool_version = "2026-11-30"
+
+[deps.zlib]
+provider = "conan"
+manifest = "conanfile.py"
+lockfile = "conan.lock"
+profile = "conan-profile"
+toolchain = "sys"
+conan_home = "conan/home"
+
+[deps.legacy]
+provider = "vcpkg"
+manifest = "legacy/vcpkg.json"
+"#,
+    );
+    let mut src = src;
+    src = src.replace(
+        "[defaults]\nenv = \"dev\"\nexec = \"host\"",
+        "[defaults]\nenv = \"dev\"\nexec = \"host\"\ntoolchain = \"dev\"",
+    );
+    let cfg = Config::parse(&src).unwrap();
+    assert_eq!(cfg.defaults.toolchain.as_deref(), Some("dev"));
+    assert_eq!(cfg.deps["fmt"].toolchain.as_deref(), Some("dev"));
+    assert_eq!(cfg.deps["fmt"].tool.as_deref(), Some("managed"));
+    assert_eq!(cfg.deps["fmt"].tool_version.as_deref(), Some("2026-11-30"));
+    assert_eq!(cfg.deps["fmt"].conan_home, None);
+    assert_eq!(cfg.deps["zlib"].conan_home.as_deref(), Some("conan/home"));
+    assert_eq!(
+        cfg.resolve_dep_toolchain("fmt", None).unwrap().as_deref(),
+        Some("dev")
+    );
+    assert_eq!(
+        cfg.resolve_dep_toolchain("fmt", Some("sys"))
+            .unwrap()
+            .as_deref(),
+        Some("sys")
+    );
+    assert_eq!(
+        cfg.resolve_dep_toolchain("legacy", None)
+            .unwrap()
+            .as_deref(),
+        Some("dev")
+    );
+    assert_eq!(cfg.dep_tool_source("fmt"), "managed");
+    assert_eq!(cfg.resolve_dep_tool_source("zlib", None), "toolchain");
+    assert_eq!(
+        cfg.resolve_dep_tool_source("zlib", Some("sys")),
+        "toolchain"
+    );
+}
+
+#[test]
+fn deps_toolchain_unknown_env_and_bad_tool_fields_rejected() {
+    let unknown_env = with_extra(
+        r#"
+[deps.bad]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+toolchain = "missing"
+"#,
+    );
+    assert_eq!(
+        err_code(&unknown_env),
+        "POLYORCH_CONFIG_UNKNOWN_ENV_BINDING"
+    );
+    let default_unknown = base().replace(
+        "[defaults]\nenv = \"dev\"\nexec = \"host\"",
+        "[defaults]\nenv = \"dev\"\nexec = \"host\"\ntoolchain = \"missing\"",
+    );
+    assert_eq!(
+        err_code(&default_unknown),
+        "POLYORCH_CONFIG_UNKNOWN_ENV_BINDING"
+    );
+    for extra in [
+        "[deps.bad]\nprovider = \"vcpkg\"\nmanifest = \"vcpkg.json\"\ntool_version = \"2026-11-30\"\n",
+        "[deps.bad]\nprovider = \"vcpkg\"\nmanifest = \"vcpkg.json\"\ntool = \"managed\"\n",
+        "[deps.bad]\nprovider = \"vcpkg\"\nmanifest = \"vcpkg.json\"\ntool = \"managed\"\ntool_version = \"latest\"\n",
+        "[deps.bad]\nprovider = \"conan\"\nmanifest = \"conanfile.py\"\ntool = \"managed\"\ntool_version = \"2.0\"\n",
+        "[deps.bad]\nprovider = \"vcpkg\"\nmanifest = \"vcpkg.json\"\ntool = \"bogus\"\n",
+        "[deps.bad]\nprovider = \"vcpkg\"\nmanifest = \"vcpkg.json\"\nconan_home = \"conan-home\"\n",
+    ] {
+        assert_eq!(
+            err_code(&with_extra(extra)),
+            "POLYORCH_CONFIG_INVALID_VALUE",
+            "{extra}"
+        );
+    }
+    let escaping = with_extra(
+        "[deps.bad]\nprovider = \"conan\"\nmanifest = \"conanfile.py\"\nconan_home = \"../outside\"\n",
+    );
+    assert_eq!(err_code(&escaping), "POLYORCH_CONFIG_INVALID_PATH");
+}
+
+#[test]
+fn deps_toolchain_defaults_and_schema_golden() {
+    let schema: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(repo("schemas/polyorch.schema.json")).unwrap(),
+    )
+    .unwrap();
+    let deps_props = schema["properties"]["deps"]["additionalProperties"]["properties"]
+        .as_object()
+        .unwrap();
+    for field in ["toolchain", "tool", "tool_version", "conan_home"] {
+        assert!(
+            deps_props.contains_key(field),
+            "missing schema field {field}"
+        );
+    }
+    assert!(schema["properties"]["defaults"]["properties"]
+        .as_object()
+        .unwrap()
+        .contains_key("toolchain"));
+}

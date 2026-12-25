@@ -164,6 +164,12 @@
       "help": "Multiple providers or fallback lists are not allowed. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
+      "code": "POLYORCH_CONFIG_UNKNOWN_ENV_BINDING",
+      "severity": "error",
+      "message": "Configuration references an unknown environment binding.",
+      "help": "Declare the referenced `[env.<id>]` binding (provider `system` or `pixi`) or fix the toolchain reference in `polyorch.toml`, then rerun `polyorch doctor`."
+    },
+    {
       "code": "POLYORCH_CONFIG_UNKNOWN_KEY",
       "severity": "error",
       "message": "Configuration contains an unknown key.",

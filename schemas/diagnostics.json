@@ -58,6 +58,14 @@
       "help": "Configuration references an undefined id. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
+      "code": "POLYORCH_CONFIG_UNKNOWN_ENV_BINDING",
+      "severity": "error",
+      "area": "CONFIG",
+      "summary": "Configuration references an unknown environment binding.",
+      "explanation": "Configuration references an unknown environment binding. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Declare the referenced `[env.<id>]` binding (provider `system` or `pixi`) or fix the toolchain reference in `polyorch.toml`, then rerun `polyorch doctor`."
+    },
+    {
       "code": "POLYORCH_CONFIG_DUPLICATE_ID",
       "severity": "error",
       "area": "CONFIG",

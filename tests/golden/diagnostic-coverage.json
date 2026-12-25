@@ -191,6 +191,13 @@
     },
     {
       "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_UNKNOWN_ENV_BINDING",
+      "ownerTask": "T1A-1",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_CONFIG_UNKNOWN_ENV_BINDING"
+    },
+    {
+      "area": "CONFIG",
       "code": "POLYORCH_CONFIG_UNKNOWN_KEY",
       "ownerTask": "T1A-1",
       "severity": "error",

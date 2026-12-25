@@ -62,6 +62,8 @@ pub struct Defaults {
     #[serde(default)]
     pub deps: Option<String>,
     #[serde(default)]
+    pub toolchain: Option<String>,
+    #[serde(default)]
     pub platform_set: Option<String>,
 }
 
@@ -222,6 +224,14 @@ pub struct DepBinding {
     pub profile: Option<String>,
     #[serde(default)]
     pub triplet: Option<String>,
+    #[serde(default)]
+    pub toolchain: Option<String>,
+    #[serde(default)]
+    pub tool: Option<String>,
+    #[serde(default)]
+    pub tool_version: Option<String>,
+    #[serde(default)]
+    pub conan_home: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -689,6 +699,10 @@ fn invalid_value(message: impl Into<String>) -> ConfigError {
     ConfigError::new("POLYORCH_CONFIG_INVALID_VALUE", message)
 }
 
+fn unknown_env_binding(message: impl Into<String>) -> ConfigError {
+    ConfigError::new("POLYORCH_CONFIG_UNKNOWN_ENV_BINDING", message)
+}
+
 fn unknown_ref(message: impl Into<String>) -> ConfigError {
     ConfigError::new("POLYORCH_CONFIG_UNKNOWN_REF", message)
 }
@@ -1153,6 +1167,50 @@ impl Config {
         Config::parse(&src)
     }
 
+    pub fn resolve_dep_toolchain(
+        &self,
+        dep_id: &str,
+        override_id: Option<&str>,
+    ) -> Result<Option<String>, ConfigError> {
+        let binding = self
+            .deps
+            .get(dep_id)
+            .ok_or_else(|| unknown_ref(format!("unknown deps binding `{dep_id}`")))?;
+        let selected = override_id
+            .or(binding.toolchain.as_deref())
+            .or(self.defaults.toolchain.as_deref());
+        if let Some(id) = selected {
+            validate_id("toolchain", id)?;
+            if !self.env.contains_key(id) {
+                return Err(unknown_env_binding(format!(
+                    "toolchain references unknown env binding `{id}`"
+                )));
+            }
+        }
+        Ok(selected.map(str::to_string))
+    }
+
+    pub fn dep_tool_source(&self, dep_id: &str) -> &'static str {
+        self.resolve_dep_tool_source(dep_id, None)
+    }
+
+    pub fn resolve_dep_tool_source(&self, dep_id: &str, override_id: Option<&str>) -> &'static str {
+        let Some(binding) = self.deps.get(dep_id) else {
+            return "system";
+        };
+        if let Some(tool) = binding.tool.as_deref() {
+            return match tool {
+                "managed" => "managed",
+                "toolchain" => "toolchain",
+                _ => "system",
+            };
+        }
+        match self.resolve_dep_toolchain(dep_id, override_id) {
+            Ok(Some(_)) => "toolchain",
+            _ => "system",
+        }
+    }
+
     pub fn validate_semantics(&self) -> Result<(), ConfigError> {
         validate_workspace(&self.workspace)?;
 
@@ -1443,6 +1501,14 @@ fn validate_defaults(config: &Config) -> Result<(), ConfigError> {
             )));
         }
     }
+    if let Some(id) = &d.toolchain {
+        validate_id("defaults.toolchain", id)?;
+        if !config.env.contains_key(id) {
+            return Err(unknown_env_binding(format!(
+                "defaults.toolchain references unknown env binding `{id}`"
+            )));
+        }
+    }
     if let Some(id) = &d.platform_set {
         validate_id("defaults.platform_set", id)?;
         if !config.platform_sets.contains_key(id) {
@@ -1485,6 +1551,57 @@ fn validate_bindings(config: &Config) -> Result<(), ConfigError> {
                     "deps.{id}.triplet must be a native triplet identifier: `{triplet}`"
                 )));
             }
+        }
+        if let Some(toolchain) = &binding.toolchain {
+            validate_id(&format!("deps.{id}.toolchain"), toolchain)?;
+            if !config.env.contains_key(toolchain) {
+                return Err(unknown_env_binding(format!(
+                    "deps.{id}.toolchain references unknown env binding `{toolchain}`"
+                )));
+            }
+        }
+        if let Some(tool) = &binding.tool {
+            if !matches!(tool.as_str(), "system" | "toolchain" | "managed") {
+                return Err(invalid_value(format!(
+                    "deps.{id}.tool must be system, toolchain, or managed (got `{tool}`)"
+                )));
+            }
+            if tool == "managed" && binding.provider == "conan" {
+                return Err(invalid_value(format!(
+                    "deps.{id}.tool = managed is not supported for conan; use system or a pixi toolchain env"
+                )));
+            }
+        }
+        match (binding.tool.as_deref(), &binding.tool_version) {
+            (Some("managed"), Some(version)) => {
+                if version.is_empty()
+                    || version == "latest"
+                    || version.chars().any(char::is_whitespace)
+                {
+                    return Err(invalid_value(format!(
+                        "deps.{id}.tool_version must be an exact non-latest version: `{version}`"
+                    )));
+                }
+            }
+            (Some("managed"), None) => {
+                return Err(invalid_value(format!(
+                    "deps.{id}.tool = managed requires tool_version"
+                )));
+            }
+            (_, Some(_)) => {
+                return Err(invalid_value(format!(
+                    "deps.{id}.tool_version is only allowed with tool = managed"
+                )));
+            }
+            _ => {}
+        }
+        if let Some(home) = &binding.conan_home {
+            if binding.provider != "conan" {
+                return Err(invalid_value(format!(
+                    "deps.{id}.conan_home is only supported for conan"
+                )));
+            }
+            validate_path(&format!("deps.{id}.conan_home"), home)?;
         }
     }
     for (id, binding) in &config.exec {

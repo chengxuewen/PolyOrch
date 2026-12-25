@@ -49,6 +49,10 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]*$"
         },
+        "toolchain": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
         "platform_set": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]*$"
@@ -264,6 +268,25 @@
           "triplet": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "toolchain": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "tool": {
+            "enum": [
+              "system",
+              "toolchain",
+              "managed"
+            ]
+          },
+          "tool_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conan_home": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\x00]+$"
           }
         },
         "additionalProperties": false,
