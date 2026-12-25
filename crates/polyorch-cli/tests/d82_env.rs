@@ -681,7 +681,7 @@ fn frozen_uses_only_active_env_and_activation_cache_without_tool_invocation() {
     );
     assert_eq!(fs::read_to_string(ws.join("cc.txt")).unwrap(), "pixi-cc");
 
-    // Missing cache falls back to static delta and never invokes tools.
+    // Missing selected activation cache fails frozen verification (D96).
     fs::remove_dir_all(&cache_dir).unwrap();
     reset_dump(&ws);
     let out = run_with_path(
@@ -692,12 +692,26 @@ fn frozen_uses_only_active_env_and_activation_cache_without_tool_invocation() {
     );
     assert_eq!(
         out.status.code(),
-        Some(0),
+        Some(2),
         "stdout={} stderr={}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    assert_eq!(fs::read_to_string(ws.join("cc.txt")).unwrap(), "unset");
+    let missing: Value = serde_json::from_str(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        missing["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED"),
+        "{missing}"
+    );
 
     // Corrupt/stale cache fails verification explicitly.
     fs::create_dir_all(&cache_dir).unwrap();

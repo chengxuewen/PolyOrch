@@ -1311,17 +1311,20 @@ pub(crate) fn process_providers(
             for spec in &roots {
                 polyorch_core::state_fs::check_no_symlink(root, &spec.path)?;
             }
+            for output in &outputs {
+                polyorch_core::state_fs::check_no_symlink(root, output)?;
+            }
             let live_exists = roots
                 .iter()
                 .filter(|spec| matches!(spec.role, StateRootRole::Prefix | StateRootRole::Home))
                 .any(|spec| fs::symlink_metadata(root.join(&spec.path)).is_ok());
-            let marker_ok = marker_owned(root, &key);
+            let marker_ok = marker_owned(root, &key, &roots, &outputs);
             match mode {
                 LockMode::Frozen => {
                     if live_exists && !marker_ok {
                         return Err(unrecognized_state_error(provider.id(), id, None, &roots));
                     }
-                    if !marker_is_complete(root, &key, &fingerprint, &outputs)? {
+                    if !marker_is_complete(root, &key, &roots, &fingerprint, &outputs)? {
                         let cause = marker_mismatch_cause(root, &key, &fingerprint, &outputs);
                         return Err(frozen_missing_state_error(provider.id(), id, None, cause));
                     }
@@ -1344,7 +1347,7 @@ pub(crate) fn process_providers(
                     if live_exists && !marker_ok {
                         return Err(unrecognized_state_error(provider.id(), id, None, &roots));
                     }
-                    let complete = marker_is_complete(root, &key, &fingerprint, &outputs)?;
+                    let complete = marker_is_complete(root, &key, &roots, &fingerprint, &outputs)?;
                     let mut reused = false;
                     let mut delta = BTreeMap::new();
                     if complete {
@@ -1412,6 +1415,10 @@ pub(crate) fn process_providers(
                         {
                             let _ = tx.restore();
                             return Err(provider_to_poly(error));
+                        }
+                        if let Err(error) = tx.mark_ready_to_commit() {
+                            let _ = tx.restore();
+                            return Err(error);
                         }
                         tx.commit()?;
                         delta = collect_env_delta(&verified.contributions);
@@ -1529,14 +1536,15 @@ fn frozen_missing_state_error(
 
 fn marker_is_complete(
     root: &Path,
-    key: &polyorch_providers::state_roots::StateRootKey,
+    key: &StateRootKey,
+    roots: &[StateRootSpec],
     fingerprint: &str,
     outputs: &[String],
 ) -> Result<bool, PolyError> {
     let Some(marker) = polyorch_providers::state_roots::load_marker(root, key) else {
         return Ok(false);
     };
-    if !marker.validate_key(key) {
+    if !marker.validate_key(key) || marker.roots != roots {
         return Ok(false);
     }
     if marker.fingerprint != fingerprint {
@@ -1550,9 +1558,13 @@ fn marker_is_complete(
     ))
 }
 
-fn marker_owned(root: &Path, key: &polyorch_providers::state_roots::StateRootKey) -> bool {
-    polyorch_providers::state_roots::load_marker(root, key)
-        .is_some_and(|marker| marker.validate_key(key))
+fn marker_owned(
+    root: &Path,
+    key: &StateRootKey,
+    roots: &[StateRootSpec],
+    outputs: &[String],
+) -> bool {
+    polyorch_providers::state_roots::marker_layout_matches(root, key, roots, outputs)
 }
 
 fn ensure_provider_roots(
@@ -1706,6 +1718,9 @@ impl StateTransaction {
         })?;
         journal_bytes.push(b'\n');
         polyorch_core::state_fs::write_private_file(&root, &key.tx_rel(), &journal_bytes)?;
+        if marker_bytes.is_some() {
+            polyorch_providers::state_roots::clear_marker(&root, &key);
+        }
         let mut tx = Self {
             root,
             key,
@@ -1729,6 +1744,18 @@ impl StateTransaction {
             }
         }
         Ok(tx)
+    }
+
+    fn mark_ready_to_commit(&mut self) -> Result<(), PolyError> {
+        self.journal.phase = "awaiting-commit".to_string();
+        let mut bytes = serde_json::to_vec_pretty(&self.journal).map_err(|error| {
+            PolyError::validation(Diagnostic::error(
+                "POLYORCH_INTERNAL_IO_ERROR",
+                format!("cannot serialize state transaction journal: {error}"),
+            ))
+        })?;
+        bytes.push(b'\n');
+        polyorch_core::state_fs::write_private_file(&self.root, &self.key.tx_rel(), &bytes)
     }
 
     fn backup_roots(&self) -> Vec<(polyorch_providers::state_roots::StateRootRole, String)> {
@@ -1769,18 +1796,15 @@ impl StateTransaction {
         }
         let backup_dir = &self.journal.backup_dir;
         if self.journal.local_state_existed {
-            let bytes = read_optional_state_file(&root, &format!("{backup_dir}/local-state.json"))?
-                .ok_or_else(|| {
-                    PolyError::validation(Diagnostic::error(
-                        "POLYORCH_INTERNAL_IO_ERROR",
-                        "state transaction backup is missing local-state.json",
-                    ))
-                })?;
-            polyorch_core::state_fs::write_private_file(
-                &root,
-                polyorch_core::local_state::LOCAL_STATE_REL,
-                &bytes,
-            )?;
+            if let Some(bytes) =
+                read_optional_state_file(&root, &format!("{backup_dir}/local-state.json"))?
+            {
+                polyorch_core::state_fs::write_private_file(
+                    &root,
+                    polyorch_core::local_state::LOCAL_STATE_REL,
+                    &bytes,
+                )?;
+            }
         } else {
             let _ = polyorch_core::state_fs::remove_file_if_exists(
                 &root,
@@ -1789,14 +1813,11 @@ impl StateTransaction {
         }
         let marker_rel = self.key.marker_rel();
         if self.journal.marker_existed {
-            let bytes = read_optional_state_file(&root, &format!("{backup_dir}/marker.json"))?
-                .ok_or_else(|| {
-                    PolyError::validation(Diagnostic::error(
-                        "POLYORCH_INTERNAL_IO_ERROR",
-                        "state transaction backup is missing marker.json",
-                    ))
-                })?;
-            polyorch_core::state_fs::write_private_file(&root, &marker_rel, &bytes)?;
+            if let Some(bytes) =
+                read_optional_state_file(&root, &format!("{backup_dir}/marker.json"))?
+            {
+                polyorch_core::state_fs::write_private_file(&root, &marker_rel, &bytes)?;
+            }
         } else {
             polyorch_providers::state_roots::clear_marker(&root, &self.key);
         }
@@ -1814,11 +1835,11 @@ impl StateTransaction {
         }
         let root = self.root.clone();
         let backup_dir = self.journal.backup_dir.clone();
+        polyorch_core::state_fs::remove_file_if_exists(&root, &self.key.tx_rel())?;
+        self.active = false;
         if state_path_exists(&root, &backup_dir)? {
             polyorch_core::state_fs::remove_dir_all(&root, &backup_dir)?;
         }
-        polyorch_core::state_fs::remove_file_if_exists(&root, &self.key.tx_rel())?;
-        self.active = false;
         Ok(())
     }
 }
@@ -1868,9 +1889,42 @@ pub(crate) fn recover_pending_transactions(root: &Path) -> Result<Vec<RecoveryOu
                 format!("state transaction journal `{rel}` is invalid: {error}"),
             ))
         })?;
+        let journal_roots: Vec<polyorch_providers::state_roots::StateRootSpec> = journal
+            .roots
+            .iter()
+            .map(|item| {
+                polyorch_providers::state_roots::StateRootSpec::new(item.role, item.path.clone())
+            })
+            .collect();
+        let committed = journal.phase == "awaiting-commit"
+            && polyorch_providers::state_roots::load_marker(root, &journal.key).is_some_and(
+                |marker| {
+                    marker.validate_key(&journal.key)
+                        && marker.roots == journal_roots
+                        && polyorch_providers::state_roots::required_outputs_present(
+                            root,
+                            &marker.required_outputs,
+                        )
+                },
+            );
+        let key = journal.key.clone();
+        let backup_dir = journal.backup_dir.clone();
+        if committed {
+            let _ = polyorch_core::state_fs::remove_file_if_exists(root, &key.tx_rel());
+            if state_path_exists(root, &backup_dir)? {
+                polyorch_core::state_fs::remove_dir_all(root, &backup_dir)?;
+            }
+            outcomes.push(RecoveryOutcome {
+                provider: key.provider,
+                binding: key.binding,
+                toolchain: key.toolchain,
+                restored: false,
+            });
+            continue;
+        }
         let mut tx = StateTransaction {
             root: root.to_path_buf(),
-            key: journal.key.clone(),
+            key,
             journal,
             active: true,
         };
@@ -2022,11 +2076,14 @@ pub(crate) fn process_dependencies_selected(
         for spec in &roots {
             polyorch_core::state_fs::check_no_symlink(root, &spec.path)?;
         }
+        for output in &outputs {
+            polyorch_core::state_fs::check_no_symlink(root, output)?;
+        }
         let live_exists = roots
             .iter()
             .filter(|spec| matches!(spec.role, StateRootRole::Prefix | StateRootRole::Home))
             .any(|spec| fs::symlink_metadata(root.join(&spec.path)).is_ok());
-        let marker_ok = marker_owned(root, &key);
+        let marker_ok = marker_owned(root, &key, &roots, &outputs);
         let mut logs = String::new();
         let contributions = match mode {
             LockMode::Frozen => {
@@ -2038,7 +2095,7 @@ pub(crate) fn process_dependencies_selected(
                         &roots,
                     ));
                 }
-                if !marker_is_complete(root, &key, &fingerprint, &outputs)? {
+                if !marker_is_complete(root, &key, &roots, &fingerprint, &outputs)? {
                     let cause = marker_mismatch_cause(root, &key, &fingerprint, &outputs);
                     return Err(frozen_missing_state_error(
                         &binding.provider,
@@ -2065,7 +2122,7 @@ pub(crate) fn process_dependencies_selected(
                         &roots,
                     ));
                 }
-                let complete = marker_is_complete(root, &key, &fingerprint, &outputs)?;
+                let complete = marker_is_complete(root, &key, &roots, &fingerprint, &outputs)?;
                 let mut reused = false;
                 let mut contributions = Vec::new();
                 if complete {
@@ -2142,6 +2199,10 @@ pub(crate) fn process_dependencies_selected(
                     ) {
                         let _ = tx.restore();
                         return Err(provider_to_poly(error));
+                    }
+                    if let Err(error) = tx.mark_ready_to_commit() {
+                        let _ = tx.restore();
+                        return Err(error);
                     }
                     tx.commit()?;
                     contributions = verified.contributions;

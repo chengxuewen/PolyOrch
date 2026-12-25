@@ -539,7 +539,11 @@ impl DependencyProvider for VcpkgProvider {
     }
 
     fn required_outputs(&self, ctx: &RunContext) -> Vec<String> {
-        vec![self.prefix_rel(ctx)]
+        let prefix = self.prefix_rel(ctx);
+        vec![
+            format!("{prefix}/vcpkg/status"),
+            format!("{prefix}/{}", self.effective_triplet(ctx)),
+        ]
     }
 
     fn completion_fingerprint(&self, ctx: &RunContext) -> Result<String, ProviderError> {

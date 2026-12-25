@@ -206,45 +206,66 @@ pub fn read_optional_private_file(
     }
 }
 
-/// Read an activation cache file after validating no symlink, private mode,
-/// and current-user ownership.
-pub fn read_activation_file(workspace_root: &Path, rel: &str, limit: u64) -> Result<Vec<u8>> {
+/// Read a PolyOrch-owned private state file after validating no symlink,
+/// exact 0600 mode, and current-user ownership. Missing files return `None`.
+pub fn read_checked_private_file(
+    workspace_root: &Path,
+    rel: &str,
+    limit: u64,
+) -> Result<Option<Vec<u8>>> {
     let normalized = normalize_rel(rel)?;
-    let bytes = read_private_file(workspace_root, &normalized, limit)?;
+    check_no_symlink(workspace_root, &normalized)?;
     let path = workspace_root.join(&normalized);
-    let meta = fs::symlink_metadata(&path).map_err(|e| {
-        unsafe_path(
-            &normalized,
-            format!("cannot stat activation cache `{normalized}`: {e}"),
-        )
-    })?;
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(PolyError::io(
+                format!("stat private state `{normalized}`"),
+                &error,
+            ))
+        }
+    };
     use std::os::unix::fs::MetadataExt;
     if meta.file_type().is_symlink() {
         return Err(unsafe_path(
             &normalized,
-            format!("activation cache `{normalized}` must not be a symlink"),
+            format!("state file `{normalized}` must not be a symlink"),
         ));
     }
     if !meta.is_file() {
         return Err(unsafe_path(
             &normalized,
-            format!("activation cache `{normalized}` is not a regular file"),
+            format!("state path `{normalized}` is not a regular file"),
         ));
     }
-    if meta.mode() & 0o077 != 0 {
+    if meta.mode() & 0o777 != 0o600 {
         return Err(unsafe_path(
             &normalized,
-            format!("activation cache `{normalized}` must be private (0600)"),
+            format!("state file `{normalized}` must be private (0600)"),
         ));
     }
     let euid = unsafe { libc::geteuid() };
     if meta.uid() != euid {
         return Err(unsafe_path(
             &normalized,
-            format!("activation cache `{normalized}` is not owned by the current user"),
+            format!("state file `{normalized}` is not owned by the current user"),
         ));
     }
-    Ok(bytes)
+    read_private_file(workspace_root, &normalized, limit).map(Some)
+}
+
+/// Read an activation cache file after validating no symlink, private mode,
+/// and current-user ownership.
+pub fn read_activation_file(workspace_root: &Path, rel: &str, limit: u64) -> Result<Vec<u8>> {
+    let normalized = normalize_rel(rel)?;
+    match read_checked_private_file(workspace_root, &normalized, limit)? {
+        Some(bytes) => Ok(bytes),
+        None => Err(unsafe_path(
+            &normalized,
+            format!("activation cache `{normalized}` is missing"),
+        )),
+    }
 }
 
 /// Atomically write a 0600 file under a private parent directory, rejecting

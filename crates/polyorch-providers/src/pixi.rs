@@ -9,10 +9,10 @@ use serde_json::{json, Value};
 
 use crate::{
     absolute_workspace_root, activation_allowed_key as activation_allowed_key_local,
-    activation_cache_digest, command_env, filter_activation_env, filter_activation_path,
-    is_env_name, output_bounded, read_activation_cache, resolve_workspace_rel,
-    validate_workspace_rel, write_activation_cache, ActivationCacheKey, CapabilityCard,
-    ContributionKind, EnvironmentProvider, Face, LockIdentity, MaterializeOutcome,
+    activation_cache_digest, activation_cache_rel, command_env, filter_activation_env,
+    filter_activation_path, is_env_name, output_bounded, read_activation_cache,
+    resolve_workspace_rel, validate_workspace_rel, write_activation_cache, ActivationCacheKey,
+    CapabilityCard, ContributionKind, EnvironmentProvider, Face, LockIdentity, MaterializeOutcome,
     MergedContributions, ProviderContribution, ProviderError, ProviderMetadata, ProviderProbe,
     ResolvedEnvironment, ResolvedTool, RunContext, VerifyOutcome, BUILTIN_CONTRACT,
 };
@@ -644,8 +644,16 @@ impl EnvironmentProvider for PixiProvider {
         vec![StateRootSpec::new(StateRootRole::Prefix, self.prefix_rel())]
     }
 
-    fn required_outputs(&self, _ctx: &RunContext) -> Vec<String> {
-        vec![self.prefix_rel()]
+    fn required_outputs(&self, ctx: &RunContext) -> Vec<String> {
+        let prefix = self.prefix_rel();
+        let workspace = absolute_workspace_root(&ctx.workspace_root);
+        let Ok((manifest, lock)) = self.raw_state(ctx) else {
+            return vec![prefix];
+        };
+        let manifest_digest = digest_bytes(&manifest);
+        let lock_digest = digest_bytes(&lock);
+        let key = self.activation_key(ctx, &workspace, &manifest_digest, &lock_digest);
+        vec![prefix, activation_cache_rel(&key)]
     }
 
     fn completion_fingerprint(&self, ctx: &RunContext) -> Result<String, ProviderError> {

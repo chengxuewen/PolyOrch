@@ -150,7 +150,7 @@ outputs = ["deps-env.txt"]
     .unwrap();
     fake_pixi(ws, fakebin);
     let vcpkg_script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nenv | sort >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n/bin/mkdir -p \"$root\" && : > \"$root/.installed\"\nexit 0\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nenv | sort >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n/bin/mkdir -p \"$root/vcpkg\" \"$root/x64-linux\" && echo ok > \"$root/vcpkg/status\" && echo ok > \"$root/x64-linux/.installed\" && /bin/ln -sf ../vcpkg/status \"$root/x64-linux/payload-link\"\nexit 0\n",
         trace.display(),
         trace.display()
     );
@@ -207,6 +207,15 @@ fn d96_reuse_skips_materialization_and_frozen_rejects_partial() {
             ),
         "{v}"
     );
+    assert_eq!(first_trace, fs::read_to_string(&trace).unwrap());
+    // Non-empty partial prefix with a stray file must still fail frozen.
+    fs::write(
+        ws.join(".polyorch/deps/vcpkg/cpp/system").join("stray"),
+        b"x",
+    )
+    .unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--frozen", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
     assert_eq!(first_trace, fs::read_to_string(&trace).unwrap());
     let _ = fs::remove_dir_all(&ws);
 }
@@ -288,6 +297,7 @@ fn d96_journal_recovery_restores_interrupted_rebuild_and_reaps_orphans() {
     fs::create_dir_all(&prefix).unwrap();
     fs::write(prefix.join("partial"), b"partial").unwrap();
     fs::write(&local, b"{}").unwrap();
+    fs::set_permissions(&local, fs::Permissions::from_mode(0o600)).unwrap();
     fs::remove_file(&marker).unwrap();
     let journal = serde_json::json!({
         "schema_version": 1,
@@ -335,7 +345,7 @@ fn d96_journal_recovery_restores_interrupted_rebuild_and_reaps_orphans() {
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--locked", "--json"]);
     assert_eq!(out.status.code(), Some(0), "{:?}", out);
-    assert!(prefix.join(".installed").is_file());
+    assert!(prefix.join("x64-linux/.installed").is_file());
     assert!(!prefix.join("partial").exists());
     let after_local: Value = serde_json::from_slice(&fs::read(&local).unwrap()).unwrap();
     let old_local_value: Value = serde_json::from_slice(&old_local).unwrap();
@@ -378,6 +388,8 @@ fn d96_activation_scope_prunes_and_rejects_oversize() {
         .map(|e| e.unwrap().path())
         .find(|p| p.is_file())
         .unwrap();
+    let original_cache_value: Value =
+        serde_json::from_slice(&fs::read(&selected).unwrap()).unwrap();
     // Unrelated activation cache entry must not invalidate frozen deps.
     let unrelated = cache_dir.join("pixi-unrelated.json");
     fs::write(&unrelated, b"{\"unrelated\":true}\n").unwrap();
@@ -469,16 +481,15 @@ fn d96_activation_scope_prunes_and_rejects_oversize() {
         "{v}"
     );
 
-    // Stale same-identity cache + temp file pruned on materialization.
+    // Stale same-identity cache + writer temp file pruned on materialization.
     let stale = cache_dir.join("pixi-stale.json");
-    let cache_value: Value =
-        serde_json::from_slice(&fs::read(&selected).unwrap()).unwrap_or(Value::Null);
-    if cache_value.is_object() {
-        fs::write(&stale, serde_json::to_vec(&cache_value).unwrap()).unwrap();
-        fs::set_permissions(&stale, fs::Permissions::from_mode(0o600)).unwrap();
-    }
+    fs::write(&stale, serde_json::to_vec(&original_cache_value).unwrap()).unwrap();
+    fs::set_permissions(&stale, fs::Permissions::from_mode(0o600)).unwrap();
     let temp = cache_dir.join(".pixi-old.json.tmp.1");
     fs::write(&temp, b"temp\n").unwrap();
+    let writer_temp = cache_dir.join(".polyorch-write-exact-999-1");
+    fs::write(&writer_temp, b"temp\n").unwrap();
+    assert!(stale.is_file(), "stale fixture missing");
     fs::remove_dir_all(ws.join(".pixi")).unwrap();
     let out = run_with_path(
         &ws,
@@ -496,6 +507,10 @@ fn d96_activation_scope_prunes_and_rejects_oversize() {
     assert_eq!(out.status.code(), Some(0), "{:?}", out);
     assert!(!stale.exists(), "stale same-identity cache not pruned");
     assert!(!temp.exists(), "temp activation file not pruned");
+    assert!(
+        !writer_temp.exists(),
+        "writer temp activation file not pruned"
+    );
     let _ = fs::remove_dir_all(&ws);
 }
 
@@ -534,12 +549,14 @@ fn d96_legacy_siblings_and_collisions_are_preserved() {
         fs::read(legacy_sibling.join("keep.txt")).unwrap(),
         b"legacy-vcpkg"
     );
-    assert!(ws.join(".polyorch/deps/vcpkg/cpp/tc/.installed").is_file());
+    assert!(ws
+        .join(".polyorch/deps/vcpkg/cpp/tc/x64-linux/.installed")
+        .is_file());
     assert!(ws.join(".polyorch/state/deps/vcpkg/cpp/tc.json").is_file());
 
     // A markerless D95-style live leaf is refused untouched in all modes.
     fs::remove_file(ws.join(".polyorch/state/deps/vcpkg/cpp/tc.json")).unwrap();
-    let live_file = ws.join(".polyorch/deps/vcpkg/cpp/tc/.installed");
+    let live_file = ws.join(".polyorch/deps/vcpkg/cpp/tc/x64-linux/.installed");
     let before = fs::read(&live_file).unwrap();
     for flag in ["--json", "--locked", "--frozen"] {
         let mut args = vec!["run", "task:show_deps", "--env", "tc", "--toolchain", "tc"];
@@ -612,7 +629,7 @@ deps_binding = "cn"
     write_executable(
         &fakebin.join("conan"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"profile\" ] && [ \"$2\" = \"detect\" ]; then\n  /bin/mkdir -p \"$CONAN_HOME/profiles\"\n  printf '[settings]\\nos=Linux\\n' > \"$CONAN_HOME/profiles/default\"\n  exit 0\nfi\nif [ \"$1\" = \"install\" ]; then\n  out=''\n  prev=''\n  for arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\n  /bin/mkdir -p \"$out\"\n  : > \"$out/conan_toolchain.cmake\"\n  exit 0\nfi\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"profile\" ] && [ \"$2\" = \"detect\" ]; then\n  /bin/mkdir -p \"$CONAN_HOME/profiles\"\n  printf '[settings]\\nos=Linux\\n' > \"$CONAN_HOME/profiles/default\"\n  exit 0\nfi\nif [ \"$1\" = \"install\" ]; then\n  out=''\n  prev=''\n  for arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\n  /bin/mkdir -p \"$out\"\n  echo ok > \"$out/conan_toolchain.cmake\"\n  exit 0\nfi\nexit 0\n",
             trace.display()
         ),
     );
@@ -645,6 +662,7 @@ deps_binding = "cn"
         }
     }
     fs::write(&state_path, serde_json::to_vec_pretty(&state).unwrap()).unwrap();
+    fs::set_permissions(&state_path, fs::Permissions::from_mode(0o600)).unwrap();
     let out = run_with_path(&ws, &path, &["run", "task:noop", "--locked", "--json"]);
     assert_eq!(out.status.code(), Some(0), "{:?}", out);
     assert!(
@@ -664,6 +682,7 @@ deps_binding = "cn"
         }
     }
     fs::write(&state_path, serde_json::to_vec_pretty(&state).unwrap()).unwrap();
+    fs::set_permissions(&state_path, fs::Permissions::from_mode(0o600)).unwrap();
     let prefix = ws.join(".polyorch/deps/conan/cn/system/conan_toolchain.cmake");
     let before_prefix = fs::read(&prefix).unwrap();
     let out = run_with_path(&ws, &path, &["run", "task:noop", "--locked", "--json"]);
@@ -882,4 +901,239 @@ fn walk_files(root: &Path) -> Vec<(String, Vec<u8>)> {
     rec(root, root, &mut out);
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
+}
+
+#[test]
+fn d96_forged_marker_does_not_bless_legacy_state() {
+    let ws = temp_ws("forged");
+    let fakebin = ws.join("fakebin");
+    let trace = ws.join("vcpkg.trace");
+    setup_vcpkg(&ws, &trace, &fakebin, "tc");
+    let legacy = ws.join(".polyorch/deps/vcpkg/cpp/tc");
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join("keep.txt"), b"legacy-forged").unwrap();
+    let marker = ws.join(".polyorch/state/deps/vcpkg/cpp/tc.json");
+    fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    let forged = serde_json::json!({
+        "schemaVersion": 1,
+        "layoutVersion": 2,
+        "provider": "vcpkg",
+        "binding": "cpp",
+        "toolchain": "tc",
+        "fingerprint": "sha256:bogus",
+        "roots": [],
+        "requiredOutputs": [],
+        "completedAt": ""
+    });
+    fs::write(&marker, serde_json::to_vec_pretty(&forged).unwrap()).unwrap();
+    fs::set_permissions(&marker, fs::Permissions::from_mode(0o600)).unwrap();
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(
+        &ws,
+        &path,
+        &[
+            "run",
+            "task:show_deps",
+            "--env",
+            "tc",
+            "--toolchain",
+            "tc",
+            "--json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    let v = terminal(&out);
+    assert!(
+        v["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "POLYORCH_LOCAL_STATE_UNRECOGNIZED"),
+        "{v}"
+    );
+    assert_eq!(fs::read(legacy.join("keep.txt")).unwrap(), b"legacy-forged");
+    assert!(
+        !legacy.join("x64-linux").exists(),
+        "legacy path was overwritten"
+    );
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn d96_journal_commit_window_accepts_complete_state_and_heals_missing_backup() {
+    let ws = temp_ws("commit-window");
+    let fakebin = ws.join("fakebin");
+    let trace = ws.join("vcpkg.trace");
+    setup_vcpkg(&ws, &trace, &fakebin, "system");
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    let trace_after_build = fs::read_to_string(&trace).unwrap();
+    let prefix_rel = ".polyorch/deps/vcpkg/cpp/system";
+    let cache_rel = ".polyorch/cache/vcpkg/cpp/system";
+    let backup_rel = ".polyorch/.tmp/state-backup-committed";
+    let backup = ws.join(backup_rel);
+    fs::create_dir_all(backup.join("root-0")).unwrap();
+    fs::write(backup.join("root-0/old.txt"), b"old-backup").unwrap();
+    fs::write(backup.join("local-state.json"), b"{}").unwrap();
+    fs::write(backup.join("marker.json"), b"{}").unwrap();
+    let journal = serde_json::json!({
+        "schema_version": 1,
+        "key": {"provider": "vcpkg", "binding": "cpp", "toolchain": "system"},
+        "backup_dir": backup_rel,
+        "roots": [
+            {"role": "prefix", "path": prefix_rel, "backup": format!("{backup_rel}/root-0"), "existed": true},
+            {"role": "cache", "path": cache_rel, "backup": null, "existed": true}
+        ],
+        "local_state_existed": true,
+        "marker_existed": true,
+        "phase": "awaiting-commit"
+    });
+    let tx = ws.join(".polyorch/.tmp/tx-vcpkg-cpp-system.json");
+    fs::write(&tx, serde_json::to_vec(&journal).unwrap()).unwrap();
+    fs::set_permissions(&tx, fs::Permissions::from_mode(0o600)).unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--locked", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    assert!(!tx.exists());
+    assert!(!backup.exists());
+    assert!(ws.join(prefix_rel).join("x64-linux/.installed").is_file());
+    assert!(
+        !ws.join(prefix_rel).join("old.txt").exists(),
+        "committed state rolled back"
+    );
+    assert_eq!(trace_after_build, fs::read_to_string(&trace).unwrap());
+
+    // A stale backing-up journal whose backup files vanished must not deadlock
+    // recovery forever; live valid state is kept and the journal is cleared.
+    let missing_backup_rel = ".polyorch/.tmp/state-backup-missing";
+    let journal2 = serde_json::json!({
+        "schema_version": 1,
+        "key": {"provider": "vcpkg", "binding": "cpp", "toolchain": "system"},
+        "backup_dir": missing_backup_rel,
+        "roots": [
+            {"role": "prefix", "path": prefix_rel, "backup": format!("{missing_backup_rel}/root-0"), "existed": true},
+            {"role": "cache", "path": cache_rel, "backup": null, "existed": true}
+        ],
+        "local_state_existed": true,
+        "marker_existed": true,
+        "phase": "backing-up"
+    });
+    fs::write(&tx, serde_json::to_vec(&journal2).unwrap()).unwrap();
+    fs::set_permissions(&tx, fs::Permissions::from_mode(0o600)).unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--locked", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    assert!(!tx.exists());
+    assert!(!ws.join(backup_rel).exists());
+    assert_eq!(trace_after_build, fs::read_to_string(&trace).unwrap());
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn d96_symlink_matrix_rejects_owned_paths_and_allows_payload_links() {
+    // local-state.json symlink
+    let ws = temp_ws("sym-local");
+    let fakebin = ws.join("fakebin");
+    let trace = ws.join("vcpkg.trace");
+    setup_vcpkg(&ws, &trace, &fakebin, "system");
+    let outside_file = ws.join("outside-local.json");
+    fs::write(&outside_file, b"outside").unwrap();
+    fs::create_dir_all(ws.join(".polyorch")).unwrap();
+    std::os::unix::fs::symlink(&outside_file, ws.join(".polyorch/local-state.json")).unwrap();
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    assert_eq!(fs::read(&outside_file).unwrap(), b"outside");
+    let _ = fs::remove_dir_all(&ws);
+
+    // runs and env-activation symlinks
+    for (name, rel, is_file) in [
+        ("runs", ".polyorch/runs", false),
+        ("activation", ".polyorch/env-activation", false),
+    ] {
+        let ws = temp_ws(&format!("sym-{name}"));
+        let fakebin = ws.join("fakebin");
+        let trace = ws.join("vcpkg.trace");
+        setup_vcpkg(&ws, &trace, &fakebin, "system");
+        let outside = ws.join("outside-dir");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("keep"), b"keep").unwrap();
+        fs::create_dir_all(ws.join(".polyorch")).unwrap();
+        std::os::unix::fs::symlink(&outside, ws.join(rel)).unwrap();
+        let path = format!("{}:{}", fakebin.display(), clean_host_path());
+        let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+        assert_eq!(out.status.code(), Some(2), "{name}: {out:?}");
+        let v = terminal(&out);
+        assert!(
+            v["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["code"] == "POLYORCH_LOCAL_STATE_UNSAFE_PATH"),
+            "{name}: {v}"
+        );
+        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
+        if is_file {
+            assert!(!outside.join("local-state.json").exists());
+        }
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    // vcpkg prefix leaf symlink
+    let ws = temp_ws("sym-prefix");
+    let fakebin = ws.join("fakebin");
+    let trace = ws.join("vcpkg.trace");
+    setup_vcpkg(&ws, &trace, &fakebin, "system");
+    let outside = ws.join("outside-prefix");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("keep"), b"keep").unwrap();
+    fs::create_dir_all(ws.join(".polyorch/deps/vcpkg/cpp")).unwrap();
+    std::os::unix::fs::symlink(&outside, ws.join(".polyorch/deps/vcpkg/cpp/system")).unwrap();
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
+    let _ = fs::remove_dir_all(&ws);
+
+    // activation cache file symlink + legitimate payload symlink
+    let ws = temp_ws("sym-cache");
+    let fakebin = ws.join("fakebin");
+    let trace = ws.join("vcpkg.trace");
+    setup_vcpkg(&ws, &trace, &fakebin, "system");
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let link = ws.join(".polyorch/deps/vcpkg/cpp/system/x64-linux/payload-link");
+    assert!(fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--frozen", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "payload symlink blocked: {out:?}"
+    );
+    let cache_dir = ws.join(".polyorch/env-activation");
+    let cache_file = fs::read_dir(&cache_dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.is_file())
+        .unwrap();
+    let victim = ws.join("outside-cache.json");
+    fs::write(&victim, b"outside-cache").unwrap();
+    fs::remove_file(&cache_file).unwrap();
+    std::os::unix::fs::symlink(&victim, &cache_file).unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--frozen", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let v = terminal(&out);
+    assert!(
+        v["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "POLYORCH_LOCAL_STATE_UNSAFE_PATH"),
+        "{v}"
+    );
+    assert_eq!(fs::read(&victim).unwrap(), b"outside-cache");
+    let _ = fs::remove_dir_all(&ws);
 }

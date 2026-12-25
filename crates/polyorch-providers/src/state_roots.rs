@@ -173,9 +173,25 @@ pub fn required_outputs_present(workspace_root: &Path, outputs: &[String]) -> bo
             Ok(meta) if meta.is_dir() => std::fs::read_dir(&path)
                 .map(|mut entries| entries.next().is_some())
                 .unwrap_or(false),
-            Ok(meta) => meta.is_file(),
+            Ok(meta) => meta.is_file() && meta.len() > 0,
             Err(_) => false,
         }
+    })
+}
+
+/// Marker ownership requires the exact key, root list, and required-output
+/// contract for the current binding; a forged/stale marker must not bless a
+/// legacy path as owned.
+pub fn marker_layout_matches(
+    workspace_root: &Path,
+    key: &StateRootKey,
+    roots: &[StateRootSpec],
+    required_outputs: &[String],
+) -> bool {
+    load_marker(workspace_root, key).is_some_and(|marker| {
+        marker.validate_key(key)
+            && marker.roots == roots
+            && marker.required_outputs == required_outputs
     })
 }
 
@@ -269,11 +285,13 @@ mod tests {
         std::fs::create_dir_all(dir.join("empty")).unwrap();
         std::fs::create_dir_all(dir.join("full")).unwrap();
         std::fs::write(dir.join("full/file"), b"x").unwrap();
-        std::fs::write(dir.join("file"), b"").unwrap();
+        std::fs::write(dir.join("file"), b"x").unwrap();
+        std::fs::write(dir.join("empty-file"), b"").unwrap();
         std::os::unix::fs::symlink(dir.join("full"), dir.join("link")).unwrap();
         assert!(!required_outputs_present(&dir, &["empty".to_string()]));
         assert!(required_outputs_present(&dir, &["full".to_string()]));
         assert!(required_outputs_present(&dir, &["file".to_string()]));
+        assert!(!required_outputs_present(&dir, &["empty-file".to_string()]));
         assert!(!required_outputs_present(&dir, &["link".to_string()]));
         assert!(!required_outputs_present(&dir, &["missing".to_string()]));
         std::fs::remove_dir_all(&dir).ok();

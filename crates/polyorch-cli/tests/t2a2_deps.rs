@@ -114,7 +114,7 @@ outputs = ["deps-env.txt"]
     write_executable(
         &fakebin.join("vcpkg"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nenv | sort >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\" && : > \"$root/.installed\"\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nenv | sort >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root/vcpkg\" \"$root/x64-linux\" && echo ok > \"$root/vcpkg/status\" && echo ok > \"$root/x64-linux/.installed\"\nexit 0\n",
             trace.display(),
             trace.display()
         ),
@@ -350,7 +350,7 @@ outputs = ["conan-env.txt"]
     write_executable(
         &fakebin.join("conan"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/conan.trace'\nprintf 'CONAN_HOME=%s\\n' \"$CONAN_HOME\" >> '{}/conan.trace'\nout=''\nprev=''\nfor arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\nmkdir -p \"$out\"\ntouch \"$out/conan_toolchain.cmake\"\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/conan.trace'\nprintf 'CONAN_HOME=%s\\n' \"$CONAN_HOME\" >> '{}/conan.trace'\nout=''\nprev=''\nfor arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\nmkdir -p \"$out\"\necho ok > \"$out/conan_toolchain.cmake\"\nexit 0\n",
             ws.display(),
             ws.display()
         ),
@@ -1004,7 +1004,7 @@ outputs = ["used.txt"]
     write_executable(
         &fakebin.join("vcpkg"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\" && : > \"$root/.installed\"\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root/vcpkg\" \"$root/x64-linux\" && echo ok > \"$root/vcpkg/status\" && echo ok > \"$root/x64-linux/.installed\"\nexit 0\n",
             host_trace.display()
         ),
     );
@@ -1101,7 +1101,7 @@ outputs = ["used.txt"]
     );
     write_executable(
         &ws.join("env-tools/vcpkg"),
-        "#!/bin/sh\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\" && : > \"$root/.installed\"\nexit 0\n",
+        "#!/bin/sh\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root/vcpkg\" \"$root/x64-linux\" && echo ok > \"$root/vcpkg/status\" && echo ok > \"$root/x64-linux/.installed\"\nexit 0\n",
     );
     write_executable(&ws.join("env-tools/conan"), "#!/bin/sh\nexit 0\n");
     let path = format!("{}:{}", fakebin.display(), clean_host_path());
@@ -1239,6 +1239,8 @@ fn locked_rebuilds_tampered_fingerprint_but_frozen_rejects_it() {
     let mut state: Value = serde_json::from_str(&fs::read_to_string(&state_path).unwrap()).unwrap();
     state["dependencyStates"][0]["fingerprint"] = serde_json::json!("sha256:tampered");
     fs::write(&state_path, serde_json::to_vec_pretty(&state).unwrap()).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&state_path, fs::Permissions::from_mode(0o600)).unwrap();
     let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--frozen", "--json"]);
     assert_eq!(out.status.code(), Some(2), "{:?}", out);
     let frozen = terminal_json(&out);
@@ -1381,8 +1383,9 @@ fn backup_prepare_failure_preserves_existing_prefix() {
     let mut state: Value = serde_json::from_str(&fs::read_to_string(&state_path).unwrap()).unwrap();
     state["dependencyStates"][0]["fingerprint"] = serde_json::json!("sha256:force-rebuild");
     fs::write(&state_path, serde_json::to_vec_pretty(&state).unwrap()).unwrap();
-    let mut perms = fs::metadata(&parent).unwrap().permissions();
     use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&state_path, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut perms = fs::metadata(&parent).unwrap().permissions();
     perms.set_mode(0o555);
     fs::set_permissions(&parent, perms).unwrap();
     let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--locked", "--json"]);
@@ -1661,14 +1664,14 @@ provider = "host"
     write_executable(
         &env_bin.join("vcpkg"),
         &format!(
-            "#!/bin/sh\nprintf 'vcpkg %s\\n' \"$*\" >> '{}'\nprintf 'vcpkg-install\\n'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\" && : > \"$root/.installed\"\nexit 0\n",
+            "#!/bin/sh\nprintf 'vcpkg %s\\n' \"$*\" >> '{}'\nprintf 'vcpkg-install\\n'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root/vcpkg\" \"$root/x64-linux\" && echo ok > \"$root/vcpkg/status\" && echo ok > \"$root/x64-linux/.installed\"\nexit 0\n",
             env_trace.display()
         ),
     );
     write_executable(
         &env_bin.join("conan"),
         &format!(
-            "#!/bin/sh\nprintf 'conan %s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"profile\" ] && [ \"$2\" = \"detect\" ]; then\n  printf 'conan-profile-detect\\n'\n  /bin/mkdir -p \"$CONAN_HOME/profiles\"\n  printf '[settings]\\nos=Linux\\n' > \"$CONAN_HOME/profiles/default\"\n  exit 0\nfi\nif [ \"$1\" = \"install\" ]; then\n  printf 'conan-install\\n'\n  out=''\n  prev=''\n  for arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\n  /bin/mkdir -p \"$out\"\n  /bin/touch \"$out/conan_toolchain.cmake\"\n  exit 0\nfi\nexit 0\n",
+            "#!/bin/sh\nprintf 'conan %s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"profile\" ] && [ \"$2\" = \"detect\" ]; then\n  printf 'conan-profile-detect\\n'\n  /bin/mkdir -p \"$CONAN_HOME/profiles\"\n  printf '[settings]\\nos=Linux\\n' > \"$CONAN_HOME/profiles/default\"\n  exit 0\nfi\nif [ \"$1\" = \"install\" ]; then\n  printf 'conan-install\\n'\n  out=''\n  prev=''\n  for arg in \"$@\"; do if [ \"$prev\" = \"--output-folder\" ]; then out=\"$arg\"; fi; prev=\"$arg\"; done\n  /bin/mkdir -p \"$out\"\n  echo ok > \"$out/conan_toolchain.cmake\"\n  exit 0\nfi\nexit 0\n",
             env_trace.display()
         ),
     );
@@ -1974,7 +1977,7 @@ fn vcpkg_provider_logs_are_surfaced_during_execution() {
     write_executable(
         &fakebin.join("vcpkg"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nprintf 'vcpkg-provider-log\\n'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\" && : > \"$root/.installed\"\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nprintf 'vcpkg-provider-log\\n'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root/vcpkg\" \"$root/x64-linux\" && echo ok > \"$root/vcpkg/status\" && echo ok > \"$root/x64-linux/.installed\"\nexit 0\n",
             trace.display()
         ),
     );

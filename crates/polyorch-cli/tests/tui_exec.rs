@@ -3772,7 +3772,7 @@ triplet = "x64-linux"
         let fakebin = ws.join("fakebin");
         write_executable(
             &fakebin.join("vcpkg"),
-            "#!/bin/sh\nprintf 'dep-stream-start\\n'\n/bin/sleep 5\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\"\nprintf 'dep-stream-end\\n'\nexit 0\n",
+            "#!/bin/sh\nprintf 'dep-stream-start\\n'\n/bin/sleep 5\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root/vcpkg\" \"$root/x64-linux\" && echo ok > \"$root/vcpkg/status\" && echo ok > \"$root/x64-linux/.installed\"\nprintf 'dep-stream-end\\n'\nexit 0\n",
         );
         fs::write(fakebin.join(".vcpkg-root"), b"").unwrap();
         let path = format!(
@@ -3929,7 +3929,7 @@ triplet = "x64-linux"
         let fakebin = ws.join("fakebin");
         write_executable(
             &fakebin.join("vcpkg"),
-            "#!/bin/sh\nprintf 'dep-live-start\\n'\n/bin/sleep 5\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\"\nprintf 'dep-live-end\\n'\nexit 0\n",
+            "#!/bin/sh\nprintf 'dep-live-start\\n'\n/bin/sleep 5\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root/vcpkg\" \"$root/x64-linux\" && echo ok > \"$root/vcpkg/status\" && echo ok > \"$root/x64-linux/.installed\"\nprintf 'dep-live-end\\n'\nexit 0\n",
         );
         fs::write(fakebin.join(".vcpkg-root"), b"").unwrap();
         let path = format!(

@@ -25,7 +25,7 @@ fn default_state(platform: &str) -> Map<String, Value> {
 
 /// Load local state as a JSON object. Returns `None` when the file is absent.
 pub fn load(root: &Path, error_code: &str) -> Result<Option<Map<String, Value>>> {
-    let bytes = match crate::state_fs::read_optional_private_file(
+    let bytes = match crate::state_fs::read_checked_private_file(
         root,
         LOCAL_STATE_REL,
         MAX_LOCAL_STATE_BYTES,
@@ -49,6 +49,35 @@ pub fn load(root: &Path, error_code: &str) -> Result<Option<Map<String, Value>>>
             "local-state.json must be a JSON object",
         ));
     };
+    if map.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+        return Err(state_error(
+            error_code,
+            "local-state.json has unsupported or missing schemaVersion",
+        ));
+    }
+    if !map.get("platform").is_some_and(Value::is_string) {
+        return Err(state_error(
+            error_code,
+            "local-state.json must contain a string platform",
+        ));
+    }
+    for key in [
+        "tools",
+        "providers",
+        "plugins",
+        "dependencyStates",
+        "depsTools",
+        "conanProfiles",
+    ] {
+        if let Some(value) = map.get(key) {
+            if !value.is_array() {
+                return Err(state_error(
+                    error_code,
+                    format!("local-state.json field `{key}` must be an array"),
+                ));
+            }
+        }
+    }
     Ok(Some(map))
 }
 
@@ -154,6 +183,11 @@ mod tests {
         let root = temp_root("invalid");
         fs::create_dir_all(root.join(".polyorch")).unwrap();
         fs::write(root.join(LOCAL_STATE_REL), b"not-json").unwrap();
+        fs::set_permissions(
+            root.join(LOCAL_STATE_REL),
+            fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
         let err = load(&root, "POLYORCH_LOCK_MISMATCH").unwrap_err();
         assert_eq!(err.code(), "POLYORCH_LOCK_MISMATCH");
         let mut map = Map::new();
@@ -166,6 +200,11 @@ mod tests {
             serde_json::to_vec(&Value::Object(map)).unwrap(),
         )
         .unwrap();
+        fs::set_permissions(
+            root.join(LOCAL_STATE_REL),
+            fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
         update(&root, "linux-x64", "POLYORCH_LOCK_MISMATCH", |map| {
             map.insert("platform".into(), json!("linux-x64"));
         })
@@ -174,6 +213,24 @@ mod tests {
         assert_eq!(map["plugins"][0]["nested"]["x"], 1);
         assert_eq!(map["futureField"]["z"], 2);
         assert!(map.get("depsTools").is_none());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn schema_and_permissions_are_enforced_on_read() {
+        let root = temp_root("schema");
+        update(&root, "linux-x64", "POLYORCH_LOCK_MISMATCH", |_| {}).unwrap();
+        let path = root.join(LOCAL_STATE_REL);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        let err = load(&root, "POLYORCH_LOCK_MISMATCH").unwrap_err();
+        assert_eq!(err.code(), "POLYORCH_LOCAL_STATE_UNSAFE_PATH");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let mut value: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        value["schemaVersion"] = json!(99);
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let err = load(&root, "POLYORCH_LOCK_MISMATCH").unwrap_err();
+        assert_eq!(err.code(), "POLYORCH_LOCK_MISMATCH");
         fs::remove_dir_all(&root).ok();
     }
 }

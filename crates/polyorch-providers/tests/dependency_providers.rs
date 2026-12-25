@@ -752,6 +752,10 @@ fn conan_home_profile_and_state_records_are_toolchain_scoped() {
         r#"{"schemaVersion":1,"platform":"linux-x64","tools":[],"providers":[],"plugins":[{"id":"keep-plugin"}],"keep":true,"conanProfiles":[{"id":"cpp","home":"legacy","profileDigest":"legacy"}]}"#,
     )
     .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&local_state, fs::Permissions::from_mode(0o600)).unwrap();
+    }
     let bin = TempDir::new("conan-toolchain-bin");
     let trace = bin.path.join("trace.log");
     let fake = bin.path.join("conan");

@@ -2281,6 +2281,12 @@ fn doctor_state_checks(root: &Path) -> Vec<Value> {
                     ".polyorch/env-activation/{}",
                     entry.file_name().to_string_lossy()
                 );
+                let file_name = entry.file_name().to_string_lossy().into_owned();
+                if file_name.starts_with(".polyorch-write-exact-")
+                    || (file_name.starts_with('.') && file_name.contains(".tmp."))
+                {
+                    continue;
+                }
                 match fs::symlink_metadata(&path) {
                     Ok(meta) if meta.file_type().is_symlink() => {
                         symlink_issues.push(rel.clone());
@@ -2360,7 +2366,7 @@ fn doctor_state_checks(root: &Path) -> Vec<Value> {
             }
         }
     }
-    if state_dir.is_dir() {
+    if is_real_dir(&state_dir) {
         walk_markers(
             &state_dir,
             &mut marked_roots,
@@ -2429,6 +2435,7 @@ fn doctor_state_checks(root: &Path) -> Vec<Value> {
         "conan-home",
         "state",
         ".tmp",
+        "build",
     ];
     if let Ok(entries) = fs::read_dir(&state) {
         for entry in entries.flatten() {
@@ -2476,6 +2483,7 @@ fn doctor_state_checks(root: &Path) -> Vec<Value> {
         "state",
         "runs",
         ".tmp",
+        "build",
     ] {
         let mut budget = 20_000usize;
         let size = dir_size(&state.join(area), &mut budget);

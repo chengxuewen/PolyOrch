@@ -1039,7 +1039,9 @@ fn prune_activation_cache(
         if rel == target_rel {
             continue;
         }
-        if name.starts_with('.') && name.contains(".tmp.") {
+        if name.starts_with(".polyorch-write-exact-")
+            || (name.starts_with('.') && name.contains(".tmp."))
+        {
             let _ = polyorch_core::state_fs::remove_file_if_exists(root, &rel);
             continue;
         }
