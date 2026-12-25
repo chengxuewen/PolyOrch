@@ -35,7 +35,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Host environment context used only by read-only adapter metadata probes
 /// (lock identity and `plan`); target/task execution uses the clean provider env.
@@ -1419,6 +1419,109 @@ pub(crate) fn process_dependencies(
     )
 }
 
+struct DependencyStateBackup {
+    prefix: PathBuf,
+    home: Option<PathBuf>,
+    local_state: PathBuf,
+    backup_dir: Option<PathBuf>,
+    moved: Vec<(PathBuf, PathBuf)>,
+    local_state_existed: bool,
+}
+
+impl DependencyStateBackup {
+    fn prepare(
+        root: &Path,
+        provider: &str,
+        id: &str,
+        toolchain: &str,
+        conan_home: Option<&str>,
+    ) -> Result<Self, PolyError> {
+        let prefix = root.join(polyorch_providers::dependency::dependency_prefix_rel(
+            provider, id, toolchain,
+        ));
+        let home = (provider == "conan").then(|| {
+            if let Some(base) = conan_home {
+                root.join(base).join(toolchain)
+            } else {
+                root.join(".polyorch/conan-home").join(id).join(toolchain)
+            }
+        });
+        let local_state = root.join(".polyorch/local-state.json");
+        let local_state_existed = local_state.is_file();
+        let existing = std::iter::once(&prefix)
+            .chain(home.iter())
+            .filter(|path| path.exists())
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut backup = Self {
+            prefix,
+            home,
+            local_state,
+            backup_dir: None,
+            moved: Vec::new(),
+            local_state_existed,
+        };
+        if existing.is_empty() && !local_state_existed {
+            return Ok(backup);
+        }
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = root.join(".polyorch/.tmp").join(format!(
+            "deps-backup-{provider}-{id}-{toolchain}-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir)
+            .map_err(|e| PolyError::io("create dependency backup directory", &e))?;
+        backup.backup_dir = Some(dir.clone());
+        for (index, path) in existing.iter().enumerate() {
+            let destination = dir.join(format!("state-{index}"));
+            if let Err(error) = fs::rename(path, &destination) {
+                backup.restore();
+                return Err(PolyError::io("back up dependency state", &error));
+            }
+            backup.moved.push((path.clone(), destination));
+        }
+        if local_state_existed {
+            if let Err(error) = fs::copy(&backup.local_state, dir.join("local-state.json")) {
+                backup.restore();
+                return Err(PolyError::io("back up local-state", &error));
+            }
+        }
+        Ok(backup)
+    }
+
+    fn restore(mut self) {
+        let _ = fs::remove_dir_all(&self.prefix);
+        if let Some(home) = &self.home {
+            let _ = fs::remove_dir_all(home);
+        }
+        for (original, backup) in self.moved.drain(..).rev() {
+            if let Some(parent) = original.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::rename(backup, original);
+        }
+        if self.local_state_existed {
+            if let Some(dir) = &self.backup_dir {
+                let _ = fs::copy(dir.join("local-state.json"), &self.local_state);
+            }
+        } else {
+            let _ = fs::remove_file(&self.local_state);
+        }
+        if let Some(dir) = &self.backup_dir {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    fn commit(self) {
+        if let Some(dir) = &self.backup_dir {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn process_dependencies_selected(
     root: &Path,
@@ -1543,23 +1646,43 @@ pub(crate) fn process_dependencies_selected(
                 verified.contributions
             }
             LockMode::Default | LockMode::Locked => {
-                let outcome = provider
-                    .materialize_locked(&ctx)
-                    .map_err(provider_to_poly)?;
+                let backup = DependencyStateBackup::prepare(
+                    root,
+                    &binding.provider,
+                    id,
+                    &effective_toolchain,
+                    binding.conan_home.as_deref(),
+                )?;
+                let outcome = match provider.materialize_locked(&ctx) {
+                    Ok(outcome) => outcome,
+                    Err(error) => {
+                        backup.restore();
+                        return Err(provider_to_poly(error));
+                    }
+                };
                 logs = outcome.logs;
                 if !outcome.success {
+                    backup.restore();
                     return Err(PolyError::validation(Diagnostic::error(
                         "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
                         format!("dependency {id} materialization failed"),
                     )));
                 }
-                let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
+                let verified = match provider.verify_locked(&ctx) {
+                    Ok(verified) => verified,
+                    Err(error) => {
+                        backup.restore();
+                        return Err(provider_to_poly(error));
+                    }
+                };
                 if !verified.verified {
+                    backup.restore();
                     return Err(PolyError::validation(Diagnostic::error(
                         "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
                         format!("dependency {id} failed verification after materialization"),
                     )));
                 }
+                backup.commit();
                 verified.contributions
             }
         };

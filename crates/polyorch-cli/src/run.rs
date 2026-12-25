@@ -2091,6 +2091,7 @@ fn run_provider_phase(
     platform: &str,
     mode: LockMode,
     active_env_ids: &BTreeSet<String>,
+    active_dep_ids: &BTreeSet<String>,
     toolchain_override: Option<&str>,
     events: &EventSink,
     run_dir: &Path,
@@ -2141,7 +2142,7 @@ fn run_provider_phase(
             }
         }
     }
-    for dep_id in config.deps.keys() {
+    for dep_id in active_dep_ids {
         let task_id = format!("deps-{dep_id}");
         let (task, sink) = stream_provider_task(events, task_id, format!("deps:{dep_id}"));
         let started = Instant::now();
@@ -2505,6 +2506,10 @@ pub(crate) fn execute(
         Ok(v) => v,
         Err(e) => pre_run_error(flags, command, &e),
     };
+    let active_dep_ids = match crate::env_select::active_dep_ids(&config, &plan) {
+        Ok(v) => v,
+        Err(e) => pre_run_error(flags, command, &e),
+    };
     let env_bindings: Vec<String> = active_env_ids.iter().cloned().collect();
     let plan_digest = plan
         .plan_digest
@@ -2589,6 +2594,7 @@ pub(crate) fn execute(
         &platform,
         mode,
         &active_env_ids,
+        &active_dep_ids,
         flags.toolchain.as_deref(),
         &events,
         &run_dir,

@@ -934,6 +934,234 @@ fn deps_toolchain_switch_keeps_composite_local_state_records() {
 }
 
 #[test]
+fn execution_materializes_only_plan_referenced_deps_and_toolchain_envs() {
+    let ws = temp_ws("scoped-exec");
+    let fixture = repo().join("tests/fixtures/workspace-min");
+    copy(&fixture.join("pixi.toml"), &ws.join("pixi.toml"));
+    copy(&fixture.join("pixi.lock"), &ws.join("pixi.lock"));
+    copy(
+        &repo().join("tests/fixtures/deps-vcpkg/vcpkg.json"),
+        &ws.join("vcpkg.json"),
+    );
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "scoped-exec"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "sys"
+exec = "host"
+
+[env.sys]
+provider = "system"
+
+[env.tc]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.used]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+toolchain = "sys"
+
+[deps.unused]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+toolchain = "tc"
+
+[exec.host]
+provider = "host"
+
+[tasks.show_used]
+kind = "exec"
+command = ["/bin/sh", "-c", "printf '%s' \"$VCPKG_INSTALLED_DIR\" > used.txt"]
+env_binding = "sys"
+exec_binding = "host"
+deps_binding = "used"
+outputs = ["used.txt"]
+"#,
+    )
+    .unwrap();
+    let fakebin = ws.join("fakebin");
+    let pixi_trace = ws.join("pixi.trace");
+    let host_trace = ws.join("host.trace");
+    write_executable(
+        &fakebin.join("pixi"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'; fi\nexit 0\n",
+            pixi_trace.display()
+        ),
+    );
+    write_executable(
+        &fakebin.join("vcpkg"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && mkdir -p \"$root\"\nexit 0\n",
+            host_trace.display()
+        ),
+    );
+    fs::write(fakebin.join(".vcpkg-root"), b"").unwrap();
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_used", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!pixi_trace.exists(), "unused dependency toolchain env ran");
+    let trace = fs::read_to_string(&host_trace).unwrap();
+    assert!(trace.contains(".polyorch/deps/vcpkg/used/sys"), "{trace}");
+    assert!(!trace.contains("deps/vcpkg/unused"), "{trace}");
+    assert!(ws.join(".polyorch/deps/vcpkg/used/sys").is_dir());
+    assert!(!ws.join(".polyorch/deps/vcpkg/unused").exists());
+    let value = fs::read_to_string(ws.join("used.txt")).unwrap();
+    assert!(value.ends_with("/.polyorch/deps/vcpkg/used/sys"), "{value}");
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn locked_materialization_failure_restores_previous_dependency_state() {
+    let (ws, fakebin, _trace) = setup_vcpkg("locked-restore");
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let prefix = ws.join(".polyorch/deps/vcpkg/cpp/system");
+    fs::write(prefix.join("old-marker"), b"old").unwrap();
+    let state_before = fs::read(ws.join(".polyorch/local-state.json")).unwrap();
+    write_executable(
+        &fakebin.join("vcpkg"),
+        "#!/bin/sh\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\nmkdir -p \"$root\"\ntouch \"$root/partial\"\nexit 1\n",
+    );
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--locked", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    assert!(
+        prefix.join("old-marker").is_file(),
+        "old prefix not restored"
+    );
+    assert!(
+        !prefix.join("partial").exists(),
+        "partial new state left behind"
+    );
+    assert_eq!(
+        state_before,
+        fs::read(ws.join(".polyorch/local-state.json")).unwrap()
+    );
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn deps_install_subset_scopes_deps_and_toolchain_envs() {
+    let (ws, fakebin, _pixi_trace, _env_trace, host_trace) =
+        setup_deps_install_workspace("install-subset", Some("tc"));
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "deps-install-subset"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "tc"
+exec = "host"
+
+[env.tc]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[env.extra]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.vp]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+toolchain = "tc"
+
+[deps.cn]
+provider = "conan"
+manifest = "conanfile.py"
+lockfile = "conan.lock"
+toolchain = "extra"
+
+[exec.host]
+provider = "host"
+"#,
+    )
+    .unwrap();
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["deps", "install", "vp", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines = json_lines(&out);
+    assert_eq!(lines[0]["envBindings"], serde_json::json!(["tc"]));
+    let started: Vec<&str> = lines
+        .iter()
+        .filter(|line| line["type"] == "taskStarted")
+        .filter_map(|line| line["taskId"].as_str())
+        .collect();
+    assert_eq!(started, vec!["env-tc", "deps-vp"]);
+    assert!(!ws.join(".polyorch/deps/conan/cn").exists());
+    assert!(!ws.join(".polyorch/conan-home/cn").exists());
+    assert!(!host_trace.exists());
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn locked_rebuilds_tampered_fingerprint_but_frozen_rejects_it() {
+    let (ws, fakebin, trace) = setup_vcpkg("locked-fingerprint");
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    let state_path = ws.join(".polyorch/local-state.json");
+    let mut state: Value = serde_json::from_str(&fs::read_to_string(&state_path).unwrap()).unwrap();
+    state["dependencyStates"][0]["fingerprint"] = serde_json::json!("sha256:tampered");
+    fs::write(&state_path, serde_json::to_vec_pretty(&state).unwrap()).unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--frozen", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    let frozen = terminal_json(&out);
+    assert!(frozen["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["code"] == "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED"));
+    let trace_before = fs::read_to_string(&trace).unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--locked", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    assert_ne!(fs::read_to_string(&trace).unwrap(), trace_before);
+    let repaired: Value = serde_json::from_str(&fs::read_to_string(&state_path).unwrap()).unwrap();
+    assert_ne!(
+        repaired["dependencyStates"][0]["fingerprint"],
+        "sha256:tampered"
+    );
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--frozen", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
 fn deps_provider_locked_frozen_managed_tool_matrix() {
     let ws = temp_ws("managed-matrix");
     let fixture = repo().join("tests/fixtures/workspace-min");

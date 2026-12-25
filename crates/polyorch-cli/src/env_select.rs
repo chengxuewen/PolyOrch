@@ -67,6 +67,34 @@ pub(crate) fn resolve_task_env(
         .map_err(config_err)
 }
 
+pub(crate) fn active_dep_ids(config: &Config, plan: &Plan) -> Result<BTreeSet<String>, PolyError> {
+    let mut ids = BTreeSet::new();
+    for node in &plan.nodes {
+        if node.skipped {
+            continue;
+        }
+        if let Some(target_id) = &node.target {
+            if let Some(target) = config.targets.get(target_id) {
+                if let Some(dep_id) = config
+                    .resolve_target_bindings(target)
+                    .map_err(config_err)?
+                    .2
+                {
+                    ids.insert(dep_id);
+                }
+            }
+        }
+        if let Some(task_id) = &node.task {
+            if let Some(task) = config.tasks.get(task_id) {
+                if let Some(dep_id) = config.resolve_task_bindings(task).map_err(config_err)?.2 {
+                    ids.insert(dep_id);
+                }
+            }
+        }
+    }
+    Ok(ids)
+}
+
 pub(crate) fn active_env_ids(
     config: &Config,
     plan: &Plan,
@@ -74,6 +102,7 @@ pub(crate) fn active_env_ids(
     toolchain_override: Option<&str>,
 ) -> Result<BTreeSet<String>, PolyError> {
     validate_toolchain_override(config, toolchain_override)?;
+    let active_deps = active_dep_ids(config, plan)?;
     let mut ids = if let Some(id) = validate_env_override(config, override_id)? {
         BTreeSet::from([id])
     } else {
@@ -95,9 +124,9 @@ pub(crate) fn active_env_ids(
         }
         ids
     };
-    for dep_id in config.deps.keys() {
+    for dep_id in active_deps {
         if let Some(id) = config
-            .resolve_dep_toolchain(dep_id, toolchain_override)
+            .resolve_dep_toolchain(&dep_id, toolchain_override)
             .map_err(config_err)?
         {
             ids.insert(id);

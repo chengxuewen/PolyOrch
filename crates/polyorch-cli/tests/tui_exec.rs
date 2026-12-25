@@ -3760,6 +3760,7 @@ provider = "host"
 [targets.alpha]
 adapter = "process"
 manifest = "alpha.toml"
+deps = "vp"
 
 [deps.vp]
 provider = "vcpkg"
@@ -3837,6 +3838,7 @@ provider = "host"
 [targets.alpha]
 adapter = "process"
 manifest = "alpha.toml"
+deps = "vp"
 
 [deps.vp]
 provider = "vcpkg"
