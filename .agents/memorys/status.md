@@ -82,6 +82,8 @@ evidence under `docs/governance/`.
 - [x] **Dependency state/TUI switch revision (D95, 2026-12-25)**: Tasks 1-4
   landed; toolchain-scoped state/fingerprints, scoped materialization, TUI session
   Activate/Reset, negative proofs (`deps-toolchain-evidence.md`).
+- [ ] **D96 local-state architecture (2026-12-25)**: 8/8 rulings A recorded in
+  decisions.md; implementation plan/execution authorization open.
 - [x] **Roadmap follow-ups (2026-12-24)**: T1B-4 bootstrap matrix verified (36 checks);
   Node nested lock fallback fixed; vcpkg/Conan prefixes + real CMake smoke landed;
   Phase 3 trigger refresh still shows no T3-1..8 trigger.

@@ -1628,3 +1628,67 @@ authorization.
    Environment nodes is enabled while an explicit session override exists and
    clears it back to startup flags or config defaults. This supersedes D94 item 5's
    launch-flag-only/no-in-session-selector restriction.
+
+
+## D96: local-state architecture review and eight adjudications (2026-12-25, user-adjudicated one by one: 8/8 A)
+
+User adjudicated 8/8 expert-panel follow-up questions one by one on 2026-12-25.
+This entry extends/qualifies D95 local-state/runtime-state architecture and
+implementation; no code or docs implementation changes were made in this
+adjudication round. Implementation plan/tasks and explicit execution
+authorization remain open.
+
+1. **Reuse and frozen completeness (A):** dependency state reuse uses a local
+   completion marker plus fingerprint match and required-output validation before
+   materialization; `--locked`/`--frozen` verify the marker and key outputs, not
+   only directory existence plus metadata. Fresh state skips provider
+   materialization. Marker/version schemas stay local-only, never portable lock.
+2. **Rebuild transaction and crash recovery (A):** keep backup/move-aside +
+   in-place materialization for providers whose generated files embed absolute
+   paths, but make it honest and recoverable: construction journal/record,
+   error-reporting restore, startup/doctor recovery/reap of orphan `.tmp`
+   backups, and docs that do not claim atomic directory replacement. True
+   staging/atomic swap remains future work only for relocatable providers.
+3. **Activation fingerprint scope (A):** dependency fingerprints bind only the
+   selected environment/toolchain activation record/digest (not the whole
+   `.polyorch/env-activation` directory); validate workspace/platform identity,
+   prune unreachable entries, and ensure unrelated env activation changes do not
+   invalidate frozen dependencies.
+4. **State-path trust boundary (A):** treat `.polyorch` as untrusted on access;
+   all PolyOrch-owned state path components (`.polyorch`, runs, activation
+   cache, local-state, workspace lock, deps/conan-home/cache roots, provider
+   prefix/home/toolchain dirs) use no-follow fd-relative confinement (reuse the
+   existing FsRoot/openat layer), reject symlinks parents/leaves, enforce
+   uniform private permissions, and validate activation cache permissions/owner/
+   non-symlink on read. Legitimate symlinks inside provider payload trees remain
+   allowed.
+5. **Legacy layout handling (A):** do not auto-delete legacy dirs; new dependency
+   state carries ownership/completion markers and an unrecognized/legacy
+   existing path is reported and never overwritten or deleted as PolyOrch state;
+   `doctor` lists legacy/unknown paths and sizes; cleanup docs name exact safe
+   legacy items and forbid deleting parents containing new toolchain children;
+   a versioned state root is deferred to a future incompatible layout change.
+6. **System-toolchain cache isolation (A):** system toolchain may resolve tools/
+   compilers from host PATH, but dependency download/binary-cache locations stay
+   under workspace `(provider,binding,toolchain)` state; ambient
+   `VCPKG_DOWNLOADS`/`VCPKG_DEFAULT_BINARY_CACHE` are not implicitly inherited.
+   Shared/global cache is an explicit opt-in design for later, never an ambient
+   side effect.
+7. **v1 cleanup/observability (A):** v1 adds no destructive clean/GC command;
+   extend doctor/status observability with per-area disk use, legacy/unknown
+   paths, orphan `.tmp` backups, permission/symlink/local-state anomalies, run
+   count/age, and docs/CI cache contract. Explicit dry-run/scoped cleanup command
+   is deferred to v1.1 and builds on the same detection rules.
+8. **Provider state-root and local-state ownership (A):** add a small internal
+   provider state-root contract (prefix/home/cache/work keyed uniformly by
+   provider/binding/toolchain) consumed by generic backup/fingerprint/verify/
+   doctor/cleanup, and consolidate `.polyorch/local-state.json` read-modify-write
+   into one owner module with schema validation, unknown-field preservation, and
+   atomic writes. Existing paths/config/lock shapes stay unchanged; no public
+   plugin protocol is added.
+
+No-contest implementation-plan items from the panel (not separate adjudications):
+fix the Conan omitted-profile default->locked backup bug, reconcile DESIGN/
+derived docs/evidence drift (staging wording, frozen writes, legacy cleanup,
+smoke/provenance claims), and add negative proofs for symlink/frozen-partial/
+activation-scope/transaction-recovery/legacy-collision cases.

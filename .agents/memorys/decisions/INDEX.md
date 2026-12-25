@@ -113,3 +113,4 @@
 | D93 | TUI hardening rulings and plan (2026-12-24, delegated adjudication) | [active](../decisions.md) |
 | D94 | vcpkg/Conan tooling and toolchain integration plan (2026-12-24/25, user-adopted) | [active](../decisions.md) |
 | D95 | dependency state isolation and TUI session environment switching (2026-12-25, user-adjudicated one by one) | [active](../decisions.md) |
+| D96 | local-state architecture review and eight adjudications (2026-12-25, user-adjudicated one by one: 8/8 A) | [active](../decisions.md) |
