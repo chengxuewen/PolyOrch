@@ -1014,3 +1014,362 @@ outputs = ["deps-env.txt"]
     }
     let _ = fs::remove_dir_all(&ws);
 }
+
+fn json_lines(out: &Output) -> Vec<Value> {
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            serde_json::from_str(line).unwrap_or_else(|e| panic!("invalid ndjson {e}: {line}"))
+        })
+        .collect()
+}
+
+fn setup_deps_install_workspace(
+    tag: &str,
+    dep_toolchain: Option<&str>,
+) -> (PathBuf, PathBuf, PathBuf, PathBuf, PathBuf) {
+    let ws = temp_ws(tag);
+    let fixture = repo().join("tests/fixtures/workspace-min");
+    copy(&fixture.join("pixi.toml"), &ws.join("pixi.toml"));
+    copy(&fixture.join("pixi.lock"), &ws.join("pixi.lock"));
+    copy(
+        &repo().join("tests/fixtures/deps-vcpkg/vcpkg.json"),
+        &ws.join("vcpkg.json"),
+    );
+    copy(
+        &repo().join("tests/fixtures/deps-conan/conanfile.py"),
+        &ws.join("conanfile.py"),
+    );
+    copy(
+        &repo().join("tests/fixtures/deps-conan/conan.lock"),
+        &ws.join("conan.lock"),
+    );
+    let toolchain_line = dep_toolchain
+        .map(|id| format!("toolchain = \"{id}\"\n"))
+        .unwrap_or_default();
+    fs::write(
+        ws.join("polyorch.toml"),
+        format!(
+            r#"[workspace]
+name = "deps-install"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "tc"
+exec = "host"
+
+[env.tc]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.vp]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+{toolchain_line}
+[deps.cn]
+provider = "conan"
+manifest = "conanfile.py"
+lockfile = "conan.lock"
+{toolchain_line}
+[exec.host]
+provider = "host"
+"#
+        ),
+    )
+    .unwrap();
+    let fakebin = ws.join("fakebin");
+    let pixi_trace = ws.join("pixi.trace");
+    let env_trace = ws.join("env-tools.trace");
+    let host_trace = ws.join("host-vcpkg.trace");
+    write_executable(
+        &fakebin.join("pixi"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then /bin/mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'; fi\nexit 0\n",
+            pixi_trace.display()
+        ),
+    );
+    write_executable(
+        &fakebin.join("vcpkg"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexit 0\n",
+            host_trace.display()
+        ),
+    );
+    fs::write(fakebin.join(".vcpkg-root"), b"").unwrap();
+    let env_bin = ws.join(".pixi/envs/default/bin");
+    write_executable(
+        &env_bin.join("vcpkg"),
+        &format!(
+            "#!/bin/sh\nprintf 'vcpkg %s\\n' \"$*\" >> '{}'\nprintf 'vcpkg-install\\n'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\"\nexit 0\n",
+            env_trace.display()
+        ),
+    );
+    write_executable(
+        &env_bin.join("conan"),
+        &format!(
+            "#!/bin/sh\nprintf 'conan %s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"profile\" ] && [ \"$2\" = \"detect\" ]; then\n  printf 'conan-profile-detect\\n'\n  /bin/mkdir -p \"$CONAN_HOME/profiles\"\n  printf '[settings]\\nos=Linux\\n' > \"$CONAN_HOME/profiles/default\"\n  exit 0\nfi\nif [ \"$1\" = \"install\" ]; then\n  printf 'conan-install\\n'\n  /bin/mkdir -p .polyorch/deps/conan/cn\n  /bin/touch .polyorch/deps/conan/cn/conan_toolchain.cmake\n  exit 0\nfi\nexit 0\n",
+            env_trace.display()
+        ),
+    );
+    fs::create_dir_all(ws.join(".pixi/envs/default/share/vcpkg")).unwrap();
+    fs::write(ws.join(".pixi/envs/default/share/vcpkg/.vcpkg-root"), b"").unwrap();
+    (ws, fakebin, pixi_trace, env_trace, host_trace)
+}
+
+#[test]
+fn deps_install_prewarms_initializes_and_emits_events() {
+    let (ws, fakebin, pixi_trace, env_trace, host_trace) =
+        setup_deps_install_workspace("install-events", Some("tc"));
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["deps", "install", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines = json_lines(&out);
+    assert_eq!(lines[0]["type"], "runStarted");
+    assert_eq!(lines[0]["command"], "deps-install");
+    assert_eq!(lines[0]["envBindings"], serde_json::json!(["tc"]));
+    let started: Vec<(String, String)> = lines
+        .iter()
+        .filter(|line| line["type"] == "taskStarted")
+        .map(|line| {
+            (
+                line["taskId"].as_str().unwrap().to_string(),
+                line["ref"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        started,
+        vec![
+            ("tc".to_string(), "env:tc".to_string()),
+            ("cn".to_string(), "deps:cn".to_string()),
+            ("vp".to_string(), "deps:vp".to_string()),
+        ]
+    );
+    let finished: Vec<String> = lines
+        .iter()
+        .filter(|line| line["type"] == "taskFinished")
+        .map(|line| line["taskId"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(finished, vec!["tc", "cn", "vp"]);
+    let last = lines.last().unwrap();
+    assert_eq!(last["type"], "runFinished");
+    assert_eq!(last["status"], "success");
+    assert_eq!(last["exitCode"], 0);
+    let log_text: String = lines
+        .iter()
+        .filter(|line| line["type"] == "taskLog")
+        .filter_map(|line| line["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("");
+    assert!(log_text.contains("vcpkg-install"), "{log_text}");
+    assert!(log_text.contains("conan-profile-detect"), "{log_text}");
+    assert!(log_text.contains("conan-install"), "{log_text}");
+
+    let pixi_trace = fs::read_to_string(&pixi_trace).unwrap();
+    assert!(pixi_trace.contains("install"), "{pixi_trace}");
+    let env_trace = fs::read_to_string(&env_trace).unwrap();
+    assert!(env_trace.contains("vcpkg install"), "{env_trace}");
+    assert!(
+        env_trace.contains("conan profile detect --force"),
+        "{env_trace}"
+    );
+    assert!(env_trace.contains("conan install"), "{env_trace}");
+    assert!(!host_trace.exists(), "host vcpkg should not run");
+    assert!(ws.join(".polyorch/deps/vcpkg/vp").is_dir());
+    assert!(ws
+        .join(".polyorch/deps/conan/cn/conan_toolchain.cmake")
+        .is_file());
+    let profile = ws.join(".polyorch/conan-home/cn/profiles/default");
+    assert!(profile.is_file());
+    let local_state: Value =
+        serde_json::from_str(&fs::read_to_string(ws.join(".polyorch/local-state.json")).unwrap())
+            .unwrap();
+    let record = local_state["conanProfiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == "cn")
+        .expect("conan profile record");
+    assert_eq!(record["profile"], "profiles/default");
+    assert!(record["profileDigest"]
+        .as_str()
+        .unwrap()
+        .starts_with("sha256:"));
+    let lock_text = fs::read_to_string(ws.join("polyorch.lock")).unwrap();
+    assert!(!lock_text.contains(&ws.display().to_string()));
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn deps_install_locked_frozen_mode_matrix() {
+    // --toolchain and --env compose; frozen verifies without tool invocation or writes.
+    let (ws, fakebin, _pixi_trace, env_trace, host_trace) =
+        setup_deps_install_workspace("install-matrix", None);
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(
+        &ws,
+        &path,
+        &[
+            "deps",
+            "install",
+            "--toolchain",
+            "tc",
+            "--env",
+            "tc",
+            "--json",
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !host_trace.exists(),
+        "--toolchain tc must not use host vcpkg"
+    );
+    let trace_before = fs::read_to_string(&env_trace).unwrap();
+    let local_before = fs::read(ws.join(".polyorch/local-state.json")).unwrap();
+    let profile_before = fs::read(ws.join(".polyorch/conan-home/cn/profiles/default")).unwrap();
+    let out = run_with_path(
+        &ws,
+        &path,
+        &[
+            "deps",
+            "install",
+            "--toolchain",
+            "tc",
+            "--env",
+            "tc",
+            "--frozen",
+            "--json",
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(fs::read_to_string(&env_trace).unwrap(), trace_before);
+    assert_eq!(
+        fs::read(ws.join(".polyorch/local-state.json")).unwrap(),
+        local_before
+    );
+    assert_eq!(
+        fs::read(ws.join(".polyorch/conan-home/cn/profiles/default")).unwrap(),
+        profile_before
+    );
+
+    // Unknown deps id is a usage error.
+    let out = run_with_path(&ws, &path, &["deps", "install", "nope", "--json"]);
+    assert_eq!(out.status.code(), Some(2));
+    let v = json_output(&out);
+    assert_eq!(
+        v["diagnostics"][0]["code"], "POLYORCH_USAGE_INVALID_ARGUMENT",
+        "{v}"
+    );
+    let _ = fs::remove_dir_all(&ws);
+
+    // Locked mode refuses a missing managed tool without downloading it.
+    let ws = temp_ws("install-managed-locked");
+    let fixture = repo().join("tests/fixtures/workspace-min");
+    copy(&fixture.join("pixi.toml"), &ws.join("pixi.toml"));
+    copy(&fixture.join("pixi.lock"), &ws.join("pixi.lock"));
+    copy(
+        &repo().join("tests/fixtures/deps-vcpkg/vcpkg.json"),
+        &ws.join("vcpkg.json"),
+    );
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "deps-managed-install"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.vp]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+tool = "managed"
+tool_version = "2026-11-30"
+
+[exec.host]
+provider = "host"
+"#,
+    )
+    .unwrap();
+    let fakebin = ws.join("fakebin");
+    let host_trace = ws.join("host-vcpkg.trace");
+    write_executable(
+        &fakebin.join("pixi"),
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then /bin/mkdir -p .pixi/envs/default; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
+    );
+    write_executable(
+        &fakebin.join("vcpkg"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexit 0\n",
+            host_trace.display()
+        ),
+    );
+    let cache = ws.join("cache");
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let env_install = Command::new(binary())
+        .current_dir(&ws)
+        .env("PATH", &path)
+        .env("POLYORCH_CACHE_DIR", &cache)
+        .args(["env", "install", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        env_install.status.code(),
+        Some(0),
+        "env install failed: {}",
+        String::from_utf8_lossy(&env_install.stdout)
+    );
+    let out = Command::new(binary())
+        .current_dir(&ws)
+        .env("PATH", &path)
+        .env("POLYORCH_CACHE_DIR", &cache)
+        .args(["deps", "install", "--locked", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    let lines = json_lines(&out);
+    let diag = lines
+        .iter()
+        .filter_map(|line| line["diagnostics"].as_array())
+        .flatten()
+        .find(|d| d["code"] == "POLYORCH_TOOL_MISSING")
+        .unwrap_or_else(|| panic!("missing managed tool diagnostic: {lines:?}"));
+    assert!(diag["help"]
+        .as_str()
+        .is_some_and(|help| help.contains("polyorch tool install vcpkg@2026-11-30")));
+    assert!(!host_trace.exists());
+    assert!(!cache.join("tools/vcpkg-2026-11-30-linux-x64").exists());
+    let _ = fs::remove_dir_all(&ws);
+}

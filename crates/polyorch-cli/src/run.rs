@@ -4,8 +4,8 @@ use crate::exporters::{write_run_exports, TaskRecord};
 use crate::lockfile::{
     apply_lock_identity, build_plan_with_native_deps, config_err, core_platform_prerequisites,
     expected_lock, make_adapter, make_container_runner, process_dependencies,
-    process_exec_providers, process_providers, provider_status, provider_to_poly,
-    resolve_dev_override, validate_platform, DevOverrideInfo, ProviderRunResult,
+    process_dependencies_selected, process_exec_providers, process_providers, provider_status,
+    provider_to_poly, resolve_dev_override, validate_platform, DevOverrideInfo, ProviderRunResult,
 };
 use crate::util::{chunk_text, normalize_output_path, now_rfc3339, sanitize_id_path};
 use crate::{diagnostic_json, lock_mode, pre_run_error, usage_err, Flags};
@@ -2795,6 +2795,323 @@ pub(crate) fn execute(
     if !flags.json {
         if let Some(e) = &first_error {
             eprintln!("polyorch: {}: {}", e.code(), e.diagnostic.message);
+        }
+    }
+    exit_code
+}
+
+pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
+    install_signal_handlers();
+    let (root, manifest, config) = match crate::load_config(flags) {
+        Ok(v) => v,
+        Err(e) => pre_run_error(flags, "deps install", &e),
+    };
+    let mode = lock_mode(flags);
+    let dev_override = match resolve_dev_override(&root, flags.source.as_deref(), mode) {
+        Ok(v) => v,
+        Err(e) => pre_run_error(flags, "deps install", &e),
+    };
+    let platform = flags
+        .platform
+        .clone()
+        .unwrap_or_else(|| polyorch_core::platform::host_platform_id().to_string());
+    if let Err(e) = validate_platform(&platform) {
+        pre_run_error(flags, "deps install", &e);
+    }
+    let positional_ids: Vec<String> = if flags.args.len() > 2 {
+        flags.args[2..].to_vec()
+    } else {
+        Vec::new()
+    };
+    let dep_ids: Vec<String> = if !positional_ids.is_empty() {
+        positional_ids
+    } else {
+        config.deps.keys().cloned().collect()
+    };
+    for id in &dep_ids {
+        if !config.deps.contains_key(id) {
+            let e = usage_err(format!("unknown deps binding `{id}`"));
+            pre_run_error(flags, "deps install", &e);
+        }
+    }
+    let mut active_env_set: BTreeSet<String> = BTreeSet::new();
+    if let Some(id) = &flags.env {
+        active_env_set.insert(id.clone());
+    }
+    if let Some(id) = &flags.toolchain {
+        active_env_set.insert(id.clone());
+    }
+    for dep_id in &dep_ids {
+        match config.resolve_dep_toolchain(dep_id, flags.toolchain.as_deref()) {
+            Ok(Some(id)) => {
+                active_env_set.insert(id);
+            }
+            Ok(None) => {}
+            Err(e) => pre_run_error(flags, "deps install", &config_err(e)),
+        }
+    }
+    let env_ids: Vec<String> = active_env_set.iter().cloned().collect();
+    let env_bindings: Vec<String> = env_ids.clone();
+    let _lock_guard = match WorkspaceLock::acquire(&root) {
+        Ok(g) => g,
+        Err(e) => pre_run_error(flags, "deps install", &e),
+    };
+    let probe_ctx = crate::lockfile::host_adapter_context(&root, &platform, mode);
+    let expected = match expected_lock(
+        &root,
+        &manifest,
+        &config,
+        &platform,
+        &probe_ctx,
+        mode,
+        Some(&active_env_set),
+    ) {
+        Ok(l) => l,
+        Err(e) => pre_run_error(flags, "deps install", &e),
+    };
+    let lock_matches = match apply_lock_identity(&root, mode, &expected) {
+        Ok(v) => v,
+        Err(e) => pre_run_error(flags, "deps install", &e),
+    };
+    let actual_lock = if mode == LockMode::Default {
+        expected.clone()
+    } else {
+        match Lockfile::read(root.join("polyorch.lock")) {
+            Ok(l) => l,
+            Err(e) => pre_run_error(flags, "deps install", &e),
+        }
+    };
+    let run_id = format!(
+        "r-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    );
+    let run_dir = match provenance::create_run_dir(&root, &run_id) {
+        Ok(p) => p,
+        Err(e) => pre_run_error(flags, "deps install", &e),
+    };
+    let plan_digest = expected
+        .platforms
+        .get(&platform)
+        .map(|p| p.target_graph_digest.clone())
+        .unwrap_or_else(|| digest_bytes(run_id.as_bytes()));
+    let started_at = now_rfc3339();
+    let mut events = EventSink::new(flags.json);
+    events.run_started(
+        "deps-install",
+        mode,
+        &platform,
+        &run_id,
+        &plan_digest,
+        &env_bindings,
+    );
+    let mut env_results: Vec<ProviderRunResult> = Vec::new();
+    let mut dependency_results: Vec<ProviderRunResult> = Vec::new();
+    let mut prov_tasks = Vec::new();
+    let mut succeeded = 0u32;
+    let mut failed = 0u32;
+    let mut diagnostics: Vec<Diagnostic> = Vec::new();
+    let mut failure: Option<PolyError> = None;
+    for env_id in &env_ids {
+        let started = Instant::now();
+        events.task_started(env_id, "exec", &format!("env:{env_id}"), None);
+        let outcome = process_providers(
+            &root,
+            &config,
+            &platform,
+            mode,
+            Some(std::slice::from_ref(env_id)),
+        );
+        match outcome {
+            Ok(items) => {
+                if let Some(item) = items.into_iter().next() {
+                    let redactor = SecretRedactor::default();
+                    let stdout = item.logs.clone();
+                    let log_paths = emit_task_logs(
+                        &mut events,
+                        &root,
+                        &run_dir,
+                        &run_id,
+                        env_id,
+                        &redactor,
+                        &stdout,
+                        "",
+                    )
+                    .unwrap_or_default();
+                    events.task_finished(
+                        env_id,
+                        TaskStatus::Success,
+                        0,
+                        started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                        &log_paths,
+                        &[],
+                    );
+                    succeeded += 1;
+                    prov_tasks.push(json!({
+                        "taskId": env_id,
+                        "kind": "exec",
+                        "classification": {"coreComputed": [], "reported": []}
+                    }));
+                    env_results.push(item);
+                } else {
+                    events.task_finished(env_id, TaskStatus::Success, 0, 0, &[], &[]);
+                    succeeded += 1;
+                }
+            }
+            Err(e) => {
+                failed += 1;
+                diagnostics.push(e.diagnostic.clone());
+                failure = Some(e.clone());
+                events.task_diagnostic(env_id, &e.diagnostic);
+                events.task_finished(
+                    env_id,
+                    TaskStatus::Failed,
+                    e.exit_code,
+                    started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                    &[],
+                    &[],
+                );
+                break;
+            }
+        }
+    }
+    if failure.is_none() {
+        for dep_id in &dep_ids {
+            let started = Instant::now();
+            events.task_started(dep_id, "exec", &format!("deps:{dep_id}"), None);
+            let outcome = process_dependencies_selected(
+                &root,
+                &config,
+                &platform,
+                mode,
+                &env_results,
+                flags.toolchain.as_deref(),
+                Some(std::slice::from_ref(dep_id)),
+            );
+            match outcome {
+                Ok(items) => {
+                    if let Some(item) = items.into_iter().next() {
+                        let redactor = SecretRedactor::default();
+                        let stdout = item.logs.clone();
+                        let log_paths = emit_task_logs(
+                            &mut events,
+                            &root,
+                            &run_dir,
+                            &run_id,
+                            dep_id,
+                            &redactor,
+                            &stdout,
+                            "",
+                        )
+                        .unwrap_or_default();
+                        events.task_finished(
+                            dep_id,
+                            TaskStatus::Success,
+                            0,
+                            started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                            &log_paths,
+                            &[],
+                        );
+                        succeeded += 1;
+                        prov_tasks.push(json!({
+                            "taskId": dep_id,
+                            "kind": "exec",
+                            "classification": {"coreComputed": [], "reported": []}
+                        }));
+                        dependency_results.push(item);
+                    } else {
+                        events.task_finished(dep_id, TaskStatus::Success, 0, 0, &[], &[]);
+                        succeeded += 1;
+                    }
+                }
+                Err(e) => {
+                    failed += 1;
+                    diagnostics.push(e.diagnostic.clone());
+                    failure = Some(e.clone());
+                    events.task_diagnostic(dep_id, &e.diagnostic);
+                    events.task_finished(
+                        dep_id,
+                        TaskStatus::Failed,
+                        e.exit_code,
+                        started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                        &[],
+                        &[],
+                    );
+                    break;
+                }
+            }
+        }
+    }
+    if failure.is_none() && mode != LockMode::Default {
+        let status_info =
+            provider_status(&config, &platform, mode, &env_results, &dependency_results);
+        if let Err(e) = check_mode(
+            &actual_lock,
+            &expected,
+            mode,
+            &status_info,
+            dev_override.as_ref().map(|d| &d.lock),
+        ) {
+            diagnostics.push(e.diagnostic.clone());
+            failure = Some(e);
+        }
+    }
+    let exit_code = failure.as_ref().map(|e| e.exit_code).unwrap_or(0);
+    let status = if exit_code == 2 {
+        RunStatus::ValidationFailed
+    } else if exit_code != 0 {
+        RunStatus::Failed
+    } else {
+        RunStatus::Success
+    };
+    let finished_at = now_rfc3339();
+    let origin = if dev_override.is_some() {
+        Origin::Dev
+    } else {
+        Origin::Unverified
+    };
+    write_provenance(
+        &root,
+        &run_dir,
+        &run_id,
+        "deps-install",
+        mode,
+        &platform,
+        status,
+        exit_code,
+        &started_at,
+        &finished_at,
+        origin,
+        false,
+        None,
+        prov_tasks,
+        Vec::new(),
+        Vec::new(),
+        env_bindings,
+    );
+    let counts = json!({
+        "tasks": succeeded + failed,
+        "succeeded": succeeded,
+        "failed": failed,
+        "skipped": 0,
+        "cancelled": 0,
+        "timedOut": 0
+    });
+    events.run_finished(status, exit_code, counts, &diagnostics, &run_id);
+    events.write_events(&run_dir);
+    let _ = lock_matches;
+    if !flags.json {
+        if let Some(e) = &failure {
+            eprintln!(
+                "polyorch deps install: {}: {}",
+                e.code(),
+                e.diagnostic.message
+            );
+        } else {
+            println!("ok");
         }
     }
     exit_code

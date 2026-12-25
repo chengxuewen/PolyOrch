@@ -157,8 +157,10 @@ authoritative. Probe/plan reads native files only; materialization invokes the n
 with a clean environment (ambient credentials excluded) and fails `POLYORCH_TOOL_MISSING`
 without fallback; native files are snapshotted and rejected if mutated. Tool source is
 explicit: `system` resolves on host PATH, `toolchain` resolves on the selected env delta
-PATH, and `managed` resolves the pinned private vcpkg bundle (default auto-ensure; locked/
-frozen missing fails `POLYORCH_TOOL_MISSING` with an install hint). `--locked` materializes
+PATH, and `managed` resolves the pinned private vcpkg bundle (default auto-ensure via
+`polyorch deps install` or execution; locked/frozen missing fails `POLYORCH_TOOL_MISSING`
+with an install hint). `polyorch deps install` prewarms selected envs/providers and emits
+`deps-install` events/provenance. `--locked` materializes
 native lock state; `--frozen` verifies existing prefix/toolchain outputs without invoking
 tools or network. Local materialization is binding-scoped under
 `.polyorch/deps/<provider>/<binding-id>` so multiple bindings of the same provider never

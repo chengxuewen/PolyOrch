@@ -146,6 +146,33 @@ fn run_json(ws: &Path, args: &[&str], path: &str) -> (i32, Value, Output) {
     (code, value, out)
 }
 
+fn run_json_env(
+    ws: &Path,
+    args: &[&str],
+    path: &str,
+    envs: &[(&str, &str)],
+) -> (i32, Value, Output) {
+    let mut command = Command::new(binary());
+    command.current_dir(ws).env("PATH", path).args(args);
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+    let out = command.output().unwrap();
+    let code = out.status.code().unwrap_or(-1);
+    let text = String::from_utf8_lossy(&out.stdout);
+    let last = text
+        .lines()
+        .rfind(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    let value: Value = serde_json::from_str(last.trim()).unwrap_or_else(|e| {
+        panic!(
+            "invalid json {e}: {text}\nstderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+    });
+    (code, value, out)
+}
+
 fn find_check<'a>(v: &'a Value, name: &str) -> &'a Value {
     v["data"]["checks"]
         .as_array()
@@ -772,4 +799,215 @@ fn describe_target_reports_supported_verbs() {
         described["data"]["verbs"],
         serde_json::json!(["build", "test", "pack", "clean", "run"])
     );
+}
+
+#[test]
+fn doctor_reports_deps_toolchain_tool_source_and_hints() {
+    let ws = tmp("deps-toolchain");
+    write_pixi_files(&ws);
+    fs::write(ws.join("vcpkg.json"), "{}\n").unwrap();
+    fs::write(ws.join("conanfile.py"), "from conan import ConanFile\n").unwrap();
+    fs::write(ws.join("conan.lock"), "{\"version\": 1}\n").unwrap();
+    fs::write(
+        ws.join("process.toml"),
+        "[build]\ncommand = [\"/bin/true\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "deps-doc"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "sys"
+exec = "host"
+
+[env.sys]
+provider = "system"
+
+[env.pixi]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.sysv]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+tool = "system"
+
+[deps.managedv]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+tool = "managed"
+tool_version = "2026-11-30"
+
+[deps.pixiv]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+toolchain = "pixi"
+
+[deps.missingc]
+provider = "conan"
+manifest = "conanfile.py"
+lockfile = "conan.lock"
+toolchain = "pixi"
+
+[deps.conanc]
+provider = "conan"
+manifest = "conanfile.py"
+lockfile = "conan.lock"
+tool = "system"
+conan_home = "conan/home"
+
+[deps.conanenv]
+provider = "conan"
+manifest = "conanfile.py"
+lockfile = "conan.lock"
+toolchain = "sys"
+
+[exec.host]
+provider = "host"
+
+[targets.t]
+adapter = "process"
+manifest = "process.toml"
+env = "sys"
+deps = "pixiv"
+"#,
+    )
+    .unwrap();
+    let bin = ws.join("bin");
+    fake_tool(&bin.join("vcpkg"), "vcpkg");
+    fake_tool(&bin.join("conan"), "conan");
+    fs::write(bin.join(".vcpkg-root"), b"").unwrap();
+    let env_bin = ws.join(".pixi/envs/default/bin");
+    fake_tool(&env_bin.join("vcpkg"), "vcpkg");
+    let cache = ws.join("empty-cache");
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let cache_str = cache.to_string_lossy().into_owned();
+    let (code, doc, _) = run_json_env(
+        &ws,
+        &["doctor", "--json"],
+        &path,
+        &[("POLYORCH_CACHE_DIR", cache_str.as_str())],
+    );
+    assert_eq!(code, 0, "{doc}");
+    assert!(!cache.exists(), "doctor must not create the tool cache");
+
+    let sysv = find_check(&doc, "deps:sysv");
+    assert_eq!(sysv["toolchain"], "-");
+    assert_eq!(sysv["toolchainProvider"], "host");
+    assert_eq!(sysv["toolSource"], "system");
+    assert_eq!(
+        sysv["toolPath"],
+        bin.join("vcpkg").to_string_lossy().as_ref()
+    );
+    assert_eq!(sysv["vcpkgRoot"], bin.to_string_lossy().as_ref());
+    assert_eq!(sysv["toolVersion"], "vcpkg version 9.9.9");
+    assert_eq!(sysv["status"], "ok", "{sysv}");
+
+    let managed = find_check(&doc, "deps:managedv");
+    assert_eq!(managed["toolSource"], "managed");
+    assert_eq!(managed["toolVersion"], "2026-11-30");
+    assert_eq!(managed["tool"], "-");
+    assert_eq!(managed["vcpkgRoot"], "-");
+    assert_eq!(managed["status"], "warn");
+    assert!(managed["hint"]
+        .as_str()
+        .unwrap()
+        .contains("polyorch tool install vcpkg@2026-11-30"));
+
+    let pixiv = find_check(&doc, "deps:pixiv");
+    assert_eq!(pixiv["toolchain"], "pixi");
+    assert_eq!(pixiv["toolchainProvider"], "pixi");
+    assert_eq!(pixiv["toolSource"], "toolchain");
+    assert_eq!(
+        pixiv["toolPath"],
+        env_bin.join("vcpkg").to_string_lossy().as_ref()
+    );
+    assert_eq!(pixiv["vcpkgRoot"], "-");
+    assert_eq!(pixiv["status"], "warn");
+    assert!(pixiv["hint"].as_str().unwrap().contains("VCPKG_ROOT"));
+
+    let missingc = find_check(&doc, "deps:missingc");
+    assert_eq!(missingc["toolchain"], "pixi");
+    assert_eq!(missingc["toolSource"], "toolchain");
+    assert_eq!(missingc["tool"], "-");
+    assert_eq!(missingc["status"], "warn");
+    assert!(missingc["hint"]
+        .as_str()
+        .unwrap()
+        .contains("add `conan` to toolchain env binding `pixi`"));
+
+    let conanc = find_check(&doc, "deps:conanc");
+    assert_eq!(conanc["toolSource"], "system");
+    assert_eq!(
+        conanc["conanHome"],
+        ws.join("conan/home").to_string_lossy().as_ref()
+    );
+    assert_eq!(conanc["tool"], "conan version 9.9.9");
+    assert_eq!(conanc["status"], "ok", "{conanc}");
+
+    let env_pixi = find_check(&doc, "env:pixi");
+    let used_by = env_pixi["usedByDeps"].as_array().unwrap();
+    assert!(used_by.iter().any(|item| item == "pixiv"), "{env_pixi}");
+    assert!(used_by.iter().any(|item| item == "missingc"), "{env_pixi}");
+
+    // A target env mismatch is surfaced as a warning hint, not a rewrite.
+    let (code, override_doc, _) = run_json_env(
+        &ws,
+        &["doctor", "--toolchain", "sys", "--json"],
+        &path,
+        &[("POLYORCH_CACHE_DIR", cache_str.as_str())],
+    );
+    assert_eq!(code, 0, "{override_doc}");
+    let overridden = find_check(&override_doc, "deps:pixiv");
+    assert_eq!(overridden["toolchain"], "sys");
+    assert_eq!(overridden["toolchainProvider"], "system");
+    assert_eq!(overridden["toolSource"], "toolchain");
+    assert!(
+        !overridden["hint"]
+            .as_str()
+            .unwrap_or("")
+            .contains("toolchain differs from target env"),
+        "matching target env should not warn: {overridden}"
+    );
+    let (code, mismatch_doc, _) = run_json_env(
+        &ws,
+        &["doctor", "--json"],
+        &path,
+        &[("POLYORCH_CACHE_DIR", cache_str.as_str())],
+    );
+    assert_eq!(code, 0, "{mismatch_doc}");
+    let mismatched = find_check(&mismatch_doc, "deps:pixiv");
+    assert!(
+        mismatched["hint"]
+            .as_str()
+            .unwrap_or("")
+            .contains("toolchain differs from target env"),
+        "{mismatched}"
+    );
+
+    // Invalid explicit CONAN_HOME is reported without reading ambient Conan state.
+    let (code, env_doc, _) = run_json_env(
+        &ws,
+        &["doctor", "--json"],
+        &path,
+        &[
+            ("POLYORCH_CACHE_DIR", cache_str.as_str()),
+            ("CONAN_HOME", "relative/conan-home"),
+        ],
+    );
+    assert_eq!(code, 0, "{env_doc}");
+    let conanenv = find_check(&env_doc, "deps:conanenv");
+    assert_eq!(conanenv["conanHome"], "-");
+    assert_eq!(conanenv["status"], "warn");
+    assert!(conanenv["hint"]
+        .as_str()
+        .unwrap()
+        .contains("CONAN_HOME must be an absolute path"));
+    let _ = fs::remove_dir_all(&ws);
 }

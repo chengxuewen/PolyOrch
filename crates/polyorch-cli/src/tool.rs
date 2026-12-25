@@ -1214,6 +1214,26 @@ pub(crate) fn ensure_managed_tool(
     }
 }
 
+pub(crate) fn inspect_managed_tool(
+    root: &Path,
+    catalog: &[CatalogEntry],
+    name: &str,
+    version: &str,
+) -> Result<Option<(PathBuf, Value)>, PolyError> {
+    let entry = find_entry(catalog, name, version)?;
+    let dir = install_dir(&tools_dir(root), &entry);
+    if !dir.is_dir() {
+        return Ok(None);
+    }
+    let verified = verify_metadata(&dir, Some(&entry))?;
+    let executable = if entry.kind == CatalogKind::VcpkgBundle {
+        dir.join("root").join("vcpkg")
+    } else {
+        dir.join(&entry.name)
+    };
+    Ok(Some((executable, verified)))
+}
+
 fn installed_dirs(tools: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = fs::read_dir(tools)
         .ok()

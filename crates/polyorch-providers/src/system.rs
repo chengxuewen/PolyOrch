@@ -86,7 +86,14 @@ impl SystemProvider {
         if !path_value.is_empty() {
             env.insert("PATH".to_string(), path_value);
         }
-        for key in ["CARGO_HOME", "RUSTUP_HOME"] {
+        for key in [
+            "CARGO_HOME",
+            "RUSTUP_HOME",
+            "VCPKG_ROOT",
+            "VCPKG_DOWNLOADS",
+            "VCPKG_DEFAULT_BINARY_CACHE",
+            "CONAN_HOME",
+        ] {
             if let Some(value) = ctx
                 .env
                 .get(key)

@@ -27,7 +27,7 @@ use lockfile::{
     validate_platform,
 };
 use polyorch_adapters::Mode as AdapterMode;
-use polyorch_config::{Config, ConfigError, SelectorKind};
+use polyorch_config::{Config, ConfigError, DepBinding, SelectorKind};
 use polyorch_core::diag::{Diagnostic, PolyError};
 use polyorch_core::fs::{CopyOptions, FsRoot, LinkMode, LinkOptions};
 use polyorch_core::graph;
@@ -731,10 +731,19 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
         "doctor" => {
             let (root, _m, cfg) = load_config(flags)?;
             let (referenced_envs, referenced_deps, referenced_execs) = referenced_bindings(&cfg);
-            let active_envs: BTreeSet<String> = match flags.env.as_deref() {
+            let mut active_envs: BTreeSet<String> = match flags.env.as_deref() {
                 Some(override_id) => BTreeSet::from([override_id.to_string()]),
                 None => referenced_envs,
             };
+            if let Some(id) = &flags.toolchain {
+                active_envs.insert(id.clone());
+            }
+            for dep_id in cfg.deps.keys() {
+                if let Ok(Some(id)) = cfg.resolve_dep_toolchain(dep_id, flags.toolchain.as_deref())
+                {
+                    active_envs.insert(id);
+                }
+            }
             let mut checks = Vec::new();
             checks.push(json!({"name": "config", "status": "ok"}));
             checks.push(json!({
@@ -945,6 +954,21 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                     item["prefix"] = json!(prefix);
                 }
                 item["active"] = json!(active_envs.contains(id));
+                let used_by_deps: Vec<String> = cfg
+                    .deps
+                    .keys()
+                    .filter(|dep_id| {
+                        cfg.resolve_dep_toolchain(dep_id, flags.toolchain.as_deref())
+                            .ok()
+                            .flatten()
+                            .as_deref()
+                            == Some(id.as_str())
+                    })
+                    .cloned()
+                    .collect();
+                if !used_by_deps.is_empty() {
+                    item["usedByDeps"] = json!(used_by_deps);
+                }
                 if let Some(d) = detail {
                     item["detail"] = json!(d);
                 }
@@ -956,66 +980,130 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
             for (id, d) in &cfg.deps {
                 let mut hints: Vec<String> = Vec::new();
                 let mut detail: Option<String> = None;
-                let tool = match d.provider.as_str() {
-                    "vcpkg" => Some("vcpkg"),
-                    "conan" => Some("conan"),
-                    _ => None,
-                };
-                let status = if let Some(tool) = tool {
-                    let manifest = match d.provider.as_str() {
-                        "vcpkg" => d.manifest.clone().unwrap_or_else(|| "vcpkg.json".into()),
-                        _ => d.manifest.clone().unwrap_or_else(|| "conanfile.py".into()),
-                    };
-                    if !root.join(&manifest).is_file() {
-                        hints.push(format!(
-                            "create missing {} manifest `{manifest}` or update deps.{id}.manifest",
-                            d.provider
-                        ));
+                let toolchain_id = match cfg.resolve_dep_toolchain(id, flags.toolchain.as_deref()) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        return Err(config_err(error));
                     }
-                    if d.provider == "conan" {
-                        let lockfile = d.lockfile.clone().unwrap_or_else(|| {
-                            manifest
-                                .rsplit_once('/')
-                                .map(|(dir, _)| format!("{dir}/conan.lock"))
-                                .unwrap_or_else(|| "conan.lock".into())
-                        });
-                        if !root.join(&lockfile).is_file() {
+                };
+                let tool_source = cfg.resolve_dep_tool_source(id, flags.toolchain.as_deref());
+                let toolchain_provider = toolchain_id
+                    .as_ref()
+                    .and_then(|tc| cfg.env.get(tc))
+                    .map(|env| env.provider.clone())
+                    .unwrap_or_else(|| "host".to_string());
+                let status = match d.provider.as_str() {
+                    "vcpkg" | "conan" => {
+                        let manifest = match d.provider.as_str() {
+                            "vcpkg" => d.manifest.clone().unwrap_or_else(|| "vcpkg.json".into()),
+                            _ => d.manifest.clone().unwrap_or_else(|| "conanfile.py".into()),
+                        };
+                        if !root.join(&manifest).is_file() {
                             hints.push(format!(
-                                "generate missing Conan lockfile `{lockfile}` with `conan lock`"
+                                "create missing {} manifest `{manifest}` or update deps.{id}.manifest",
+                                d.provider
                             ));
                         }
-                    }
-                    if let Some(profile) = &d.profile {
-                        if !root.join(profile).is_file() {
-                            hints.push(format!("create missing Conan profile `{profile}`"));
+                        if d.provider == "conan" {
+                            let lockfile = d.lockfile.clone().unwrap_or_else(|| {
+                                manifest
+                                    .rsplit_once('/')
+                                    .map(|(dir, _)| format!("{dir}/conan.lock"))
+                                    .unwrap_or_else(|| "conan.lock".into())
+                            });
+                            if !root.join(&lockfile).is_file() {
+                                hints.push(format!(
+                                    "generate missing Conan lockfile `{lockfile}` with `conan lock`"
+                                ));
+                            }
                         }
+                        if let Some(profile) = &d.profile {
+                            if !root.join(profile).is_file() {
+                                hints.push(format!("create missing Conan profile `{profile}`"));
+                            }
+                        }
+                        let probe = deps_doctor_probe(
+                            &root,
+                            &cfg,
+                            flags,
+                            id,
+                            d,
+                            toolchain_id.as_deref(),
+                            tool_source,
+                            &mut hints,
+                        );
+                        detail = probe.detail.clone();
+                        let mut item_extra = Some(probe);
+                        hints.extend(deps_toolchain_mismatch_hints(
+                            &cfg,
+                            id,
+                            toolchain_id.as_deref(),
+                        ));
+                        let status = if hints.iter().any(|h| {
+                            h.starts_with("create missing") || h.starts_with("generate missing")
+                        }) {
+                            "error"
+                        } else if hints.is_empty() {
+                            "ok"
+                        } else {
+                            "warn"
+                        };
+                        let mut item = json!({"name": format!("deps:{id}"), "status": status});
+                        item["provider"] = json!(d.provider);
+                        if let Some(manifest) = &d.manifest {
+                            item["manifest"] = json!(manifest);
+                        }
+                        if let Some(lockfile) = &d.lockfile {
+                            item["lockfile"] = json!(lockfile);
+                        }
+                        if let Some(profile) = &d.profile {
+                            item["profile"] = json!(profile);
+                        }
+                        if let Some(triplet) = &d.triplet {
+                            item["triplet"] = json!(triplet);
+                        }
+                        item["active"] = json!(referenced_deps.contains(id));
+                        item["toolchain"] =
+                            json!(toolchain_id.clone().unwrap_or_else(|| "-".into()));
+                        item["toolchainProvider"] = json!(toolchain_provider);
+                        item["toolSource"] = json!(tool_source);
+                        if let Some(probe) = item_extra.take() {
+                            item["tool"] = json!(probe.tool);
+                            item["toolVersion"] = json!(probe.tool_version);
+                            if let Some(path) = &probe.tool_path {
+                                item["toolPath"] = json!(path.to_string_lossy());
+                            }
+                            if d.provider == "vcpkg" {
+                                item["vcpkgRoot"] = json!(probe
+                                    .vcpkg_root
+                                    .as_ref()
+                                    .map(|p| p.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|| "-".into()));
+                            }
+                            if d.provider == "conan" {
+                                item["conanHome"] = json!(probe
+                                    .conan_home
+                                    .as_ref()
+                                    .map(|p| p.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|| "-".into()));
+                            }
+                        }
+                        if let Some(detail_value) = detail {
+                            item["detail"] = json!(detail_value);
+                        }
+                        if !hints.is_empty() {
+                            item["hint"] = json!(hints.join("; "));
+                        }
+                        checks.push(item);
+                        continue;
                     }
-                    if find_on_path(tool).is_none() {
+                    _ => {
                         hints.push(format!(
-                            "install `{tool}` on PATH (needed by deps provider `{}` for `{id}`)",
+                            "verify deps provider `{}` is supported; built-ins are vcpkg/conan",
                             d.provider
                         ));
-                    } else if let Some(v) = (!flags.no_subprocess_probes)
-                        .then(|| tool_version(tool))
-                        .flatten()
-                    {
-                        detail = Some(v);
-                    }
-                    if hints.iter().any(|h| {
-                        h.starts_with("create missing") || h.starts_with("generate missing")
-                    }) {
-                        "error"
-                    } else if hints.is_empty() {
-                        "ok"
-                    } else {
                         "warn"
                     }
-                } else {
-                    hints.push(format!(
-                        "verify deps provider `{}` is supported; built-ins are vcpkg/conan",
-                        d.provider
-                    ));
-                    "warn"
                 };
                 let mut item = json!({"name": format!("deps:{id}"), "status": status});
                 item["provider"] = json!(d.provider);
@@ -1032,11 +1120,14 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                     item["triplet"] = json!(triplet);
                 }
                 item["active"] = json!(referenced_deps.contains(id));
-                if let Some(d) = detail {
-                    item["detail"] = json!(d);
+                item["toolchain"] = json!(toolchain_id.clone().unwrap_or_else(|| "-".into()));
+                item["toolchainProvider"] = json!(toolchain_provider);
+                item["toolSource"] = json!(tool_source);
+                if let Some(detail_value) = detail {
+                    item["detail"] = json!(detail_value);
                 }
-                if let Some(hint) = hints.first() {
-                    item["hint"] = json!(hint);
+                if !hints.is_empty() {
+                    item["hint"] = json!(hints.join("; "));
                 }
                 checks.push(item);
             }
@@ -1578,6 +1669,258 @@ fn bound_env_tool_search(
     })
 }
 
+struct DepsDoctorProbe {
+    tool_path: Option<PathBuf>,
+    tool: String,
+    tool_version: String,
+    detail: Option<String>,
+    vcpkg_root: Option<PathBuf>,
+    conan_home: Option<PathBuf>,
+}
+
+fn deps_toolchain_mismatch_hints(
+    cfg: &Config,
+    dep_id: &str,
+    toolchain_id: Option<&str>,
+) -> Vec<String> {
+    let Some(tc) = toolchain_id else {
+        return Vec::new();
+    };
+    let mut hints = Vec::new();
+    for (target_id, target) in &cfg.targets {
+        if let Ok((env_id, _, deps)) = cfg.resolve_target_bindings(target) {
+            if deps.as_deref() == Some(dep_id) && env_id != tc {
+                hints.push(format!(
+                    "toolchain differs from target env: target:{target_id} uses `{env_id}`, deps.{dep_id} uses `{tc}`"
+                ));
+            }
+        }
+    }
+    for (task_id, task) in &cfg.tasks {
+        if let Ok((env_id, _, deps)) = cfg.resolve_task_bindings(task) {
+            if deps.as_deref() == Some(dep_id) && env_id != tc {
+                hints.push(format!(
+                    "toolchain differs from target env: task:{task_id} uses `{env_id}`, deps.{dep_id} uses `{tc}`"
+                ));
+            }
+        }
+    }
+    hints
+}
+
+fn deps_doctor_probe(
+    root: &Path,
+    cfg: &Config,
+    flags: &Flags,
+    dep_id: &str,
+    binding: &DepBinding,
+    toolchain_id: Option<&str>,
+    tool_source: &str,
+    hints: &mut Vec<String>,
+) -> DepsDoctorProbe {
+    let tool_name = match binding.provider.as_str() {
+        "vcpkg" => "vcpkg",
+        "conan" => "conan",
+        _ => "",
+    };
+    let toolchain_provider = toolchain_id
+        .and_then(|id| cfg.env.get(id))
+        .map(|binding| binding.provider.as_str());
+    let mut ctx = polyorch_providers::RunContext::new(
+        root,
+        polyorch_core::platform::host_platform_id(),
+        polyorch_providers::Mode::Default,
+    );
+    if let Some(tc) = toolchain_id {
+        if let Some(search) = env_tool_search(root, cfg, tc) {
+            ctx = ctx.with_env("PATH", search.path_value);
+        }
+    } else if tool_source == "system" {
+        if let Ok(path) = env::var("PATH") {
+            ctx = ctx.with_env("PATH", path);
+        }
+    }
+    if tool_source == "system" || toolchain_provider == Some("system") {
+        for key in [
+            "VCPKG_ROOT",
+            "VCPKG_DOWNLOADS",
+            "VCPKG_DEFAULT_BINARY_CACHE",
+            "CONAN_HOME",
+        ] {
+            if let Ok(value) = env::var(key) {
+                ctx = ctx.with_env(key, value);
+            }
+        }
+    }
+    let mut tool_path: Option<PathBuf> = None;
+    let mut probed_version: Option<String> = None;
+    match tool_source {
+        "managed" => {
+            let version = binding.tool_version.as_deref().unwrap_or("-");
+            match crate::tool::cache_root() {
+                Ok(cache) => {
+                    let catalog = crate::tool::builtin_catalog();
+                    match crate::tool::inspect_managed_tool(
+                        &cache,
+                        &catalog,
+                        &binding.provider,
+                        version,
+                    ) {
+                        Ok(Some((path, verified))) => {
+                            tool_path = Some(path);
+                            probed_version = verified
+                                .get("toolVersion")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
+                                .or_else(|| Some(version.to_string()));
+                        }
+                        Ok(None) => hints.push(format!(
+                            "run `polyorch tool install {}@{version}` in default mode",
+                            binding.provider
+                        )),
+                        Err(error) => {
+                            if error.code() == "POLYORCH_TOOL_VERSION_MISMATCH" {
+                                hints.push(format!(
+                                    "deps.{dep_id}.tool_version `{version}` is not in the pinned catalog; use a pinned version"
+                                ));
+                            } else {
+                                hints.push(format!(
+                                    "managed tool verification failed: {}",
+                                    error.diagnostic.message
+                                ));
+                            }
+                        }
+                    }
+                }
+                Err(error) => hints.push(error.diagnostic.message),
+            }
+        }
+        "toolchain" => {
+            if let Some(tc) = toolchain_id {
+                if let Some(search) = env_tool_search(root, cfg, tc) {
+                    tool_path = find_tool_in_dirs(tool_name, &search.dirs);
+                    if tool_path.is_none() {
+                        hints.push(format!(
+                            "add `{tool_name}` to toolchain env binding `{tc}` or install it in that env"
+                        ));
+                    }
+                } else {
+                    hints.push(format!(
+                        "toolchain env binding `{tc}` cannot provide tools for deps.{dep_id}"
+                    ));
+                }
+            } else {
+                hints.push(format!(
+                    "deps.{dep_id}.tool = toolchain requires a toolchain env binding"
+                ));
+            }
+        }
+        "system" => {
+            tool_path = find_on_path(tool_name);
+            if tool_path.is_none() {
+                hints.push(format!(
+                    "install `{tool_name}` on PATH (needed by deps provider `{}` for `{dep_id}`)",
+                    binding.provider
+                ));
+            }
+        }
+        _ => {}
+    }
+    if tool_source != "managed" {
+        if let Some(path) = &tool_path {
+            if !flags.no_subprocess_probes {
+                probed_version = tool_version_at(path);
+            }
+        }
+    }
+    let tool_version = binding
+        .tool_version
+        .clone()
+        .or_else(|| probed_version.clone())
+        .unwrap_or_else(|| "-".to_string());
+    let tool = if tool_path.is_some() {
+        if tool_source == "managed" {
+            format!("{tool_name} {tool_version}")
+        } else {
+            probed_version
+                .clone()
+                .unwrap_or_else(|| tool_name.to_string())
+        }
+    } else {
+        "-".to_string()
+    };
+    let vcpkg_root = if binding.provider == "vcpkg" {
+        match &tool_path {
+            Some(path) => match polyorch_providers::vcpkg::resolve_vcpkg_root(&ctx, path) {
+                Ok(root_dir) => Some(root_dir),
+                Err(_) => {
+                    hints.push(format!(
+                        "set VCPKG_ROOT for deps.{dep_id} to a vcpkg root containing `.vcpkg-root`, or use the managed bundle"
+                    ));
+                    None
+                }
+            },
+            None => None,
+        }
+    } else {
+        None
+    };
+    let conan_home = if binding.provider == "conan" {
+        if let Some(rel) = &binding.conan_home {
+            Some(root.join(rel))
+        } else {
+            let explicit = if tool_source == "system" || toolchain_provider == Some("system") {
+                env::var("CONAN_HOME")
+                    .ok()
+                    .filter(|value| !value.is_empty())
+            } else {
+                None
+            };
+            match explicit {
+                Some(value) => {
+                    let path = PathBuf::from(&value);
+                    if path.is_absolute() {
+                        Some(path)
+                    } else {
+                        hints.push(format!(
+                            "deps.{dep_id} CONAN_HOME must be an absolute path or removed; using workspace-local home is required"
+                        ));
+                        None
+                    }
+                }
+                None => Some(root.join(".polyorch/conan-home").join(dep_id)),
+            }
+        }
+    } else {
+        None
+    };
+    DepsDoctorProbe {
+        tool_path,
+        tool,
+        tool_version,
+        detail: probed_version,
+        vcpkg_root,
+        conan_home,
+    }
+}
+
+fn tool_version_at(path: &Path) -> Option<String> {
+    let output = std::process::Command::new(path)
+        .arg("--version")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = if !output.stdout.is_empty() {
+        String::from_utf8_lossy(&output.stdout)
+    } else {
+        String::from_utf8_lossy(&output.stderr)
+    };
+    let line = text.lines().find(|line| !line.trim().is_empty())?.trim();
+    Some(line.chars().take(160).collect())
+}
+
 fn find_tool_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     for dir in dirs {
         let candidate = dir.join(name);
@@ -2014,6 +2357,13 @@ fn main() {
         cmd_migrate(&flags)
     } else if cmd == "env" && flags.args.get(1).map(String::as_str) == Some("install") {
         run::cmd_env_install(&flags)
+    } else if cmd == "deps" {
+        if flags.args.get(1).map(String::as_str) == Some("install") {
+            run::cmd_deps_install(&flags)
+        } else {
+            let e = usage_err("unknown deps subcommand (expected `install`)");
+            pre_run_error(&flags, "deps", &e)
+        }
     } else if query_cmds {
         if cmd == "fs"
             && !matches!(flags.args.get(1).map(String::as_str), Some("copy" | "link"))

@@ -20,6 +20,7 @@ Query:     polyorch graph | list | describe <selector> | plan <selector> | docto
 Execution: polyorch build <target-selector> | test <target-selector> |
            pack <target-selector> | run <target-or-task-selector> |
            clean <target-selector> | env install [--locked|--frozen] [env-id...] |
+           deps install [--locked|--frozen] [deps-id...] |
            init | fs copy ... | fs link ...
 ```
 
@@ -295,9 +296,9 @@ duplicate the scheduler or redaction.
 
 ## Run Logs, Events, and Provenance Paths
 
-Execution and `env install` runs use `.polyorch/runs/<run-id>/` (private dirs 0700,
-files 0600), where `<run-id>` is reported in `runStarted`/`runFinished` and exposed via
-`runDir`/`provenancePath` fields:
+Execution, `env install`, and `deps install` runs use `.polyorch/runs/<run-id>/` (private
+dirs 0700, files 0600), where `<run-id>` is reported in `runStarted`/`runFinished` and
+exposed via `runDir`/`provenancePath` fields:
 
 - `.polyorch/runs/<run-id>/events.ndjson` — full NDJSON event history (including task
   log/diagnostic/artifact events; stdout forwarding may coalesce only `taskLog` under
@@ -311,7 +312,15 @@ files 0600), where `<run-id>` is reported in `runStarted`/`runFinished` and expo
 
 v1 does not automatically prune old run directories; delete old
 `.polyorch/runs/<run-id>/` directories manually if disk cleanup is needed.
-`doctor` reports config/version/lock/env/exec/target checks with actionable hints.
+`doctor` reports config/version/lock/env/exec/target checks with actionable hints; deps
+checks add `toolchain`, `toolchainProvider`, `toolSource`, `toolVersion`, `tool`,
+`toolPath` (local diagnostic), `vcpkgRoot`, `conanHome`, and toolchain/tool/root/home
+hints without writing workspace state. `polyorch deps install [--locked|--frozen]
+[deps-id...]` prewarms selected toolchain envs and dependency providers (all deps when no
+ids; unknown ids exit 2), emits `deps-install` NDJSON/provenance events with env and deps
+task ids, auto-ensures managed vcpkg only in default mode, initializes workspace-local
+Conan homes/profiles, verifies only under `--frozen`, and composes with `--env` and
+`--toolchain`.
 
 ## `polyorch.toml` Schema v1 (Draft, closed per D64 #4)
 

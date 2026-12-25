@@ -223,10 +223,11 @@ no second package lock. Provider executable source is explicit (`system` host PA
 `toolchain` selected env PATH, or `managed` pinned private bundle; Conan rejects
 `managed`); missing tools fail `POLYORCH_TOOL_MISSING` without host fallback.
 Materialization uses a clean tool environment and locked/frozen modes match env-provider
-rules (frozen verify-only, no tool invocation/network). Default mode auto-ensures a
-configured managed vcpkg bundle from the pinned catalog; `--locked`/`--frozen` never
-download or install it and fail `POLYORCH_TOOL_MISSING` with a `polyorch tool install`
-hint when absent. Providers return typed contributions (env deltas/toolchain
+rules (frozen verify-only, no tool invocation/network). `polyorch deps install [--locked|--frozen] [deps-id...]` prewarms selected toolchain
+envs and providers with `deps-install` NDJSON/provenance events. Default mode
+auto-ensures a configured managed vcpkg bundle from the pinned catalog;
+`--locked`/`--frozen` never download or install it and fail `POLYORCH_TOOL_MISSING` with
+a `polyorch tool install` hint when absent. Providers return typed contributions (env deltas/toolchain
 files/prefixes/lock identity) consumed by adapters/tasks; independent namespaces and
 conflict diagnostics, never raw flags in TOML. Dependency materialization is binding-scoped
 at `.polyorch/deps/<provider>/<binding-id>`; vcpkg exposes the effective triplet directory

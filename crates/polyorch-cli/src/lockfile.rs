@@ -1285,8 +1285,33 @@ pub(crate) fn process_dependencies(
     env_results: &[ProviderRunResult],
     toolchain_override: Option<&str>,
 ) -> Result<Vec<ProviderRunResult>, PolyError> {
+    process_dependencies_selected(
+        root,
+        config,
+        platform,
+        mode,
+        env_results,
+        toolchain_override,
+        None,
+    )
+}
+
+pub(crate) fn process_dependencies_selected(
+    root: &Path,
+    config: &Config,
+    platform: &str,
+    mode: LockMode,
+    env_results: &[ProviderRunResult],
+    toolchain_override: Option<&str>,
+    only: Option<&[String]>,
+) -> Result<Vec<ProviderRunResult>, PolyError> {
     let mut results = Vec::new();
     for (id, binding) in &config.deps {
+        if let Some(ids) = only {
+            if !ids.iter().any(|selected| selected == id) {
+                continue;
+            }
+        }
         let toolchain_id = config
             .resolve_dep_toolchain(id, toolchain_override)
             .map_err(config_err)?;

@@ -23,7 +23,7 @@ target:<id>[#build|test|pack|clean|run] | task:<id> | artifact:<target>/<artifac
 ## Commands
 
 ```text
-execution: build | test | pack | run | clean | env install | init | fs-copy | fs-link | migrate | tool
+execution: build | test | pack | run | clean | env install | init | fs-copy | fs-link | migrate | tool | deps install
 leafFs: polyorch fs copy | polyorch fs link
 query: graph | list | describe | plan | doctor | env-show | artifacts | explain | dependents | schema
 ```
@@ -37,6 +37,7 @@ query: graph | list | describe | plan | doctor | env-show | artifacts | explain 
 | `--frozen` | v1 | locked + no PolyOrch network/download/install/lock-env writes |
 | `--platform` | v1 | select one canonical platform slice |
 | `--env` | v1 | override declared env binding for the invocation; unknown ids or env install positional conflict exit 2 |
+| `--toolchain` | v1 | override defaults.toolchain and every deps.<id>.toolchain for the invocation; unknown ids exit 2 with POLYORCH_CONFIG_UNKNOWN_ENV_BINDING |
 | `--manifest` | v1 | explicit polyorch.toml path |
 | `--dry-run` | v1 | read-only plan alias |
 | `--no-color` | v1 | disable ANSI color |
