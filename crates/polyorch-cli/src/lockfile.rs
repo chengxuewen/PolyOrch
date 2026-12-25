@@ -1350,10 +1350,14 @@ pub(crate) fn process_providers(
                     if complete {
                         if let Ok(verified) = provider.verify_locked(&ctx) {
                             if verified.verified {
-                                logs = format!("reused complete environment state for `{id}`\n");
-                                delta = collect_env_delta(&verified.contributions);
-                                activation_digest = provider.activation_digest(&ctx);
-                                reused = true;
+                                let digest = provider.activation_digest(&ctx);
+                                if digest.is_some() {
+                                    logs =
+                                        format!("reused complete environment state for `{id}`\n");
+                                    delta = collect_env_delta(&verified.contributions);
+                                    activation_digest = digest;
+                                    reused = true;
+                                }
                             }
                         }
                     }

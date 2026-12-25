@@ -2121,6 +2121,12 @@ fn dir_private(path: &Path) -> bool {
     }
 }
 
+fn is_real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
 fn doctor_state_checks(root: &Path) -> Vec<Value> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let mut checks = Vec::new();
@@ -2266,39 +2272,42 @@ fn doctor_state_checks(root: &Path) -> Vec<Value> {
     // State marker and activation cache metadata checks (never follow symlinks).
     let mut activation_issues: Vec<String> = Vec::new();
     let mut activation_count = 0usize;
-    if let Ok(entries) = fs::read_dir(root.join(".polyorch/env-activation")) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let rel = format!(
-                ".polyorch/env-activation/{}",
-                entry.file_name().to_string_lossy()
-            );
-            match fs::symlink_metadata(&path) {
-                Ok(meta) if meta.file_type().is_symlink() => {
-                    symlink_issues.push(rel.clone());
-                    activation_issues.push(format!("{rel}: symlink"));
-                }
-                Ok(meta) if meta.is_file() => {
-                    activation_count += 1;
-                    if meta.permissions().mode() & 0o777 != 0o600 {
-                        activation_issues.push(format!(
-                            "{rel}: mode {:04o}",
-                            meta.permissions().mode() & 0o777
-                        ));
+    let activation_dir = root.join(".polyorch/env-activation");
+    if is_real_dir(&activation_dir) {
+        if let Ok(entries) = fs::read_dir(&activation_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let rel = format!(
+                    ".polyorch/env-activation/{}",
+                    entry.file_name().to_string_lossy()
+                );
+                match fs::symlink_metadata(&path) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        symlink_issues.push(rel.clone());
+                        activation_issues.push(format!("{rel}: symlink"));
                     }
-                    let euid = unsafe { libc::geteuid() };
-                    if meta.uid() != euid {
-                        activation_issues.push(format!("{rel}: owner mismatch"));
-                    }
-                    if meta.len() > 1024 * 1024 {
-                        activation_issues.push(format!("{rel}: exceeds 1 MiB limit"));
-                    } else if let Ok(bytes) = fs::read(&path) {
-                        if serde_json::from_slice::<Value>(&bytes).is_err() {
-                            activation_issues.push(format!("{rel}: invalid JSON"));
+                    Ok(meta) if meta.is_file() => {
+                        activation_count += 1;
+                        if meta.permissions().mode() & 0o777 != 0o600 {
+                            activation_issues.push(format!(
+                                "{rel}: mode {:04o}",
+                                meta.permissions().mode() & 0o777
+                            ));
+                        }
+                        let euid = unsafe { libc::geteuid() };
+                        if meta.uid() != euid {
+                            activation_issues.push(format!("{rel}: owner mismatch"));
+                        }
+                        if meta.len() > 1024 * 1024 {
+                            activation_issues.push(format!("{rel}: exceeds 1 MiB limit"));
+                        } else if let Ok(bytes) = fs::read(&path) {
+                            if serde_json::from_slice::<Value>(&bytes).is_err() {
+                                activation_issues.push(format!("{rel}: invalid JSON"));
+                            }
                         }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
         }
     }
@@ -2382,7 +2391,7 @@ fn doctor_state_checks(root: &Path) -> Vec<Value> {
         ".pixi/envs",
     ] {
         let base = root.join(area);
-        if !base.is_dir() {
+        if !is_real_dir(&base) {
             continue;
         }
         if area == ".polyorch/deps" {
@@ -2535,20 +2544,22 @@ fn doctor_state_checks(root: &Path) -> Vec<Value> {
     let mut run_count = 0usize;
     let mut oldest: Option<(String, std::time::SystemTime)> = None;
     let mut runs_size = 0u64;
-    if let Ok(entries) = fs::read_dir(&runs_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(meta) = fs::symlink_metadata(&path) else {
-                continue;
-            };
-            if meta.is_dir() && !meta.file_type().is_symlink() {
-                run_count += 1;
-                let mut budget = 20_000usize;
-                runs_size = runs_size.saturating_add(dir_size(&path, &mut budget));
-                if let Ok(modified) = meta.modified() {
-                    let name = entry.file_name().to_string_lossy().into_owned();
-                    if oldest.as_ref().is_none_or(|(_, t)| modified < *t) {
-                        oldest = Some((name, modified));
+    if is_real_dir(&runs_dir) {
+        if let Ok(entries) = fs::read_dir(&runs_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(meta) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if meta.is_dir() && !meta.file_type().is_symlink() {
+                    run_count += 1;
+                    let mut budget = 20_000usize;
+                    runs_size = runs_size.saturating_add(dir_size(&path, &mut budget));
+                    if let Ok(modified) = meta.modified() {
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        if oldest.as_ref().is_none_or(|(_, t)| modified < *t) {
+                            oldest = Some((name, modified));
+                        }
                     }
                 }
             }
