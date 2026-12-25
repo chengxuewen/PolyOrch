@@ -250,6 +250,12 @@ local-state are keyed by `(provider, binding-id, toolchain-id)` with local-only
 fingerprints; default materialization rebuilds stale state, `--locked` rebuilds through
 backup/atomic replacement without modifying the lock or downloading managed tools while
 preserving old state on failure, and `--frozen` fails on missing/mismatched state.
+> **D96 pending qualification (2026-12-25):** reuse/frozen completeness, rebuild
+> transaction/crash recovery, activation fingerprint scope, state-path
+> confinement, legacy ownership handling, system-toolchain cache isolation, and
+> observability are qualified by
+> [`../plans/local-state-architecture/DESIGN.md`](../plans/local-state-architecture/DESIGN.md);
+> this section describes the current D95 baseline until D96 lands.
 Execution commands materialize only dependency bindings referenced by active plan nodes
 (and only their toolchain envs); `polyorch deps install` without ids prewarms all
 configured deps. Conan exposes its output prefix plus `conan_toolchain.cmake` and

@@ -1635,8 +1635,9 @@ authorization.
 User adjudicated 8/8 expert-panel follow-up questions one by one on 2026-12-25.
 This entry extends/qualifies D95 local-state/runtime-state architecture and
 implementation; no code or docs implementation changes were made in this
-adjudication round. Implementation plan/tasks and explicit execution
-authorization remain open.
+adjudication round. Tracked design/plan:
+`docs/plans/local-state-architecture/DESIGN.md` and `PLAN.md`; explicit
+execution authorization remains open.
 
 1. **Reuse and frozen completeness (A):** dependency state reuse uses a local
    completion marker plus fingerprint match and required-output validation before

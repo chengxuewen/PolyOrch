@@ -6,6 +6,17 @@
 >
 > **Status: implemented locally 2026-12-25 (Tasks 1-4; D95); final gates/review
 > evidence in [`../../governance/deps-toolchain-evidence.md`](../../governance/deps-toolchain-evidence.md).**
+>
+> **D96 qualification (2026-12-25, adjudicated 8/8 A, pending implementation):**
+> D96 ([`../local-state-architecture/DESIGN.md`](../local-state-architecture/DESIGN.md),
+> [`../local-state-architecture/PLAN.md`](../local-state-architecture/PLAN.md))
+> qualifies this plan for reuse/frozen completion markers, rebuild transaction
+> and crash recovery (replacing the "staging + atomic replacement" wording with
+> backup/journal/recovery), per-selected-env activation fingerprint scope,
+> `.polyorch` state-path confinement, legacy ownership handling,
+> system-toolchain cache isolation, v1 observability, and provider state-root /
+> local-state ownership. The D95 implementation remains the current baseline
+> until D96 lands.
 
 **Goal:** Make dependency state safe across `system`/`pixi` toolchains, scope
 execution materialization to referenced dependencies, keep `deps install` as

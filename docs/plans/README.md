@@ -31,10 +31,19 @@
 > analysis in [`deps-toolchain/DESIGN.md`](./deps-toolchain/DESIGN.md); evidence in
 > [`../governance/deps-toolchain-evidence.md`](../governance/deps-toolchain-evidence.md)).
 > [`deps-toolchain-revision/PLAN.md`](./deps-toolchain-revision/PLAN.md) is
-> **adjudicated (D95, 6/6 user-adjudicated one by one, 2026-12-25); awaiting
-> execution authorization** (dependency state layout/fingerprints, materialization
-> scope, TUI session env/toolchain switching; analysis in
-> [`deps-toolchain-revision/DESIGN.md`](./deps-toolchain-revision/DESIGN.md)).
+> **implemented locally 2026-12-25** (D95, 6/6 user-adjudicated one by one;
+> dependency state layout/fingerprints, materialization scope, TUI session
+> env/toolchain switching; analysis in
+> [`deps-toolchain-revision/DESIGN.md`](./deps-toolchain-revision/DESIGN.md);
+> evidence in [`../governance/deps-toolchain-evidence.md`](../governance/deps-toolchain-evidence.md);
+> D96 qualifies parts of this plan).
+> [`local-state-architecture/PLAN.md`](./local-state-architecture/PLAN.md) is
+> **adjudicated (D96, 8/8 user-adjudicated one by one, 2026-12-25); design/plan
+> recorded; awaiting execution authorization** (reuse/frozen markers, rebuild
+> journal/recovery, activation fingerprint scope, state-path confinement, legacy
+> handling, system-toolchain cache isolation, v1 observability, provider
+> state-root/local-state ownership; analysis in
+> [`local-state-architecture/DESIGN.md`](./local-state-architecture/DESIGN.md)).
 
 ## Plan Status
 
@@ -50,7 +59,8 @@
 | [TUI IDE Layout](./tui-ide-layout/PLAN.md) | **Implemented locally 2026-12-23** (8 layout + 6 panel-response rulings D86/D87 + D88 panel collapse/zoom; seven tasks) | Fixed IDE shell with Workspace over Files, context Main (Details/file preview/edit), bottom Logs; per-pane collapse stubs, W/F rail, z zoom, title buttons; strict FsRoot primitives; protected state dirs/ancestors/descendants; edit gate + Show all; draft-only new file, split/join EOL/UTF-8 fidelity, full file modals | Completed locally; analysis in [`tui-ide-layout/DESIGN.md`](./tui-ide-layout/DESIGN.md); evidence in [`../governance/tui-ide-layout-evidence.md`](../governance/tui-ide-layout-evidence.md); no push/public release/remote CI claim |
 | [TUI Hardening](./tui-hardening/PLAN.md) | **Implemented locally 2026-12-24** (D93 + two user-adjudicated walkthrough rounds; all 12 tasks/negative proofs/final gates passed) | Action/verb engine and modifier discipline, fail-closed batch capability, Clean confirmation everywhere, fallback Files access and rect fixes, modal semantics, stream/cancel/exit fixes, edit limits/undo/preview, filesystem/security/WriteOutcome durability, docs/evidence/Orca sync, terminal/test split with migration/acceptance/negative-proof matrices | Analysis/rulings in [`tui-hardening/DESIGN.md`](./tui-hardening/DESIGN.md); evidence in [`../governance/tui-hardening-evidence.md`](../governance/tui-hardening-evidence.md); real Orca GUI acceptance remains open; no push/public release/remote CI claim |
 | [Dependency Toolchain and Provider Tooling](./deps-toolchain/PLAN.md) | **Implemented locally 2026-12-25** (Tasks 1-7; D94 adopted; CLI/TUI A/A/A resolved) | Explicit system/Pixi toolchain env selection, provider executable source (`system`/`toolchain`/`managed`), managed pinned vcpkg bundle lifecycle, workspace-local Conan home/profile, `polyorch deps install`, CLI `--toolchain` override, TUI Details/actions | Evidence in [`../governance/deps-toolchain-evidence.md`](../governance/deps-toolchain-evidence.md); no push/public release/remote CI claim |
-| [Dependency State Isolation and TUI Environment Switching](./deps-toolchain-revision/PLAN.md) | **Adjudicated 2026-12-25; awaiting execution authorization** (D95) | Dependency state scoped by binding+toolchain, local fingerprints, staged locked rebuild, target-scoped materialization, `deps install` explicit prewarm, TUI linked session Activate/Reset | Analysis in [`deps-toolchain-revision/DESIGN.md`](./deps-toolchain-revision/DESIGN.md); D95 partially supersedes D94; no product code changed |
+| [Dependency State Isolation and TUI Environment Switching](./deps-toolchain-revision/PLAN.md) | **Implemented locally 2026-12-25** (D95, 6/6 A; D96 qualifies parts) | Dependency state scoped by binding+toolchain, local fingerprints, staged locked rebuild, target-scoped materialization, `deps install` explicit prewarm, TUI linked session Activate/Reset | Analysis in [`deps-toolchain-revision/DESIGN.md`](./deps-toolchain-revision/DESIGN.md); evidence in [`../governance/deps-toolchain-evidence.md`](../governance/deps-toolchain-evidence.md); D96 supersede note in plan/design |
+| [Local State Architecture Hardening](./local-state-architecture/PLAN.md) | **Adjudicated 2026-12-25; design/plan recorded; awaiting execution authorization** (D96, 8/8 A) | Completion markers/reuse, journaled crash recovery, selected-env activation fingerprints, `.polyorch` confinement/permissions, legacy ownership handling, system-toolchain cache isolation, doctor observability, provider state-root/local-state ownership | Analysis in [`local-state-architecture/DESIGN.md`](./local-state-architecture/DESIGN.md); D96 qualifies D95; no product code changed |
 | D79 Front Door (`polyorch.sh cli\|tui`) | **Completed** (no separate `PLAN.md`) | Thin self-host wrapper with static `-h`, binary lookup, exec passthrough | Prerequisite for `./polyorch.sh tui`; recorded in `.agents/memorys/decisions.md` D79 and committed as `4652643` |
 | [AgentsKit Governance Refactor](./agentskit-governance-refactor/PLAN.md) | **Completed** (22/22 steps) | Governance migration onto pinned AgentsKit submodule | Historical/implemented governance record; independent of product TUI/examples |
 | [Agent Governance Port](./agent-governance-port/PLAN.md) | **Historical record** | 2026-12-18 governance-port plan of record | Historical governance context; independent of product TUI/examples |
@@ -66,5 +76,5 @@
    completed the usability upgrade (Workspace Outline Targets+Tasks, mouse/scrollbars,
    log wrap/follow, details scroll, Action Palette); D78 line-mode behavior, tests, and
    the `--plain`/disabled fallback remain valid.
-4. `.agents/memorys/decisions.md` holds binding adjudications (through D94);
+4. `.agents/memorys/decisions.md` holds binding adjudications (through D96);
    this index only maps plans, not decisions.

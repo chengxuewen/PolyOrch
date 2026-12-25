@@ -164,7 +164,13 @@ with an install hint). `polyorch deps install` prewarms selected envs/providers 
 `deps-install` events/provenance. `--locked` materializes
 native lock state (with backup/atomic replacement of stale dependency state while
 preserving the lock and old state on failure); `--frozen` verifies existing
-prefix/toolchain outputs without invoking tools or network. Local materialization is
+prefix/toolchain outputs without invoking tools or network.
+> **D96 pending qualification (2026-12-25):** reuse/frozen completeness, rebuild
+> transaction/crash recovery, activation fingerprint scope, state-path
+> confinement, legacy ownership handling, system-toolchain cache isolation, and
+> observability are qualified by
+> [`../plans/local-state-architecture/DESIGN.md`](../plans/local-state-architecture/DESIGN.md);
+> this section describes the current D95 baseline until D96 lands. Local materialization is
 scoped by binding and effective toolchain under
 `.polyorch/deps/<provider>/<binding-id>/<toolchain-id>` so multiple bindings or
 toolchains of the same provider never share installed state. vcpkg's CMake prefix

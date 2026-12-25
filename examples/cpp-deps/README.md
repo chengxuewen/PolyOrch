@@ -69,7 +69,16 @@ Each binding+toolchain has its own local prefix under
 bindings and `system`/`pixi` toolchains never share installed state. Old
 single-toolchain directories under `.polyorch/deps/<provider>/<binding-id>/` or
 `.polyorch/conan-home/<binding-id>/` are legacy state and are not reused; remove them
-manually after stopping active runs when cleaning up (v1 has no `deps clean` command). vcpkg's CMake prefix
+manually after stopping active runs when cleaning up (v1 has no `deps clean` command).
+
+> **D96 pending qualification (2026-12-25):** do not delete parent directories
+> that contain current `<toolchain-id>` children; ownership markers, exact safe
+> legacy cleanup lists, reuse/frozen rules, and state-path confinement are
+> defined in
+> [`../../docs/plans/local-state-architecture/DESIGN.md`](../../docs/plans/local-state-architecture/DESIGN.md).
+> This example continues to describe D95 baseline behavior until D96 lands.
+
+vcpkg's CMake prefix
 contribution points at the effective triplet directory (`<prefix>/<triplet>`), while
 `VCPKG_INSTALLED_DIR` remains the binding root. Conan contributes its toolchain and output
 prefix directly to CMake.

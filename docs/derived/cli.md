@@ -333,6 +333,12 @@ scope both deps and toolchain envs. Dependency state is scoped by
 and old state on failure. Generated local state (`.polyorch/deps`,
 `.polyorch/conan-home`, `.polyorch/cache`, `.polyorch/env-activation`) is regenerable;
 stop active runs before manual cleanup (v1 has no `deps clean`/GC command).
+> **D96 pending qualification (2026-12-25):** reuse/frozen completeness, rebuild
+> transaction/crash recovery, activation fingerprint scope, state-path
+> confinement, legacy ownership handling, system-toolchain cache isolation, and
+> observability are qualified by
+> [`../plans/local-state-architecture/DESIGN.md`](../plans/local-state-architecture/DESIGN.md);
+> this section describes the current D95 baseline until D96 lands.
 `doctor` reports config/version/lock/env/exec/target checks with actionable hints; deps
 checks add `toolchain`, `toolchainProvider`, `toolSource`, `toolVersion`, `tool`,
 `toolPath` (local diagnostic), `vcpkgRoot`, `conanHome`, and toolchain/tool/root/home
