@@ -157,12 +157,15 @@ from `[defaults]`, including platforms resolved from `defaults.platform_set`, ca
 `status`, `provider`, `manifest`, `lockfile`, `environment`, `prefix`, `active`, and
 `hint` from read-only doctor checks (absent optional fields `-`) with display-width
 wrapping and scrolling. Dependencies Details additionally show `toolchain` (with
-`(override)` when `--toolchain` changed it), `tool source`, `tool`, `tool version`,
+`(override)` when `--toolchain` or the TUI session override changed it), `tool source`,
+`tool`, `tool version`,
 `vcpkg root`/`conan home` where applicable, and `hint`; Environment Details show
-`used by deps` when referenced by dependency toolchains. Target Details show a fixed
-Details action bar (`[Build b]`, `[Test t]`, `[Pack p]`, `[Run r]`, `[Clean c]`); task
-Details show `[Run r]`; Dependencies Details show `[Install i]` (`polyorch deps install
-<id>`) and `[Verify v]` (frozen verify path); other read-only config nodes show none;
+`used by deps` when referenced by dependency toolchains and expose session `Activate`/
+`Reset` actions. Target Details show a fixed Details action bar (`[Build b]`,
+`[Test t]`, `[Pack p]`, `[Run r]`, `[Clean c]`); task Details show `[Run r]`; Environment
+Details show `[Activate a]` and, when a session override exists, `[Reset d]`;
+Dependencies Details show `[Install i]` (`polyorch deps install <id>`) and
+`[Verify v]` (frozen verify path); other read-only config nodes show none;
 while an execution runs they remain disabled and `[Cancel x]` is enabled; narrow panes
 fall back to compact `[b] [t] [p] [r] [c]` or `[i] [v]` shortcut buttons. Clicking a button focuses Main and runs the same
 enablement/dispatch path as keys and palette (disabled buttons report
@@ -320,7 +323,16 @@ v1 does not automatically prune old run directories; delete old
 `.polyorch/runs/<run-id>/` directories manually if disk cleanup is needed.
 Provider materialization (`env-<id>`/`deps-<id>` tasks) runs after `runStarted`; native
 tool output is streamed line-by-line as `taskLog` events and captured logs are written
-under `.polyorch/runs/<run-id>/logs/` for build/test/run and `deps install`.
+under `.polyorch/runs/<run-id>/logs/` for build/test/run and `deps install`. Execution
+materializes only dependency bindings referenced by active plan nodes and their
+toolchain envs; `deps install` without ids prewarms all `[deps.*]`, while explicit ids
+scope both deps and toolchain envs. Dependency state is scoped by
+`<binding-id>/<toolchain-id>` under `.polyorch/deps`, `.polyorch/conan-home`, and
+`.polyorch/cache/vcpkg`, with local-only fingerprints in `.polyorch/local-state.json`;
+`--locked` rebuilds stale state with backup/atomic replacement while preserving the lock
+and old state on failure. Generated local state (`.polyorch/deps`,
+`.polyorch/conan-home`, `.polyorch/cache`, `.polyorch/env-activation`) is regenerable;
+stop active runs before manual cleanup (v1 has no `deps clean`/GC command).
 `doctor` reports config/version/lock/env/exec/target checks with actionable hints; deps
 checks add `toolchain`, `toolchainProvider`, `toolSource`, `toolVersion`, `tool`,
 `toolPath` (local diagnostic), `vcpkgRoot`, `conanHome`, and toolchain/tool/root/home
@@ -545,6 +557,9 @@ explicit typed `package_manager` selector (`pnpm` default, `npm`, `yarn`); Pytho
 on `uv` + `uv.lock` with no separate pip-style env provider. `polyorch env install`
 prewarms; there is no global PolyOrch offline flag (use `--frozen` for no-network
 verify-only). Doctor target checks search the bound environment and require C and C++
-compilers for CMake; `doctor --env <id>` marks only that binding active. `polyorch tool`
-remains the explicit managed store; release archives bundle only pixi, not prepared
-environments.
+compilers for CMake; `doctor --env <id>` marks only that binding active. In the TUI,
+Environment nodes support session-only `Activate` (linked `--env` + `--toolchain`
+override; no config writes) and `Reset to default` (clears the override back to startup
+flags or config defaults); switching is disabled while an execution runs and refreshes
+list/graph/doctor with effective flags. `polyorch tool` remains the explicit managed
+store; release archives bundle only pixi, not prepared environments.

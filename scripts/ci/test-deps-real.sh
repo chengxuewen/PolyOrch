@@ -52,9 +52,11 @@ run_deps_install() {
 # Default system toolchain (managed vcpkg + host Conan/CMake/compiler).
 run_build cpp_vcpkg --json
 run_build cpp_conan --json
-[ -d "$T/.polyorch/deps/vcpkg/fmt/x64-linux" ] || fail "missing vcpkg binding triplet prefix"
-[ -d "$T/.polyorch/deps/conan/zlib" ] || fail "missing Conan binding prefix"
-[ -f "$T/.polyorch/deps/conan/zlib/conan_toolchain.cmake" ] || fail "missing Conan toolchain"
+[ -d "$T/.polyorch/deps/vcpkg/fmt/system/x64-linux" ] || fail "missing vcpkg system triplet prefix"
+[ -d "$T/.polyorch/deps/conan/zlib/system" ] || fail "missing Conan system binding prefix"
+[ -f "$T/.polyorch/deps/conan/zlib/system/conan_toolchain.cmake" ] || fail "missing system Conan toolchain"
+[ -d "$T/.polyorch/cache/vcpkg/fmt/system/buildtrees" ] || fail "missing vcpkg system buildtrees"
+[ -d "$T/.polyorch/cache/vcpkg/fmt/system/packages" ] || fail "missing vcpkg system packages"
 [ -x "$T/.polyorch/build/cpp_vcpkg/release/cpp_vcpkg_smoke" ] || fail "missing vcpkg binary"
 [ -x "$T/.polyorch/build/cpp_conan/release/cpp_conan_smoke" ] || fail "missing Conan binary"
 "$T/.polyorch/build/cpp_vcpkg/release/cpp_vcpkg_smoke" | grep -q 'vcpkg-fmt-ok' || fail "vcpkg binary output"
@@ -69,8 +71,10 @@ run_build cpp_vcpkg --env pixi --toolchain pixi --json
 run_build cpp_conan --env pixi --toolchain pixi --json
 "$T/.polyorch/build/cpp_vcpkg/release/cpp_vcpkg_smoke" | grep -q 'vcpkg-fmt-ok' || fail "pixi vcpkg binary output"
 "$T/.polyorch/build/cpp_conan/release/cpp_conan_smoke" | grep -q 'conan-zlib-ok 1.3.1' || fail "pixi Conan binary output"
-[ -d "$T/.polyorch/conan-home/zlib" ] || fail "missing workspace-local Conan home"
-[ -f "$T/.polyorch/deps/conan/zlib/conan_toolchain.cmake" ] || fail "missing pixi Conan toolchain"
+[ -d "$T/.polyorch/deps/vcpkg/fmt/pixi/x64-linux" ] || fail "missing vcpkg pixi triplet prefix"
+[ -d "$T/.polyorch/conan-home/zlib/pixi" ] || fail "missing workspace-local pixi Conan home"
+[ -f "$T/.polyorch/deps/conan/zlib/pixi/conan_toolchain.cmake" ] || fail "missing pixi Conan toolchain"
+[ -d "$T/.polyorch/cache/vcpkg/fmt/pixi/buildtrees" ] || fail "missing vcpkg pixi buildtrees"
 
 # Frozen verifies existing Pixi env/tool/prefix/profile state without tool calls.
 run_build cpp_vcpkg --env pixi --toolchain pixi --frozen --json

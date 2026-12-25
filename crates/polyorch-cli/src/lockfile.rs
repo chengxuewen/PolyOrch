@@ -1783,15 +1783,16 @@ pub(crate) fn provider_status(
         }
     }
     for id in config.deps.keys() {
+        let Some(result) = dependency_results.iter().find(|r| &r.id == id) else {
+            continue;
+        };
         status =
             status.with_selection(ProviderSelection::new(ProviderKind::Deps, id.clone(), true));
-        if let Some(result) = dependency_results.iter().find(|r| &r.id == id) {
-            let mut availability = EnvironmentAvailability::materialized(id.clone());
-            if let Some(prefix) = &result.prefix {
-                availability = availability.with_path(prefix.to_string_lossy().into_owned());
-            }
-            status = status.with_environment(availability);
+        let mut availability = EnvironmentAvailability::materialized(id.clone());
+        if let Some(prefix) = &result.prefix {
+            availability = availability.with_path(prefix.to_string_lossy().into_owned());
         }
+        status = status.with_environment(availability);
     }
     for id in config.exec.keys() {
         status =

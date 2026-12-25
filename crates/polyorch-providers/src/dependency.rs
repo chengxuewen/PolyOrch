@@ -133,6 +133,7 @@ pub(crate) fn update_local_state(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn write_dependency_state(
     root: &Path,
     platform: &str,

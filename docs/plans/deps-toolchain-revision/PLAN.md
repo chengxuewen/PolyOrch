@@ -4,8 +4,8 @@
 > `parallel-subagent-delivery` only after explicit user authorization. Steps use
 > checkbox (`- [ ]`) tracking.
 >
-> **Status: final plan 2026-12-25; user-adjudicated one by one 6/6; awaiting
-> explicit execution authorization. No product code implemented.**
+> **Status: implemented locally 2026-12-25 (Tasks 1-4; D95); final gates/review
+> evidence in [`../../governance/deps-toolchain-evidence.md`](../../governance/deps-toolchain-evidence.md).**
 
 **Goal:** Make dependency state safe across `system`/`pixi` toolchains, scope
 execution materialization to referenced dependencies, keep `deps install` as
@@ -102,21 +102,21 @@ writing config files.
 - Provider verify/materialize compare/update the record; mismatch is detectable
   before reuse.
 
-- [ ] **Step 1: Write failing provider/CLI tests** for binding+toolchain isolation
+- [x] **Step 1: Write failing provider/CLI tests** for binding+toolchain isolation
   (system vs pixi distinct prefix/home/cache), explicit `conan_home` resolving to
   `<conan_home>/<toolchain-id>`, vcpkg buildtrees/packages under workspace cache and
   managed tool root unchanged, Conan generated profile invalidation across toolchain
   change, fingerprint mismatch detection, composite `(provider, id, toolchain)`
   local-state records across switch-and-switch-back, legacy record ignore/preserve,
   and unrelated local-state field preservation.
-- [ ] **Step 2: Run tests and verify red.**
+- [x] **Step 2: Run tests and verify red.**
   `cargo test --locked -p polyorch-providers --test dependency_providers -- --test-threads=1`
   and `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1`.
-- [ ] **Step 3: Implement path helpers, fingerprint records, vcpkg root flags, and
+- [x] **Step 3: Implement path helpers, fingerprint records, vcpkg root flags, and
   Conan home/profile context.** Keep explicit profile priority, ambient isolation,
   symlink rejection, and portable lock unchanged.
-- [ ] **Step 4: Run tests and verify green; update existing path assertions.**
-- [ ] **Step 5: Commit** `feat(deps): isolate dependency state by toolchain`.
+- [x] **Step 4: Run tests and verify green; update existing path assertions.**
+- [x] **Step 5: Commit** `feat(deps): isolate dependency state by toolchain`.
 
 ### Task 2: Mode semantics, staged locked rebuild, and materialization scope
 
@@ -132,18 +132,18 @@ writing config files.
 - Mode policy: default rebuilds stale; locked stages/rebuilds stale within locked
   rules without lock write or managed tool download; frozen verifies only.
 
-- [ ] **Step 1: Write failing tests** for: cpp_conan target does not materialize
+- [x] **Step 1: Write failing tests** for: cpp_conan target does not materialize
   unreferenced fmt or its toolchain env; selected deps still materialize their own
   toolchain env; shared binding materialized once for two targets; needs does not
   propagate deps env; `deps install` no-arg still materializes all deps and subset
   only selected deps + their toolchain envs; locked stale fingerprint rebuild
   succeeds atomically; locked rebuild failure preserves old state; frozen mismatch
   fails; managed tool missing under locked fails without download.
-- [ ] **Step 2: Run tests and verify red.**
-- [ ] **Step 3: Implement active-plan selection, staging/replace, and mode
+- [x] **Step 2: Run tests and verify red.**
+- [x] **Step 3: Implement active-plan selection, staging/replace, and mode
   policy.** Preserve event/task ids and live log streaming for selected deps only.
-- [ ] **Step 4: Run provider/CLI tests and full workspace tests.**
-- [ ] **Step 5: Commit** `fix(deps): scope materialization and stage locked rebuild`.
+- [x] **Step 4: Run provider/CLI tests and full workspace tests.**
+- [x] **Step 5: Commit** `fix(deps): scope materialization and stage locked rebuild`.
 
 ### Task 3: TUI session env/toolchain activation and reset
 
@@ -162,16 +162,16 @@ writing config files.
   writes; Details/active markers show override/session state and refreshed doctor
   hints remain visible.
 
-- [ ] **Step 1: Write failing unit/PTY tests** for linked activate args/markers,
+- [x] **Step 1: Write failing unit/PTY tests** for linked activate args/markers,
   equal-to-startup-default activation clearing the override, doctor/list refresh
   and hint visibility, reset returning to startup default, exit restoration,
   running-action disablement, and no config file mutation.
-- [ ] **Step 2: Run tests and verify red.**
+- [x] **Step 2: Run tests and verify red.**
   `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1`.
-- [ ] **Step 3: Implement session override state, actions, refresh, details, and
+- [x] **Step 3: Implement session override state, actions, refresh, details, and
   effective child args.** Keep sanitization and terminal lifecycle contracts.
-- [ ] **Step 4: Run CLI/TUI tests and clippy.**
-- [ ] **Step 5: Commit** `feat(tui): switch session env and toolchain`.
+- [x] **Step 4: Run CLI/TUI tests and clippy.**
+- [x] **Step 5: Commit** `feat(tui): switch session env and toolchain`.
 
 ### Task 4: Docs, evidence, smoke, negative proofs, and final gates
 
@@ -179,19 +179,19 @@ writing config files.
 `scripts/ci/test-deps-real.sh`, `docs/governance/deps-toolchain-evidence.md`
 (or dedicated revision evidence), `.agents/memorys/status.md`.
 
-- [ ] **Step 1: Update docs/README** with new layout, flags, TUI Activate/Reset,
+- [x] **Step 1: Update docs/README** with new layout, flags, TUI Activate/Reset,
   mode matrix, target-scoped execution vs explicit `deps install`, cleanup
   guidance, and legacy layout note; sync generated context if needed.
-- [ ] **Step 2: Extend real smoke** to verify system/pixi switching, buildtrees/
+- [x] **Step 2: Extend real smoke** to verify system/pixi switching, buildtrees/
   packages staying out of tool root, locked rebuild/frozen verify, and TUI/CLI
   effective flags where scriptable.
-- [ ] **Step 3: Run negative proofs** and record plant->red->restore->green for:
+- [x] **Step 3: Run negative proofs** and record plant->red->restore->green for:
   removing toolchain path isolation, ignoring fingerprint mismatch, restoring
   all-deps execution loop, removing vcpkg buildtrees/packages redirect, removing
   TUI linked toolchain switch, allowing frozen rebuild/mutation.
-- [ ] **Step 4: Run final gates** (fmt, workspace tests, clippy,
+- [x] **Step 4: Run final gates** (fmt, workspace tests, clippy,
   `check.sh --strict`, six lanes, real smoke, doc/context checks).
-- [ ] **Step 5: Fresh-context whole-branch review** and fix disposition; commit
+- [x] **Step 5: Fresh-context whole-branch review** and fix disposition; commit
   docs/evidence and review fixes with `git commit -s`.
 
 ## Acceptance and Test Coverage Matrix

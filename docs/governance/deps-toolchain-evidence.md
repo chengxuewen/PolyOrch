@@ -147,3 +147,74 @@ All Blocking/Important findings were addressed before final verification:
 - **Deferred:** none open from this review; platform runner/remote CI evidence remains
   deferred as recorded in the plan. Final gates were rerun after these fixes (see status
   table and lane logs).
+
+
+## D95 Dependency State Isolation and TUI Session Switching (2026-12-25)
+
+D95 plan/spec: `docs/plans/deps-toolchain-revision/DESIGN.md` and `PLAN.md`.
+Adjudicated 6/6 one by one on 2026-12-25; implemented locally on branch `next`.
+D94 remains active except for dependency state layout/fingerprints, materialization
+scope, and TUI session switching which D95 supersedes.
+
+### Landed commits
+
+- `33ce263` `docs(deps): finalize D95 revision plan`
+- `5d4adba` `feat(deps): isolate dependency state by toolchain`
+- `4fe48a2` `fix(deps): scope materialization and protect locked rebuilds`
+- `c8ab360` `feat(tui): switch session env and toolchain`
+- Final D95 docs/evidence/smoke/review fix commit (this change).
+
+### Implementation summary
+
+- Dependency state is scoped by `binding-id + toolchain-id` under
+  `.polyorch/deps/<provider>/<binding>/<toolchain>`,
+  `.polyorch/conan-home/<binding>/<toolchain>`, and
+  `.polyorch/cache/vcpkg/<binding>/<toolchain>` (explicit `conan_home` is a base
+  resolving to `<conan_home>/<toolchain>`). Local-state `dependencyStates`,
+  `depsTools`, and `conanProfiles` use `(provider, id, toolchain)` composite keys;
+  legacy records without toolchain are preserved but ignored for verification.
+- vcpkg receives explicit `--x-buildtrees-root`/`--x-packages-root` in workspace
+  cache; managed tool root remains untouched. Conan generated profile records
+  include toolchain context; fingerprint/mismatch detection rejects stale state
+  under frozen.
+- Execution materializes only active-plan deps and their toolchain envs;
+  `deps install` without ids prewarms all, explicit ids scope deps and envs.
+  Locked/default materialization backs up existing prefix/home/local-state and
+  restores it on failure (provider-generated absolute paths prevent relocated
+  staging; backup/restore preserves final paths and old state).
+- TUI session `env.activate` (`a`) links `--env` + `--toolchain`; selecting both
+  startup defaults clears the override; `env.reset` (`d`) appears/enables only
+  with an active override; refresh/describe/child args use effective flags;
+  no config writes; running disables actions.
+- Docs/example/smoke updated for toolchain-scoped paths, scoped execution,
+  cleanup guidance, TUI session switching, and `binutils` added to the cpp-deps
+  Pixi environment/lock so a fresh isolated Pixi vcpkg build finds `ar`.
+
+### D95 test matrix
+
+| Area | Command / test | Result |
+|---|---|---|
+| Provider state isolation | `cargo test --locked -p polyorch-providers --test dependency_providers -- --test-threads=1` | 15 passed (toolchain-scoped paths, vcpkg scratch redirect, Conan explicit home/profile, composite local-state/fingerprint) |
+| CLI deps contracts | `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1` | 19 passed (scoped execution, frozen-scoped ignore, deps subset, locked restore/tamper, existing matrix) |
+| Doctor/TUI units | `cargo test --locked -p polyorch-cli --bin polyorch -- --test-threads=1` | 251 passed (env session activation/reset, effective flags, details/action registry=40) |
+| TUI PTY | `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1` | 71 passed (env activate/reset session PTY, live logs/stream/cancel/terminal restore) |
+| Workspace | `cargo test --workspace --locked` | rc=0; 50 groups, 632 passed, 0 failed/ignored |
+| Lint | `cargo clippy --workspace --all-targets --locked -- -D warnings` | PASS |
+| Governance gates | `bash scripts/check.sh --strict` | 38/38 PASS clean tree (move ignored example `.polyorch` aside then restore) |
+| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS locally (2026-12-25; rerun for D95) |
+| Real-tool smoke | `scripts/ci/test-deps-real.sh` with local tool mirror/download caches | PASS (system + pixi isolated builds, locked/frozen, deps install, doctor) |
+
+### D95 negative proofs (plant -> red -> restore -> green)
+
+| Negative proof | Plant | Red test | Result |
+|---|---|---|---|
+| Toolchain path isolation | Drop `<toolchain-id>` from dependency prefix helper | `dependency_state_is_toolchain_scoped_and_vcpkg_scratch_stays_in_workspace` | red rc 101, restored green |
+| Fingerprint mismatch gate | Make dependency state match always return true | `locked_rebuilds_tampered_fingerprint_but_frozen_rejects_it` | red rc 101, restored green |
+| vcpkg scratch redirect | Remove `--x-buildtrees-root`/`--x-packages-root` args | `dependency_state_is_toolchain_scoped_and_vcpkg_scratch_stays_in_workspace` | red rc 101, restored green |
+| Scoped execution loop | Iterate all `config.deps.keys()` in provider phase | `execution_materializes_only_plan_referenced_deps_and_toolchain_envs` | red rc 101, restored green |
+| TUI linked toolchain switch | Effective flags sets env only, not toolchain | `ide_env_actions_link_session_override_and_reset` | red rc 101, restored green |
+| Frozen no-tool/no-mutation gate | Allow frozen dep materialize and drop vcpkg frozen guard | `vcpkg_dependency_provider_end_to_end_and_lock_contract` | red rc 101, restored green |
+
+### D95 review disposition
+
+Pending/updated below after final fresh-context review.

@@ -451,7 +451,7 @@ fn check_frozen_providers(
         ("exec", &platform.providers.exec),
     ] {
         for provider in providers {
-            if kind == "env" && !env_selected(status, &provider.id) {
+            if matches!(kind, "env" | "deps") && !env_selected(status, kind, &provider.id) {
                 continue;
             }
             if provider.id == "system" || !provider.locked {
@@ -468,11 +468,16 @@ fn check_frozen_providers(
     Ok(())
 }
 
-fn env_selected(status: &ProviderStatus, id: &str) -> bool {
+fn env_selected(status: &ProviderStatus, kind: &str, id: &str) -> bool {
+    let kind = match kind {
+        "env" => ProviderKind::Env,
+        "deps" => ProviderKind::Deps,
+        _ => return true,
+    };
     status
         .selections
         .iter()
-        .any(|selection| selection.kind == ProviderKind::Env && selection.id == id)
+        .any(|selection| selection.kind == kind && selection.id == id)
 }
 
 fn check_frozen_tools(
@@ -524,7 +529,7 @@ fn check_frozen_environments(
         ("deps", &platform.providers.deps),
     ] {
         for provider in providers {
-            if kind == "env" && !env_selected(status, &provider.id) {
+            if !env_selected(status, kind, &provider.id) {
                 continue;
             }
             if !provider.locked {

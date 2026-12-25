@@ -409,7 +409,7 @@ impl ConanProvider {
                             &root,
                             &ctx.platform,
                             &self.binding_id,
-                            &toolchain.to_string(),
+                            toolchain,
                             &home,
                             &profile_path,
                             &digest,

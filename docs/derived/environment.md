@@ -229,20 +229,30 @@ auto-ensures a configured managed vcpkg bundle from the pinned catalog;
 `--locked`/`--frozen` never download or install it and fail `POLYORCH_TOOL_MISSING` with
 a `polyorch tool install` hint when absent. Providers return typed contributions (env deltas/toolchain
 files/prefixes/lock identity) consumed by adapters/tasks; independent namespaces and
-conflict diagnostics, never raw flags in TOML. Dependency materialization is binding-scoped
-at `.polyorch/deps/<provider>/<binding-id>`; vcpkg exposes the effective triplet directory
-as its CMake prefix while keeping `VCPKG_INSTALLED_DIR` at the binding root, resolves
-`VCPKG_ROOT` from explicit toolchain env then nearest `.vcpkg-root` ancestor of the
-resolved executable then `<env-prefix>/share/vcpkg` (missing root fails
-`POLYORCH_PROVIDER_VCPKG_ROOT_MISSING`), and maps `VCPKG_DOWNLOADS` /
-`VCPKG_DEFAULT_BINARY_CACHE` to `.polyorch/cache/vcpkg/<binding-id>/` unless supplied by
-the selected env. Conan uses a workspace-local home (default
-`.polyorch/conan-home/<binding-id>`, optional workspace-relative `conan_home`, never
-ambient `~/.conan2`); when `profile` is omitted, default materialization runs
+conflict diagnostics, never raw flags in TOML. Dependency materialization is scoped by
+binding and effective toolchain at `.polyorch/deps/<provider>/<binding-id>/<toolchain-id>`;
+vcpkg exposes the effective triplet directory as its CMake prefix while keeping
+`VCPKG_INSTALLED_DIR` at the binding+toolchain root, resolves `VCPKG_ROOT` from explicit
+toolchain env then nearest `.vcpkg-root` ancestor of the resolved executable then
+`<env-prefix>/share/vcpkg` (missing root fails `POLYORCH_PROVIDER_VCPKG_ROOT_MISSING`),
+and maps downloads, binary cache, buildtrees, and packages to
+`.polyorch/cache/vcpkg/<binding-id>/<toolchain-id>/` unless supplied by the selected env;
+vcpkg runs with explicit `--x-buildtrees-root`/`--x-packages-root` so managed tool roots
+stay immutable. Conan uses a workspace-local home per binding+toolchain (default
+`.polyorch/conan-home/<binding-id>/<toolchain-id>`; optional workspace-relative
+`conan_home` is a base path resolving to `<conan_home>/<toolchain-id>`; ambient
+`~/.conan2` is never read); when `profile` is omitted, default materialization runs
 `conan profile detect --force` once into that home and records the generated profile
-digest in `.polyorch/local-state.json` (`conanProfiles`), `--locked` requires the recorded
-unchanged profile, and `--frozen` verifies home/profile digest/prefix/toolchain without
-invoking Conan. Conan exposes its output prefix plus `conan_toolchain.cmake` and
+digest plus toolchain context in `.polyorch/local-state.json` (`conanProfiles`),
+`--locked` requires the recorded unchanged profile, and `--frozen` verifies
+home/profile digest/prefix/toolchain without invoking Conan. Dependency state records in
+local-state are keyed by `(provider, binding-id, toolchain-id)` with local-only
+fingerprints; default materialization rebuilds stale state, `--locked` rebuilds through
+backup/atomic replacement without modifying the lock or downloading managed tools while
+preserving old state on failure, and `--frozen` fails on missing/mismatched state.
+Execution commands materialize only dependency bindings referenced by active plan nodes
+(and only their toolchain envs); `polyorch deps install` without ids prewarms all
+configured deps. Conan exposes its output prefix plus `conan_toolchain.cmake` and
 `CONAN_HOME`. A real dual-provider CMake example is documented in
 `examples/cpp-deps/README.md`. Conda is an EnvironmentProvider (`[env.<id>] provider = "conda"`, default manifest
 `environment.yml`, optional native lockfile, prefix `.polyorch/envs/conda/<env>`) with

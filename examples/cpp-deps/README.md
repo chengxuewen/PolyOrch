@@ -28,9 +28,13 @@ tool cache; only the toolchain environment (compiler/CMake/Conan) switches. The
 committed Conan profile pins the settings used to resolve the fixture lock; adjust
 `conan-profile` if your host compiler version differs.
 
-PolyOrch materializes dependencies under `.polyorch/deps/` and Conan state under the
-workspace-local home (`.polyorch/conan-home/<binding-id>` unless `conan_home` is set),
-never reading ambient `~/.conan2` implicitly. `VCPKG_ROOT` is derived from the managed
+PolyOrch materializes dependencies under
+`.polyorch/deps/<provider>/<binding-id>/<toolchain-id>` and Conan state under the
+workspace-local home `.polyorch/conan-home/<binding-id>/<toolchain-id>` (explicit
+`conan_home` is a base resolving to `<conan_home>/<toolchain-id>`), never reading ambient
+`~/.conan2` implicitly. In the TUI, select an Environments node and press `a`
+(`Activate`) to switch the session to `pixi` or `system` with linked env+toolchain;
+`d` (`Reset`) returns to the startup default without editing `polyorch.toml`. `VCPKG_ROOT` is derived from the managed
 bundle root; for a host-provided vcpkg (`tool = "system"`) set `VCPKG_ROOT` to a
 directory containing `.vcpkg-root` or expose vcpkg under `<prefix>/bin` with
 `<prefix>/share/vcpkg`.
@@ -49,17 +53,23 @@ From the repository root:
 ./polyorch.sh cli --manifest examples/cpp-deps/polyorch.toml build target:cpp_conan --env pixi --toolchain pixi
 ./polyorch.sh cli --manifest examples/cpp-deps/polyorch.toml build target:cpp_conan --env pixi --toolchain pixi --frozen
 ./polyorch.sh cli --manifest examples/cpp-deps/polyorch.toml doctor --env pixi --toolchain pixi --json
+./polyorch.sh tui examples/cpp-deps              # use a inside Environments to switch
 ./polyorch.sh tui examples/cpp-deps --env pixi --toolchain pixi
 ```
 
 The first default-mode run materializes:
 
-- `.polyorch/deps/vcpkg/fmt/x64-linux/` (vcpkg installed tree; `fmt` headers/libs)
-- `.polyorch/deps/conan/zlib/` (Conan generator output including `conan_toolchain.cmake`)
-- `.polyorch/conan-home/zlib/` (workspace-local Conan home/profile state)
+- `.polyorch/deps/vcpkg/fmt/system/x64-linux/` (vcpkg installed tree; `fmt` headers/libs)
+- `.polyorch/deps/conan/zlib/system/` (Conan generator output including `conan_toolchain.cmake`)
+- `.polyorch/conan-home/zlib/system/` (workspace-local Conan home/profile state)
+- `.polyorch/cache/vcpkg/fmt/system/` (downloads/binary cache/buildtrees/packages)
 
-Each binding has its own local prefix under `.polyorch/deps/<provider>/<binding-id>/`,
-so multiple vcpkg or Conan bindings never share installed state. vcpkg's CMake prefix
+Each binding+toolchain has its own local prefix under
+`.polyorch/deps/<provider>/<binding-id>/<toolchain-id>/`, so multiple vcpkg/Conan
+bindings and `system`/`pixi` toolchains never share installed state. Old
+single-toolchain directories under `.polyorch/deps/<provider>/<binding-id>/` or
+`.polyorch/conan-home/<binding-id>/` are legacy state and are not reused; remove them
+manually after stopping active runs when cleaning up (v1 has no `deps clean` command). vcpkg's CMake prefix
 contribution points at the effective triplet directory (`<prefix>/<triplet>`), while
 `VCPKG_INSTALLED_DIR` remains the binding root. Conan contributes its toolchain and output
 prefix directly to CMake.

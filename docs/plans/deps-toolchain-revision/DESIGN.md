@@ -1,7 +1,8 @@
 # Dependency State Isolation and TUI Environment Switching Design (D95)
 
-> **Status: user-adjudicated one by one on 2026-12-25; not implemented; awaiting
-> explicit execution authorization.**
+> **Status: user-adjudicated one by one on 2026-12-25; implemented locally
+> 2026-12-25 (D95; evidence in
+> [`../../governance/deps-toolchain-evidence.md`](../../governance/deps-toolchain-evidence.md)).**
 > D95 revises D94 ([`../deps-toolchain/DESIGN.md`](../deps-toolchain/DESIGN.md)) for
 > dependency state layout/fingerprints, materialization scope, and TUI session
 > environment switching. D94 remains the historical record for managed vcpkg,

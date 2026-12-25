@@ -20,20 +20,13 @@
 
 ## Phase
 
-**G2b passed locally 2026-12-22 (D75); Phase 2c local landed (D76), platform runners
-deferred; D78-D82 examples/front-door/TUI/toolchain landed; D93 TUI hardening landed
-locally 2026-12-24 (12 tasks/50 negative proofs, evidence
-`docs/governance/tui-hardening-evidence.md`); outline indentation and
-fail-closed CMake empty-pack fixes landed.** G0a-G2b passed locally:
-`cargo test --workspace --locked` rc=0 (622 tests/50 groups), `check.sh --strict` 38 legs
-on clean tree (local 37/38 with generated venv), six lanes PASS;
-protocol v1.0 frozen (23 cases), schemas 6/86 fixtures/7 JSON, diagnostics 126 codes;
-v0.1.0 unpublished. T2B-8/T2B-10 deferred by LR7; T3-0 metrics basis landed (D77), formula v2 landed (D84), trigger assessment
-found no T3-1..8 trigger (T3-9 landed, D85); T3-1..8 pending. D82 added pixi
-defaults/locks, `--env`, clean activation, Node `package_manager`, doctor metadata,
-bundled release pixi, TUI env/deps/exec nodes. D94 toolchain integration landed
-2026-12-25 (`deps-toolchain-evidence.md`); D95 dependency-state/TUI session-switch
-plan adjudicated 6/6, implementation authorization pending.
+**G2b passed locally 2026-12-22 (D75); Phase 2c local (D76); D78-D82 examples/TUI/toolchain; D93 TUI hardening; D94 dependency toolchains landed 2026-12-25; D95 dependency-state isolation + TUI session env switch landed 2026-12-25.** G0a-G2b
+passed locally: `cargo test --workspace --locked` rc=0 (632 tests/50 groups),
+`check.sh --strict` 38 legs clean tree, six lanes PASS; protocol v1.0 frozen (23
+cases), schemas 6/86 fixtures/7 JSON, diagnostics 126 codes; v0.1.0 unpublished.
+T2B-8/T2B-10 deferred by LR7; T3-0 metrics basis/formula (D77/D84), Phase 3
+trigger assessment no trigger met, T3-9 landed (D85); T3-1..8 pending. D94/D95
+evidence under `docs/governance/`.
 
 ## Modules (Target vs Current)
 
@@ -48,7 +41,7 @@ plan adjudicated 6/6, implementation authorization pending.
 
 | Check | Command | Result |
 |---|---|---|
-| Workspace tests | `cargo test --workspace --locked` | rc=0; 50 groups ok, 622 passed, 0 failed/ignored (2026-12-25; D94) |
+| Workspace tests | `cargo test --workspace --locked` | rc=0; 50 groups ok, 632 passed, 0 failed/ignored (2026-12-25; D95) |
 | Governance gates | `bash scripts/check.sh --strict` | ok=38 clean tree; local 37/38 when generated `examples/*/.polyorch` triggers gate-i18n (2026-12-25) |
 | CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-25 |
 | Schema/diagnostics/docs | `validate-schemas.py`; `check-schema-golden.py`; `check-diagnostics.py`; `check-doc-examples.py`; `check-conventions.py` | 6 schemas/86 fixtures/7 JSON; 126 codes; doc examples/conventions PASS |
@@ -86,9 +79,9 @@ plan adjudicated 6/6, implementation authorization pending.
 - [x] **Dependency toolchains (D94, 2026-12-25)**: Tasks 1-7 landed; config/toolchain
   switch, managed vcpkg, Conan home/profile, `deps install`, doctor, TUI actions, smoke,
   negative proofs (`deps-toolchain-evidence.md`).
-- [ ] **Dependency state/TUI switch revision (D95, 2026-12-25)**: 6/6
-  user-adjudicated; design/plan in `docs/plans/deps-toolchain-revision/`; awaiting
-  execution authorization.
+- [x] **Dependency state/TUI switch revision (D95, 2026-12-25)**: Tasks 1-4
+  landed; toolchain-scoped state/fingerprints, scoped materialization, TUI session
+  Activate/Reset, negative proofs (`deps-toolchain-evidence.md`).
 - [x] **Roadmap follow-ups (2026-12-24)**: T1B-4 bootstrap matrix verified (36 checks);
   Node nested lock fallback fixed; vcpkg/Conan prefixes + real CMake smoke landed;
   Phase 3 trigger refresh still shows no T3-1..8 trigger.

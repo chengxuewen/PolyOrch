@@ -162,20 +162,24 @@ PATH, and `managed` resolves the pinned private vcpkg bundle (default auto-ensur
 `polyorch deps install` or execution; locked/frozen missing fails `POLYORCH_TOOL_MISSING`
 with an install hint). `polyorch deps install` prewarms selected envs/providers and emits
 `deps-install` events/provenance. `--locked` materializes
-native lock state; `--frozen` verifies existing prefix/toolchain outputs without invoking
-tools or network. Local materialization is binding-scoped under
-`.polyorch/deps/<provider>/<binding-id>` so multiple bindings of the same provider never
-share installed state. vcpkg's CMake prefix contribution points at the effective triplet
-directory (`<prefix>/<triplet>`), while `VCPKG_INSTALLED_DIR` remains the binding root;
-vcpkg resolves `VCPKG_ROOT` from explicit env, executable ancestors, or
-`<env-prefix>/share/vcpkg` (missing root fails `POLYORCH_PROVIDER_VCPKG_ROOT_MISSING`) and
-uses `.polyorch/cache/vcpkg/<binding-id>/` for downloads/binary cache unless env supplies
-them. Conan contributes its output prefix, generated toolchain file, and workspace-local
-`CONAN_HOME` (default `.polyorch/conan-home/<binding-id>`, optional `conan_home`, ambient
-`~/.conan2` never read implicitly); omitted `profile` runs `conan profile detect --force`
-once on default materialization, records the digest in local-state `conanProfiles`, is
-required unchanged under `--locked`, and is verified without Conan invocation under
-`--frozen`. Providers return typed namespaced contributions (env deltas, toolchain file
+native lock state (with backup/atomic replacement of stale dependency state while
+preserving the lock and old state on failure); `--frozen` verifies existing
+prefix/toolchain outputs without invoking tools or network. Local materialization is
+scoped by binding and effective toolchain under
+`.polyorch/deps/<provider>/<binding-id>/<toolchain-id>` so multiple bindings or
+toolchains of the same provider never share installed state. vcpkg's CMake prefix
+contribution points at the effective triplet directory (`<prefix>/<triplet>`), while
+`VCPKG_INSTALLED_DIR` remains the binding+toolchain root; vcpkg resolves `VCPKG_ROOT`
+from explicit env, executable ancestors, or `<env-prefix>/share/vcpkg` (missing root
+fails `POLYORCH_PROVIDER_VCPKG_ROOT_MISSING`) and uses
+`.polyorch/cache/vcpkg/<binding-id>/<toolchain-id>/` for downloads, binary cache,
+buildtrees, and packages unless env supplies them. Conan contributes its output prefix,
+generated toolchain file, and workspace-local `CONAN_HOME` (default
+`.polyorch/conan-home/<binding-id>/<toolchain-id>`; explicit `conan_home` base resolves
+to `<conan_home>/<toolchain-id>`; ambient `~/.conan2` never read implicitly); omitted
+`profile` runs `conan profile detect --force` once on default materialization, records
+the digest and toolchain context in local-state `conanProfiles`, is required unchanged
+under `--locked`, and is verified without Conan invocation under `--frozen`. Providers return typed namespaced contributions (env deltas, toolchain file
 paths, prefixes, lock snapshot identity) consumed by adapters/tasks; multiple
 contributions to same key match or produce `POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT`
 (never silent overwrite). Lock records logical provider identity plus native

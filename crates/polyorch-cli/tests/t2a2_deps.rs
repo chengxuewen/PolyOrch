@@ -1027,6 +1027,108 @@ outputs = ["used.txt"]
 }
 
 #[test]
+fn frozen_execution_ignores_unreferenced_dependency_state() {
+    let ws = temp_ws("frozen-scoped");
+    let fixture = repo().join("tests/fixtures/workspace-min");
+    copy(&fixture.join("pixi.toml"), &ws.join("pixi.toml"));
+    copy(&fixture.join("pixi.lock"), &ws.join("pixi.lock"));
+    copy(
+        &repo().join("tests/fixtures/deps-conan/conanfile.py"),
+        &ws.join("conanfile.py"),
+    );
+    copy(
+        &repo().join("tests/fixtures/deps-conan/conan.lock"),
+        &ws.join("conan.lock"),
+    );
+    copy(
+        &repo().join("tests/fixtures/deps-conan/conan-profile"),
+        &ws.join("conan-profile"),
+    );
+    copy(
+        &repo().join("tests/fixtures/deps-vcpkg/vcpkg.json"),
+        &ws.join("vcpkg.json"),
+    );
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "frozen-scoped"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "tc"
+exec = "host"
+
+[env.tc]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.used]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+toolchain = "tc"
+
+[deps.unused]
+provider = "conan"
+manifest = "conanfile.py"
+lockfile = "conan.lock"
+profile = "conan-profile"
+toolchain = "tc"
+
+[exec.host]
+provider = "host"
+
+[tasks.show_used]
+kind = "exec"
+command = ["/bin/sh", "-c", "printf '%s' \"$VCPKG_INSTALLED_DIR\" > used.txt"]
+env_binding = "tc"
+exec_binding = "host"
+deps_binding = "used"
+outputs = ["used.txt"]
+"#,
+    )
+    .unwrap();
+    let fakebin = ws.join("fakebin");
+    write_executable(
+        &fakebin.join("pixi"),
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\\n'; fi\nexit 0\n",
+    );
+    fs::create_dir_all(ws.join(".pixi/envs/default/share/vcpkg")).unwrap();
+    fs::write(ws.join(".pixi/envs/default/share/vcpkg/.vcpkg-root"), b"").unwrap();
+    write_executable(
+        &ws.join(".pixi/envs/default/bin/vcpkg"),
+        "#!/bin/sh\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\n[ -n \"$root\" ] && mkdir -p \"$root\"\nexit 0\n",
+    );
+    write_executable(
+        &ws.join(".pixi/envs/default/bin/conan"),
+        "#!/bin/sh\nexit 0\n",
+    );
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_used", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(ws.join(".polyorch/deps/vcpkg/used/tc").is_dir());
+    assert!(!ws.join(".polyorch/deps/conan/unused").exists());
+    let out = run_with_path(&ws, &path, &["run", "task:show_used", "--frozen", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
 fn locked_materialization_failure_restores_previous_dependency_state() {
     let (ws, fakebin, _trace) = setup_vcpkg("locked-restore");
     let path = format!("{}:{}", fakebin.display(), clean_host_path());
