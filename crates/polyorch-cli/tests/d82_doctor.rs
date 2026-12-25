@@ -552,12 +552,13 @@ manifest = "TutorialApp.csproj"
     .unwrap();
     fs::write(ws.join("TutorialApp.csproj"), "<Project />\n").unwrap();
     let bin = ws.join("bin");
-    let dotnet = ws.join(".pixi/envs/default/lib/dotnet/dotnet");
     write_executable(
         &bin.join("pixi"),
         r#"#!/bin/sh
 if [ "$1" = "install" ]; then
-  mkdir -p .pixi/envs/default/bin .pixi/envs/default/lib/dotnet
+  /bin/mkdir -p .pixi/envs/default/bin .pixi/envs/default/lib/dotnet
+  /bin/cp env-tools/dotnet .pixi/envs/default/lib/dotnet/dotnet
+  /bin/chmod +x .pixi/envs/default/lib/dotnet/dotnet
   exit 0
 fi
 if [ "$1" = "shell-hook" ]; then
@@ -569,7 +570,7 @@ exit 0
 "#,
     );
     write_executable(
-        &dotnet,
+        &ws.join("env-tools/dotnet"),
         "#!/bin/sh\nif [ -n \"$DOTNET_ROOT\" ]; then echo host-leak; exit 1; fi\necho 'dotnet version 9.9.9'\n",
     );
     let path = bin.to_string_lossy().into_owned();

@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-AREA_RE = re.compile(r"^POLYORCH_(CONFIG|LOCK|FROZEN|TOOL|PLATFORM|ADAPTER|PROVIDER|TASK|PROVENANCE|RELEASE|USAGE|INTERNAL)_[A-Z0-9_]+$")
+AREA_RE = re.compile(r"^POLYORCH_(CONFIG|LOCK|FROZEN|TOOL|PLATFORM|ADAPTER|PROVIDER|TASK|PROVENANCE|RELEASE|USAGE|INTERNAL|LOCAL)_[A-Z0-9_]+$")
 CODE_RE = re.compile(r'"(POLYORCH_(?:CONFIG|LOCK|FROZEN|TOOL|PLATFORM|ADAPTER|PROVIDER|TASK|PROVENANCE|RELEASE|USAGE|INTERNAL)_[A-Z0-9_]+)"')
 DOC_DIAG = pathlib.Path("docs/governance/diagnostics-registry.md")
 DOC_CONTRACT = pathlib.Path("docs/governance/contract-freeze.md")
@@ -250,7 +250,7 @@ def main(argv):
         OWNER = {"CONFIG": "T1A-1", "LOCK": "T1A-3", "FROZEN": "T1A-3", "TOOL": "T1A-3",
                  "PLATFORM": "T2C-1", "ADAPTER": "T1A-6", "PROVIDER": "T1A-7",
                  "TASK": "T1A-9", "PROVENANCE": "T1A-8", "RELEASE": "T1A-8",
-                 "USAGE": "T1A-10", "INTERNAL": "T1A-10"}
+                 "USAGE": "T1A-10", "INTERNAL": "T1A-10", "LOCAL": "T1A-10"}
         cov = {"schemaVersion": 1, "codes": [
             {"code": e["code"], "severity": e["severity"], "area": e["area"],
              "ownerTask": OWNER[e["area"]],

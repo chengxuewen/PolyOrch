@@ -640,6 +640,84 @@ impl DependencyProvider for ConanProvider {
         })
     }
 
+    fn state_roots(&self, ctx: &RunContext) -> Vec<crate::state_roots::StateRootSpec> {
+        use crate::state_roots::{StateRootRole, StateRootSpec};
+        let toolchain = effective_toolchain_id(ctx);
+        let home = if let Some(base) = &self.conan_home {
+            format!("{base}/{toolchain}")
+        } else {
+            format!(".polyorch/conan-home/{}/{toolchain}", self.binding_id)
+        };
+        vec![
+            StateRootSpec::new(StateRootRole::Prefix, self.prefix_rel(ctx)),
+            StateRootSpec::new(StateRootRole::Home, home),
+        ]
+    }
+
+    fn required_outputs(&self, ctx: &RunContext) -> Vec<String> {
+        vec![self.toolchain_rel(ctx)]
+    }
+
+    fn completion_fingerprint(&self, ctx: &RunContext) -> Result<String, ProviderError> {
+        let state = self.load_state(ctx)?;
+        Ok(self.state_fingerprint(ctx, &state))
+    }
+
+    fn preflight_rebuild(&self, ctx: &RunContext) -> Result<(), ProviderError> {
+        if self.profile.is_none() && ctx.mode == Mode::Locked {
+            let root = absolute_workspace_root(&ctx.workspace_root);
+            let toolchain_id = effective_toolchain_id(ctx);
+            let home = self.resolve_conan_home(ctx)?;
+            let profile_path = self.generated_profile_path(&home);
+            if !generated_profile_valid(&root, &self.binding_id, toolchain_id, &home, &profile_path)
+            {
+                return Err(verify_failure(
+                    ctx.mode,
+                    "generated Conan profile is missing or changed; run default materialization",
+                )
+                .with_detail(json!({
+                    "provider": PROVIDER_ID,
+                    "conanHome": home,
+                    "profile": "profiles/default",
+                    "toolchain": toolchain_id,
+                })));
+            }
+        }
+        Ok(())
+    }
+
+    fn after_state_backup(
+        &self,
+        ctx: &RunContext,
+        workspace_root: &Path,
+        backup_roots: &[(crate::state_roots::StateRootRole, String)],
+    ) -> Result<(), ProviderError> {
+        if self.profile.is_some() {
+            return Ok(());
+        }
+        let Some((_, backup_home)) = backup_roots
+            .iter()
+            .find(|(role, _)| *role == crate::state_roots::StateRootRole::Home)
+        else {
+            return Ok(());
+        };
+        let old_profile = format!("{backup_home}/profiles/default");
+        let Ok(bytes) =
+            polyorch_core::state_fs::read_private_file(workspace_root, &old_profile, 1024 * 1024)
+        else {
+            return Ok(());
+        };
+        let toolchain = effective_toolchain_id(ctx);
+        let home_rel = if let Some(base) = &self.conan_home {
+            format!("{base}/{toolchain}")
+        } else {
+            format!(".polyorch/conan-home/{}/{toolchain}", self.binding_id)
+        };
+        let live_profile = format!("{home_rel}/profiles/default");
+        polyorch_core::state_fs::write_private_file(workspace_root, &live_profile, &bytes)
+            .map_err(|error| ProviderError::new(HOME_INVALID, error.diagnostic.message))
+    }
+
     fn explain(&self, ctx: &RunContext) -> Result<ProviderExplanation, ProviderError> {
         let state = self.load_state(ctx)?;
         Ok(ProviderExplanation {

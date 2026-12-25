@@ -300,9 +300,10 @@ fn vertical_fixture_end_to_end() {
         "stderr={}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(
-        fs::read_to_string(&trace).unwrap().lines().count() > trace_lines,
-        "locked must materialize through pixi"
+    assert_eq!(
+        fs::read_to_string(&trace).unwrap().lines().count(),
+        trace_lines,
+        "locked must reuse complete state without invoking pixi"
     );
     assert_eq!(
         before,
@@ -336,9 +337,14 @@ fn vertical_fixture_end_to_end() {
         "stderr={}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(fs::read_to_string(&trace).unwrap().lines().count() > trace_lines);
+    assert_eq!(
+        fs::read_to_string(&trace).unwrap().lines().count(),
+        trace_lines,
+        "locked env install must reuse complete state without invoking pixi"
+    );
 
-    // missing fake pixi must fail materialization under --locked, not fabricate a prefix
+    // missing fake pixi must fail a forced rebuild under --locked, not fabricate a prefix
+    fs::remove_dir_all(ws.join(".pixi/envs/default")).unwrap();
     let fake_bin = ws.join("fakebin");
     fs::rename(fake_bin.join("pixi"), fake_bin.join("pixi.bak")).unwrap();
     let out = run_with_path(
@@ -367,6 +373,14 @@ fn vertical_fixture_end_to_end() {
         .unwrap()
         .iter()
         .any(|d| d["code"] == "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED"));
+    // Restore prefix for later frozen checks.
+    let out = run(&ws, &["env", "install", "--locked", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     // corrupt pixi lock must fail validation
     let pixi_lock = fs::read(ws.join("pixi.lock")).unwrap();

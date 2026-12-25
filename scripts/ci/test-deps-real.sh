@@ -20,6 +20,8 @@ export PATH="$(dirname "$CONAN_BIN"):$(dirname "$PIXI_BIN"):$PATH"
 T="$(mktemp -d "${TMPDIR:-/tmp}/polyorch-deps-real.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
 cp -a "$ROOT/examples/cpp-deps/." "$T/"
+# Smoke starts from a fresh local-state workspace; never reuse developer state.
+rm -rf "$T/.polyorch" "$T/.pixi"
 
 # Ensure the pinned managed vcpkg bundle is available; default install may use network.
 if ! "$POLYORCH_BIN" tool verify vcpkg@2026-11-30 --json >"$T/tool-verify.json" 2>"$T/tool-verify.err"; then

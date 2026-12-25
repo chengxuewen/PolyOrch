@@ -288,6 +288,20 @@
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_INTERNAL_UNSUPPORTED"
     },
     {
+      "area": "LOCAL",
+      "code": "POLYORCH_LOCAL_STATE_UNRECOGNIZED",
+      "ownerTask": "T1A-10",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_LOCAL_STATE_UNRECOGNIZED"
+    },
+    {
+      "area": "LOCAL",
+      "code": "POLYORCH_LOCAL_STATE_UNSAFE_PATH",
+      "ownerTask": "T1A-10",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_LOCAL_STATE_UNSAFE_PATH"
+    },
+    {
       "area": "LOCK",
       "code": "POLYORCH_LOCK_ADAPTER_CONTRACT_MISMATCH",
       "ownerTask": "T1A-3",

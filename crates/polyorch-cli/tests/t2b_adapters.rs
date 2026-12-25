@@ -216,7 +216,6 @@ provider = "host"
     .unwrap();
     let fakebin = ws.join("fakebin");
     let trace = ws.join("tools.trace");
-    let prefix_bin = ws.join(".pixi/envs/default/bin");
     for (kind, program) in [
         ("python", "uv"),
         ("node", "pnpm"),
@@ -228,7 +227,6 @@ provider = "host"
     ] {
         let script = fake_tool(kind, &trace);
         write_executable(&fakebin.join(program), &script);
-        write_executable(&prefix_bin.join(program), &script);
     }
     write_executable(
         &fakebin.join("pixi"),
@@ -287,6 +285,8 @@ fn run_events(ws: &Path, fakebin: &Path, args: &[&str]) -> (i32, Vec<Value>) {
 #[test]
 fn language_adapters_cli_end_to_end_locked_frozen_artifacts_and_doctor() {
     let (ws, fakebin) = setup("e2e");
+    let (code, events) = run_events(&ws, &fakebin, &["env", "install", "--json"]);
+    assert_eq!(code, 0, "env install failed: {events:?}");
     let (code, doctor) = run_json(&ws, &fakebin, &["doctor", "--json"]);
     assert_eq!(code, 0, "{doctor}");
     let checks = doctor["data"]["checks"].as_array().unwrap();

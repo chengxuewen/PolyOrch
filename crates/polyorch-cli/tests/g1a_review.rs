@@ -58,12 +58,10 @@ fn auto_fake_pixi_path(dir: &Path) -> String {
         .unwrap_or_else(|| "workspace".into());
     let base = std::env::temp_dir().join(format!("polyorch-autopixi-{name}"));
     let pixi = base.join("pixi");
-    if !pixi.is_file() {
-        write_executable(
-            &pixi,
-            "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default\nfi\nif [ \"$1\" = \"shell-hook\" ]; then\n  printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'\nfi\nexit 0\n",
-        );
-    }
+    write_executable(
+        &pixi,
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then\n  /bin/mkdir -p .pixi/envs/default/bin\n  if [ -d .env-tools ]; then /bin/cp .env-tools/* .pixi/envs/default/bin/ 2>/dev/null || true; /bin/chmod +x .pixi/envs/default/bin/* 2>/dev/null || true; fi\nfi\nif [ \"$1\" = \"shell-hook\" ]; then\n  printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'\nfi\nexit 0\n",
+    );
     let host_path = std::env::var("PATH").unwrap_or_default();
     format!("{}:{host_path}", base.display())
 }
@@ -122,7 +120,7 @@ fn path_with_fake_pixi(root: &Path) -> (String, PathBuf) {
     write_executable(
         &bin.join("pixi"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default\nfi\nif [ \"$1\" = \"shell-hook\" ]; then\n  printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'\nfi\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then\n  mkdir -p .pixi/envs/default/bin\nfi\nif [ \"$1\" = \"shell-hook\" ]; then\n  printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'\nfi\nexit 0\n",
             trace.display()
         ),
     );
@@ -196,12 +194,16 @@ fn providers_env_install_events_and_lock_modes() {
     assert_eq!(events_text.trim().lines().count(), lines.len());
     assert!(ws.join("polyorch.lock").is_file());
 
-    // --locked materializes through the provider and never rewrites the lock.
+    // --locked reuses complete state and never rewrites the lock or invokes pixi.
     let lock_before = fs::read(ws.join("polyorch.lock")).unwrap();
+    let trace_before_reuse = fs::read_to_string(&trace).unwrap().lines().count();
     let out = run_env(&ws, &["env", "install", "--locked", "--json"], &path_env);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert_event_stream(&out, "success");
-    assert!(fs::read_to_string(&trace).unwrap().lines().count() >= 2);
+    assert_eq!(
+        fs::read_to_string(&trace).unwrap().lines().count(),
+        trace_before_reuse
+    );
     assert_eq!(lock_before, fs::read(ws.join("polyorch.lock")).unwrap());
 
     // --frozen only verifies, never invokes pixi (fresh workspace has no prefix).
@@ -219,7 +221,19 @@ fn providers_env_install_events_and_lock_modes() {
         fs::read_to_string(&trace).unwrap().lines().count()
     );
 
+    // An empty recreated prefix is not complete and must fail frozen verification.
     fs::create_dir_all(ws.join(".pixi/envs/default")).unwrap();
+    let out = run_env(&ws, &["env", "install", "--frozen", "--json"], &path_env);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert_eq!(
+        trace_lines,
+        fs::read_to_string(&trace).unwrap().lines().count()
+    );
+    // Re-materialize via default, then frozen succeeds without invoking pixi.
+    fs::remove_dir_all(ws.join(".pixi")).unwrap();
+    let out = run_env(&ws, &["env", "install", "--json"], &path_env);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let trace_lines = fs::read_to_string(&trace).unwrap().lines().count();
     let out = run_env(&ws, &["env", "install", "--frozen", "--json"], &path_env);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert_event_stream(&out, "success");
@@ -936,7 +950,7 @@ fn exec_and_script_env_is_clean_and_resolution_uses_task_path() {
         "#!/bin/sh\nprintf custom-ok > custom_marker.txt\n",
     );
     write_executable(
-        &ws.join(".pixi/envs/default/bin/provider-tool"),
+        &ws.join(".env-tools/provider-tool"),
         "#!/bin/sh\nprintf provider-ok > provider_marker.txt\n",
     );
     append_config(

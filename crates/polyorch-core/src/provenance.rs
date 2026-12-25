@@ -472,6 +472,8 @@ pub fn run_dir_path(workspace_root: &Path, run_id: &str) -> Result<PathBuf> {
     let valid = !run_id.is_empty()
         && run_id.len() <= 128
         && !run_id.contains("..")
+        && !run_id.starts_with('.')
+        && !run_id.ends_with('.')
         && run_id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
@@ -484,13 +486,17 @@ pub fn run_dir_path(workspace_root: &Path, run_id: &str) -> Result<PathBuf> {
     Ok(workspace_root.join(".polyorch").join("runs").join(run_id))
 }
 
-/// Create `.polyorch/runs/<run-id>/` with 0700 permissions.
+/// Create `.polyorch/runs/<run-id>/` with 0700 permissions and no symlink components.
 pub fn create_run_dir(workspace_root: &Path, run_id: &str) -> Result<PathBuf> {
     let path = run_dir_path(workspace_root, run_id)?;
-    let runs = path.parent().expect("run dir has parent");
-    ensure_private_dir(&workspace_root.join(".polyorch"))?;
-    ensure_private_dir(runs)?;
-    ensure_private_dir(&path)?;
+    if !workspace_root.exists() {
+        fs::create_dir_all(workspace_root)
+            .map_err(|error| PolyError::io("create workspace root", &error))?;
+    }
+    let rel = format!(".polyorch/runs/{run_id}");
+    crate::state_fs::ensure_private_dir(workspace_root, ".polyorch")?;
+    crate::state_fs::ensure_private_dir(workspace_root, ".polyorch/runs")?;
+    crate::state_fs::ensure_private_dir(workspace_root, &rel)?;
     Ok(path)
 }
 
@@ -538,6 +544,9 @@ mod tests {
         let parsed: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(parsed, value);
         assert!(run_dir_path(&dir, "../evil").is_err());
+        assert!(run_dir_path(&dir, ".").is_err());
+        assert!(run_dir_path(&dir, ".hidden").is_err());
+        assert!(run_dir_path(&dir, "trail.").is_err());
         fs::remove_dir_all(&dir).ok();
     }
 }

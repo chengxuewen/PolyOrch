@@ -24,12 +24,16 @@ use polyorch_lock::{digest_json_jcs, digest_sha256, digest_sha256_bytes, Mode as
 use polyorch_lock::{
     EnvironmentAvailability, ProviderKind, ProviderSelection, ProviderStatus, ToolAvailability,
 };
+use polyorch_providers::state_roots::{
+    StateEntryMarker, StateRootKey, StateRootRole, StateRootSpec,
+};
 use polyorch_providers::{
     ConanProvider, CondaProvider, ContainerProvider, DependencyProvider, EnvironmentProvider,
     ExecutionProvider, Mode as ProviderMode, PixiProvider, ProviderContribution, ProviderError,
     ProviderLogSink, RunContext as ProviderContext, SystemProvider,
     ToolSource as ProviderToolSource, VcpkgProvider,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -838,8 +842,7 @@ fn plugin_config(id: &str, plugin: &polyorch_config::Plugin) -> PluginConfig {
 }
 
 fn read_local_state(root: &Path) -> Result<Value, PolyError> {
-    let path = root.join(".polyorch/local-state.json");
-    if !path.is_file() {
+    let Some(map) = polyorch_core::local_state::load(root, "POLYORCH_LOCK_MISMATCH")? else {
         return Err(PolyError::validation(
             Diagnostic::error(
                 "POLYORCH_LOCK_MISMATCH",
@@ -847,14 +850,8 @@ fn read_local_state(root: &Path) -> Result<Value, PolyError> {
             )
             .with_help("run a default build to record local plugin executable digests"),
         ));
-    }
-    let text = fs::read_to_string(&path).map_err(|e| PolyError::io("read local-state", &e))?;
-    serde_json::from_str(&text).map_err(|e| {
-        PolyError::validation(Diagnostic::error(
-            "POLYORCH_LOCK_MISMATCH",
-            format!("local-state.json is invalid: {e}"),
-        ))
-    })
+    };
+    Ok(Value::Object(map))
 }
 
 fn write_local_state_plugins(
@@ -862,45 +859,10 @@ fn write_local_state_plugins(
     platform: &str,
     records: &[Value],
 ) -> Result<(), PolyError> {
-    let path = root.join(".polyorch/local-state.json");
-    let mut state = if path.is_file() {
-        let text = fs::read_to_string(&path).map_err(|e| PolyError::io("read local-state", &e))?;
-        let parsed: Value = serde_json::from_str(&text).map_err(|e| {
-            PolyError::validation(Diagnostic::error(
-                "POLYORCH_LOCK_MISMATCH",
-                format!("local-state.json is invalid: {e}"),
-            ))
-        })?;
-        if !parsed.is_object() {
-            return Err(PolyError::validation(Diagnostic::error(
-                "POLYORCH_LOCK_MISMATCH",
-                "local-state.json must be a JSON object",
-            )));
-        }
-        parsed
-    } else {
-        json!({
-            "schemaVersion": 1,
-            "platform": platform,
-            "tools": [],
-            "providers": [],
-            "plugins": [],
-            "updatedAt": "",
-        })
-    };
-    let map = state.as_object_mut().expect("local-state object");
-    map.insert("schemaVersion".into(), json!(1));
-    map.insert("platform".into(), json!(platform));
-    if !map.contains_key("tools") {
-        map.insert("tools".into(), json!([]));
-    }
-    if !map.contains_key("providers") {
-        map.insert("providers".into(), json!([]));
-    }
-    map.insert("plugins".into(), json!(records));
-    map.insert("updatedAt".into(), json!(crate::util::now_rfc3339()));
-    polyorch_core::provenance::ensure_private_dir(&root.join(".polyorch"))?;
-    polyorch_core::provenance::write_private_json(&path, &state)
+    polyorch_core::local_state::update(root, platform, "POLYORCH_LOCK_MISMATCH", |map| {
+        map.insert("plugins".into(), json!(records));
+        map.insert("updatedAt".into(), json!(crate::util::now_rfc3339()));
+    })
 }
 
 fn find_program_on_path(program: &str, path_value: &str) -> Option<PathBuf> {
@@ -934,10 +896,10 @@ pub(crate) fn read_local_state_dep_tool(
     dep_id: &str,
     toolchain_id: &str,
 ) -> Option<Value> {
-    let text = fs::read_to_string(root.join(".polyorch/local-state.json")).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    value
-        .get("depsTools")?
+    let map = polyorch_core::local_state::load(root, "POLYORCH_LOCK_MISMATCH")
+        .ok()
+        .flatten()?;
+    map.get("depsTools")?
         .as_array()?
         .iter()
         .find(|record| {
@@ -949,73 +911,39 @@ pub(crate) fn read_local_state_dep_tool(
 }
 
 fn write_local_state_dep_tool(root: &Path, platform: &str, record: Value) -> Result<(), PolyError> {
-    let path = root.join(".polyorch/local-state.json");
-    let mut state = if path.is_file() {
-        let text = fs::read_to_string(&path).map_err(|e| PolyError::io("read local-state", &e))?;
-        let parsed: Value = serde_json::from_str(&text).map_err(|e| {
-            PolyError::validation(Diagnostic::error(
-                "POLYORCH_LOCK_MISMATCH",
-                format!("local-state.json is invalid: {e}"),
-            ))
-        })?;
-        if !parsed.is_object() {
-            return Err(PolyError::validation(Diagnostic::error(
-                "POLYORCH_LOCK_MISMATCH",
-                "local-state.json must be a JSON object",
-            )));
-        }
-        parsed
-    } else {
-        json!({
-            "schemaVersion": 1,
-            "platform": platform,
-            "tools": [],
-            "providers": [],
-            "plugins": [],
-            "updatedAt": "",
-        })
-    };
-    let map = state.as_object_mut().expect("local-state object");
-    map.insert("schemaVersion".into(), json!(1));
-    map.insert("platform".into(), json!(platform));
-    for key in ["tools", "providers", "plugins"] {
-        if !map.contains_key(key) {
-            map.insert(key.into(), json!([]));
-        }
-    }
-    let mut records = map
-        .get("depsTools")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let provider = record.get("provider").and_then(Value::as_str).unwrap_or("");
-    let id = record.get("id").and_then(Value::as_str).unwrap_or("");
-    let toolchain = record
-        .get("toolchain")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    records.retain(|item| {
-        !(item.get("provider").and_then(Value::as_str) == Some(provider)
-            && item.get("id").and_then(Value::as_str) == Some(id)
-            && item.get("toolchain").and_then(Value::as_str) == Some(toolchain))
-    });
-    records.push(record);
-    records.sort_by(|a, b| {
-        (
-            a.get("provider").and_then(Value::as_str),
-            a.get("id").and_then(Value::as_str),
-            a.get("toolchain").and_then(Value::as_str),
-        )
-            .cmp(&(
-                b.get("provider").and_then(Value::as_str),
-                b.get("id").and_then(Value::as_str),
-                b.get("toolchain").and_then(Value::as_str),
-            ))
-    });
-    map.insert("depsTools".into(), Value::Array(records));
-    map.insert("updatedAt".into(), json!(crate::util::now_rfc3339()));
-    polyorch_core::provenance::ensure_private_dir(&root.join(".polyorch"))?;
-    polyorch_core::provenance::write_private_json(&path, &state)
+    polyorch_core::local_state::update(root, platform, "POLYORCH_LOCK_MISMATCH", |map| {
+        let mut records = map
+            .get("depsTools")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let provider = record.get("provider").and_then(Value::as_str).unwrap_or("");
+        let id = record.get("id").and_then(Value::as_str).unwrap_or("");
+        let toolchain = record
+            .get("toolchain")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        records.retain(|item| {
+            !(item.get("provider").and_then(Value::as_str) == Some(provider)
+                && item.get("id").and_then(Value::as_str) == Some(id)
+                && item.get("toolchain").and_then(Value::as_str) == Some(toolchain))
+        });
+        records.push(record);
+        records.sort_by(|a, b| {
+            (
+                a.get("provider").and_then(Value::as_str),
+                a.get("id").and_then(Value::as_str),
+                a.get("toolchain").and_then(Value::as_str),
+            )
+                .cmp(&(
+                    b.get("provider").and_then(Value::as_str),
+                    b.get("id").and_then(Value::as_str),
+                    b.get("toolchain").and_then(Value::as_str),
+                ))
+        });
+        map.insert("depsTools".into(), Value::Array(records));
+        map.insert("updatedAt".into(), json!(crate::util::now_rfc3339()));
+    })
 }
 
 /// Resolve logical plugin identities (portable lock) and verify local executable digests.
@@ -1290,6 +1218,7 @@ pub(crate) struct ProviderRunResult {
     pub logs: String,
     pub env_delta: BTreeMap<String, String>,
     pub prefix: Option<PathBuf>,
+    pub activation_digest: Option<String>,
 }
 
 fn collect_env_delta(contributions: &[ProviderContribution]) -> BTreeMap<String, String> {
@@ -1312,6 +1241,9 @@ pub(crate) fn process_providers(
     only: Option<&[String]>,
     log_sink: Option<&ProviderLogSink>,
 ) -> Result<Vec<ProviderRunResult>, PolyError> {
+    if !mode.is_frozen() {
+        let _ = recover_pending_transactions(root)?;
+    }
     let mut results = Vec::new();
     for (id, binding) in &config.env {
         if let Some(ids) = only {
@@ -1351,40 +1283,48 @@ pub(crate) fn process_providers(
                     .join(env_name),
             );
         }
-        let env_delta = match mode {
-            LockMode::Frozen => {
-                let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
-                if !verified.verified {
-                    let code = if provider.id() == "conda" {
-                        "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED"
-                    } else {
-                        "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED"
-                    };
-                    return Err(PolyError::validation(Diagnostic::error(
-                        code,
-                        format!("environment {id} failed verification under --frozen"),
-                    )));
+        let mut activation_digest: Option<String> = None;
+        let env_delta = if provider.id() == "system" {
+            match mode {
+                LockMode::Frozen => unreachable!("system provider rejected under frozen"),
+                LockMode::Default | LockMode::Locked => {
+                    let outcome = provider
+                        .materialize_locked(&ctx)
+                        .map_err(provider_to_poly)?;
+                    logs = outcome.logs;
+                    if !outcome.success {
+                        return Err(PolyError::validation(Diagnostic::error(
+                            "POLYORCH_TASK_FAILED",
+                            format!("provider {id} materialization failed"),
+                        )));
+                    }
+                    collect_env_delta(&outcome.contributions)
                 }
-                collect_env_delta(&verified.contributions)
             }
-            LockMode::Default | LockMode::Locked => {
-                let outcome = provider
-                    .materialize_locked(&ctx)
-                    .map_err(provider_to_poly)?;
-                logs = outcome.logs;
-                if !outcome.success {
-                    let code = match provider.id() {
-                        "pixi" => "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED",
-                        "conda" => "POLYORCH_PROVIDER_CONDA_INSTALL_FAILED",
-                        _ => "POLYORCH_TASK_FAILED",
-                    };
-                    return Err(PolyError::validation(Diagnostic::error(
-                        code,
-                        format!("provider {id} materialization failed"),
-                    )));
-                }
-                let mut delta = collect_env_delta(&outcome.contributions);
-                if provider.id() == "pixi" || provider.id() == "conda" {
+        } else {
+            let key = StateRootKey::env(provider.id(), id);
+            let fingerprint = provider
+                .completion_fingerprint(&ctx)
+                .map_err(provider_to_poly)?;
+            let roots = provider.state_roots(&ctx);
+            let outputs = provider.required_outputs(&ctx);
+            for spec in &roots {
+                polyorch_core::state_fs::check_no_symlink(root, &spec.path)?;
+            }
+            let live_exists = roots
+                .iter()
+                .filter(|spec| matches!(spec.role, StateRootRole::Prefix | StateRootRole::Home))
+                .any(|spec| fs::symlink_metadata(root.join(&spec.path)).is_ok());
+            let marker_ok = marker_owned(root, &key);
+            match mode {
+                LockMode::Frozen => {
+                    if live_exists && !marker_ok {
+                        return Err(unrecognized_state_error(provider.id(), id, None, &roots));
+                    }
+                    if !marker_is_complete(root, &key, &fingerprint, &outputs)? {
+                        let cause = marker_mismatch_cause(root, &key, &fingerprint, &outputs);
+                        return Err(frozen_missing_state_error(provider.id(), id, None, cause));
+                    }
                     let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
                     if !verified.verified {
                         let code = if provider.id() == "conda" {
@@ -1394,12 +1334,87 @@ pub(crate) fn process_providers(
                         };
                         return Err(PolyError::validation(Diagnostic::error(
                             code,
-                            format!("environment {id} failed verification after materialization"),
+                            format!("environment {id} failed verification under --frozen"),
                         )));
                     }
-                    delta = collect_env_delta(&verified.contributions);
+                    activation_digest = provider.activation_digest(&ctx);
+                    collect_env_delta(&verified.contributions)
                 }
-                delta
+                LockMode::Default | LockMode::Locked => {
+                    if live_exists && !marker_ok {
+                        return Err(unrecognized_state_error(provider.id(), id, None, &roots));
+                    }
+                    let complete = marker_is_complete(root, &key, &fingerprint, &outputs)?;
+                    let mut reused = false;
+                    let mut delta = BTreeMap::new();
+                    if complete {
+                        if let Ok(verified) = provider.verify_locked(&ctx) {
+                            if verified.verified {
+                                logs = format!("reused complete environment state for `{id}`\n");
+                                delta = collect_env_delta(&verified.contributions);
+                                activation_digest = provider.activation_digest(&ctx);
+                                reused = true;
+                            }
+                        }
+                    }
+                    if !reused {
+                        let code = if provider.id() == "conda" {
+                            "POLYORCH_PROVIDER_CONDA_INSTALL_FAILED"
+                        } else {
+                            "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED"
+                        };
+                        let mut tx = StateTransaction::prepare(root, key.clone(), &roots, code)?;
+                        ensure_provider_roots(root, &roots, false)?;
+                        let outcome = match provider.materialize_locked(&ctx) {
+                            Ok(outcome) => outcome,
+                            Err(error) => {
+                                tx.restore()?;
+                                return Err(provider_to_poly(error));
+                            }
+                        };
+                        logs = outcome.logs;
+                        if !outcome.success {
+                            tx.restore()?;
+                            return Err(PolyError::validation(Diagnostic::error(
+                                code,
+                                format!("provider {id} materialization failed"),
+                            )));
+                        }
+                        let verified = match provider.verify_locked(&ctx) {
+                            Ok(verified) => verified,
+                            Err(error) => {
+                                tx.restore()?;
+                                return Err(provider_to_poly(error));
+                            }
+                        };
+                        if !verified.verified {
+                            tx.restore()?;
+                            return Err(PolyError::validation(Diagnostic::error(
+                                code,
+                                format!(
+                                    "environment {id} failed verification after materialization"
+                                ),
+                            )));
+                        }
+                        let mut marker = StateEntryMarker::new(
+                            &key,
+                            fingerprint.clone(),
+                            roots.clone(),
+                            outputs.clone(),
+                        );
+                        marker.completed_at = crate::util::now_rfc3339();
+                        if let Err(error) =
+                            polyorch_providers::state_roots::store_marker(root, &key, &marker, code)
+                        {
+                            let _ = tx.restore();
+                            return Err(provider_to_poly(error));
+                        }
+                        tx.commit()?;
+                        delta = collect_env_delta(&verified.contributions);
+                        activation_digest = provider.activation_digest(&ctx);
+                    }
+                    delta
+                }
             }
         };
         results.push(ProviderRunResult {
@@ -1407,6 +1422,7 @@ pub(crate) fn process_providers(
             logs,
             env_delta,
             prefix,
+            activation_digest,
         });
     }
     Ok(results)
@@ -1434,154 +1450,447 @@ pub(crate) fn process_dependencies(
     )
 }
 
-struct DependencyStateBackup {
-    prefix: PathBuf,
-    home: Option<PathBuf>,
-    local_state: PathBuf,
-    backup_dir: Option<PathBuf>,
-    moved: Vec<(PathBuf, PathBuf)>,
-    local_state_existed: bool,
+const LOCAL_STATE_UNRECOGNIZED_CODE: &str = "POLYORCH_LOCAL_STATE_UNRECOGNIZED";
+
+fn state_path_exists(root: &Path, rel: &str) -> Result<bool, PolyError> {
+    polyorch_core::state_fs::check_no_symlink(root, rel)?;
+    Ok(fs::symlink_metadata(root.join(rel)).is_ok())
 }
 
-impl DependencyStateBackup {
+fn read_optional_state_file(root: &Path, rel: &str) -> Result<Option<Vec<u8>>, PolyError> {
+    if !state_path_exists(root, rel)? {
+        return Ok(None);
+    }
+    polyorch_core::state_fs::read_private_file(root, rel, 16 * 1024 * 1024).map(Some)
+}
+
+fn remove_state_path(root: &Path, rel: &str) -> Result<(), PolyError> {
+    match fs::symlink_metadata(root.join(rel)) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(PolyError::validation(Diagnostic::error(
+            polyorch_core::state_fs::UNSAFE_PATH_CODE,
+            format!("refusing to remove symlink state path `{rel}`"),
+        ))),
+        Ok(meta) if meta.is_dir() => polyorch_core::state_fs::remove_dir_all(root, rel),
+        Ok(_) => polyorch_core::state_fs::remove_file_if_exists(root, rel),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(PolyError::io("stat state path", &error)),
+    }
+}
+
+fn unrecognized_state_error(
+    provider: &str,
+    binding: &str,
+    toolchain: Option<&str>,
+    roots: &[polyorch_providers::state_roots::StateRootSpec],
+) -> PolyError {
+    let paths: Vec<String> = roots.iter().map(|r| r.path.clone()).collect();
+    PolyError::validation(
+        Diagnostic::error(
+            LOCAL_STATE_UNRECOGNIZED_CODE,
+            format!(
+                "existing local state for provider `{provider}` binding `{binding}` is unrecognized (missing ownership/completion marker)"
+            ),
+        )
+        .with_help(
+            "Move or rename the legacy state path(s), then rerun default materialization. Do not delete parent directories that contain current toolchain children.",
+        )
+        .with_detail(json!({
+            "provider": provider,
+            "binding": binding,
+            "toolchain": toolchain,
+            "paths": paths,
+        })),
+    )
+}
+
+fn frozen_missing_state_error(
+    provider: &str,
+    binding: &str,
+    toolchain: Option<&str>,
+    cause: &str,
+) -> PolyError {
+    PolyError::validation(
+        Diagnostic::error(
+            "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED",
+            format!("local state for provider `{provider}` binding `{binding}` is not complete under --frozen ({cause})"),
+        )
+        .with_detail(json!({
+            "provider": provider,
+            "binding": binding,
+            "toolchain": toolchain,
+            "cause": cause,
+        })),
+    )
+}
+
+fn marker_is_complete(
+    root: &Path,
+    key: &polyorch_providers::state_roots::StateRootKey,
+    fingerprint: &str,
+    outputs: &[String],
+) -> Result<bool, PolyError> {
+    let Some(marker) = polyorch_providers::state_roots::load_marker(root, key) else {
+        return Ok(false);
+    };
+    if !marker.validate_key(key) {
+        return Ok(false);
+    }
+    if marker.fingerprint != fingerprint {
+        return Ok(false);
+    }
+    if marker.required_outputs != outputs {
+        return Ok(false);
+    }
+    Ok(polyorch_providers::state_roots::required_outputs_present(
+        root, outputs,
+    ))
+}
+
+fn marker_owned(root: &Path, key: &polyorch_providers::state_roots::StateRootKey) -> bool {
+    polyorch_providers::state_roots::load_marker(root, key)
+        .is_some_and(|marker| marker.validate_key(key))
+}
+
+fn ensure_provider_roots(
+    root: &Path,
+    roots: &[StateRootSpec],
+    create_leaves: bool,
+) -> Result<(), PolyError> {
+    for spec in roots {
+        polyorch_core::state_fs::check_no_symlink(root, &spec.path)?;
+    }
+    for spec in roots {
+        if !spec.path.starts_with(".polyorch/") || spec.path.contains(".tmp") {
+            continue;
+        }
+        if let Some(parent) = Path::new(&spec.path).parent() {
+            let parent = parent.to_string_lossy();
+            if !parent.is_empty() && parent != "." {
+                polyorch_core::state_fs::ensure_private_dir(root, &parent)?;
+            }
+        }
+        if create_leaves && !spec.path.starts_with(".polyorch/envs/") {
+            polyorch_core::state_fs::ensure_private_dir(root, &spec.path)?;
+        }
+    }
+    Ok(())
+}
+
+fn marker_mismatch_cause(
+    root: &Path,
+    key: &StateRootKey,
+    fingerprint: &str,
+    outputs: &[String],
+) -> &'static str {
+    let Some(marker) = polyorch_providers::state_roots::load_marker(root, key) else {
+        return "missing-marker";
+    };
+    if !marker.validate_key(key) {
+        return "missing-marker";
+    }
+    if marker.fingerprint != fingerprint {
+        return "fingerprint-mismatch";
+    }
+    if marker.required_outputs != outputs {
+        return "required-output-mismatch";
+    }
+    if !polyorch_providers::state_roots::required_outputs_present(root, outputs) {
+        return "missing-required-output";
+    }
+    "state-incomplete"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TxRoot {
+    role: polyorch_providers::state_roots::StateRootRole,
+    path: String,
+    backup: Option<String>,
+    existed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TxJournal {
+    schema_version: u32,
+    key: polyorch_providers::state_roots::StateRootKey,
+    backup_dir: String,
+    roots: Vec<TxRoot>,
+    local_state_existed: bool,
+    marker_existed: bool,
+    phase: String,
+}
+
+#[derive(Debug)]
+struct StateTransaction {
+    root: PathBuf,
+    key: polyorch_providers::state_roots::StateRootKey,
+    journal: TxJournal,
+    active: bool,
+}
+
+impl StateTransaction {
     fn prepare(
         root: &Path,
-        provider: &str,
-        id: &str,
-        toolchain: &str,
-        conan_home: Option<&str>,
+        key: polyorch_providers::state_roots::StateRootKey,
+        all_roots: &[polyorch_providers::state_roots::StateRootSpec],
+        error_code: &str,
     ) -> Result<Self, PolyError> {
-        let prefix = root.join(polyorch_providers::dependency::dependency_prefix_rel(
-            provider, id, toolchain,
-        ));
-        let home = (provider == "conan").then(|| {
-            if let Some(base) = conan_home {
-                root.join(base).join(toolchain)
-            } else {
-                root.join(".polyorch/conan-home").join(id).join(toolchain)
-            }
-        });
-        if provider == "conan" {
-            if let Some(home) = &home {
-                if let Ok(meta) = fs::symlink_metadata(home) {
-                    if meta.file_type().is_symlink() {
-                        return Err(PolyError::validation(Diagnostic::error(
-                            "POLYORCH_PROVIDER_CONAN_HOME_INVALID",
-                            format!("Conan home must not be a symlink: {}", home.display()),
-                        )));
-                    }
-                }
-            }
-        }
-        let local_state = root.join(".polyorch/local-state.json");
-        let local_state_existed = local_state.is_file();
-        let existing = std::iter::once(&prefix)
-            .chain(home.iter())
-            .filter(|path| path.exists())
-            .cloned()
-            .collect::<Vec<_>>();
-        let mut backup = Self {
-            prefix,
-            home,
-            local_state,
-            backup_dir: None,
-            moved: Vec::new(),
-            local_state_existed,
-        };
-        if existing.is_empty() && !local_state_existed {
-            return Ok(backup);
-        }
+        use polyorch_providers::state_roots::StateRootRole;
+        let root = root.to_path_buf();
+        let mut roots = Vec::new();
+        let mut backup_index = 0usize;
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let dir = root.join(".polyorch/.tmp").join(format!(
-            "deps-backup-{provider}-{id}-{toolchain}-{}-{nonce}",
+        let suffix = key.toolchain.as_deref().unwrap_or("env");
+        let backup_dir = format!(
+            ".polyorch/.tmp/state-backup-{}-{}-{suffix}-{}-{nonce}",
+            key.provider,
+            key.binding,
             std::process::id()
-        ));
-        fs::create_dir_all(&dir)
-            .map_err(|e| PolyError::io("create dependency backup directory", &e))?;
-        backup.backup_dir = Some(dir.clone());
-        for (index, path) in existing.iter().enumerate() {
-            let destination = dir.join(format!("state-{index}"));
-            if let Err(error) = fs::rename(path, &destination) {
-                for (original, saved) in backup.moved.drain(..).rev() {
-                    let _ = fs::rename(saved, original);
-                }
-                let _ = fs::remove_dir_all(&dir);
-                return Err(PolyError::io("back up dependency state", &error));
-            }
-            backup.moved.push((path.clone(), destination));
+        );
+        for spec in all_roots {
+            polyorch_core::state_fs::check_no_symlink(&root, &spec.path)?;
+            let existed = fs::symlink_metadata(root.join(&spec.path)).is_ok();
+            let backupable = matches!(spec.role, StateRootRole::Prefix | StateRootRole::Home);
+            let backup = backupable.then(|| {
+                let path = format!("{backup_dir}/root-{backup_index}");
+                backup_index += 1;
+                path
+            });
+            roots.push(TxRoot {
+                role: spec.role,
+                path: spec.path.clone(),
+                backup,
+                existed,
+            });
         }
-        if local_state_existed {
-            if let Err(error) = fs::copy(&backup.local_state, dir.join("local-state.json")) {
-                for (original, saved) in backup.moved.drain(..).rev() {
-                    if let Some(parent) = original.parent() {
-                        let _ = fs::create_dir_all(parent);
+        let local_state_rel = polyorch_core::local_state::LOCAL_STATE_REL;
+        let marker_rel = key.marker_rel();
+        let local_state_bytes = read_optional_state_file(&root, local_state_rel)?;
+        let marker_bytes = read_optional_state_file(&root, &marker_rel)?;
+        polyorch_core::state_fs::ensure_private_dir(&root, ".polyorch/.tmp")?;
+        polyorch_core::state_fs::ensure_private_dir(&root, &backup_dir)?;
+        if let Some(bytes) = &local_state_bytes {
+            polyorch_core::state_fs::write_private_file(
+                &root,
+                &format!("{backup_dir}/local-state.json"),
+                bytes,
+            )?;
+        }
+        if let Some(bytes) = &marker_bytes {
+            polyorch_core::state_fs::write_private_file(
+                &root,
+                &format!("{backup_dir}/marker.json"),
+                bytes,
+            )?;
+        }
+        let journal = TxJournal {
+            schema_version: 1,
+            key: key.clone(),
+            backup_dir: backup_dir.clone(),
+            roots,
+            local_state_existed: local_state_bytes.is_some(),
+            marker_existed: marker_bytes.is_some(),
+            phase: "backing-up".to_string(),
+        };
+        let mut journal_bytes = serde_json::to_vec_pretty(&journal).map_err(|error| {
+            PolyError::validation(Diagnostic::error(
+                error_code,
+                format!("cannot serialize state transaction journal: {error}"),
+            ))
+        })?;
+        journal_bytes.push(b'\n');
+        polyorch_core::state_fs::write_private_file(&root, &key.tx_rel(), &journal_bytes)?;
+        let mut tx = Self {
+            root,
+            key,
+            journal,
+            active: true,
+        };
+        for index in 0..tx.journal.roots.len() {
+            let Some(backup) = tx.journal.roots[index].backup.clone() else {
+                continue;
+            };
+            if !tx.journal.roots[index].existed {
+                continue;
+            }
+            let path = tx.journal.roots[index].path.clone();
+            if let Err(error) = polyorch_core::state_fs::rename(&tx.root, &path, &backup) {
+                let restore_result = tx.restore();
+                return match restore_result {
+                    Ok(()) => Err(error),
+                    Err(restore_error) => Err(restore_error),
+                };
+            }
+        }
+        Ok(tx)
+    }
+
+    fn backup_roots(&self) -> Vec<(polyorch_providers::state_roots::StateRootRole, String)> {
+        self.journal
+            .roots
+            .iter()
+            .filter_map(|root| {
+                if root.existed {
+                    root.backup
+                        .as_ref()
+                        .map(|backup| (root.role, backup.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn restore(&mut self) -> Result<(), PolyError> {
+        if !self.active {
+            return Ok(());
+        }
+        let root = self.root.clone();
+        for item in &self.journal.roots {
+            let Some(backup) = &item.backup else {
+                continue;
+            };
+            if item.existed {
+                if state_path_exists(&root, backup)? {
+                    if state_path_exists(&root, &item.path)? {
+                        remove_state_path(&root, &item.path)?;
                     }
-                    let _ = fs::rename(saved, original);
+                    polyorch_core::state_fs::rename(&root, backup, &item.path)?;
                 }
-                let _ = fs::remove_dir_all(&dir);
-                return Err(PolyError::io("back up local-state", &error));
+            } else if state_path_exists(&root, &item.path)? {
+                remove_state_path(&root, &item.path)?;
             }
         }
-        Ok(backup)
-    }
-
-    fn restore(mut self) {
-        let _ = fs::remove_dir_all(&self.prefix);
-        if let Some(home) = &self.home {
-            let _ = fs::remove_dir_all(home);
-        }
-        for (original, backup) in self.moved.drain(..).rev() {
-            if let Some(parent) = original.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            let _ = fs::rename(backup, original);
-        }
-        if self.local_state_existed {
-            if let Some(dir) = &self.backup_dir {
-                let _ = fs::copy(dir.join("local-state.json"), &self.local_state);
-            }
+        let backup_dir = &self.journal.backup_dir;
+        if self.journal.local_state_existed {
+            let bytes = read_optional_state_file(&root, &format!("{backup_dir}/local-state.json"))?
+                .ok_or_else(|| {
+                    PolyError::validation(Diagnostic::error(
+                        "POLYORCH_INTERNAL_IO_ERROR",
+                        "state transaction backup is missing local-state.json",
+                    ))
+                })?;
+            polyorch_core::state_fs::write_private_file(
+                &root,
+                polyorch_core::local_state::LOCAL_STATE_REL,
+                &bytes,
+            )?;
         } else {
-            let _ = fs::remove_file(&self.local_state);
+            let _ = polyorch_core::state_fs::remove_file_if_exists(
+                &root,
+                polyorch_core::local_state::LOCAL_STATE_REL,
+            );
         }
-        if let Some(dir) = &self.backup_dir {
-            let _ = fs::remove_dir_all(dir);
+        let marker_rel = self.key.marker_rel();
+        if self.journal.marker_existed {
+            let bytes = read_optional_state_file(&root, &format!("{backup_dir}/marker.json"))?
+                .ok_or_else(|| {
+                    PolyError::validation(Diagnostic::error(
+                        "POLYORCH_INTERNAL_IO_ERROR",
+                        "state transaction backup is missing marker.json",
+                    ))
+                })?;
+            polyorch_core::state_fs::write_private_file(&root, &marker_rel, &bytes)?;
+        } else {
+            polyorch_providers::state_roots::clear_marker(&root, &self.key);
         }
+        let _ = polyorch_core::state_fs::remove_file_if_exists(&root, &self.key.tx_rel());
+        if state_path_exists(&root, backup_dir)? {
+            polyorch_core::state_fs::remove_dir_all(&root, backup_dir)?;
+        }
+        self.active = false;
+        Ok(())
     }
 
-    fn commit(self) {
-        if let Some(dir) = &self.backup_dir {
-            let _ = fs::remove_dir_all(dir);
+    fn commit(&mut self) -> Result<(), PolyError> {
+        if !self.active {
+            return Ok(());
+        }
+        let root = self.root.clone();
+        let backup_dir = self.journal.backup_dir.clone();
+        if state_path_exists(&root, &backup_dir)? {
+            polyorch_core::state_fs::remove_dir_all(&root, &backup_dir)?;
+        }
+        polyorch_core::state_fs::remove_file_if_exists(&root, &self.key.tx_rel())?;
+        self.active = false;
+        Ok(())
+    }
+}
+
+impl Drop for StateTransaction {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = self.restore();
         }
     }
 }
 
-fn env_activation_directory_digest(root: &Path) -> String {
-    let dir = root.join(".polyorch/env-activation");
-    let mut entries = Vec::new();
-    if let Ok(read) = fs::read_dir(&dir) {
-        for entry in read.flatten() {
-            let path = entry.path();
-            let Ok(meta) = entry.metadata() else {
-                continue;
-            };
-            if !meta.is_file() {
-                continue;
-            }
-            if let Ok(bytes) = fs::read(&path) {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                entries.push((name, digest_sha256_bytes(&bytes)));
-            }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct RecoveryOutcome {
+    pub provider: String,
+    pub binding: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toolchain: Option<String>,
+    pub restored: bool,
+}
+
+/// Recover interrupted state transactions and reap orphan temp entries.
+/// Mutating startup only; read-only commands never call this.
+pub(crate) fn recover_pending_transactions(root: &Path) -> Result<Vec<RecoveryOutcome>, PolyError> {
+    polyorch_core::state_fs::check_no_symlink(root, ".polyorch")?;
+    let tmp_rel = ".polyorch/.tmp";
+    if !state_path_exists(root, tmp_rel)? {
+        return Ok(Vec::new());
+    }
+    let tmp = root.join(tmp_rel);
+    let mut names: Vec<String> = fs::read_dir(&tmp)
+        .map_err(|error| PolyError::io("read state tmp directory", &error))?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let mut outcomes = Vec::new();
+    for name in &names {
+        if !(name.starts_with("tx-") && name.ends_with(".json")) {
+            continue;
+        }
+        let rel = format!("{tmp_rel}/{name}");
+        let bytes = polyorch_core::state_fs::read_private_file(root, &rel, 4 * 1024 * 1024)?;
+        let journal: TxJournal = serde_json::from_slice(&bytes).map_err(|error| {
+            PolyError::validation(Diagnostic::error(
+                "POLYORCH_INTERNAL_IO_ERROR",
+                format!("state transaction journal `{rel}` is invalid: {error}"),
+            ))
+        })?;
+        let mut tx = StateTransaction {
+            root: root.to_path_buf(),
+            key: journal.key.clone(),
+            journal,
+            active: true,
+        };
+        tx.restore()?;
+        outcomes.push(RecoveryOutcome {
+            provider: tx.key.provider.clone(),
+            binding: tx.key.binding.clone(),
+            toolchain: tx.key.toolchain.clone(),
+            restored: true,
+        });
+    }
+    // Anything left under .polyorch/.tmp is an orphan scratch entry (owner-locked startup).
+    if state_path_exists(root, tmp_rel)? {
+        let mut leftovers: Vec<String> = fs::read_dir(root.join(tmp_rel))
+            .map_err(|error| PolyError::io("read state tmp directory", &error))?
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        leftovers.sort();
+        for name in leftovers {
+            remove_state_path(root, &format!("{tmp_rel}/{name}"))?;
         }
     }
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-    let joined = entries
-        .into_iter()
-        .map(|(name, digest)| format!("{name}:{digest}\n"))
-        .collect::<String>();
-    digest_sha256_bytes(joined.as_bytes())
+    Ok(outcomes)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1595,6 +1904,9 @@ pub(crate) fn process_dependencies_selected(
     only: Option<&[String]>,
     log_sink: Option<&ProviderLogSink>,
 ) -> Result<Vec<ProviderRunResult>, PolyError> {
+    if !mode.is_frozen() {
+        let _ = recover_pending_transactions(root)?;
+    }
     let mut results = Vec::new();
     for (id, binding) in &config.deps {
         if let Some(ids) = only {
@@ -1636,7 +1948,7 @@ pub(crate) fn process_dependencies_selected(
                 .iter()
                 .map(|(key, value)| format!("{key}={value}\n"))
                 .collect::<String>();
-            let activation_digest = env_activation_directory_digest(root);
+            let activation_digest = env_result.activation_digest.clone().unwrap_or_default();
             let env_fingerprint = format!("{env_delta_text}activation:{activation_digest}\n");
             ctx = provider_context_with_env(root, platform, mode, &env_result.env_delta)
                 .with_toolchain_id(effective_toolchain.clone())
@@ -1697,9 +2009,40 @@ pub(crate) fn process_dependencies_selected(
         let provider = make_dependency_provider(id, binding)?;
         let probe = provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
         polyorch_providers::merge_contributions(&probe.contributions).map_err(provider_to_poly)?;
+        let key = StateRootKey::deps(&binding.provider, id, &effective_toolchain);
+        let fingerprint = provider
+            .completion_fingerprint(&ctx)
+            .map_err(provider_to_poly)?;
+        let roots = provider.state_roots(&ctx);
+        let outputs = provider.required_outputs(&ctx);
+        for spec in &roots {
+            polyorch_core::state_fs::check_no_symlink(root, &spec.path)?;
+        }
+        let live_exists = roots
+            .iter()
+            .filter(|spec| matches!(spec.role, StateRootRole::Prefix | StateRootRole::Home))
+            .any(|spec| fs::symlink_metadata(root.join(&spec.path)).is_ok());
+        let marker_ok = marker_owned(root, &key);
         let mut logs = String::new();
         let contributions = match mode {
             LockMode::Frozen => {
+                if live_exists && !marker_ok {
+                    return Err(unrecognized_state_error(
+                        &binding.provider,
+                        id,
+                        Some(&effective_toolchain),
+                        &roots,
+                    ));
+                }
+                if !marker_is_complete(root, &key, &fingerprint, &outputs)? {
+                    let cause = marker_mismatch_cause(root, &key, &fingerprint, &outputs);
+                    return Err(frozen_missing_state_error(
+                        &binding.provider,
+                        id,
+                        Some(&effective_toolchain),
+                        cause,
+                    ));
+                }
                 let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
                 if !verified.verified {
                     return Err(PolyError::validation(Diagnostic::error(
@@ -1710,44 +2053,96 @@ pub(crate) fn process_dependencies_selected(
                 verified.contributions
             }
             LockMode::Default | LockMode::Locked => {
-                let backup = DependencyStateBackup::prepare(
-                    root,
-                    &binding.provider,
-                    id,
-                    &effective_toolchain,
-                    binding.conan_home.as_deref(),
-                )?;
-                let outcome = match provider.materialize_locked(&ctx) {
-                    Ok(outcome) => outcome,
-                    Err(error) => {
-                        backup.restore();
+                if live_exists && !marker_ok {
+                    return Err(unrecognized_state_error(
+                        &binding.provider,
+                        id,
+                        Some(&effective_toolchain),
+                        &roots,
+                    ));
+                }
+                let complete = marker_is_complete(root, &key, &fingerprint, &outputs)?;
+                let mut reused = false;
+                let mut contributions = Vec::new();
+                if complete {
+                    if let Ok(verified) = provider.verify_locked(&ctx) {
+                        if verified.verified {
+                            logs = format!("reused complete dependency state for `{id}`\n");
+                            contributions = verified.contributions;
+                            reused = true;
+                        }
+                    }
+                }
+                if !reused {
+                    provider.preflight_rebuild(&ctx).map_err(provider_to_poly)?;
+                    let verify_code = if binding.provider == "vcpkg" {
+                        "POLYORCH_PROVIDER_VCPKG_VERIFY_FAILED"
+                    } else {
+                        "POLYORCH_PROVIDER_CONAN_VERIFY_FAILED"
+                    };
+                    let mut tx = StateTransaction::prepare(
+                        root,
+                        key.clone(),
+                        &roots,
+                        "POLYORCH_INTERNAL_IO_ERROR",
+                    )?;
+                    if let Err(error) = ensure_provider_roots(root, &roots, true).and_then(|()| {
+                        provider
+                            .after_state_backup(&ctx, root, &tx.backup_roots())
+                            .map_err(provider_to_poly)
+                    }) {
+                        let _ = tx.restore();
+                        return Err(error);
+                    }
+                    let outcome = match provider.materialize_locked(&ctx) {
+                        Ok(outcome) => outcome,
+                        Err(error) => {
+                            tx.restore()?;
+                            return Err(provider_to_poly(error));
+                        }
+                    };
+                    logs = outcome.logs;
+                    if !outcome.success {
+                        tx.restore()?;
+                        return Err(PolyError::validation(Diagnostic::error(
+                            "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
+                            format!("dependency {id} materialization failed"),
+                        )));
+                    }
+                    let verified = match provider.verify_locked(&ctx) {
+                        Ok(verified) => verified,
+                        Err(error) => {
+                            tx.restore()?;
+                            return Err(provider_to_poly(error));
+                        }
+                    };
+                    if !verified.verified {
+                        tx.restore()?;
+                        return Err(PolyError::validation(Diagnostic::error(
+                            "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
+                            format!("dependency {id} failed verification after materialization"),
+                        )));
+                    }
+                    let mut marker = StateEntryMarker::new(
+                        &key,
+                        fingerprint.clone(),
+                        roots.clone(),
+                        outputs.clone(),
+                    );
+                    marker.completed_at = crate::util::now_rfc3339();
+                    if let Err(error) = polyorch_providers::state_roots::store_marker(
+                        root,
+                        &key,
+                        &marker,
+                        verify_code,
+                    ) {
+                        let _ = tx.restore();
                         return Err(provider_to_poly(error));
                     }
-                };
-                logs = outcome.logs;
-                if !outcome.success {
-                    backup.restore();
-                    return Err(PolyError::validation(Diagnostic::error(
-                        "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
-                        format!("dependency {id} materialization failed"),
-                    )));
+                    tx.commit()?;
+                    contributions = verified.contributions;
                 }
-                let verified = match provider.verify_locked(&ctx) {
-                    Ok(verified) => verified,
-                    Err(error) => {
-                        backup.restore();
-                        return Err(provider_to_poly(error));
-                    }
-                };
-                if !verified.verified {
-                    backup.restore();
-                    return Err(PolyError::validation(Diagnostic::error(
-                        "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
-                        format!("dependency {id} failed verification after materialization"),
-                    )));
-                }
-                backup.commit();
-                verified.contributions
+                contributions
             }
         };
         let merged =
@@ -1806,6 +2201,7 @@ pub(crate) fn process_dependencies_selected(
             logs,
             env_delta,
             prefix,
+            activation_digest: None,
         });
     }
     Ok(results)

@@ -1320,6 +1320,7 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                     checks.push(json!({"name": name, "status": "ok"}));
                 }
             }
+            checks.extend(doctor_state_checks(&root));
             Ok(json!({"checks": checks}))
         }
         "env" => {
@@ -2120,6 +2121,464 @@ fn dir_private(path: &Path) -> bool {
     }
 }
 
+fn doctor_state_checks(root: &Path) -> Vec<Value> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let mut checks = Vec::new();
+    let state = root.join(".polyorch");
+    let mut symlink_issues: Vec<String> = Vec::new();
+    let mut permission_issues: Vec<String> = Vec::new();
+    let mut legacy_entries: Vec<Value> = Vec::new();
+    match fs::symlink_metadata(&state) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            symlink_issues.push(".polyorch".to_string());
+            checks.push(json!({
+                "name": "state-usage",
+                "status": "error",
+                "hint": "`.polyorch` must be a real directory, not a symlink"
+            }));
+            checks.push(json!({
+                "name": "state-legacy",
+                "status": "error",
+                "detail": {"entries": [], "count": 0},
+                "hint": "cannot inspect state through a symlinked `.polyorch`"
+            }));
+            checks.push(json!({
+                "name": "state-tmp-orphans",
+                "status": "ok",
+                "detail": {"count": 0, "entries": []}
+            }));
+            checks.push(json!({
+                "name": "state-permissions",
+                "status": "ok",
+                "detail": {"issues": []}
+            }));
+            checks.push(json!({
+                "name": "state-symlinks",
+                "status": "error",
+                "detail": {"issues": symlink_issues}
+            }));
+            checks.push(json!({
+                "name": "state-activation",
+                "status": "ok",
+                "detail": {"count": 0, "issues": []}
+            }));
+            checks.push(json!({
+                "name": "state-local",
+                "status": "error",
+                "hint": "`.polyorch/local-state.json` cannot be read through a symlinked state directory"
+            }));
+            checks.push(json!({
+                "name": "runs-usage",
+                "status": "ok",
+                "detail": {"count": 0, "totalBytes": 0}
+            }));
+            return checks;
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            checks.push(json!({
+                "name": "state-usage",
+                "status": "ok",
+                "detail": {"totalBytes": 0, "areas": {}}
+            }));
+            checks.push(json!({
+                "name": "state-legacy",
+                "status": "ok",
+                "detail": {"entries": [], "count": 0}
+            }));
+            checks.push(json!({
+                "name": "state-tmp-orphans",
+                "status": "ok",
+                "detail": {"count": 0, "entries": []}
+            }));
+            checks.push(json!({
+                "name": "state-permissions",
+                "status": "ok",
+                "detail": {"issues": []}
+            }));
+            checks.push(json!({
+                "name": "state-symlinks",
+                "status": "ok",
+                "detail": {"issues": []}
+            }));
+            checks.push(json!({
+                "name": "state-activation",
+                "status": "ok",
+                "detail": {"count": 0, "issues": []}
+            }));
+            checks.push(json!({
+                "name": "state-local",
+                "status": "ok",
+                "detail": {"present": false}
+            }));
+            checks.push(json!({
+                "name": "runs-usage",
+                "status": "ok",
+                "detail": {"count": 0, "totalBytes": 0}
+            }));
+            return checks;
+        }
+        Err(error) => {
+            checks.push(json!({
+                "name": "state-usage",
+                "status": "error",
+                "hint": format!("cannot inspect `.polyorch`: {error}")
+            }));
+            return checks;
+        }
+    }
+    let state_mode = fs::symlink_metadata(&state)
+        .map(|m| m.permissions().mode() & 0o777)
+        .unwrap_or(0);
+    if state_mode != 0o700 {
+        permission_issues.push(format!(".polyorch mode {state_mode:04o} (expected 0700)"));
+    }
+    let owned_dirs = [
+        ".polyorch/runs",
+        ".polyorch/env-activation",
+        ".polyorch/state",
+        ".polyorch/.tmp",
+    ];
+    for rel in owned_dirs {
+        if let Ok(meta) = fs::symlink_metadata(root.join(rel)) {
+            if meta.file_type().is_symlink() {
+                symlink_issues.push(rel.to_string());
+            } else if meta.is_dir() && meta.permissions().mode() & 0o777 != 0o700 {
+                permission_issues.push(format!(
+                    "{rel} mode {:04o} (expected 0700)",
+                    meta.permissions().mode() & 0o777
+                ));
+            }
+        }
+    }
+    for rel in [".polyorch/local-state.json", ".polyorch/workspace.lock"] {
+        if let Ok(meta) = fs::symlink_metadata(root.join(rel)) {
+            if meta.file_type().is_symlink() {
+                symlink_issues.push(rel.to_string());
+            } else if meta.is_file() && meta.permissions().mode() & 0o777 != 0o600 {
+                permission_issues.push(format!(
+                    "{rel} mode {:04o} (expected 0600)",
+                    meta.permissions().mode() & 0o777
+                ));
+            }
+        }
+    }
+    // State marker and activation cache metadata checks (never follow symlinks).
+    let mut activation_issues: Vec<String> = Vec::new();
+    let mut activation_count = 0usize;
+    if let Ok(entries) = fs::read_dir(root.join(".polyorch/env-activation")) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let rel = format!(
+                ".polyorch/env-activation/{}",
+                entry.file_name().to_string_lossy()
+            );
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    symlink_issues.push(rel.clone());
+                    activation_issues.push(format!("{rel}: symlink"));
+                }
+                Ok(meta) if meta.is_file() => {
+                    activation_count += 1;
+                    if meta.permissions().mode() & 0o777 != 0o600 {
+                        activation_issues.push(format!(
+                            "{rel}: mode {:04o}",
+                            meta.permissions().mode() & 0o777
+                        ));
+                    }
+                    let euid = unsafe { libc::geteuid() };
+                    if meta.uid() != euid {
+                        activation_issues.push(format!("{rel}: owner mismatch"));
+                    }
+                    if meta.len() > 1024 * 1024 {
+                        activation_issues.push(format!("{rel}: exceeds 1 MiB limit"));
+                    } else if let Ok(bytes) = fs::read(&path) {
+                        if serde_json::from_slice::<Value>(&bytes).is_err() {
+                            activation_issues.push(format!("{rel}: invalid JSON"));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    // Collect marked root paths from state markers for legacy detection.
+    let mut marked_roots: BTreeSet<String> = BTreeSet::new();
+    let state_dir = root.join(".polyorch/state");
+    fn walk_markers(
+        dir: &Path,
+        out: &mut BTreeSet<String>,
+        symlink_issues: &mut Vec<String>,
+        permission_issues: &mut Vec<String>,
+    ) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let rel = path
+                .strip_prefix(dir.parent().and_then(|p| p.parent()).unwrap_or(dir))
+                .unwrap_or(&path);
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    symlink_issues.push(rel.display().to_string())
+                }
+                Ok(meta) if meta.is_dir() => {
+                    walk_markers(&path, out, symlink_issues, permission_issues)
+                }
+                Ok(meta) if meta.is_file() => {
+                    use std::os::unix::fs::PermissionsExt;
+                    if meta.permissions().mode() & 0o777 != 0o600 {
+                        permission_issues.push(format!(
+                            "{} mode {:04o} (expected 0600)",
+                            rel.display(),
+                            meta.permissions().mode() & 0o777
+                        ));
+                    }
+                    if let Ok(bytes) = fs::read(&path) {
+                        if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+                            if let Some(roots) = value.get("roots").and_then(Value::as_array) {
+                                for root_spec in roots {
+                                    if let Some(p) = root_spec.get("path").and_then(Value::as_str) {
+                                        out.insert(p.to_string());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if state_dir.is_dir() {
+        walk_markers(
+            &state_dir,
+            &mut marked_roots,
+            &mut symlink_issues,
+            &mut permission_issues,
+        );
+    }
+    // Legacy/unrecognized state paths: known layout leaves without matching marker roots.
+    let mut push_legacy = |path: &Path, area: &str, root: &Path| {
+        if fs::symlink_metadata(path)
+            .map(|m| m.is_dir())
+            .unwrap_or(false)
+        {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(path)
+                .display()
+                .to_string();
+            if !marked_roots.contains(&rel) {
+                legacy_entries.push(json!({"path": rel, "area": area, "kind": "unrecognized"}));
+            }
+        }
+    };
+    for area in [
+        ".polyorch/deps",
+        ".polyorch/conan-home",
+        ".polyorch/envs/conda",
+        ".pixi/envs",
+    ] {
+        let base = root.join(area);
+        if !base.is_dir() {
+            continue;
+        }
+        if area == ".polyorch/deps" {
+            for provider in fs::read_dir(&base).into_iter().flatten().flatten() {
+                for binding in fs::read_dir(provider.path())
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                {
+                    for toolchain in fs::read_dir(binding.path()).into_iter().flatten().flatten() {
+                        push_legacy(&toolchain.path(), area, root);
+                    }
+                }
+            }
+        } else if area == ".polyorch/conan-home" {
+            for binding in fs::read_dir(&base).into_iter().flatten().flatten() {
+                for toolchain in fs::read_dir(binding.path()).into_iter().flatten().flatten() {
+                    push_legacy(&toolchain.path(), area, root);
+                }
+            }
+        } else {
+            for environment in fs::read_dir(&base).into_iter().flatten().flatten() {
+                push_legacy(&environment.path(), area, root);
+            }
+        }
+    }
+    let known = [
+        "local-state.json",
+        "workspace.lock",
+        "runs",
+        "env-activation",
+        "deps",
+        "cache",
+        "envs",
+        "conan-home",
+        "state",
+        ".tmp",
+    ];
+    if let Ok(entries) = fs::read_dir(&state) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !known.contains(&name.as_str()) {
+                let rel = format!(".polyorch/{name}");
+                legacy_entries.push(json!({"path": rel, "area": ".polyorch", "kind": "unknown"}));
+            }
+        }
+    }
+    // Usage / runs / tmp / local-state.
+    fn dir_size(path: &Path, budget: &mut usize) -> u64 {
+        if *budget == 0 {
+            return 0;
+        }
+        *budget -= 1;
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return 0;
+        };
+        if meta.file_type().is_symlink() {
+            return 0;
+        }
+        if meta.is_file() {
+            return meta.len();
+        }
+        if !meta.is_dir() {
+            return 0;
+        }
+        let mut total = 0u64;
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                total = total.saturating_add(dir_size(&entry.path(), budget));
+            }
+        }
+        total
+    }
+    let mut areas = serde_json::Map::new();
+    let mut total = 0u64;
+    for area in [
+        "deps",
+        "cache",
+        "envs",
+        "conan-home",
+        "env-activation",
+        "state",
+        "runs",
+        ".tmp",
+    ] {
+        let mut budget = 20_000usize;
+        let size = dir_size(&state.join(area), &mut budget);
+        total = total.saturating_add(size);
+        areas.insert(area.to_string(), json!(size));
+    }
+    checks.push(json!({
+        "name": "state-usage",
+        "status": "ok",
+        "detail": {"totalBytes": total, "areas": areas}
+    }));
+    checks.push(json!({
+        "name": "state-legacy",
+        "status": if legacy_entries.is_empty() { "ok" } else { "warn" },
+        "detail": {"count": legacy_entries.len(), "entries": legacy_entries},
+        "hint": if legacy_entries.is_empty() { None } else { Some("legacy/unrecognized paths are reported only; move or rename them manually after stopping active runs") }
+    }));
+    let mut tmp_entries = Vec::new();
+    if let Ok(entries) = fs::read_dir(state.join(".tmp")) {
+        for entry in entries.flatten() {
+            tmp_entries.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    tmp_entries.sort();
+    checks.push(json!({
+        "name": "state-tmp-orphans",
+        "status": if tmp_entries.is_empty() { "ok" } else { "warn" },
+        "detail": {"count": tmp_entries.len(), "entries": tmp_entries}
+    }));
+    checks.push(json!({
+        "name": "state-permissions",
+        "status": if permission_issues.is_empty() { "ok" } else { "error" },
+        "detail": {"issues": permission_issues}
+    }));
+    checks.push(json!({
+        "name": "state-symlinks",
+        "status": if symlink_issues.is_empty() { "ok" } else { "error" },
+        "detail": {"issues": symlink_issues}
+    }));
+    checks.push(json!({
+        "name": "state-activation",
+        "status": if activation_issues.is_empty() { "ok" } else { "error" },
+        "detail": {"count": activation_count, "issues": activation_issues}
+    }));
+    let local_state_check = if root.join(".polyorch/local-state.json").exists() {
+        match polyorch_core::local_state::load(root, "POLYORCH_INTERNAL_IO_ERROR") {
+            Ok(Some(map)) => json!({
+                "name": "state-local",
+                "status": "ok",
+                "detail": {"present": true, "schemaVersion": map.get("schemaVersion")}
+            }),
+            Ok(None) => {
+                json!({"name": "state-local", "status": "ok", "detail": {"present": false}})
+            }
+            Err(error) => json!({
+                "name": "state-local",
+                "status": "error",
+                "detail": {"error": error.diagnostic.code, "message": error.diagnostic.message}
+            }),
+        }
+    } else {
+        json!({"name": "state-local", "status": "ok", "detail": {"present": false}})
+    };
+    checks.push(local_state_check);
+    let runs_dir = state.join("runs");
+    let mut run_count = 0usize;
+    let mut oldest: Option<(String, std::time::SystemTime)> = None;
+    let mut runs_size = 0u64;
+    if let Ok(entries) = fs::read_dir(&runs_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.is_dir() && !meta.file_type().is_symlink() {
+                run_count += 1;
+                let mut budget = 20_000usize;
+                runs_size = runs_size.saturating_add(dir_size(&path, &mut budget));
+                if let Ok(modified) = meta.modified() {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if oldest.as_ref().is_none_or(|(_, t)| modified < *t) {
+                        oldest = Some((name, modified));
+                    }
+                }
+            }
+        }
+    }
+    let now = std::time::SystemTime::now();
+    let oldest_age_seconds = oldest
+        .as_ref()
+        .and_then(|(_, t)| now.duration_since(*t).ok())
+        .map(|d| d.as_secs());
+    checks.push(json!({
+        "name": "runs-usage",
+        "status": "ok",
+        "detail": {
+            "count": run_count,
+            "totalBytes": runs_size,
+            "oldest": oldest.as_ref().map(|(name, _)| name.clone()),
+            "oldestAgeSeconds": oldest_age_seconds
+        }
+    }));
+    for check in &mut checks {
+        if check.get("hint").is_some_and(Value::is_null) {
+            if let Some(obj) = check.as_object_mut() {
+                obj.remove("hint");
+            }
+        }
+    }
+    checks
+}
+
 fn cmd_init(flags: &Flags) -> i32 {
     let target = flags.args.get(1).cloned().unwrap_or_else(|| ".".into());
     let dir = PathBuf::from(target);
@@ -2128,6 +2587,13 @@ fn cmd_init(flags: &Flags) -> i32 {
         return 1;
     }
     let manifest = dir.join("polyorch.toml");
+    let gitignore = dir.join(".gitignore");
+    if !gitignore.exists() {
+        if let Err(e) = fs::write(&gitignore, "/.polyorch/\n") {
+            eprintln!("polyorch init: {e}");
+            return 1;
+        }
+    }
     if !manifest.exists() {
         let template = r#"[workspace]
 name = "app"

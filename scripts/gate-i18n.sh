@@ -13,7 +13,7 @@ import os, pathlib, re, sys, tempfile
 CJK = re.compile(r"[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]")
 ALLOWED = "面向多语言 monorepo 的可扩展构建编排器。"  # c1:allow:trigger
 SKIP = {".git", "node_modules", ".omo", ".superpowers", "target", ".pixi", "book-to-skill",
-        ".codegraph", ".refinfo", ".npm-prefix", "__pycache__"}
+        ".codegraph", ".refinfo", ".npm-prefix", "__pycache__", ".polyorch"}
 ALLOW_FILES = {"README_zh.md", "package-lock.json"}
 
 def triggers_only(line, path):
@@ -93,7 +93,17 @@ if "--self-test" in sys.argv:
         if scan(t):
             print("gate-i18n self-test: nested repo content not exempt")
             sys.exit(1)
-        print("gate-i18n self-test ok: red caught; marker/trigger/canonical/nested-repo green")
+        local = t / ".polyorch/deps/upstream"
+        local.mkdir(parents=True)
+        (local / "header.h").write_text("// \u4e2d\u6587\n", encoding="utf-8")
+        if scan(t):
+            print("gate-i18n self-test: generated .polyorch content not exempt")
+            sys.exit(1)
+        (t / "outside.md").write_text("\u5916\u90e8\u4e2d\u6587\n", encoding="utf-8")
+        if not scan(t):
+            print("gate-i18n self-test: planted CJK outside .polyorch not caught")
+            sys.exit(1)
+        print("gate-i18n self-test ok: red caught; marker/trigger/canonical/nested-repo/.polyorch green")
         sys.exit(0)
 
 bad = scan(".")

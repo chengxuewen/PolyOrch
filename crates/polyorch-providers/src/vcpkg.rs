@@ -225,6 +225,7 @@ impl VcpkgProvider {
             env.insert("VCPKG_ROOT".to_string(), explicit.clone());
         }
         let cache_root = self.cache_root(ctx);
+        let system_source = matches!(ctx.tool_source, Some(crate::ToolSource::System));
         for (key, default) in [
             ("VCPKG_DOWNLOADS", cache_root.join("downloads")),
             (
@@ -232,11 +233,13 @@ impl VcpkgProvider {
                 cache_root.join("binary-cache"),
             ),
         ] {
-            if let Some(value) = ctx.env.get(key).filter(|v| !v.is_empty()) {
-                env.insert(key.to_string(), value.clone());
-            } else {
-                env.insert(key.to_string(), default.to_string_lossy().into_owned());
+            if !system_source {
+                if let Some(value) = ctx.env.get(key).filter(|v| !v.is_empty()) {
+                    env.insert(key.to_string(), value.clone());
+                    continue;
+                }
             }
+            env.insert(key.to_string(), default.to_string_lossy().into_owned());
         }
         env.insert(
             "VCPKG_INSTALLED_DIR".to_string(),
@@ -309,6 +312,18 @@ impl VcpkgProvider {
             )
         })?;
         let mut run_ctx = ctx.clone();
+        if matches!(ctx.tool_source, Some(crate::ToolSource::System)) {
+            for key in [
+                "VCPKG_DOWNLOADS",
+                "VCPKG_DEFAULT_BINARY_CACHE",
+                "VCPKG_BINARY_SOURCES",
+                "VCPKG_ASSET_SOURCES",
+                "X_VCPKG_ASSET_SOURCES",
+                "VCPKG_BINARY_SOURCES_SECRET",
+            ] {
+                run_ctx.env.remove(key);
+            }
+        }
         for (key, value) in self.vcpkg_env(ctx, Some(&vcpkg_root)) {
             run_ctx.env.insert(key, value);
         }
@@ -510,6 +525,26 @@ impl DependencyProvider for VcpkgProvider {
             identity: self.identity_value(&state),
             locked: true,
         })
+    }
+
+    fn state_roots(&self, ctx: &RunContext) -> Vec<crate::state_roots::StateRootSpec> {
+        use crate::state_roots::{StateRootRole, StateRootSpec};
+        vec![
+            StateRootSpec::new(StateRootRole::Prefix, self.prefix_rel(ctx)),
+            StateRootSpec::new(
+                StateRootRole::Cache,
+                dependency_cache_rel(PROVIDER_ID, &self.binding_id, effective_toolchain_id(ctx)),
+            ),
+        ]
+    }
+
+    fn required_outputs(&self, ctx: &RunContext) -> Vec<String> {
+        vec![self.prefix_rel(ctx)]
+    }
+
+    fn completion_fingerprint(&self, ctx: &RunContext) -> Result<String, ProviderError> {
+        let state = self.load_state(ctx)?;
+        Ok(self.state_fingerprint(ctx, &state))
     }
 
     fn explain(&self, ctx: &RunContext) -> Result<ProviderExplanation, ProviderError> {

@@ -1008,6 +1008,22 @@
       "summary": "Conan home configuration is invalid.",
       "explanation": "Conan home configuration is invalid. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
       "help": "Set deps.<id>.conan_home to a workspace-relative path or remove an invalid CONAN_HOME override, then rerun doctor."
+    },
+    {
+      "code": "POLYORCH_LOCAL_STATE_UNSAFE_PATH",
+      "severity": "error",
+      "area": "LOCAL",
+      "summary": "A PolyOrch-owned local state path is a symlink or unsafe file type.",
+      "explanation": "Local state paths under `.polyorch` are treated as untrusted; symlink components, non-private activation cache files, and unsafe targets are refused before reads or writes.",
+      "help": "Remove or replace the symlink/unsafe path under `.polyorch` without touching the external target, then rerun the command or `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_LOCAL_STATE_UNRECOGNIZED",
+      "severity": "error",
+      "area": "LOCAL",
+      "summary": "Existing local state has no valid PolyOrch ownership marker.",
+      "explanation": "An existing state path without a matching completion/ownership marker may be legacy or user data; PolyOrch refuses to overwrite or delete it automatically.",
+      "help": "Move or rename the legacy state path (or choose a new binding/toolchain id), then rerun default materialization; do not delete parent directories containing current toolchain children."
     }
   ]
 }

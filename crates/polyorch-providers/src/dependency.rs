@@ -77,9 +77,8 @@ pub(crate) fn context_tool_identity(ctx: &RunContext) -> Value {
 }
 
 pub(crate) fn load_local_state(root: &Path) -> Option<Value> {
-    let text = fs::read_to_string(root.join(".polyorch/local-state.json")).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    value.is_object().then_some(value)
+    let map = polyorch_core::local_state::load(root, "POLYORCH_LOCK_MISMATCH").ok()??;
+    Some(Value::Object(map))
 }
 
 pub(crate) fn update_local_state(
@@ -88,60 +87,8 @@ pub(crate) fn update_local_state(
     error_code: &str,
     mutate: impl FnOnce(&mut Map<String, Value>),
 ) -> Result<(), ProviderError> {
-    let path = root.join(".polyorch/local-state.json");
-    let mut state = if path.is_file() {
-        let text = fs::read_to_string(&path).map_err(|error| {
-            ProviderError::new(error_code, format!("cannot read local-state.json: {error}"))
-        })?;
-        let parsed: Value = serde_json::from_str(&text).map_err(|error| {
-            ProviderError::new(error_code, format!("local-state.json is invalid: {error}"))
-        })?;
-        if !parsed.is_object() {
-            return Err(ProviderError::new(
-                error_code,
-                "local-state.json must be a JSON object",
-            ));
-        }
-        parsed
-    } else {
-        json!({
-            "schemaVersion": 1,
-            "platform": platform,
-            "tools": [],
-            "providers": [],
-            "plugins": [],
-            "updatedAt": "",
-        })
-    };
-    let map = state.as_object_mut().expect("local-state object");
-    for key in ["schemaVersion", "platform", "tools", "providers", "plugins"] {
-        if key == "schemaVersion" {
-            map.insert(key.into(), json!(1));
-        } else if key == "platform" {
-            map.insert(key.into(), json!(platform));
-        } else if !map.contains_key(key) {
-            map.insert(key.into(), json!([]));
-        }
-    }
-    mutate(map);
-    polyorch_core::provenance::ensure_private_dir(&root.join(".polyorch")).map_err(|error| {
-        ProviderError::new(
-            error_code,
-            format!(
-                "cannot create local-state directory: {}",
-                error.diagnostic.message
-            ),
-        )
-    })?;
-    polyorch_core::provenance::write_private_json(&path, &state).map_err(|error| {
-        ProviderError::new(
-            error_code,
-            format!(
-                "cannot write local-state.json: {}",
-                error.diagnostic.message
-            ),
-        )
-    })
+    polyorch_core::local_state::update(root, platform, error_code, mutate)
+        .map_err(|error| ProviderError::new(error_code, error.diagnostic.message))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -271,6 +218,30 @@ pub trait DependencyProvider {
     fn verify_locked(&self, ctx: &RunContext) -> Result<VerifyOutcome, ProviderError>;
     fn lock_identity(&self, ctx: &RunContext) -> Result<LockIdentity, ProviderError>;
     fn explain(&self, ctx: &RunContext) -> Result<ProviderExplanation, ProviderError>;
+    fn state_roots(&self, _ctx: &RunContext) -> Vec<crate::state_roots::StateRootSpec> {
+        Vec::new()
+    }
+    fn required_outputs(&self, _ctx: &RunContext) -> Vec<String> {
+        Vec::new()
+    }
+    fn completion_fingerprint(&self, ctx: &RunContext) -> Result<String, ProviderError> {
+        let _ = ctx;
+        Err(ProviderError::new(
+            "POLYORCH_INTERNAL_IO_ERROR",
+            "dependency provider does not expose a completion fingerprint",
+        ))
+    }
+    fn preflight_rebuild(&self, _ctx: &RunContext) -> Result<(), ProviderError> {
+        Ok(())
+    }
+    fn after_state_backup(
+        &self,
+        _ctx: &RunContext,
+        _workspace_root: &Path,
+        _backup_roots: &[(crate::state_roots::StateRootRole, String)],
+    ) -> Result<(), ProviderError> {
+        Ok(())
+    }
 }
 
 pub(crate) fn provider_command_env(ctx: &RunContext) -> BTreeMap<String, String> {

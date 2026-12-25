@@ -117,19 +117,18 @@ package = "@fixture/core"
     )
     .unwrap();
     let fakebin = ws.join("fakebin");
-    write_executable(
-        &fakebin.join("pixi"),
-        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
-    );
     let trace = ws.join("tool.trace");
     let program = manager.unwrap_or("pnpm");
-    let prefix_bin = ws.join(".pixi/envs/default/bin");
     write_executable(
-        &prefix_bin.join(program),
+        &ws.join("env-tools").join(program),
         &format!(
             "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexit 0\n",
             trace.display()
         ),
+    );
+    write_executable(
+        &fakebin.join("pixi"),
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then /bin/mkdir -p .pixi/envs/default/bin; /bin/cp env-tools/* .pixi/envs/default/bin/; /bin/chmod +x .pixi/envs/default/bin/*; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
     );
     let path = format!("{}:{}", fakebin.display(), host_path());
     NodeWs { ws, trace, path }
@@ -364,6 +363,8 @@ fn node_shrinkwrap_locked_validation_and_missing_tool_clean_env() {
 
     // Missing selected manager is not resolved from host PATH.
     let clean = node_ws("hostfallback", "node-npm", Some("npm"));
+    let (code, events) = run_events(&clean.ws, &clean.path, &["build", "target:node", "--json"]);
+    assert_eq!(code, 0, "{events:?}");
     fs::remove_file(clean.ws.join(".pixi/envs/default/bin/npm")).unwrap();
     let hostbin = clean.ws.join("hostbin");
     write_executable(

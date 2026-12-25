@@ -2,7 +2,7 @@
 
 > Generated from `schemas/diagnostics.json` by `scripts/ci/check-diagnostics.py --write`. Do not hand-edit.
 
-Registry schemaVersion: 1; entries: 126.
+Registry schemaVersion: 1; entries: 128.
 
 | Code | Severity | Area | Summary | Help |
 |---|---|---|---|---|
@@ -47,6 +47,8 @@ Registry schemaVersion: 1; entries: 126.
 | `POLYORCH_INTERNAL_IO_ERROR` | error | INTERNAL | Internal I/O error. | Internal I/O error. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps. |
 | `POLYORCH_INTERNAL_PANIC` | error | INTERNAL | Internal panic was mapped to a stable diagnostic. | Internal panic was mapped to a stable diagnostic. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps. |
 | `POLYORCH_INTERNAL_UNSUPPORTED` | error | INTERNAL | Unsupported internal capability. | Unsupported internal capability. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps. |
+| `POLYORCH_LOCAL_STATE_UNRECOGNIZED` | error | LOCAL | Existing local state has no valid PolyOrch ownership marker. | Move or rename the legacy state path (or choose a new binding/toolchain id), then rerun default materialization; do not delete parent directories containing current toolchain children. |
+| `POLYORCH_LOCAL_STATE_UNSAFE_PATH` | error | LOCAL | A PolyOrch-owned local state path is a symlink or unsafe file type. | Remove or replace the symlink/unsafe path under `.polyorch` without touching the external target, then rerun the command or `polyorch doctor`. |
 | `POLYORCH_LOCK_ADAPTER_CONTRACT_MISMATCH` | error | LOCK | Adapter contract version differs from the portable lock. | Adapter contract version differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`. |
 | `POLYORCH_LOCK_HOST_PATH_FORBIDDEN` | error | LOCK | Portable lock contains a host-specific path. | Portable lock contains a host-specific path. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`. |
 | `POLYORCH_LOCK_INPUT_DIGEST_MISMATCH` | error | LOCK | Input digest differs from the portable lock. | Input digest differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`. |

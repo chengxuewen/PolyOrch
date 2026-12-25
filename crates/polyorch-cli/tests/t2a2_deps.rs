@@ -107,14 +107,14 @@ outputs = ["deps-env.txt"]
     write_executable(
         &fakebin.join("pixi"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/pixi.trace'\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'; fi\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/pixi.trace'\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'; fi\nexit 0\n",
             ws.display()
         ),
     );
     write_executable(
         &fakebin.join("vcpkg"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nenv | sort >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && mkdir -p \"$root\"\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nenv | sort >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\" && : > \"$root/.installed\"\nexit 0\n",
             trace.display(),
             trace.display()
         ),
@@ -345,7 +345,7 @@ outputs = ["conan-env.txt"]
     let trace = ws.join("conan.trace");
     write_executable(
         &fakebin.join("pixi"),
-        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
     );
     write_executable(
         &fakebin.join("conan"),
@@ -706,10 +706,15 @@ outputs = ["deps-env.txt"]
     let host_trace = ws.join("host-vcpkg.trace");
     let pixi_trace = ws.join("pixi.trace");
     let pixi_vcpkg_trace = ws.join("pixi-vcpkg.trace");
+    let extra_setup = if pixi_has_vcpkg {
+        "mkdir -p .pixi/envs/default/share/vcpkg .pixi/envs/default/bin; : > .pixi/envs/default/share/vcpkg/.vcpkg-root; cp fake-env-tools/vcpkg .pixi/envs/default/bin/vcpkg; chmod +x .pixi/envs/default/bin/vcpkg;\n".to_string()
+    } else {
+        String::new()
+    };
     write_executable(
         &fakebin.join("pixi"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{pixi_trace}'\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'; fi\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{pixi_trace}'\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; {extra_setup}fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'; fi\nexit 0\n",
             pixi_trace = pixi_trace.display()
         ),
     );
@@ -722,10 +727,8 @@ outputs = ["deps-env.txt"]
     );
     fs::write(fakebin.join(".vcpkg-root"), b"").unwrap();
     if pixi_has_vcpkg {
-        fs::create_dir_all(ws.join(".pixi/envs/default/share/vcpkg")).unwrap();
-        fs::write(ws.join(".pixi/envs/default/share/vcpkg/.vcpkg-root"), b"").unwrap();
         write_executable(
-            &ws.join(".pixi/envs/default/bin/vcpkg"),
+            &ws.join("fake-env-tools/vcpkg"),
             &format!(
                 "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{trace}'\nprintf 'PATH=%s\\n' \"$PATH\" >> '{trace}'\nprintf 'VCPKG_INSTALLED_DIR=%s\\n' \"$VCPKG_INSTALLED_DIR\" >> '{trace}'\nexit 0\n",
                 trace = pixi_vcpkg_trace.display()
@@ -1001,7 +1004,7 @@ outputs = ["used.txt"]
     write_executable(
         &fakebin.join("vcpkg"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && mkdir -p \"$root\"\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\" && : > \"$root/.installed\"\nexit 0\n",
             host_trace.display()
         ),
     );
@@ -1094,18 +1097,13 @@ outputs = ["used.txt"]
     let fakebin = ws.join("fakebin");
     write_executable(
         &fakebin.join("pixi"),
-        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\\n'; fi\nexit 0\n",
-    );
-    fs::create_dir_all(ws.join(".pixi/envs/default/share/vcpkg")).unwrap();
-    fs::write(ws.join(".pixi/envs/default/share/vcpkg/.vcpkg-root"), b"").unwrap();
-    write_executable(
-        &ws.join(".pixi/envs/default/bin/vcpkg"),
-        "#!/bin/sh\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\n[ -n \"$root\" ] && mkdir -p \"$root\"\nexit 0\n",
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin .pixi/envs/default/share/vcpkg; cp env-tools/* .pixi/envs/default/bin/; chmod +x .pixi/envs/default/bin/*; : > .pixi/envs/default/share/vcpkg/.vcpkg-root; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\\n'; fi\nexit 0\n",
     );
     write_executable(
-        &ws.join(".pixi/envs/default/bin/conan"),
-        "#!/bin/sh\nexit 0\n",
+        &ws.join("env-tools/vcpkg"),
+        "#!/bin/sh\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\" && : > \"$root/.installed\"\nexit 0\n",
     );
+    write_executable(&ws.join("env-tools/conan"), "#!/bin/sh\nexit 0\n");
     let path = format!("{}:{}", fakebin.display(), clean_host_path());
     let out = run_with_path(&ws, &path, &["run", "task:show_used", "--json"]);
     assert_eq!(
@@ -1379,6 +1377,10 @@ fn backup_prepare_failure_preserves_existing_prefix() {
     let parent = ws.join(".polyorch/deps/vcpkg/cpp");
     let prefix = parent.join("system");
     fs::write(prefix.join("old-marker"), b"old").unwrap();
+    let state_path = ws.join(".polyorch/local-state.json");
+    let mut state: Value = serde_json::from_str(&fs::read_to_string(&state_path).unwrap()).unwrap();
+    state["dependencyStates"][0]["fingerprint"] = serde_json::json!("sha256:force-rebuild");
+    fs::write(&state_path, serde_json::to_vec_pretty(&state).unwrap()).unwrap();
     let mut perms = fs::metadata(&parent).unwrap().permissions();
     use std::os::unix::fs::PermissionsExt;
     perms.set_mode(0o555);
@@ -1501,7 +1503,7 @@ outputs = ["deps-env.txt"]
     let host_trace = ws.join("host-vcpkg.trace");
     write_executable(
         &fakebin.join("pixi"),
-        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
     );
     write_executable(
         &fakebin.join("vcpkg"),
@@ -1643,7 +1645,7 @@ provider = "host"
     write_executable(
         &fakebin.join("pixi"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then /bin/mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'; fi\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = \"install\" ]; then /bin/mkdir -p .pixi/envs/default/bin .pixi/envs/default/share/vcpkg; cp env-tools/* .pixi/envs/default/bin/; chmod +x .pixi/envs/default/bin/*; : > .pixi/envs/default/share/vcpkg/.vcpkg-root; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{{\"environment_variables\":{{}},\"activation_scripts\":[]}}\\n'; fi\nexit 0\n",
             pixi_trace.display()
         ),
     );
@@ -1655,11 +1657,11 @@ provider = "host"
         ),
     );
     fs::write(fakebin.join(".vcpkg-root"), b"").unwrap();
-    let env_bin = ws.join(".pixi/envs/default/bin");
+    let env_bin = ws.join("env-tools");
     write_executable(
         &env_bin.join("vcpkg"),
         &format!(
-            "#!/bin/sh\nprintf 'vcpkg %s\\n' \"$*\" >> '{}'\nprintf 'vcpkg-install\\n'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\"\nexit 0\n",
+            "#!/bin/sh\nprintf 'vcpkg %s\\n' \"$*\" >> '{}'\nprintf 'vcpkg-install\\n'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\" && : > \"$root/.installed\"\nexit 0\n",
             env_trace.display()
         ),
     );
@@ -1670,8 +1672,6 @@ provider = "host"
             env_trace.display()
         ),
     );
-    fs::create_dir_all(ws.join(".pixi/envs/default/share/vcpkg")).unwrap();
-    fs::write(ws.join(".pixi/envs/default/share/vcpkg/.vcpkg-root"), b"").unwrap();
     (ws, fakebin, pixi_trace, env_trace, host_trace)
 }
 
@@ -1921,7 +1921,7 @@ provider = "host"
     let host_trace = ws.join("host-vcpkg.trace");
     write_executable(
         &fakebin.join("pixi"),
-        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then /bin/mkdir -p .pixi/envs/default; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then /bin/mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
     );
     write_executable(
         &fakebin.join("vcpkg"),
@@ -1974,7 +1974,7 @@ fn vcpkg_provider_logs_are_surfaced_during_execution() {
     write_executable(
         &fakebin.join("vcpkg"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nprintf 'vcpkg-provider-log\\n'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && mkdir -p \"$root\"\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nprintf 'vcpkg-provider-log\\n'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\" && : > \"$root/.installed\"\nexit 0\n",
             trace.display()
         ),
     );

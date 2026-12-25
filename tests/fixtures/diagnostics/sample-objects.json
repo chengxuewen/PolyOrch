@@ -248,6 +248,18 @@
       "help": "Unsupported internal capability. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
     },
     {
+      "code": "POLYORCH_LOCAL_STATE_UNRECOGNIZED",
+      "severity": "error",
+      "message": "Existing local state has no valid PolyOrch ownership marker.",
+      "help": "Move or rename the legacy state path (or choose a new binding/toolchain id), then rerun default materialization; do not delete parent directories containing current toolchain children."
+    },
+    {
+      "code": "POLYORCH_LOCAL_STATE_UNSAFE_PATH",
+      "severity": "error",
+      "message": "A PolyOrch-owned local state path is a symlink or unsafe file type.",
+      "help": "Remove or replace the symlink/unsafe path under `.polyorch` without touching the external target, then rerun the command or `polyorch doctor`."
+    },
+    {
       "code": "POLYORCH_LOCK_ADAPTER_CONTRACT_MISMATCH",
       "severity": "error",
       "message": "Adapter contract version differs from the portable lock.",

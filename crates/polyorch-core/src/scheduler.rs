@@ -1,12 +1,11 @@
 //! Sequential command runner, workspace single-writer lock, and v1 `--jobs` guard.
 
 use crate::diag::{Diagnostic, PolyError, Result, EXIT_VALIDATION};
-use crate::provenance::ensure_private_dir;
 use std::collections::{HashSet, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -503,17 +502,27 @@ pub struct WorkspaceLock {
 
 impl WorkspaceLock {
     pub fn acquire(workspace_root: &Path) -> Result<Self> {
-        let state_dir = workspace_root.join(".polyorch");
-        ensure_private_dir(&state_dir)?;
-        let path = state_dir.join("workspace.lock");
-        let mut file = OpenOptions::new()
-            .read(true)
+        crate::state_fs::ensure_private_dir(workspace_root, ".polyorch")?;
+        crate::state_fs::check_no_symlink(workspace_root, ".polyorch/workspace.lock")?;
+        let path = workspace_root.join(".polyorch/workspace.lock");
+        let mut opts = OpenOptions::new();
+        opts.read(true)
             .write(true)
             .create(true)
             .truncate(false)
             .mode(0o600)
-            .open(&path)
-            .map_err(|err| PolyError::io("open workspace lock", &err))?;
+            .custom_flags(libc::O_NOFOLLOW);
+        let mut file = opts.open(&path).map_err(|err| {
+            if err.raw_os_error() == Some(libc::ELOOP) {
+                PolyError::validation(Diagnostic::error(
+                    crate::state_fs::UNSAFE_PATH_CODE,
+                    "workspace lock must not be a symlink",
+                ))
+            } else {
+                PolyError::io("open workspace lock", &err)
+            }
+        })?;
+        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
         let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if rc != 0 {
             let err = std::io::Error::last_os_error();

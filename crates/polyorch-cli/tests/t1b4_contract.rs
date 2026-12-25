@@ -300,6 +300,7 @@ fn bundled_pixi_sibling_wins_over_host_path_and_falls_back() {
     // Without the sibling, resolution falls back to host PATH for dev trees.
     fs::remove_file(exe_dir.join("pixi")).unwrap();
     let _ = fs::remove_dir_all(ws.join(".polyorch"));
+    let _ = fs::remove_dir_all(ws.join(".pixi"));
     let out = Command::new(&copied)
         .current_dir(&ws)
         .env("PATH", &path)

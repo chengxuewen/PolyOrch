@@ -8,12 +8,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    absolute_workspace_root, activation_allowed_key as activation_allowed_key_local, command_env,
-    filter_activation_env, filter_activation_path, is_env_name, output_bounded,
-    read_activation_cache, resolve_workspace_rel, validate_workspace_rel, write_activation_cache,
-    ActivationCacheKey, CapabilityCard, ContributionKind, EnvironmentProvider, Face, LockIdentity,
-    MaterializeOutcome, MergedContributions, ProviderContribution, ProviderError, ProviderMetadata,
-    ProviderProbe, ResolvedEnvironment, ResolvedTool, RunContext, VerifyOutcome, BUILTIN_CONTRACT,
+    absolute_workspace_root, activation_allowed_key as activation_allowed_key_local,
+    activation_cache_digest, command_env, filter_activation_env, filter_activation_path,
+    is_env_name, output_bounded, read_activation_cache, resolve_workspace_rel,
+    validate_workspace_rel, write_activation_cache, ActivationCacheKey, CapabilityCard,
+    ContributionKind, EnvironmentProvider, Face, LockIdentity, MaterializeOutcome,
+    MergedContributions, ProviderContribution, ProviderError, ProviderMetadata, ProviderProbe,
+    ResolvedEnvironment, ResolvedTool, RunContext, VerifyOutcome, BUILTIN_CONTRACT,
 };
 use polyorch_core::digest::digest_bytes;
 use std::time::Duration;
@@ -296,6 +297,8 @@ impl PixiProvider {
 
     fn activation_key<'a>(
         &'a self,
+        ctx: &'a RunContext,
+        root: &'a std::path::Path,
         manifest_digest: &'a str,
         lock_digest: &'a str,
     ) -> ActivationCacheKey<'a> {
@@ -306,6 +309,8 @@ impl PixiProvider {
             environment: &self.environment,
             manifest_digest,
             lock_digest: Some(lock_digest),
+            workspace_root: root,
+            platform: &ctx.platform,
         }
     }
 
@@ -505,7 +510,7 @@ impl PixiProvider {
         self.check_state_unchanged(ctx, &manifest_before, &lock_before)?;
         let activation = self.capture_activation(ctx)?;
         self.check_state_unchanged(ctx, &manifest_before, &lock_before)?;
-        let key = self.activation_key(&manifest_digest, &lock_digest);
+        let key = self.activation_key(ctx, &cwd, &manifest_digest, &lock_digest);
         write_activation_cache(&cwd, &key, &activation, INSTALL_CODE)?;
         let contributions =
             self.contributions_with_activation(ctx, &manifest, &lock, Some(&activation));
@@ -616,13 +621,10 @@ impl EnvironmentProvider for PixiProvider {
         let (manifest_bytes, lock_bytes) = self.raw_state(ctx)?;
         let manifest_digest = digest_bytes(&manifest_bytes);
         let lock_digest = digest_bytes(&lock_bytes);
-        let key = self.activation_key(&manifest_digest, &lock_digest);
-        let activation = read_activation_cache(
-            &absolute_workspace_root(&ctx.workspace_root),
-            &self.prefix_abs(ctx),
-            &key,
-            VERIFY_CODE,
-        )?;
+        let workspace = absolute_workspace_root(&ctx.workspace_root);
+        let key = self.activation_key(ctx, &workspace, &manifest_digest, &lock_digest);
+        let activation =
+            read_activation_cache(&workspace, &self.prefix_abs(ctx), &key, VERIFY_CODE)?;
         Ok(VerifyOutcome {
             provider: PROVIDER_ID.into(),
             verified: true,
@@ -635,6 +637,37 @@ impl EnvironmentProvider for PixiProvider {
             ),
             diagnostics: Vec::new(),
         })
+    }
+
+    fn state_roots(&self, _ctx: &RunContext) -> Vec<crate::state_roots::StateRootSpec> {
+        use crate::state_roots::{StateRootRole, StateRootSpec};
+        vec![StateRootSpec::new(StateRootRole::Prefix, self.prefix_rel())]
+    }
+
+    fn required_outputs(&self, _ctx: &RunContext) -> Vec<String> {
+        vec![self.prefix_rel()]
+    }
+
+    fn completion_fingerprint(&self, ctx: &RunContext) -> Result<String, ProviderError> {
+        let identity = self.lock_identity(ctx)?;
+        let (manifest, lock) = self.raw_state(ctx)?;
+        let payload = json!({
+            "provider": PROVIDER_ID,
+            "platform": ctx.platform,
+            "identity": identity.identity,
+            "manifestDigest": digest_bytes(&manifest),
+            "lockDigest": digest_bytes(&lock),
+        });
+        Ok(digest_bytes(payload.to_string().as_bytes()))
+    }
+
+    fn activation_digest(&self, ctx: &RunContext) -> Option<String> {
+        let (manifest_bytes, lock_bytes) = self.raw_state(ctx).ok()?;
+        let manifest_digest = digest_bytes(&manifest_bytes);
+        let lock_digest = digest_bytes(&lock_bytes);
+        let workspace = absolute_workspace_root(&ctx.workspace_root);
+        let key = self.activation_key(ctx, &workspace, &manifest_digest, &lock_digest);
+        activation_cache_digest(&workspace, &key)
     }
 
     fn metadata(&self, ctx: &RunContext) -> Result<ProviderMetadata, ProviderError> {

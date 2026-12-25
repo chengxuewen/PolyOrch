@@ -93,7 +93,7 @@ command = ["{plugin_command}"]
     let fakebin = ws.join("fakebin");
     write_executable(
         &fakebin.join("pixi"),
-        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
     );
     let trace = ws.join("pixi.trace");
     let _ = trace;
@@ -197,8 +197,6 @@ fn plugin_lock_local_state_modes_and_release_guard() {
     );
     let executable = ws.join("tools/fake-plugin");
     write_executable(&executable, &plugin_script);
-    fs::create_dir_all(ws.join(".pixi/envs/default")).unwrap();
-
     // Default run records logical identity in the lock and host digest in local-state.
     let out = run_with_path(&ws, &fakebin, &["run", "task:noop", "--json"]);
     assert_eq!(

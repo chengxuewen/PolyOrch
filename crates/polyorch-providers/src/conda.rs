@@ -11,12 +11,12 @@ use crate::dependency::{
     provider_command_env, read_workspace_file, resolve_tool, run_native_tool, snapshot_unchanged,
 };
 use crate::{
-    absolute_workspace_root, activation_allowed_key, filter_activation_env, filter_activation_path,
-    is_env_name, output_bounded, read_activation_cache, validate_workspace_rel,
-    write_activation_cache, ActivationCacheKey, CapabilityCard, ContributionKind,
-    EnvironmentProvider, Face, LockIdentity, MaterializeOutcome, Mode, ProviderContribution,
-    ProviderError, ProviderMetadata, ProviderProbe, ResolvedEnvironment, ResolvedTool, RunContext,
-    VerifyOutcome, BUILTIN_CONTRACT,
+    absolute_workspace_root, activation_allowed_key, activation_cache_digest,
+    filter_activation_env, filter_activation_path, is_env_name, output_bounded,
+    read_activation_cache, validate_workspace_rel, write_activation_cache, ActivationCacheKey,
+    CapabilityCard, ContributionKind, EnvironmentProvider, Face, LockIdentity, MaterializeOutcome,
+    Mode, ProviderContribution, ProviderError, ProviderMetadata, ProviderProbe,
+    ResolvedEnvironment, ResolvedTool, RunContext, VerifyOutcome, BUILTIN_CONTRACT,
 };
 use polyorch_core::digest::digest_bytes;
 
@@ -239,7 +239,12 @@ impl CondaProvider {
         ]
     }
 
-    fn activation_key<'a>(&'a self, state: &'a CondaState) -> ActivationCacheKey<'a> {
+    fn activation_key<'a>(
+        &'a self,
+        ctx: &'a RunContext,
+        root: &'a std::path::Path,
+        state: &'a CondaState,
+    ) -> ActivationCacheKey<'a> {
         ActivationCacheKey {
             provider: PROVIDER_ID,
             manifest: &self.manifest,
@@ -247,6 +252,8 @@ impl CondaProvider {
             environment: &self.environment,
             manifest_digest: &state.manifest_digest,
             lock_digest: state.lockfile_digest.as_deref(),
+            workspace_root: root,
+            platform: &ctx.platform,
         }
     }
 
@@ -366,7 +373,7 @@ impl CondaProvider {
             &state.manifest_bytes,
             PROVIDER_ID,
         )?;
-        let key = self.activation_key(&state);
+        let key = self.activation_key(ctx, &root, &state);
         write_activation_cache(&root, &key, &activation, INSTALL_FAILED)?;
         let logs = format!(
             "{}{}",
@@ -471,13 +478,10 @@ impl EnvironmentProvider for CondaProvider {
             )
             .with_detail(json!({"provider": PROVIDER_ID, "prefix": self.prefix_rel()})));
         }
-        let key = self.activation_key(&state);
-        let activation = read_activation_cache(
-            &absolute_workspace_root(&ctx.workspace_root),
-            &self.prefix_abs(ctx),
-            &key,
-            VERIFY_FAILED,
-        )?;
+        let workspace = absolute_workspace_root(&ctx.workspace_root);
+        let key = self.activation_key(ctx, &workspace, &state);
+        let activation =
+            read_activation_cache(&workspace, &self.prefix_abs(ctx), &key, VERIFY_FAILED)?;
         Ok(VerifyOutcome {
             provider: PROVIDER_ID.into(),
             verified: true,
@@ -485,6 +489,34 @@ impl EnvironmentProvider for CondaProvider {
             contributions: self.contributions_with_activation(ctx, &state, activation.as_ref()),
             diagnostics: Vec::new(),
         })
+    }
+
+    fn state_roots(&self, _ctx: &RunContext) -> Vec<crate::state_roots::StateRootSpec> {
+        use crate::state_roots::{StateRootRole, StateRootSpec};
+        vec![StateRootSpec::new(StateRootRole::Prefix, self.prefix_rel())]
+    }
+
+    fn required_outputs(&self, _ctx: &RunContext) -> Vec<String> {
+        vec![self.prefix_rel()]
+    }
+
+    fn completion_fingerprint(&self, ctx: &RunContext) -> Result<String, ProviderError> {
+        let state = self.load_state(ctx)?;
+        let payload = json!({
+            "provider": PROVIDER_ID,
+            "platform": ctx.platform,
+            "identity": self.identity_value(&state),
+            "manifestDigest": state.manifest_digest,
+            "lockDigest": state.lockfile_digest,
+        });
+        Ok(digest_bytes(payload.to_string().as_bytes()))
+    }
+
+    fn activation_digest(&self, ctx: &RunContext) -> Option<String> {
+        let state = self.load_state(ctx).ok()?;
+        let workspace = absolute_workspace_root(&ctx.workspace_root);
+        let key = self.activation_key(ctx, &workspace, &state);
+        activation_cache_digest(&workspace, &key)
     }
 
     fn metadata(&self, ctx: &RunContext) -> Result<ProviderMetadata, ProviderError> {

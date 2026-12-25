@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
@@ -20,6 +20,7 @@ pub mod conda;
 pub mod dependency;
 pub mod execution;
 pub mod pixi;
+pub mod state_roots;
 pub mod system;
 pub mod vcpkg;
 
@@ -609,6 +610,22 @@ pub trait EnvironmentProvider {
     fn materialize_locked(&self, ctx: &RunContext) -> Result<MaterializeOutcome, ProviderError>;
     fn verify_locked(&self, ctx: &RunContext) -> Result<VerifyOutcome, ProviderError>;
     fn metadata(&self, ctx: &RunContext) -> Result<ProviderMetadata, ProviderError>;
+    fn state_roots(&self, _ctx: &RunContext) -> Vec<state_roots::StateRootSpec> {
+        Vec::new()
+    }
+    fn required_outputs(&self, _ctx: &RunContext) -> Vec<String> {
+        Vec::new()
+    }
+    fn activation_digest(&self, _ctx: &RunContext) -> Option<String> {
+        None
+    }
+    fn completion_fingerprint(&self, ctx: &RunContext) -> Result<String, ProviderError> {
+        let _ = ctx;
+        Err(ProviderError::new(
+            "POLYORCH_INTERNAL_IO_ERROR",
+            "environment provider does not expose a completion fingerprint",
+        ))
+    }
 }
 
 pub(crate) fn validate_workspace_rel(path: &str, field: &str) -> Result<String, ProviderError> {
@@ -975,17 +992,22 @@ pub(crate) struct ActivationCacheKey<'a> {
     pub environment: &'a str,
     pub manifest_digest: &'a str,
     pub lock_digest: Option<&'a str>,
+    pub workspace_root: &'a Path,
+    pub platform: &'a str,
 }
 
-pub(crate) fn activation_cache_path(root: &Path, key: &ActivationCacheKey<'_>) -> PathBuf {
+pub(crate) fn activation_cache_rel(key: &ActivationCacheKey<'_>) -> String {
+    let workspace = absolute_workspace_root(key.workspace_root);
     let joined = format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
         key.provider,
         key.manifest,
         key.lockfile.unwrap_or(""),
         key.environment,
         key.manifest_digest,
         key.lock_digest.unwrap_or(""),
+        workspace.display(),
+        key.platform,
     );
     let digest = polyorch_core::digest::digest_bytes(joined.as_bytes());
     let hex: String = digest
@@ -994,9 +1016,60 @@ pub(crate) fn activation_cache_path(root: &Path, key: &ActivationCacheKey<'_>) -
         .chars()
         .filter(|ch| ch.is_ascii_hexdigit())
         .collect();
-    root.join(".polyorch")
-        .join("env-activation")
-        .join(format!("{}-{hex}.json", key.provider))
+    format!(".polyorch/env-activation/{}-{hex}.json", key.provider)
+}
+
+const MAX_ACTIVATION_CACHE_BYTES: u64 = 1024 * 1024;
+
+fn prune_activation_cache(
+    root: &Path,
+    key: &ActivationCacheKey<'_>,
+    target_rel: &str,
+) -> Result<(), ProviderError> {
+    let dir = root.join(".polyorch/env-activation");
+    let workspace = absolute_workspace_root(key.workspace_root)
+        .to_string_lossy()
+        .into_owned();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let rel = format!(".polyorch/env-activation/{name}");
+        if rel == target_rel {
+            continue;
+        }
+        if name.starts_with('.') && name.contains(".tmp.") {
+            let _ = polyorch_core::state_fs::remove_file_if_exists(root, &rel);
+            continue;
+        }
+        if !name.starts_with(&format!("{}-", key.provider)) || !name.ends_with(".json") {
+            continue;
+        }
+        let Ok(bytes) =
+            polyorch_core::state_fs::read_activation_file(root, &rel, MAX_ACTIVATION_CACHE_BYTES)
+        else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            continue;
+        };
+        let same_identity = value.get("provider").and_then(serde_json::Value::as_str)
+            == Some(key.provider)
+            && value.get("manifest").and_then(serde_json::Value::as_str) == Some(key.manifest)
+            && value.get("lockfile").and_then(serde_json::Value::as_str) == key.lockfile
+            && value.get("environment").and_then(serde_json::Value::as_str)
+                == Some(key.environment)
+            && value
+                .get("workspaceRoot")
+                .and_then(serde_json::Value::as_str)
+                == Some(workspace.as_str())
+            && value.get("platform").and_then(serde_json::Value::as_str) == Some(key.platform);
+        if same_identity {
+            let _ = polyorch_core::state_fs::remove_file_if_exists(root, &rel);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn write_activation_cache(
@@ -1005,24 +1078,10 @@ pub(crate) fn write_activation_cache(
     vars: &BTreeMap<String, String>,
     err_code: &str,
 ) -> Result<(), ProviderError> {
-    let path = activation_cache_path(root, key);
-    let dir = path.parent().expect("cache path has parent");
-    fs::create_dir_all(dir).map_err(|error| {
-        ProviderError::new(
-            err_code,
-            format!("cannot create activation cache directory: {error}"),
-        )
-    })?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|error| {
-            ProviderError::new(
-                err_code,
-                format!("cannot restrict activation cache directory: {error}"),
-            )
-        })?;
-    }
+    let workspace = absolute_workspace_root(key.workspace_root)
+        .to_string_lossy()
+        .into_owned();
+    let rel = activation_cache_rel(key);
     let value = json!({
         "schemaVersion": 1,
         "provider": key.provider,
@@ -1031,54 +1090,31 @@ pub(crate) fn write_activation_cache(
         "environment": key.environment,
         "manifestDigest": key.manifest_digest,
         "lockDigest": key.lock_digest,
+        "workspaceRoot": workspace,
+        "platform": key.platform,
         "environmentVariables": vars,
     });
-    let data = serde_json::to_vec_pretty(&value).map_err(|error| {
+    let mut data = serde_json::to_vec_pretty(&value).map_err(|error| {
         ProviderError::new(
             err_code,
             format!("cannot serialize activation cache: {error}"),
         )
     })?;
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("activation.json");
-    let temp = dir.join(format!(".{file_name}.tmp.{}", std::process::id()));
-    let _ = fs::remove_file(&temp);
-    let mut opts = fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts.open(&temp).map_err(|error| {
-        ProviderError::new(
-            err_code,
-            format!("cannot create activation cache file: {error}"),
-        )
+    data.push(b'\n');
+    polyorch_core::state_fs::write_private_file(root, &rel, &data).map_err(|error| {
+        if error.code() == polyorch_core::state_fs::UNSAFE_PATH_CODE {
+            ProviderError::new(error.code().to_string(), error.diagnostic.message)
+        } else {
+            ProviderError::new(
+                err_code,
+                format!(
+                    "cannot write activation cache: {}",
+                    error.diagnostic.message
+                ),
+            )
+        }
     })?;
-    let write_result = file.write_all(&data).and_then(|()| file.sync_all());
-    drop(file);
-    if let Err(error) = write_result {
-        let _ = fs::remove_file(&temp);
-        return Err(ProviderError::new(
-            err_code,
-            format!("cannot write activation cache file: {error}"),
-        ));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&temp, fs::Permissions::from_mode(0o600));
-    }
-    fs::rename(&temp, &path).map_err(|error| {
-        let _ = fs::remove_file(&temp);
-        ProviderError::new(
-            err_code,
-            format!("cannot install activation cache file: {error}"),
-        )
-    })?;
+    prune_activation_cache(root, key, &rel)?;
     Ok(())
 }
 
@@ -1088,16 +1124,45 @@ pub(crate) fn read_activation_cache(
     key: &ActivationCacheKey<'_>,
     err_code: &str,
 ) -> Result<Option<BTreeMap<String, String>>, ProviderError> {
-    let path = activation_cache_path(root, key);
-    let data = match fs::read(&path) {
-        Ok(data) => data,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+    let rel = activation_cache_rel(key);
+    let data = match polyorch_core::state_fs::read_optional_private_file(
+        root,
+        &rel,
+        MAX_ACTIVATION_CACHE_BYTES,
+    ) {
+        Ok(Some(_)) => match polyorch_core::state_fs::read_activation_file(
+            root,
+            &rel,
+            MAX_ACTIVATION_CACHE_BYTES,
+        ) {
+            Ok(data) => data,
+            Err(error) => {
+                if error.code() == polyorch_core::state_fs::UNSAFE_PATH_CODE {
+                    return Err(ProviderError::new(
+                        error.code().to_string(),
+                        error.diagnostic.message,
+                    ));
+                }
+                return Err(ProviderError::new(
+                    err_code,
+                    format!("cannot read activation cache: {}", error.diagnostic.message),
+                )
+                .with_help("Re-materialize the environment in default/`--locked` mode."));
+            }
+        },
+        Ok(None) => return Ok(None),
+        Err(error) if error.code() == polyorch_core::state_fs::UNSAFE_PATH_CODE => {
+            return Err(ProviderError::new(
+                error.code().to_string(),
+                error.diagnostic.message,
+            ));
+        }
         Err(error) => {
             return Err(ProviderError::new(
                 err_code,
-                format!("cannot read activation cache: {error}"),
+                format!("cannot read activation cache: {}", error.diagnostic.message),
             )
-            .with_help("Re-materialize the environment in default/`--locked` mode."))
+            .with_help("Re-materialize the environment in default/`--locked` mode."));
         }
     };
     let corrupted = |message: &str| {
@@ -1114,13 +1179,18 @@ pub(crate) fn read_activation_cache(
         return Err(corrupted("unsupported schemaVersion"));
     }
     let string_field = |name: &str| value.get(name).and_then(serde_json::Value::as_str);
+    let workspace = absolute_workspace_root(key.workspace_root)
+        .to_string_lossy()
+        .into_owned();
     if string_field("provider") != Some(key.provider)
         || string_field("manifest") != Some(key.manifest)
         || string_field("environment") != Some(key.environment)
         || string_field("manifestDigest") != Some(key.manifest_digest)
+        || string_field("workspaceRoot") != Some(workspace.as_str())
+        || string_field("platform") != Some(key.platform)
     {
         return Err(corrupted(
-            "cache identity does not match manifest/lock digest",
+            "cache identity does not match manifest/lock/workspace/platform",
         ));
     }
     let lockfile_value = value.get("lockfile").and_then(serde_json::Value::as_str);
@@ -1166,6 +1236,16 @@ pub(crate) fn read_activation_cache(
     Ok(Some(out))
 }
 
+/// Digest of the selected activation cache record bytes (used for dependency
+/// fingerprint scoping to the selected environment only).
+pub(crate) fn activation_cache_digest(root: &Path, key: &ActivationCacheKey<'_>) -> Option<String> {
+    let rel = activation_cache_rel(key);
+    let bytes =
+        polyorch_core::state_fs::read_activation_file(root, &rel, MAX_ACTIVATION_CACHE_BYTES)
+            .ok()?;
+    Some(polyorch_core::digest::digest_bytes(&bytes))
+}
+
 /// Read-only doctor helper: return activation PATH directories inside the provider prefix
 /// from the matching materialization cache, or empty when absent/corrupt (fall back to bin).
 pub fn activation_path_dirs(
@@ -1176,15 +1256,9 @@ pub fn activation_path_dirs(
     environment: &str,
 ) -> Vec<String> {
     let root = absolute_workspace_root(workspace_root);
-    let (prefix_rel, err_code) = match provider {
-        "pixi" => (
-            format!(".pixi/envs/{environment}"),
-            "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED",
-        ),
-        "conda" => (
-            format!(".polyorch/envs/conda/{environment}"),
-            "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED",
-        ),
+    let (prefix_rel, _err_code) = match provider {
+        "pixi" => (format!(".pixi/envs/{environment}"), ""),
+        "conda" => (format!(".polyorch/envs/conda/{environment}"), ""),
         _ => return Vec::new(),
     };
     let prefix_abs = root.join(prefix_rel);
@@ -1199,21 +1273,50 @@ pub fn activation_path_dirs(
         },
         None => None,
     };
-    let key = ActivationCacheKey {
-        provider,
-        manifest,
-        lockfile,
-        environment,
-        manifest_digest: &manifest_digest,
-        lock_digest: lock_digest.as_deref(),
+    let workspace = root.to_string_lossy().into_owned();
+    let dir = root.join(".polyorch/env-activation");
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
     };
-    match read_activation_cache(&root, &prefix_abs, &key, err_code) {
-        Ok(Some(vars)) => vars
-            .get("PATH")
-            .map(|raw| filter_activation_path(raw, &prefix_abs))
-            .unwrap_or_default(),
-        _ => Vec::new(),
+    let mut candidates = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(&format!("{provider}-")) || !name.ends_with(".json") {
+            continue;
+        }
+        let rel = format!(".polyorch/env-activation/{name}");
+        let Ok(bytes) =
+            polyorch_core::state_fs::read_activation_file(&root, &rel, MAX_ACTIVATION_CACHE_BYTES)
+        else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            continue;
+        };
+        let field = |n: &str| value.get(n).and_then(serde_json::Value::as_str);
+        if field("provider") != Some(provider)
+            || field("manifest") != Some(manifest)
+            || field("lockfile") != lockfile
+            || field("environment") != Some(environment)
+            || field("manifestDigest") != Some(manifest_digest.as_str())
+            || value.get("lockDigest").and_then(serde_json::Value::as_str) != lock_digest.as_deref()
+            || field("workspaceRoot") != Some(workspace.as_str())
+        {
+            continue;
+        }
+        if let Some(raw) = value
+            .get("environmentVariables")
+            .and_then(|v| v.get("PATH"))
+            .and_then(serde_json::Value::as_str)
+        {
+            for item in filter_activation_path(raw, &prefix_abs) {
+                if !candidates.contains(&item) {
+                    candidates.push(item);
+                }
+            }
+        }
     }
+    candidates
 }
 
 #[cfg(test)]
@@ -1229,6 +1332,34 @@ mod tests {
             output_bounded(&mut command, Duration::from_millis(150)).expect_err("timeout expected");
         assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn activation_cache_key_scopes_workspace_and_platform() {
+        let key = ActivationCacheKey {
+            provider: "pixi",
+            manifest: "pixi.toml",
+            lockfile: Some("pixi.lock"),
+            environment: "default",
+            manifest_digest: "sha256:m",
+            lock_digest: Some("sha256:l"),
+            workspace_root: Path::new("/tmp/a"),
+            platform: "linux-x64",
+        };
+        let other_ws = ActivationCacheKey {
+            workspace_root: Path::new("/tmp/b"),
+            ..key
+        };
+        let other_platform = ActivationCacheKey {
+            platform: "linux-arm64",
+            ..key
+        };
+        assert_ne!(activation_cache_rel(&key), activation_cache_rel(&other_ws));
+        assert_ne!(
+            activation_cache_rel(&key),
+            activation_cache_rel(&other_platform)
+        );
+        assert!(activation_cache_rel(&key).starts_with(".polyorch/env-activation/pixi-"));
     }
 
     #[test]

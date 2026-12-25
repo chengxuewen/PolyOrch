@@ -12,6 +12,7 @@ pub mod elf;
 pub mod fs;
 pub mod glob;
 pub mod graph;
+pub mod local_state;
 pub mod parallel;
 pub mod platform;
 pub mod plugin;
@@ -19,6 +20,7 @@ pub mod provenance;
 pub mod redact;
 pub mod release;
 pub mod scheduler;
+pub mod state_fs;
 
 pub use diag::{
     Diagnostic, PolyError, Result, Severity, EXIT_FAILURE, EXIT_SUCCESS, EXIT_UNSUPPORTED,

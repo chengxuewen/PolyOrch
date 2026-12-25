@@ -71,13 +71,13 @@ fn fixture() -> PathBuf {
 }
 
 fn fake_pixi_env(ws: &Path, fakebin: &Path) -> PathBuf {
-    let prefix_bin = ws.join(".pixi/envs/default/bin");
-    fs::create_dir_all(&prefix_bin).unwrap();
+    let staging = ws.join("env-tools");
+    fs::create_dir_all(&staging).unwrap();
     write_executable(
         &fakebin.join("pixi"),
-        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default/bin; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then /bin/mkdir -p .pixi/envs/default/bin; /bin/cp env-tools/* .pixi/envs/default/bin/ 2>/dev/null || true; /bin/chmod +x .pixi/envs/default/bin/* 2>/dev/null || true; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
     );
-    prefix_bin
+    staging
 }
 
 fn run_json(ws: &Path, args: &[&str]) -> (i32, Value) {
