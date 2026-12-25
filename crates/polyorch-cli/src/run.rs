@@ -2546,6 +2546,7 @@ pub(crate) fn execute(
         &probe_ctx,
         mode,
         Some(&active_env_ids),
+        Some(&active_dep_ids),
     ) {
         Ok(l) => l,
         Err(e) => pre_run_error(flags, command, &e),
@@ -3229,6 +3230,7 @@ pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
             Err(e) => pre_run_error(flags, "deps install", &config_err(e)),
         }
     }
+    let dep_id_set: BTreeSet<String> = dep_ids.iter().cloned().collect();
     let env_ids: Vec<String> = active_env_set.iter().cloned().collect();
     let env_bindings: Vec<String> = env_ids.clone();
     let _lock_guard = match WorkspaceLock::acquire(&root) {
@@ -3244,6 +3246,7 @@ pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
         &probe_ctx,
         mode,
         Some(&active_env_set),
+        Some(&dep_id_set),
     ) {
         Ok(l) => l,
         Err(e) => pre_run_error(flags, "deps install", &e),
@@ -3547,6 +3550,7 @@ pub(crate) fn cmd_env_install(flags: &Flags) -> i32 {
         &probe_ctx,
         mode,
         Some(&active_env_set),
+        Some(&BTreeSet::new()),
     ) {
         Ok(l) => l,
         Err(e) => pre_run_error(flags, "env install", &e),

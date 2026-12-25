@@ -715,6 +715,21 @@ fn dependency_state_is_toolchain_scoped_and_vcpkg_scratch_stays_in_workspace() {
         .iter()
         .any(|name| name == "buildtrees" || name == "packages"));
 
+    // Replacing the provider executable invalidates frozen verification via tool identity digest.
+    let fake_bytes = fs::read(&fake).unwrap();
+    let mut changed = fake_bytes.clone();
+    changed.extend_from_slice(b"\n# changed\n");
+    fs::write(&fake, &changed).unwrap();
+    let frozen = ctx(&ws, Mode::Frozen).with_toolchain_id("pixi").with_env(
+        "PATH",
+        format!("{}:/usr/bin:/bin", tool_root.path.display()),
+    );
+    assert_eq!(
+        provider.verify_locked(&frozen).unwrap_err().code(),
+        "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED"
+    );
+    fs::write(&fake, &fake_bytes).unwrap();
+
     // Manifest change invalidates frozen verification via the stored fingerprint.
     fs::write(ws.path.join("vcpkg.json"), "{\"name\":\"changed\"}").unwrap();
     let frozen = ctx(&ws, Mode::Frozen).with_toolchain_id("pixi").with_env(

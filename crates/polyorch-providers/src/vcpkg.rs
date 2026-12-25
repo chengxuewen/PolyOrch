@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::dependency::{
-    context_tool_identity, dependency_cache_rel, dependency_fingerprint, dependency_prefix_rel,
+    current_tool_identity, dependency_cache_rel, dependency_fingerprint, dependency_prefix_rel,
     dependency_state_matches, effective_toolchain_id, read_workspace_file, resolve_tool,
     run_native_tool, snapshot_unchanged, validate_dependency_binding_id,
     validate_dependency_manifest, validate_optional_triplet, write_dependency_state,
@@ -200,7 +200,7 @@ impl VcpkgProvider {
             "triplet": self.effective_triplet(ctx),
             "configTriplet": self.triplet,
             "builtinBaseline": state.builtin_baseline,
-            "tool": context_tool_identity(ctx),
+            "tool": current_tool_identity(PROVIDER_ID, &self.program, ctx),
             "envFingerprint": ctx.env_fingerprint,
         })
     }

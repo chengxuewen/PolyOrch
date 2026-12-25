@@ -3847,6 +3847,7 @@ manifest = "alpha.toml"
 "#,
         )
         .unwrap();
+        let config_before = fs::read(ws.join("polyorch.toml")).unwrap();
         let mut session = spawn_tui(&ws, &["tui"], &[]);
         session.expect_screen_for("Environments (2)", Duration::from_secs(5));
         for _ in 0..3 {
@@ -3860,6 +3861,7 @@ manifest = "alpha.toml"
             Duration::from_secs(5),
         );
         session.expect_screen_for("session override: pixi", Duration::from_secs(5));
+        session.expect_screen_for("pixi [active]", Duration::from_secs(5));
         session.expect_screen_for("[Reset d]", Duration::from_secs(5));
         session.send("d");
         session.expect_screen_for(
@@ -3877,6 +3879,8 @@ manifest = "alpha.toml"
         let raw = session.snapshot();
         assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
         assert!(session.termios_restored(), "termios not restored");
+        assert_eq!(fs::read(ws.join("polyorch.toml")).unwrap(), config_before);
+        assert!(!ws.join("polyorch.lock").exists());
         let _ = fs::remove_dir_all(&ws);
     }
 

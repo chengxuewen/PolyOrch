@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::dependency::{
-    context_tool_identity, dependency_fingerprint, dependency_prefix_rel, dependency_state_matches,
+    current_tool_identity, dependency_fingerprint, dependency_prefix_rel, dependency_state_matches,
     effective_toolchain_id, load_local_state, read_workspace_file, resolve_tool, run_native_tool,
     snapshot_unchanged, update_local_state, validate_dependency_binding_id,
     validate_dependency_manifest, write_dependency_state, DependencyProvider, ProviderExplanation,
@@ -237,7 +237,7 @@ impl ConanProvider {
             "lockfileDigest": state.lockfile_digest,
             "lockVersion": state.lock_version,
             "profileDigest": state.profile_digest,
-            "tool": context_tool_identity(ctx),
+            "tool": current_tool_identity(PROVIDER_ID, &self.program, ctx),
             "envFingerprint": ctx.env_fingerprint,
         })
     }

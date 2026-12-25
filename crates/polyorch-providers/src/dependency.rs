@@ -50,6 +50,17 @@ pub(crate) fn dependency_fingerprint(
     polyorch_core::digest::digest_bytes(input.to_string().as_bytes())
 }
 
+pub(crate) fn current_tool_identity(provider: &str, program: &str, ctx: &RunContext) -> Value {
+    let mut identity = context_tool_identity(ctx);
+    if let Ok(path) = resolve_tool(provider, program, ctx) {
+        identity["path"] = json!(path.to_string_lossy());
+        if let Ok(digest) = polyorch_core::plugin::executable_digest(&path) {
+            identity["digest"] = json!(digest);
+        }
+    }
+    identity
+}
+
 pub(crate) fn context_tool_identity(ctx: &RunContext) -> Value {
     match &ctx.tool_source {
         Some(ToolSource::System) => json!({"source": "system"}),

@@ -194,11 +194,11 @@ scope, and TUI session switching which D95 supersedes.
 
 | Area | Command / test | Result |
 |---|---|---|
-| Provider state isolation | `cargo test --locked -p polyorch-providers --test dependency_providers -- --test-threads=1` | 15 passed (toolchain-scoped paths, vcpkg scratch redirect, Conan explicit home/profile, composite local-state/fingerprint) |
-| CLI deps contracts | `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1` | 19 passed (scoped execution, frozen-scoped ignore, deps subset, locked restore/tamper, existing matrix) |
+| Provider state isolation | `cargo test --locked -p polyorch-providers --test dependency_providers -- --test-threads=1` | 13 passed (toolchain-scoped paths, vcpkg scratch redirect, Conan explicit home/profile, composite local-state/fingerprint/tool identity) |
+| CLI deps contracts | `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1` | 23 passed (scoped execution, frozen-scoped ignore, unreferenced invalid manifest skip, shared binding once/no needs env, deps subset, symlink home backup gate, backup failure preservation, env activation fingerprint, locked restore/tamper) |
 | Doctor/TUI units | `cargo test --locked -p polyorch-cli --bin polyorch -- --test-threads=1` | 251 passed (env session activation/reset, effective flags, details/action registry=40) |
 | TUI PTY | `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1` | 71 passed (env activate/reset session PTY, live logs/stream/cancel/terminal restore) |
-| Workspace | `cargo test --workspace --locked` | rc=0; 50 groups, 632 passed, 0 failed/ignored |
+| Workspace | `cargo test --workspace --locked` | rc=0; 50 groups, 637 passed, 0 failed/ignored |
 | Lint | `cargo clippy --workspace --all-targets --locked -- -D warnings` | PASS |
 | Governance gates | `bash scripts/check.sh --strict` | 38/38 PASS clean tree (move ignored example `.polyorch` aside then restore) |
 | CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS locally (2026-12-25; rerun for D95) |
@@ -215,6 +215,33 @@ scope, and TUI session switching which D95 supersedes.
 | TUI linked toolchain switch | Effective flags sets env only, not toolchain | `ide_env_actions_link_session_override_and_reset` | red rc 101, restored green |
 | Frozen no-tool/no-mutation gate | Allow frozen dep materialize and drop vcpkg frozen guard | `vcpkg_dependency_provider_end_to_end_and_lock_contract` | red rc 101, restored green |
 
-### D95 review disposition
+### D95 review disposition (fresh-context read-only review, 2026-12-25)
 
-Pending/updated below after final fresh-context review.
+Verdict: no Blocking; 5 Important, 2 Minor. All Blocking/Important were fixed in the
+review-fix commit with regression tests; minors deferred.
+
+- **Important fixed — unreferenced deps probed:** `expected_lock` /
+  `validate_providers_readonly` now filter dependency probes to active plan deps (and
+  `deps install` subset/empty set for `env install`); added
+  `unreferenced_dependency_manifest_is_not_probed`.
+- **Important fixed — fingerprint coverage:** provider tool identity now includes
+  resolved executable path + SHA-256 digest (managed and host/toolchain), and env
+  fingerprint includes `.polyorch/env-activation` contents digest; added tool-replacement
+  and `toolchain_env_activation_digest_invalidates_frozen_deps` tests.
+- **Important fixed — Conan symlink home bypass:** `DependencyStateBackup::prepare`
+  rejects symlinked Conan homes before moving anything; added
+  `default_deps_rejects_symlinked_conan_home_before_backup`.
+- **Important fixed — backup failure data loss:** prepare rollback only restores
+  already-moved entries and no longer calls full restore on partial failure; added
+  `backup_prepare_failure_preserves_existing_prefix`.
+- **Important fixed — missing scope/TUI tests:** added shared-binding-once +
+  needs-no-env-propagation test, TUI child args with effective `--env`/`--toolchain`,
+  running-action disablement assertions, refreshed `pixi [active]` marker, and
+  config/lock unchanged assertions in the PTY test.
+- **Minor deferred:** rollback excludes vcpkg cache/scratch state (installed prefix/home/
+  local-state preserved; cache is regenerable); stale-state diagnostics reuse existing
+  verify codes without a distinct fingerprint/toolchain-change cause message.
+- **Declined-to-judge ruling:** Conan generated-profile missing/changed under `--locked`
+  still fails (requires explicit profile or default materialization), preserving D94's
+  documented explicit-profile contract; changing toolchain under locked without explicit
+  profile fails until default runs. Cost if wrong: one extra default invocation.

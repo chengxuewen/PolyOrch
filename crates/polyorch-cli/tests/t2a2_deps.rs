@@ -1264,6 +1264,193 @@ fn locked_rebuilds_tampered_fingerprint_but_frozen_rejects_it() {
 }
 
 #[test]
+fn unreferenced_dependency_manifest_is_not_probed() {
+    let (ws, fakebin, _trace) = setup_vcpkg("unused-invalid");
+    let cfg = fs::read_to_string(ws.join("polyorch.toml")).unwrap();
+    let cfg = cfg.replace(
+        "[exec.host]",
+        "[deps.bad]\nprovider = \"vcpkg\"\nmanifest = \"missing-vcpkg.json\"\ntriplet = \"x64-linux\"\n\n[exec.host]",
+    );
+    fs::write(ws.join("polyorch.toml"), cfg).unwrap();
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = run_with_path(&ws, &path, &["deps", "install", "cpp", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!ws.join(".polyorch/deps/vcpkg/bad").exists());
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn shared_dependency_materializes_once_and_needs_does_not_propagate_env() {
+    let (ws, fakebin, trace) = setup_vcpkg("shared-needs");
+    fs::write(
+        ws.join("b.toml"),
+        "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf '%s' \\\"$VCPKG_INSTALLED_DIR\\\" > b-out.txt\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        ws.join("a.toml"),
+        "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf '%s' \\\"${VCPKG_INSTALLED_DIR:-unset}\\\" > a-out.txt\"]\n",
+    )
+    .unwrap();
+    let cfg = fs::read_to_string(ws.join("polyorch.toml")).unwrap();
+    let cfg = cfg.replace(
+        "[exec.host]",
+        "[targets.b]\nadapter = \"process\"\nmanifest = \"b.toml\"\ndeps = \"cpp\"\n\n[targets.a]\nadapter = \"process\"\nmanifest = \"a.toml\"\nneeds = [\"target:b\"]\n\n[exec.host]",
+    );
+    fs::write(ws.join("polyorch.toml"), cfg).unwrap();
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["build", "target:a", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let trace_text = fs::read_to_string(&trace).unwrap();
+    assert_eq!(
+        trace_text
+            .lines()
+            .filter(|line| line.starts_with("install "))
+            .count(),
+        1,
+        "shared binding materialized more than once: {trace_text}"
+    );
+    let b_out = fs::read_to_string(ws.join("b-out.txt")).unwrap();
+    assert!(
+        b_out.ends_with("/.polyorch/deps/vcpkg/cpp/system"),
+        "{b_out}"
+    );
+    assert_eq!(fs::read_to_string(ws.join("a-out.txt")).unwrap(), "unset");
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn default_deps_rejects_symlinked_conan_home_before_backup() {
+    let (ws, fakebin, _pixi_trace, _env_trace, _host_trace) =
+        setup_deps_install_workspace("symlink-home-cli", Some("tc"));
+    let home = ws.join(".polyorch/conan-home/cn/tc");
+    fs::create_dir_all(home.parent().unwrap()).unwrap();
+    let ambient = ws.join("ambient-conan");
+    fs::create_dir_all(&ambient).unwrap();
+    std::os::unix::fs::symlink(&ambient, &home).unwrap();
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["deps", "install", "cn", "--json"]);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    let v = terminal_json(&out);
+    assert!(
+        v["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "POLYORCH_PROVIDER_CONAN_HOME_INVALID"),
+        "{v}"
+    );
+    assert!(
+        fs::symlink_metadata(&home)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "symlink home was moved or replaced"
+    );
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn backup_prepare_failure_preserves_existing_prefix() {
+    let (ws, fakebin, _trace) = setup_vcpkg("backup-perm");
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    let parent = ws.join(".polyorch/deps/vcpkg/cpp");
+    let prefix = parent.join("system");
+    fs::write(prefix.join("old-marker"), b"old").unwrap();
+    let mut perms = fs::metadata(&parent).unwrap().permissions();
+    use std::os::unix::fs::PermissionsExt;
+    perms.set_mode(0o555);
+    fs::set_permissions(&parent, perms).unwrap();
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--locked", "--json"]);
+    let mut restore_perms = fs::metadata(&parent).unwrap().permissions();
+    restore_perms.set_mode(0o755);
+    let _ = fs::set_permissions(&parent, restore_perms);
+    assert_eq!(out.status.code(), Some(1), "{:?}", out);
+    assert!(
+        prefix.join("old-marker").is_file(),
+        "existing prefix lost after backup rename failure"
+    );
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn toolchain_env_activation_digest_invalidates_frozen_deps() {
+    let case = setup_toolchain_case("env-fp-invalidate", true, true);
+    let path = format!("{}:{}", case.fakebin.display(), clean_host_path());
+    let out = run_with_path(
+        &case.ws,
+        &path,
+        &[
+            "run",
+            "task:show_deps",
+            "--env",
+            "tc",
+            "--toolchain",
+            "tc",
+            "--json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    let dir = case.ws.join(".polyorch/env-activation");
+    let file = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .find(|path| path.is_file())
+        .expect("env activation cache file");
+    let mut bytes = fs::read(&file).unwrap();
+    bytes.extend_from_slice(b"\n");
+    fs::write(&file, bytes).unwrap();
+    let out = run_with_path(
+        &case.ws,
+        &path,
+        &[
+            "run",
+            "task:show_deps",
+            "--env",
+            "tc",
+            "--toolchain",
+            "tc",
+            "--frozen",
+            "--json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    let v = terminal_json(&out);
+    assert!(
+        v["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED"),
+        "{v}"
+    );
+    let _ = fs::remove_dir_all(&case.ws);
+}
+
+#[test]
 fn deps_provider_locked_frozen_managed_tool_matrix() {
     let ws = temp_ws("managed-matrix");
     let fixture = repo().join("tests/fixtures/workspace-min");

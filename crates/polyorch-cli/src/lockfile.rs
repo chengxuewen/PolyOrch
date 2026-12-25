@@ -629,6 +629,7 @@ fn validate_providers_readonly(
     platform: &str,
     mode: LockMode,
     active_env_ids: Option<&BTreeSet<String>>,
+    active_dep_ids: Option<&BTreeSet<String>>,
 ) -> Result<(), PolyError> {
     if mode.is_frozen()
         && config.env.iter().any(|(id, e)| {
@@ -654,6 +655,11 @@ fn validate_providers_readonly(
         provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
     }
     for (id, binding) in &config.deps {
+        if let Some(active) = active_dep_ids {
+            if !active.contains(id) {
+                continue;
+            }
+        }
         let provider = make_dependency_provider(id, binding)?;
         provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
     }
@@ -1150,6 +1156,7 @@ fn plugin_resolution(
     Ok(Some(identities))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn expected_lock(
     root: &Path,
     manifest: &Path,
@@ -1158,6 +1165,7 @@ pub(crate) fn expected_lock(
     adapter_ctx: &AdapterContext,
     mode: LockMode,
     active_env_ids: Option<&BTreeSet<String>>,
+    active_dep_ids: Option<&BTreeSet<String>>,
 ) -> Result<Lockfile, PolyError> {
     let config_text = fs::read_to_string(manifest).unwrap_or_default();
     let config_digest = config_digest(&config_text)?;
@@ -1184,7 +1192,14 @@ pub(crate) fn expected_lock(
             )));
         }
     }
-    validate_providers_readonly(root, config, requested_platform, mode, active_env_ids)?;
+    validate_providers_readonly(
+        root,
+        config,
+        requested_platform,
+        mode,
+        active_env_ids,
+        active_dep_ids,
+    )?;
     let plugins = plugin_resolution(
         root,
         config,
@@ -1446,6 +1461,18 @@ impl DependencyStateBackup {
                 root.join(".polyorch/conan-home").join(id).join(toolchain)
             }
         });
+        if provider == "conan" {
+            if let Some(home) = &home {
+                if let Ok(meta) = fs::symlink_metadata(home) {
+                    if meta.file_type().is_symlink() {
+                        return Err(PolyError::validation(Diagnostic::error(
+                            "POLYORCH_PROVIDER_CONAN_HOME_INVALID",
+                            format!("Conan home must not be a symlink: {}", home.display()),
+                        )));
+                    }
+                }
+            }
+        }
         let local_state = root.join(".polyorch/local-state.json");
         let local_state_existed = local_state.is_file();
         let existing = std::iter::once(&prefix)
@@ -1478,14 +1505,23 @@ impl DependencyStateBackup {
         for (index, path) in existing.iter().enumerate() {
             let destination = dir.join(format!("state-{index}"));
             if let Err(error) = fs::rename(path, &destination) {
-                backup.restore();
+                for (original, saved) in backup.moved.drain(..).rev() {
+                    let _ = fs::rename(saved, original);
+                }
+                let _ = fs::remove_dir_all(&dir);
                 return Err(PolyError::io("back up dependency state", &error));
             }
             backup.moved.push((path.clone(), destination));
         }
         if local_state_existed {
             if let Err(error) = fs::copy(&backup.local_state, dir.join("local-state.json")) {
-                backup.restore();
+                for (original, saved) in backup.moved.drain(..).rev() {
+                    if let Some(parent) = original.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    let _ = fs::rename(saved, original);
+                }
+                let _ = fs::remove_dir_all(&dir);
                 return Err(PolyError::io("back up local-state", &error));
             }
         }
@@ -1520,6 +1556,32 @@ impl DependencyStateBackup {
             let _ = fs::remove_dir_all(dir);
         }
     }
+}
+
+fn env_activation_directory_digest(root: &Path) -> String {
+    let dir = root.join(".polyorch/env-activation");
+    let mut entries = Vec::new();
+    if let Ok(read) = fs::read_dir(&dir) {
+        for entry in read.flatten() {
+            let path = entry.path();
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            if let Ok(bytes) = fs::read(&path) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                entries.push((name, digest_sha256_bytes(&bytes)));
+            }
+        }
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let joined = entries
+        .into_iter()
+        .map(|(name, digest)| format!("{name}:{digest}\n"))
+        .collect::<String>();
+    digest_sha256_bytes(joined.as_bytes())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1569,11 +1631,13 @@ pub(crate) fn process_dependencies_selected(
                     })),
                 )
             })?;
-            let env_fingerprint = env_result
+            let env_delta_text = env_result
                 .env_delta
                 .iter()
                 .map(|(key, value)| format!("{key}={value}\n"))
                 .collect::<String>();
+            let activation_digest = env_activation_directory_digest(root);
+            let env_fingerprint = format!("{env_delta_text}activation:{activation_digest}\n");
             ctx = provider_context_with_env(root, platform, mode, &env_result.env_delta)
                 .with_toolchain_id(effective_toolchain.clone())
                 .with_env_fingerprint(polyorch_core::digest::digest_bytes(

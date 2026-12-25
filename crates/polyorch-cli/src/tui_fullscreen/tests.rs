@@ -10937,6 +10937,22 @@ fn ide_env_actions_link_session_override_and_reset() {
     let effective = app.effective_flags(&flags);
     assert_eq!(effective.env.as_deref(), Some("alt"));
     assert_eq!(effective.toolchain.as_deref(), Some("alt"));
+    let args = crate::tui_exec::child_args(
+        &crate::tui_exec::TuiExecRequest {
+            verb: "build",
+            selector: "target:alpha".into(),
+        },
+        &effective,
+    )
+    .unwrap();
+    assert!(
+        args.windows(2).any(|pair| pair == ["--env", "alt"]),
+        "{args:?}"
+    );
+    assert!(
+        args.windows(2).any(|pair| pair == ["--toolchain", "alt"]),
+        "{args:?}"
+    );
     assert_eq!(app.palette_action_enabled("env.reset"), Ok(()));
     assert_eq!(
         direct_action_id(&app, key(KeyCode::Char('d'))),
@@ -10947,6 +10963,26 @@ fn ide_env_actions_link_session_override_and_reset() {
         .detail_lines()
         .iter()
         .any(|line| line == "session override: alt"));
+    let (tx, rx) = mpsc::sync_channel::<UiEvent>(1);
+    app.running = Some(RunningJob {
+        verb: "build",
+        selector: "target:alpha".into(),
+        node_key: None,
+        rx: Some(rx),
+        cancel: CancelState::default(),
+        retry_signal: None,
+        handle: None,
+    });
+    assert_eq!(
+        app.palette_action_enabled("env.activate"),
+        Err("execution already running".to_string())
+    );
+    assert_eq!(
+        app.palette_action_enabled("env.reset"),
+        Err("execution already running".to_string())
+    );
+    app.running = None;
+    drop(tx);
     app.activate_env_id("dev");
     assert!(app.session_override.is_none());
     app.activate_env_id("alt");
