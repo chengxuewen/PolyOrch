@@ -62,6 +62,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/pyyaml-6.0.5-py315h4aa9e2b_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/rhash-1.4.6-hb03c661_2.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/tk-8.6.13-noxft_h1df4ec4_4.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/unzip-6.0-hebe6cf0_6.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/yaml-0.2.7-hebe6cf0_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/zip-3.0-h7cc23a3_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/zstd-1.6.0-h5c3369b_0.conda
@@ -797,6 +798,16 @@ packages:
     - tk >=8.6.13,<8.7.0a0
   size: 3566806
   timestamp: 1787272857910
+- conda: https://conda.anaconda.org/conda-forge/linux-64/unzip-6.0-hebe6cf0_6.conda
+  sha256: 6c48205dbf868ba31504952c1e3c75b232cb4365cceb0e635895a8829f83dbd5
+  md5: a8fe1d3d09951f43b8a5a0097d2ef8dc
+  depends:
+  - __glibc >=2.17,<3.0.a0
+  - libgcc >=15
+  license: LicenseRef-BSD-like
+  run_exports: {}
+  size: 140026
+  timestamp: 1797804102379
 - conda: https://conda.anaconda.org/conda-forge/linux-64/yaml-0.2.7-hebe6cf0_0.conda
   sha256: ddd9a2d5f0f792d3c030125a37ba5ce6e118277136b26f0f3a544956a069637a
   md5: 5023d532a3077306e516472a5906bf33

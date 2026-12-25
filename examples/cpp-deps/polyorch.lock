@@ -42,7 +42,7 @@
             "id": "pixi",
             "protocol": "builtin-1",
             "lockPath": "pixi.lock",
-            "lockDigest": "sha256:025d9493533e3bec3295cf08a6a1ba1555b8fd821c5877cfa8ab350641555bdb",
+            "lockDigest": "sha256:dd9b4f578e6602b4030241a9782d6a34a819f9f48c2ed1d94b4dd1406041b4f0",
             "locked": true
           },
           {
