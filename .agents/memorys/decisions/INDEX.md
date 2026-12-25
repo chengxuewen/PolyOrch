@@ -112,3 +112,4 @@
 | D92 | Workspace target Actions group with action bar kept (2026-12-24) | [active](../decisions.md) |
 | D93 | TUI hardening rulings and plan (2026-12-24, delegated adjudication) | [active](../decisions.md) |
 | D94 | vcpkg/Conan tooling and toolchain integration plan (2026-12-24/25, user-adopted) | [active](../decisions.md) |
+| D95 | dependency state isolation and TUI session environment switching (2026-12-25, user-adjudicated one by one) | [active](../decisions.md) |

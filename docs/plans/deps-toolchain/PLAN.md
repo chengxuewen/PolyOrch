@@ -10,10 +10,15 @@
 
 **Spec:** [`./DESIGN.md`](./DESIGN.md) (D94 adopted; CLI/TUI walkthrough A/A/A resolved 2026-12-25).
 
-> **Status: final plan 2026-12-25; awaiting explicit execution authorization. No
-> product code has been implemented yet.** CLI/TUI questions resolved A/A/A in DESIGN
-> §7; Task 6 uses read-only TUI display, launch-flag switching, `deps.install`/
-> `deps.verify` actions only, and Conan auto-profile strategy A.
+> **Partially superseded by D95** for dependency state layout/fingerprints,
+> materialization scope, and TUI session switching; see
+> [`../deps-toolchain-revision/PLAN.md`](../deps-toolchain-revision/PLAN.md).
+>
+> **Status: implemented locally 2026-12-25 (Tasks 1-7; historical plan; evidence in
+> [`../../governance/deps-toolchain-evidence.md`](../../governance/deps-toolchain-evidence.md)).
+> CLI/TUI questions resolved A/A/A in DESIGN §7; Task 6 used read-only TUI display,
+> launch-flag switching, `deps.install`/`deps.verify` actions only, and Conan
+> auto-profile strategy A; partially superseded by D95.**
 
 ## Global Constraints
 

@@ -1,8 +1,12 @@
 # vcpkg/Conan Tooling and Toolchain Integration Design (D94 draft)
 
-> **Status: architecture adopted 2026-12-24; CLI/TUI walkthrough resolved A/A/A
-> 2026-12-25; final plan ready, awaiting execution authorization. No product code has
-> been implemented yet.**
+> **Status: implemented locally 2026-12-25 (D94 Tasks 1-7; evidence in
+> [`../../governance/deps-toolchain-evidence.md`](../../governance/deps-toolchain-evidence.md)).
+> Historical design record; partially superseded by D95 below.**
+>
+> **Partially superseded by D95** for dependency state layout/fingerprints,
+> materialization scope, and TUI session environment switching; see
+> [`../deps-toolchain-revision/DESIGN.md`](../deps-toolchain-revision/DESIGN.md).
 >
 > Branch: `next`. No push, public release, or remote CI claim. Related:
 > [`docs/plans/next-gen-orchestrator/PLAN.md`](../next-gen-orchestrator/PLAN.md),

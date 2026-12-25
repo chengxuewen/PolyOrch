@@ -1532,6 +1532,8 @@ D92 item 3's "no schema change is implied" referred to no config/lock schema cha
 
 ## D94: vcpkg/Conan tooling and toolchain integration plan (2026-12-24/25, user-adopted)
 
+> Note: D95 (below) partially supersedes this entry for TUI session environment switching and dependency state layout/fingerprint/materialization scope; the remaining D94 rules stay active.
+
 User adopted the architecture and CLI/TUI walkthrough A/A/A for dependency provider
 tooling and toolchain management. Design and plan:
 `docs/plans/deps-toolchain/DESIGN.md` and `docs/plans/deps-toolchain/PLAN.md`.
@@ -1572,3 +1574,57 @@ tooling and toolchain management. Design and plan:
    digest as above, explicit profile preferred.
 
 Final plan is ready; implementation requires explicit execution authorization first.
+
+
+## D95: dependency state isolation and TUI session environment switching (2026-12-25, user-adjudicated one by one)
+
+User adjudicated 6/6 questions one by one on 2026-12-25. Design and plan:
+`docs/plans/deps-toolchain-revision/DESIGN.md` and `PLAN.md`. D95 partially
+supersedes D94 for TUI session switching, dependency state layout/fingerprints,
+and materialization scope; implementation requires explicit execution
+authorization.
+
+1. **Dependency state layout (A):** scope dependency prefixes, Conan homes, and
+   vcpkg caches/scratch (downloads, binary cache, buildtrees, packages) by
+   `binding-id + toolchain-id`; keep the global managed tool cache separate.
+   Record local-only dependency state fingerprints in `.polyorch/local-state.json`
+   and provenance (provider, binding/toolchain, manifest/lock/profile digests,
+   triplet, tool identity, env activation digest, layout version); portable lock
+   shape and host path/digest exclusions unchanged. vcpkg buildtrees/packages
+   roots are redirected out of the managed tool root into workspace state; Conan
+   keeps one home per binding+toolchain with generated-profile toolchain context.
+   Explicit workspace-relative `conan_home` is a base directory resolving to
+   `<conan_home>/<toolchain-id>`; old single-toolchain paths are legacy and not
+   reused across toolchains. Local-state records (`depsTools`, `conanProfiles`,
+   dependency state) are keyed by `(provider, binding-id, toolchain-id)`; legacy
+   records lacking toolchain are preserved but ignored for verification and
+   unrelated fields are preserved. Old local-state layout directories are not
+   auto-deleted; default/locked build the new layout and docs allow manual cleanup.
+2. **Stale state under modes (B):** default rebuilds stale state; `--locked` may
+   rebuild stale dependency state via staging plus atomic replacement while
+   keeping the lock unchanged, never downloading managed tools, and preserving
+   old state on failure; `--frozen` verifies only and fails on missing/mismatch.
+   Lock identity mismatch fails as before.
+3. **Materialization scope (A):** build/test/pack/run/clean materialize only
+   dependency bindings referenced by active plan nodes; shared bindings
+   materialize once per run and each target receives only its resolved deps env;
+   `needs` does not propagate deps env. The active env set is recomputed as active
+   target/task env bindings plus toolchain env bindings of referenced deps only.
+   `deps install` without ids prewarms all `[deps.*]`; explicit ids narrow both the
+   deps and the toolchain env bindings to those referenced.
+4. **Cleanup scope (A):** v1 adds no `deps clean`/cache GC command; docs list safe
+   regenerable local-state paths and require stopping active runs before manual
+   removal; `polyorch tool remove` remains the managed tool cleanup surface.
+5. **Records (A):** add D95 and tracked revision design/plan; preserve D94 as
+   history with a partial-supersede note; update plan index/status/digests and
+   context budget checks.
+6. **TUI session switching (A):** `Activate <env-id>` sets a session-only linked
+   override (`--env <id>` and `--toolchain <id>`); effective precedence is session
+   override > CLI startup flags > config defaults; no config writes; actions are
+   disabled while running and affect only later actions; refresh uses effective
+   flags and keeps doctor hints visible; exit restores startup default. Activation
+   selecting an id equal to both startup env and startup toolchain defaults clears
+   the override instead of storing an equal-value override. `env.reset` on
+   Environment nodes is enabled while an explicit session override exists and
+   clears it back to startup flags or config defaults. This supersedes D94 item 5's
+   launch-flag-only/no-in-session-selector restriction.
