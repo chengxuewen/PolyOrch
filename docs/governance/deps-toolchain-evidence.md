@@ -1,0 +1,121 @@
+# Dependency Toolchain and Provider Tooling Evidence (D94)
+
+> Local implementation evidence for `docs/plans/deps-toolchain/PLAN.md` on branch
+> `next` (2026-12-25). No remote push, public tag/release, or remote CI claim is made.
+
+## Scope and rulings
+
+- D94 / DESIGN A1-A4: explicit `[defaults].toolchain`, `[deps.<id>].toolchain`/`tool`/
+  `tool_version`/`conan_home`, `--toolchain <env-id>` override, strict provider tool
+  resolution (`system` host PATH, `toolchain` selected env PATH, `managed` pinned private
+  bundle), managed vcpkg bundle, vcpkg root/cache mapping, workspace-local Conan
+  home/profile lifecycle, and `polyorch deps install`.
+- CLI/TUI walkthrough ruling A/A/A: TUI remains read-only for config edits and switches
+  via config or launch flags (`--env`/`--toolchain`); TUI exposes only
+  `deps.install`/`deps.verify` lifecycle actions; global `polyorch tool install/remove/
+  list/verify` stays on CLI.
+- Generated Conan profile ruling: default/locked materialization runs
+  `conan profile detect --force` into the workspace-local home once when `profile` is
+  omitted, records the digest in `.polyorch/local-state.json` (`conanProfiles`), reuses it
+  while unchanged, refuses missing/changed profiles under `--locked`/`--frozen`, and
+  verifies frozen state without invoking Conan.
+
+## Landed commits
+
+- `be34e87` `feat(config): add dependency toolchain and tool fields`
+- `7c6a1ca` `feat(deps): resolve provider tools from selected toolchain env`
+- `1b86d63` `feat(tool): add managed vcpkg bundle lifecycle`
+- `dfbfc32` `feat(deps): initialize vcpkg roots and conan homes`
+- `c602c49` `feat(cli): add deps install lifecycle and doctor fields`
+- `3811f82` `feat(tui): expose dependency toolchains and lifecycle actions`
+- Task 7: example/pins/archive PAX-header support/docs/evidence (this change).
+
+## Implementation summary
+
+- Config/schema: additive optional fields only; unknown env refs, invalid tool values,
+  managed version rules, Conan managed rejection, and workspace-relative `conan_home`
+  validation; lock schema shape unchanged; config schema/golden fixtures updated
+  (`6` schemas, `86` fixtures, `7` JSON files, `126` diagnostics).
+- Toolchain env propagation: `--toolchain` parsed/validated (`POLYORCH_CONFIG_UNKNOWN_ENV_BINDING`),
+  active env set includes referenced dependency toolchain envs, selected env delta
+  reaches provider context, strict `system`/`toolchain`/`managed` resolution, and missing
+  tool errors carry the toolchain id in detail/help without host fallback.
+- Managed vcpkg bundle: built-in pinned `vcpkg@2026-11-30` catalog entry (repo snapshot
+  commit `4a8137c3f270e790e83bf168ca4e7ddd3833e27e`, archive SHA-256
+  `94c9cb0a8c20ba1b94525b0115654e6e242b14a5f50e264f747772f9b4f2fe24`; official
+  `vcpkg-glibc` tool URL SHA-256
+  `3a5511d35669995261b4e9befe2a947d0f30633b5cd7f316cdbe27d21aff7d81`, tool version
+  `2026-11-30-43a535d19973ad34883828ded8ccac274e6905ed`); atomic private-cache
+  install/verify/remove with root marker + both digests; core archive extractor safely
+  ignores PAX global metadata headers (real upstream snapshot contains one).
+- Provider init/invoke: vcpkg resolves `VCPKG_ROOT` from explicit env, executable
+  ancestor `.vcpkg-root`, or `<env-prefix>/share/vcpkg`; missing root fails
+  `POLYORCH_PROVIDER_VCPKG_ROOT_MISSING`; downloads/binary cache map to
+  `.polyorch/cache/vcpkg/<binding-id>/` unless env supplies them. Conan uses
+  `.polyorch/conan-home/<binding-id>` (or workspace-relative `conan_home`), never reads
+  ambient `~/.conan2` implicitly, passes `CONAN_HOME` cleanly, and records/verifies
+  generated profile digests in local-state.
+- CLI: `polyorch deps install [--locked|--frozen] [deps-id...]` emits `deps-install`
+  NDJSON/provenance with env and deps task ids, composes `--env`/`--toolchain`, and
+  auto-ensures managed vcpkg only in default mode. Doctor adds deps
+  `toolchain`/`toolchainProvider`/`toolchainOverride`/`toolSource`/`toolVersion`/`tool`/
+  `toolPath`/`vcpkgRoot`/`conanHome` and hints; env checks add `usedByDeps`.
+- TUI: Dependencies Details show toolchain/source/tool/version/root/home/hint; Environment
+  Details show `used by deps`; target/task Details show `deps toolchain`; Dependencies
+  action bar/palette/footer/keyboard expose `[Install i]` (`deps.install`) and
+  `[Verify v]` (`deps.verify`) through the existing gate/stream/cancel/log path;
+  `--toolchain` is forwarded to child queries/actions; action registry count is 38.
+- Example/smoke: `examples/cpp-deps` defaults to `toolchain = "system"` with managed
+  vcpkg `fmt` and host Conan `zlib`, and declares a committed `pixi.toml`/`pixi.lock`
+  toolchain env (CMake/Ninja/compilers/Conan/git/coreutils) for `--env pixi --toolchain
+  pixi`; `scripts/ci/test-deps-real.sh` covers managed vcpkg, system and Pixi toolchains,
+  locked/frozen, `deps install`, and doctor fields.
+
+## Test matrix
+
+| Area | Command / test | Result |
+|---|---|---|
+| Config/schema | `cargo test --locked -p polyorch-config -- --test-threads=1` | 18 parser + 3 contract-freeze passed |
+| Toolchain propagation | `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1` | 11 passed (includes strict missing-tool/no-fallback, override, deps install, managed matrix) |
+| Provider lifecycle | `cargo test --locked -p polyorch-providers --test dependency_providers -- --test-threads=1` | 11 passed (vcpkg root/source matrix, Conan home/profile, mutation, frozen) |
+| Tool store | `cargo test --locked -p polyorch-cli --bin polyorch tool -- --test-threads=1`; `--test t2a2_tool` | 8 + 2 passed (bundle local install/verify/remove, unsafe entries, pins) |
+| Doctor | `cargo test --locked -p polyorch-cli --test d82_doctor -- --test-threads=1` | 11 passed (toolchain/source/tool/root/home/hints) |
+| TUI details/actions | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1` | 165 passed |
+| TUI PTY | `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1` | 69 passed (stream/cancel/terminal restore incl. `tty_fullscreen_deps_install_action_stream_and_cancel`) |
+| Workspace | `cargo test --workspace --locked` | rc=0; 50 groups, 620 passed, 0 failed/ignored |
+| Lint | `cargo clippy --workspace --all-targets --locked -- -D warnings` | PASS |
+| Governance gates | `bash scripts/check.sh --strict` | 38/38 PASS on clean tree (local generated ignored `examples/*/.polyorch` artifacts trigger gate-i18n C4 and yield 37/38 until moved aside) |
+| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS locally (2026-12-25) |
+| Real-tool smoke | `scripts/ci/test-deps-real.sh` (vcpkg `2026-11-30-43a535...`, Conan `2.32.0`, Pixi env cmake 4.5.1/ninja 1.13.2/gcc 15.3.0) | PASS (system + Pixi toolchains, managed vcpkg, locked/frozen, deps install, doctor) |
+
+## Negative proofs (plant -> red -> restore -> green)
+
+All plants were applied to committed implementation files, the targeted test was observed
+red, the file restored from backup, and the same test observed green.
+
+| Negative proof | Plant | Red test | Result |
+|---|---|---|---|
+| Strict toolchain no host fallback | Append host PATH to `ToolSource::Toolchain` lookup | `deps_toolchain_missing_tool_fails_closed_no_host_fallback` | RED then GREEN restored |
+| Managed tool digest | Disable executable digest mismatch check in `verify_metadata` | `tool_vcpkg_bundle_install_verify_remove_local_archive` | RED then GREEN restored |
+| vcpkg root derivation | Return workspace root instead of `POLYORCH_PROVIDER_VCPKG_ROOT_MISSING` | `vcpkg_tool_source_resolution_and_root_discovery` | RED then GREEN restored |
+| Conan home isolation | Default Conan home to ambient `$HOME/.conan2` | `conan_home_isolation_profile_digest_and_init` | RED then GREEN restored |
+| Frozen profile gate | Skip generated profile validation in frozen verify | `conan_home_isolation_profile_digest_and_init` | RED then GREEN restored |
+| TUI action enablement | Ignore `running` in `deps.install`/`deps.verify` gate | `ide_deps_install_verify_actions_dispatch_and_gate` | RED then GREEN restored |
+
+## Real-tool versions and evidence notes
+
+- Managed vcpkg repo snapshot commit `4a8137c3f270e790e83bf168ca4e7ddd3833e27e`;
+  `vcpkg version`: `2026-11-30-43a535d19973ad34883828ded8ccac274e6905ed`.
+- Conan `2.32.0`; Pixi env from `examples/cpp-deps/pixi.lock` (cmake 4.5.1, ninja 1.13.2,
+  gcc 15.3.0, git 2.56.1, coreutils 9.13).
+- Real smoke was run with a local mirror of the pinned vcpkg archive/tool assets and
+  workspace-local Conan home; no ambient `~/.conan2` state was used by the providers.
+- Local ignored build state under `examples/*/.polyorch` can trigger the C4 gate-i18n
+  scan; moving those generated directories aside yields 38/38 clean-tree gates.
+- Deferred platform runners and real remote CI evidence remain out of scope (Linux x64
+  local slice only); TUI remains read-only for config edits by ruling.
+
+## Fresh-context review disposition
+
+To be filled after the final fresh-context whole-branch review (Blocking/Important fixes
+or recorded deferred minors).

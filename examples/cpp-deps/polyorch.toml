@@ -5,6 +5,7 @@ polyorch = ">=0.1,<0.2"
 
 [defaults]
 env = "system"
+toolchain = "system"
 exec = "host"
 platform_set = "linux"
 
@@ -14,6 +15,12 @@ platforms = ["linux-x64"]
 [env.system]
 provider = "system"
 
+[env.pixi]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
 [exec.host]
 provider = "host"
 
@@ -21,12 +28,16 @@ provider = "host"
 provider = "vcpkg"
 manifest = "vcpkg.json"
 triplet = "x64-linux"
+toolchain = "system"
+tool = "managed"
+tool_version = "2026-11-30"
 
 [deps.zlib]
 provider = "conan"
 manifest = "conanfile.py"
 lockfile = "conan.lock"
 profile = "conan-profile"
+toolchain = "system"
 
 [targets.cpp_vcpkg]
 adapter = "cmake"

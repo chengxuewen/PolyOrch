@@ -129,6 +129,11 @@ fn extract_tar_reader_inner<R: Read>(
         let is_dir = match typeflag {
             b'0' | 0 => false,
             b'5' => true,
+            b'g' => {
+                // Ignore global PAX metadata headers; never apply their keys to paths.
+                skip_data_and_padding(reader, size)?;
+                continue;
+            }
             b'1' | b'2' => return Err(unsafe_error("symlink and hardlink entries are rejected")),
             b'3' | b'4' | b'6' => return Err(unsafe_error("device/FIFO entries are rejected")),
             _ => {
@@ -234,6 +239,19 @@ fn read_block<R: Read>(reader: &mut R, buf: &mut [u8; 512]) -> Result<ReadBlock>
         }
     }
     Ok(ReadBlock::Full)
+}
+
+fn skip_data_and_padding<R: Read>(reader: &mut R, size: u64) -> Result<()> {
+    let mut remaining = size;
+    let mut buf = [0u8; 4096];
+    while remaining > 0 {
+        let take = remaining.min(buf.len() as u64) as usize;
+        reader
+            .read_exact(&mut buf[..take])
+            .map_err(|err| unsafe_error(&format!("truncated archive entry data: {err}")))?;
+        remaining -= take as u64;
+    }
+    skip_padding(reader, size)
 }
 
 fn skip_padding<R: Read>(reader: &mut R, size: u64) -> Result<()> {
@@ -408,6 +426,12 @@ mod tests {
         let dir = temp_ws("safe");
         let root = FsRoot::open(&dir).unwrap();
         let tar = build_tar(&[
+            (
+                "pax_global_header",
+                0o644,
+                b'g',
+                b"52 comment=0123456789abcdef\n",
+            ),
             ("./", 0o755, b'5', b""),
             ("bin/", 0o755, b'5', b""),
             ("./bin/tool", 0o755, b'0', b"#!/bin/sh\n"),

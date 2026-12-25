@@ -1710,6 +1710,7 @@ fn deps_toolchain_mismatch_hints(
     hints
 }
 
+#[allow(clippy::too_many_arguments)]
 fn deps_doctor_probe(
     root: &Path,
     cfg: &Config,

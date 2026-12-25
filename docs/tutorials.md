@@ -583,6 +583,48 @@ screen tests use fake tool boundaries; real native toolchains remain host-depend
 - [`./plans/next-gen-orchestrator/DESIGN.md`](./plans/next-gen-orchestrator/DESIGN.md) — normative schemas/contracts
 - [`./plans/next-gen-orchestrator/WHITEPAPER.md`](./plans/next-gen-orchestrator/WHITEPAPER.md) — decisions D56-D65
 
+## Dependency Toolchains and `deps install` (D94)
+
+Dependency providers can select an explicit toolchain environment and provider executable
+source without changing native manifests:
+
+```text
+[defaults]
+toolchain = "system"          # or "pixi"
+
+[env.pixi]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.fmt]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+toolchain = "system"
+tool = "managed"              # pinned private vcpkg bundle
+tool_version = "2026-11-30"
+
+[deps.zlib]
+provider = "conan"
+manifest = "conanfile.py"
+lockfile = "conan.lock"
+profile = "conan-profile"
+toolchain = "system"
+```
+
+- `polyorch tool install vcpkg@2026-11-30` installs the pinned repository snapshot +
+  `vcpkg-tool` bundle; `tool verify`/`list`/`remove` stay offline/default-mode bounded.
+- `polyorch deps install [--locked|--frozen] [deps-id...]` prewarms selected toolchain
+  envs, auto-ensures managed vcpkg in default mode, initializes workspace-local Conan
+  homes/profiles, and emits `deps-install` NDJSON/provenance events.
+- Switch per invocation with `--env pixi --toolchain pixi`; unknown ids exit 2 and
+  missing tools fail `POLYORCH_TOOL_MISSING` without host fallback.
+- `--frozen` verifies existing env/tool/prefix/profile state without invoking tools or
+  network; `doctor` and TUI Details report effective toolchain, source, tool, root/home
+  and hints; Dependencies Details exposes Install (`i`) / Verify (`v`).
+
 ## External Source Notes (C2)
 
 - QuickJS (official 2026-06-04, MIT) — https://bellard.org/quickjs/ (2026-12-21)

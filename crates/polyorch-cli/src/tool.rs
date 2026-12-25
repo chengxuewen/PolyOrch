@@ -1177,7 +1177,7 @@ pub(crate) fn ensure_managed_tool(
 ) -> Result<PathBuf, PolyError> {
     let entry = find_entry(catalog, name, version)?;
     let tools = tools_dir(root);
-    let dir = install_dir(&tools, &entry);
+    let dir = install_dir(&tools, entry);
     match mode {
         ToolMode::Default => {
             let spec = format!("{name}@{version}");
@@ -1204,7 +1204,7 @@ pub(crate) fn ensure_managed_tool(
                     "mode": mode.label(),
                 })));
             }
-            verify_metadata(&dir, Some(&entry))?;
+            verify_metadata(&dir, Some(entry))?;
         }
     }
     if entry.kind == CatalogKind::VcpkgBundle {
@@ -1221,11 +1221,11 @@ pub(crate) fn inspect_managed_tool(
     version: &str,
 ) -> Result<Option<(PathBuf, Value)>, PolyError> {
     let entry = find_entry(catalog, name, version)?;
-    let dir = install_dir(&tools_dir(root), &entry);
+    let dir = install_dir(&tools_dir(root), entry);
     if !dir.is_dir() {
         return Ok(None);
     }
-    let verified = verify_metadata(&dir, Some(&entry))?;
+    let verified = verify_metadata(&dir, Some(entry))?;
     let executable = if entry.kind == CatalogKind::VcpkgBundle {
         dir.join("root").join("vcpkg")
     } else {

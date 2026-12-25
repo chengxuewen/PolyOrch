@@ -7,7 +7,7 @@
     ]
   },
   "inputDigests": {
-    "config": "sha256:a3f525f3c8405bd7caab2c26e239e30137cc210bb125904caf079756e53df634",
+    "config": "sha256:45d583344f727d00cdb037a075bbcd741bedf7e95202ff177433fabfc399cb37",
     "scripts": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
     "nativeIdentities": {
       "cmake": "sha256:501b65a29a63f7cb4f6eef238ffcc640e3e027dcbe70f1ea3045dae24d08c437"
@@ -38,6 +38,13 @@
       ],
       "providers": {
         "env": [
+          {
+            "id": "pixi",
+            "protocol": "builtin-1",
+            "lockPath": "pixi.lock",
+            "lockDigest": "sha256:3ee948314f02782abbdede6c283ae60fe9e0d52d6c3554a5cdd89def7ca828b8",
+            "locked": true
+          },
           {
             "id": "system",
             "protocol": "builtin-1",
