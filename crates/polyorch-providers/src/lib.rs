@@ -100,6 +100,7 @@ impl Mode {
 pub enum ToolSource {
     System,
     Toolchain { binding: String },
+    Managed { path: PathBuf, version: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -803,6 +804,10 @@ pub(crate) fn activation_allowed_key(key: &str) -> bool {
             | "CMAKE_PREFIX_PATH"
             | "PKG_CONFIG_PATH"
             | "SDKROOT"
+            | "VCPKG_ROOT"
+            | "VCPKG_DOWNLOADS"
+            | "VCPKG_DEFAULT_BINARY_CACHE"
+            | "CONAN_HOME"
     ) || key.starts_with("CONDA_")
         || key.starts_with("DOTNET_")
         || (key.starts_with("CARGO_TARGET_") && key.ends_with("_LINKER"))

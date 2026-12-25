@@ -350,6 +350,12 @@
       "help": "Ambient host environment is excluded unless explicitly allowed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
     },
     {
+      "code": "POLYORCH_PROVIDER_CONAN_HOME_INVALID",
+      "severity": "error",
+      "message": "Conan home configuration is invalid.",
+      "help": "Set deps.<id>.conan_home to a workspace-relative path or remove an invalid CONAN_HOME override, then rerun doctor."
+    },
+    {
       "code": "POLYORCH_PROVIDER_CONAN_INSTALL_FAILED",
       "severity": "error",
       "message": "Conan dependency materialization failed.",
@@ -474,6 +480,12 @@
       "severity": "error",
       "message": "vcpkg dependency manifest is missing or invalid.",
       "help": "Fix the vcpkg.json manifest fields or update deps.<id>.manifest, then rerun doctor."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_ROOT_MISSING",
+      "severity": "error",
+      "message": "vcpkg root could not be resolved.",
+      "help": "Set VCPKG_ROOT in the selected toolchain env to a directory containing `.vcpkg-root`, provide `<env-prefix>/share/vcpkg`, or use the managed vcpkg bundle."
     },
     {
       "code": "POLYORCH_PROVIDER_VCPKG_VERIFY_FAILED",

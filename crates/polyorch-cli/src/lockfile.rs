@@ -602,7 +602,7 @@ fn make_dependency_provider(
             Ok(Box::new(provider))
         }
         "conan" => {
-            let provider = ConanProvider::from_binding(
+            let mut provider = ConanProvider::from_binding(
                 id,
                 binding.manifest.as_deref(),
                 binding.lockfile.as_deref(),
@@ -610,6 +610,9 @@ fn make_dependency_provider(
                 binding.triplet.as_deref(),
             )
             .map_err(provider_to_poly)?;
+            if let Some(home) = binding.conan_home.as_deref() {
+                provider = provider.with_conan_home(home).map_err(provider_to_poly)?;
+            }
             Ok(Box::new(provider))
         }
         other => Err(PolyError::validation(Diagnostic::error(
@@ -1324,20 +1327,30 @@ pub(crate) fn process_dependencies(
                 });
             }
             "managed" => {
-                return Err(PolyError::validation(
-                    Diagnostic::error(
-                        "POLYORCH_TOOL_MISSING",
-                        format!("dependency `{id}` managed tool is not installed"),
-                    )
-                    .with_help(format!(
-                        "Install the pinned managed tool for dependency `{id}` in default mode."
+                let version = binding.tool_version.as_deref().ok_or_else(|| {
+                    PolyError::validation(Diagnostic::error(
+                        "POLYORCH_CONFIG_INVALID_VALUE",
+                        format!("deps.{id}.tool = managed requires tool_version"),
                     ))
-                    .with_detail(json!({
-                        "provider": binding.provider,
-                        "toolchain": toolchain_id,
-                        "toolSource": "managed",
-                    })),
-                ));
+                })?;
+                let cache = crate::tool::cache_root()?;
+                let catalog = crate::tool::builtin_catalog();
+                let tool_mode = match mode {
+                    LockMode::Default => crate::tool::ToolMode::Default,
+                    LockMode::Locked => crate::tool::ToolMode::Locked,
+                    LockMode::Frozen => crate::tool::ToolMode::Frozen,
+                };
+                let path = crate::tool::ensure_managed_tool(
+                    &cache,
+                    &catalog,
+                    &binding.provider,
+                    version,
+                    tool_mode,
+                )?;
+                ctx = ctx.with_tool_source(ProviderToolSource::Managed {
+                    path,
+                    version: version.to_string(),
+                });
             }
             _ => {
                 return Err(PolyError::validation(Diagnostic::error(
@@ -1348,26 +1361,9 @@ pub(crate) fn process_dependencies(
         }
         let provider = make_dependency_provider(id, binding)?;
         let probe = provider.probe_readonly(&ctx).map_err(provider_to_poly)?;
-        let merged = polyorch_providers::merge_contributions(&probe.contributions)
-            .map_err(provider_to_poly)?;
-        let mut env_delta = merged.env.clone();
-        if let Some(toolchain) = merged.toolchain_files.first() {
-            env_delta.insert(
-                "CMAKE_TOOLCHAIN_FILE".into(),
-                root.join(toolchain).to_string_lossy().into_owned(),
-            );
-        }
-        if !merged.prefixes.is_empty() {
-            let mut paths: Vec<String> = merged
-                .prefixes
-                .iter()
-                .map(|prefix| root.join(prefix).to_string_lossy().into_owned())
-                .collect();
-            paths.sort();
-            env_delta.insert("CMAKE_PREFIX_PATH".into(), paths.join(";"));
-        }
+        polyorch_providers::merge_contributions(&probe.contributions).map_err(provider_to_poly)?;
         let mut logs = String::new();
-        match mode {
+        let contributions = match mode {
             LockMode::Frozen => {
                 let verified = provider.verify_locked(&ctx).map_err(provider_to_poly)?;
                 if !verified.verified {
@@ -1376,6 +1372,7 @@ pub(crate) fn process_dependencies(
                         format!("dependency {id} failed verification under --frozen"),
                     )));
                 }
+                verified.contributions
             }
             LockMode::Default | LockMode::Locked => {
                 let outcome = provider
@@ -1395,7 +1392,26 @@ pub(crate) fn process_dependencies(
                         format!("dependency {id} failed verification after materialization"),
                     )));
                 }
+                verified.contributions
             }
+        };
+        let merged =
+            polyorch_providers::merge_contributions(&contributions).map_err(provider_to_poly)?;
+        let mut env_delta = merged.env.clone();
+        if let Some(toolchain) = merged.toolchain_files.first() {
+            env_delta.insert(
+                "CMAKE_TOOLCHAIN_FILE".into(),
+                root.join(toolchain).to_string_lossy().into_owned(),
+            );
+        }
+        if !merged.prefixes.is_empty() {
+            let mut paths: Vec<String> = merged
+                .prefixes
+                .iter()
+                .map(|prefix| root.join(prefix).to_string_lossy().into_owned())
+                .collect();
+            paths.sort();
+            env_delta.insert("CMAKE_PREFIX_PATH".into(), paths.join(";"));
         }
         let prefix = match binding.provider.as_str() {
             "vcpkg" | "conan" => Some(root.join(

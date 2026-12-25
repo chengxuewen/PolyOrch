@@ -149,26 +149,37 @@ as substitute for PolyOrch freshness check).
 Supplies orthogonal external dependencies without copying dependency configuration into
 `polyorch.toml`; native manifests/locks remain authoritative. Phase 2a-2 provides built-in
 `vcpkg` and `conan` providers via typed `[deps.<id>]` bindings (`provider`, optional
-workspace-relative `manifest`/`lockfile`/`profile`, native `triplet`; provider-specific
-unsupported fields fail validation). vcpkg keeps `vcpkg.json` + `builtin-baseline`
-authoritative and rejects a second lockfile; Conan keeps `conanfile.*`, `conan.lock`, and
-optional profile authoritative. Probe/plan reads native files only; materialization invokes
-the native tool with a clean environment (ambient credentials excluded) and fails
-`POLYORCH_TOOL_MISSING` without fallback; native files are snapshotted and rejected if
-mutated. `--locked` materializes native lock state; `--frozen` verifies existing
-prefix/toolchain outputs without invoking tools or network. Local materialization is
-binding-scoped under `.polyorch/deps/<provider>/<binding-id>` so multiple bindings of the
-same provider never share installed state. vcpkg's CMake prefix contribution points at
-the effective triplet directory (`<prefix>/<triplet>`), while `VCPKG_INSTALLED_DIR`
-remains the binding root; Conan contributes its output prefix and generated toolchain
-file. Providers return typed namespaced contributions (env deltas, toolchain file paths,
-prefixes, lock snapshot identity) consumed by adapters/tasks; multiple contributions to
-same key match or produce `POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT` (never silent
-overwrite). Lock records logical provider identity plus native manifest/lock digest;
-host paths stay out of the portable lock. No raw flags in `polyorch.toml`. Real vcpkg
-and Conan CMake examples live in `examples/cpp-deps/README.md` with optional smoke
-`scripts/ci/test-deps-real.sh`. Xrepo is on-demand only in Phase 2b with a recorded
-demand record; rosdep/system later candidates.
+workspace-relative `manifest`/`lockfile`/`profile`, native `triplet`, plus
+`toolchain`/`tool`/`tool_version`/`conan_home`; provider-specific unsupported fields fail
+validation). vcpkg keeps `vcpkg.json` + `builtin-baseline` authoritative and rejects a
+second lockfile; Conan keeps `conanfile.*`, `conan.lock`, and optional profile
+authoritative. Probe/plan reads native files only; materialization invokes the native tool
+with a clean environment (ambient credentials excluded) and fails `POLYORCH_TOOL_MISSING`
+without fallback; native files are snapshotted and rejected if mutated. Tool source is
+explicit: `system` resolves on host PATH, `toolchain` resolves on the selected env delta
+PATH, and `managed` resolves the pinned private vcpkg bundle (default auto-ensure; locked/
+frozen missing fails `POLYORCH_TOOL_MISSING` with an install hint). `--locked` materializes
+native lock state; `--frozen` verifies existing prefix/toolchain outputs without invoking
+tools or network. Local materialization is binding-scoped under
+`.polyorch/deps/<provider>/<binding-id>` so multiple bindings of the same provider never
+share installed state. vcpkg's CMake prefix contribution points at the effective triplet
+directory (`<prefix>/<triplet>`), while `VCPKG_INSTALLED_DIR` remains the binding root;
+vcpkg resolves `VCPKG_ROOT` from explicit env, executable ancestors, or
+`<env-prefix>/share/vcpkg` (missing root fails `POLYORCH_PROVIDER_VCPKG_ROOT_MISSING`) and
+uses `.polyorch/cache/vcpkg/<binding-id>/` for downloads/binary cache unless env supplies
+them. Conan contributes its output prefix, generated toolchain file, and workspace-local
+`CONAN_HOME` (default `.polyorch/conan-home/<binding-id>`, optional `conan_home`, ambient
+`~/.conan2` never read implicitly); omitted `profile` runs `conan profile detect --force`
+once on default materialization, records the digest in local-state `conanProfiles`, is
+required unchanged under `--locked`, and is verified without Conan invocation under
+`--frozen`. Providers return typed namespaced contributions (env deltas, toolchain file
+paths, prefixes, lock snapshot identity) consumed by adapters/tasks; multiple
+contributions to same key match or produce `POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT`
+(never silent overwrite). Lock records logical provider identity plus native
+manifest/lock digest; host paths and executable/generated-profile digests stay out of the
+portable lock. No raw flags in `polyorch.toml`. Real vcpkg and Conan CMake examples live in
+`examples/cpp-deps/README.md` with optional smoke `scripts/ci/test-deps-real.sh`. Xrepo is
+on-demand only in Phase 2b with a recorded demand record; rosdep/system later candidates.
 
 ## ExecutionProvider
 

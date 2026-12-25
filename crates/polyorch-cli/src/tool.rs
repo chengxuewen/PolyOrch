@@ -1168,6 +1168,52 @@ pub(crate) fn install_tool(
     }
 }
 
+pub(crate) fn ensure_managed_tool(
+    root: &Path,
+    catalog: &[CatalogEntry],
+    name: &str,
+    version: &str,
+    mode: ToolMode,
+) -> Result<PathBuf, PolyError> {
+    let entry = find_entry(catalog, name, version)?;
+    let tools = tools_dir(root);
+    let dir = install_dir(&tools, &entry);
+    match mode {
+        ToolMode::Default => {
+            let spec = format!("{name}@{version}");
+            let mirror = std::env::var(concat!("POLYORCH_", "TOOL_MIRROR")).ok();
+            let options = InstallOptions {
+                mode,
+                mirror: mirror.as_deref(),
+            };
+            install_tool(root, catalog, &spec, &options)?;
+        }
+        ToolMode::Locked | ToolMode::Frozen => {
+            if !dir.is_dir() {
+                return Err(tool_error(
+                    "POLYORCH_TOOL_MISSING",
+                    format!("`{name}@{version}` is not installed in the managed store"),
+                )
+                .with_help(format!(
+                    "Run `polyorch tool install {name}@{version}` in default mode; PolyOrch never downloads or installs managed tools under --locked/--frozen."
+                ))
+                .with_detail(json!({
+                    "name": name,
+                    "version": version,
+                    "platform": TOOL_PLATFORM,
+                    "mode": mode.label(),
+                })));
+            }
+            verify_metadata(&dir, Some(&entry))?;
+        }
+    }
+    if entry.kind == CatalogKind::VcpkgBundle {
+        Ok(dir.join("root").join("vcpkg"))
+    } else {
+        Ok(dir.join(&entry.name))
+    }
+}
+
 fn installed_dirs(tools: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = fs::read_dir(tools)
         .ok()

@@ -28,10 +28,10 @@
     }
   },
   "registry": {
-    "codes": 124,
+    "codes": 126,
     "file": "diagnostics.json",
     "schemaVersion": 1,
-    "sha256": "5eacc562bc3ae1d8235d678178a82b1d423b2a4a43f3890a3bbcc0019650230c"
+    "sha256": "69f77f0af26d9873f15ba893497590c791c8b501d882a3dbf94eefab4c0682dd"
   },
   "schemaVersion": 1,
   "schemas": {

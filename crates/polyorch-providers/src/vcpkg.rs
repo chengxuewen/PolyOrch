@@ -1,5 +1,6 @@
 //! vcpkg DependencyProvider: manifest/baseline remain authoritative; no second lock.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +22,7 @@ const PROVIDER_ID: &str = "vcpkg";
 const MANIFEST_INVALID: &str = "POLYORCH_PROVIDER_VCPKG_MANIFEST_INVALID";
 const INSTALL_FAILED: &str = "POLYORCH_PROVIDER_VCPKG_INSTALL_FAILED";
 const VERIFY_FAILED: &str = "POLYORCH_PROVIDER_VCPKG_VERIFY_FAILED";
+const ROOT_MISSING: &str = "POLYORCH_PROVIDER_VCPKG_ROOT_MISSING";
 
 #[derive(Debug, Clone)]
 pub struct VcpkgProvider {
@@ -181,19 +183,55 @@ impl VcpkgProvider {
         })
     }
 
-    fn contributions(&self, ctx: &RunContext, state: &VcpkgState) -> Vec<ProviderContribution> {
-        let prefix_rel = self.prefix_rel();
-        let installed_prefix_rel = format!("{prefix_rel}/{}", self.effective_triplet(ctx));
-        let prefix_abs = self.prefix_abs(ctx);
-        let mut env = std::collections::BTreeMap::new();
+    fn cache_root(&self, ctx: &RunContext) -> PathBuf {
+        absolute_workspace_root(&ctx.workspace_root)
+            .join(".polyorch/cache/vcpkg")
+            .join(&self.binding_id)
+    }
+
+    fn vcpkg_env(&self, ctx: &RunContext, root: Option<&Path>) -> BTreeMap<String, String> {
+        let mut env = BTreeMap::new();
+        if let Some(root) = root {
+            env.insert(
+                "VCPKG_ROOT".to_string(),
+                root.to_string_lossy().into_owned(),
+            );
+        } else if let Some(explicit) = ctx.env.get("VCPKG_ROOT").filter(|v| !v.is_empty()) {
+            env.insert("VCPKG_ROOT".to_string(), explicit.clone());
+        }
+        let cache_root = self.cache_root(ctx);
+        for (key, default) in [
+            ("VCPKG_DOWNLOADS", cache_root.join("downloads")),
+            (
+                "VCPKG_DEFAULT_BINARY_CACHE",
+                cache_root.join("binary-cache"),
+            ),
+        ] {
+            if let Some(value) = ctx.env.get(key).filter(|v| !v.is_empty()) {
+                env.insert(key.to_string(), value.clone());
+            } else {
+                env.insert(key.to_string(), default.to_string_lossy().into_owned());
+            }
+        }
         env.insert(
             "VCPKG_INSTALLED_DIR".to_string(),
-            prefix_abs.to_string_lossy().into_owned(),
+            self.prefix_abs(ctx).to_string_lossy().into_owned(),
         );
+        env
+    }
+
+    fn contributions(
+        &self,
+        ctx: &RunContext,
+        state: &VcpkgState,
+        root: Option<&Path>,
+    ) -> Vec<ProviderContribution> {
+        let prefix_rel = self.prefix_rel();
+        let installed_prefix_rel = format!("{prefix_rel}/{}", self.effective_triplet(ctx));
         vec![
             ProviderContribution::EnvDelta {
                 provider: PROVIDER_ID.into(),
-                env,
+                env: self.vcpkg_env(ctx, root),
             },
             ProviderContribution::Prefix {
                 provider: PROVIDER_ID.into(),
@@ -225,6 +263,7 @@ impl VcpkgProvider {
         }
         let state = self.load_state(ctx)?;
         let program = resolve_tool(PROVIDER_ID, &self.program, ctx)?;
+        let vcpkg_root = resolve_vcpkg_root(ctx, &program)?;
         let root = absolute_workspace_root(&ctx.workspace_root);
         let prefix = self.prefix_abs(ctx);
         let manifest_root = state
@@ -241,11 +280,32 @@ impl VcpkgProvider {
                 ),
             )
         })?;
+        let mut run_ctx = ctx.clone();
+        for (key, value) in self.vcpkg_env(ctx, Some(&vcpkg_root)) {
+            run_ctx.env.insert(key, value);
+        }
+        for key in ["VCPKG_DOWNLOADS", "VCPKG_DEFAULT_BINARY_CACHE"] {
+            if let Some(value) = run_ctx.env.get(key) {
+                fs::create_dir_all(value).map_err(|error| {
+                    ProviderError::new(
+                        INSTALL_FAILED,
+                        format!("cannot create vcpkg cache directory `{value}`: {error}"),
+                    )
+                })?;
+            }
+        }
         let mut args = vec!["install".to_string()];
         args.push(format!("--triplet={}", self.effective_triplet(ctx)));
         args.push(format!("--x-manifest-root={}", manifest_root.display()));
         args.push(format!("--x-install-root={}", prefix.display()));
-        let output = run_native_tool(PROVIDER_ID, INSTALL_FAILED, &program, &args, ctx, &root)?;
+        let output = run_native_tool(
+            PROVIDER_ID,
+            INSTALL_FAILED,
+            &program,
+            &args,
+            &run_ctx,
+            &root,
+        )?;
         snapshot_unchanged(
             &root,
             &state.manifest_path,
@@ -263,7 +323,7 @@ impl VcpkgProvider {
             exit_code: output.status.code(),
             logs,
             diagnostics: Vec::new(),
-            contributions: self.contributions(ctx, &state),
+            contributions: self.contributions(ctx, &state, Some(&vcpkg_root)),
         })
     }
 }
@@ -302,7 +362,7 @@ impl DependencyProvider for VcpkgProvider {
             lockfile: None,
             environment: self.triplet.clone(),
             locked: true,
-            contributions: self.contributions(ctx, &state),
+            contributions: self.contributions(ctx, &state, None),
             native_identity: Some(json!({
                 "provider": PROVIDER_ID,
                 "manifest": self.manifest,
@@ -325,7 +385,7 @@ impl DependencyProvider for VcpkgProvider {
             manifest: self.manifest.clone(),
             lockfile: None,
             tools: vec![tool],
-            contributions: self.contributions(ctx, &state),
+            contributions: self.contributions(ctx, &state, None),
         })
     }
 
@@ -351,11 +411,13 @@ impl DependencyProvider for VcpkgProvider {
             )
             .with_detail(json!({"provider": PROVIDER_ID, "prefix": self.prefix_rel()})));
         }
+        let program = resolve_tool(PROVIDER_ID, &self.program, ctx)?;
+        let root = resolve_vcpkg_root(ctx, &program)?;
         Ok(VerifyOutcome {
             provider: PROVIDER_ID.into(),
             verified: true,
             locked: true,
-            contributions: self.contributions(ctx, &state),
+            contributions: self.contributions(ctx, &state, Some(&root)),
             diagnostics: Vec::new(),
         })
     }
@@ -377,7 +439,7 @@ impl DependencyProvider for VcpkgProvider {
             manifest: self.manifest.clone(),
             lockfile: None,
             tools: Vec::new(),
-            contributions: self.contributions(ctx, &state),
+            contributions: self.contributions(ctx, &state, None),
             native_identity: Some(json!({
                 "provider": PROVIDER_ID,
                 "manifest": self.manifest,
@@ -389,6 +451,83 @@ impl DependencyProvider for VcpkgProvider {
             })),
         })
     }
+}
+
+/// Resolve the vcpkg root from explicit env, executable ancestors, or env prefix share/vcpkg.
+pub fn resolve_vcpkg_root(ctx: &RunContext, program: &Path) -> Result<PathBuf, ProviderError> {
+    let workspace = absolute_workspace_root(&ctx.workspace_root);
+    let mut checked = Vec::new();
+    if let Some(explicit) = ctx.env.get("VCPKG_ROOT").filter(|v| !v.is_empty()) {
+        let candidate = PathBuf::from(explicit);
+        let candidate = if candidate.is_absolute() {
+            candidate
+        } else {
+            workspace.join(candidate)
+        };
+        checked.push(candidate.to_string_lossy().into_owned());
+        if candidate.is_dir() && candidate.join(".vcpkg-root").is_file() {
+            return Ok(candidate);
+        }
+        return Err(vcpkg_root_missing(ctx, program, &checked));
+    }
+    let mut current = program.parent();
+    while let Some(dir) = current {
+        if dir.join(".vcpkg-root").is_file() {
+            return Ok(dir.to_path_buf());
+        }
+        current = dir.parent();
+    }
+    let mut prefixes: Vec<PathBuf> = Vec::new();
+    if let Some(parent) = program.parent() {
+        if parent.file_name().and_then(|name| name.to_str()) == Some("bin") {
+            if let Some(prefix) = parent.parent() {
+                prefixes.push(prefix.to_path_buf());
+            }
+        }
+    }
+    if let Some(path) = ctx.env.get("PATH") {
+        for entry in path.split(':') {
+            let candidate = Path::new(entry);
+            if candidate.file_name().and_then(|name| name.to_str()) == Some("bin") {
+                if let Some(prefix) = candidate.parent() {
+                    if !prefixes.iter().any(|existing| existing == prefix) {
+                        prefixes.push(prefix.to_path_buf());
+                    }
+                }
+            }
+        }
+    }
+    for prefix in prefixes {
+        let candidate = prefix.join("share").join("vcpkg");
+        checked.push(candidate.to_string_lossy().into_owned());
+        if candidate.is_dir() && candidate.join(".vcpkg-root").is_file() {
+            return Ok(candidate);
+        }
+    }
+    Err(vcpkg_root_missing(ctx, program, &checked))
+}
+
+fn vcpkg_root_missing(ctx: &RunContext, program: &Path, checked: &[String]) -> ProviderError {
+    let toolchain = match &ctx.tool_source {
+        Some(crate::ToolSource::Toolchain { binding }) => Some(binding.clone()),
+        _ => None,
+    };
+    ProviderError::new(
+        ROOT_MISSING,
+        format!(
+            "vcpkg root with `.vcpkg-root` marker was not found for `{}`",
+            program.display()
+        ),
+    )
+    .with_help(
+        "Set VCPKG_ROOT in the selected toolchain env to a vcpkg root containing `.vcpkg-root`, place vcpkg in `<env-prefix>/bin` with `<env-prefix>/share/vcpkg`, or install the managed vcpkg bundle.",
+    )
+    .with_detail(json!({
+        "provider": PROVIDER_ID,
+        "program": program.to_string_lossy(),
+        "toolchain": toolchain,
+        "checked": checked,
+    }))
 }
 
 fn default_triplet_for_platform(platform: &str) -> &'static str {

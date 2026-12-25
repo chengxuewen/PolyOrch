@@ -408,6 +408,13 @@
     },
     {
       "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_CONAN_HOME_INVALID",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_CONAN_HOME_INVALID"
+    },
+    {
+      "area": "PROVIDER",
       "code": "POLYORCH_PROVIDER_CONAN_INSTALL_FAILED",
       "ownerTask": "T1A-7",
       "severity": "error",
@@ -552,6 +559,13 @@
       "ownerTask": "T1A-7",
       "severity": "error",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_VCPKG_MANIFEST_INVALID"
+    },
+    {
+      "area": "PROVIDER",
+      "code": "POLYORCH_PROVIDER_VCPKG_ROOT_MISSING",
+      "ownerTask": "T1A-7",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PROVIDER_VCPKG_ROOT_MISSING"
     },
     {
       "area": "PROVIDER",

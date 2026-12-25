@@ -992,6 +992,22 @@
       "summary": "Native lockfile is missing or does not identify the project.",
       "explanation": "A built-in language adapter requires a matching native lockfile and rejects missing, empty, or mismatched lock state under locked/frozen modes.",
       "help": "Regenerate the native lockfile with the native package manager, commit it, and rerun with `--locked` or `--frozen`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_ROOT_MISSING",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "vcpkg root could not be resolved.",
+      "explanation": "vcpkg root could not be resolved. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Set VCPKG_ROOT in the selected toolchain env to a directory containing `.vcpkg-root`, provide `<env-prefix>/share/vcpkg`, or use the managed vcpkg bundle."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONAN_HOME_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conan home configuration is invalid.",
+      "explanation": "Conan home configuration is invalid. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Set deps.<id>.conan_home to a workspace-relative path or remove an invalid CONAN_HOME override, then rerun doctor."
     }
   ]
 }

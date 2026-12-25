@@ -2,7 +2,7 @@
 
 > Generated from `schemas/diagnostics.json` by `scripts/ci/check-diagnostics.py --write`. Do not hand-edit.
 
-Registry schemaVersion: 1; entries: 124.
+Registry schemaVersion: 1; entries: 126.
 
 | Code | Severity | Area | Summary | Help |
 |---|---|---|---|---|
@@ -64,6 +64,7 @@ Registry schemaVersion: 1; entries: 124.
 | `POLYORCH_PROVENANCE_SPOOFED_REPORT` | warning | PROVENANCE | Adapter or plugin reported digest was recomputed by core. | Adapter or plugin reported digest was recomputed by core. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports. |
 | `POLYORCH_PROVENANCE_WRITE_FAILED` | error | PROVENANCE | Failed to write provenance or artifact records. | Failed to write provenance or artifact records. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports. |
 | `POLYORCH_PROVIDER_AMBIENT_ENV_FORBIDDEN` | error | PROVIDER | Ambient host environment is excluded unless explicitly allowed. | Ambient host environment is excluded unless explicitly allowed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`. |
+| `POLYORCH_PROVIDER_CONAN_HOME_INVALID` | error | PROVIDER | Conan home configuration is invalid. | Set deps.<id>.conan_home to a workspace-relative path or remove an invalid CONAN_HOME override, then rerun doctor. |
 | `POLYORCH_PROVIDER_CONAN_INSTALL_FAILED` | error | PROVIDER | Conan dependency materialization failed. | Check the Conan tool output, lockfile, and profile, then rerun materialization. |
 | `POLYORCH_PROVIDER_CONAN_LOCK_INVALID` | error | PROVIDER | Conan lockfile is missing or invalid. | Regenerate the Conan lockfile with the native tool and update deps.<id>.lockfile. |
 | `POLYORCH_PROVIDER_CONAN_MANIFEST_INVALID` | error | PROVIDER | Conan dependency manifest or profile is missing or invalid. | Fix the Conan manifest/profile paths or content, then rerun doctor. |
@@ -85,6 +86,7 @@ Registry schemaVersion: 1; entries: 124.
 | `POLYORCH_PROVIDER_PIXI_VERIFY_FAILED` | error | PROVIDER | Pixi locked environment verification failed. | Pixi locked environment verification failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`. |
 | `POLYORCH_PROVIDER_VCPKG_INSTALL_FAILED` | error | PROVIDER | vcpkg dependency materialization failed. | Check the vcpkg tool output and network/dependency state, then rerun materialization. |
 | `POLYORCH_PROVIDER_VCPKG_MANIFEST_INVALID` | error | PROVIDER | vcpkg dependency manifest is missing or invalid. | Fix the vcpkg.json manifest fields or update deps.<id>.manifest, then rerun doctor. |
+| `POLYORCH_PROVIDER_VCPKG_ROOT_MISSING` | error | PROVIDER | vcpkg root could not be resolved. | Set VCPKG_ROOT in the selected toolchain env to a directory containing `.vcpkg-root`, provide `<env-prefix>/share/vcpkg`, or use the managed vcpkg bundle. |
 | `POLYORCH_PROVIDER_VCPKG_VERIFY_FAILED` | error | PROVIDER | vcpkg dependency verification failed. | Materialize dependencies in default/--locked mode before verifying or using --frozen. |
 | `POLYORCH_RELEASE_DEV_OVERRIDE` | error | RELEASE | Release guard rejected a dev override. | Release guard rejected a dev override. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit. |
 | `POLYORCH_RELEASE_DIRTY_WORKTREE` | error | RELEASE | Release guard requires a clean git worktree. | Release guard requires a clean git worktree. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit. |

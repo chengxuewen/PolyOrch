@@ -215,18 +215,35 @@ Linux binary compatibility flow (Phase 2c/3 before execution/import):
 
 ## DependencyProvider (Phase 2a-2)
 
-Phase 2a-2 provides built-in vcpkg and Conan DependencyProviders via `[deps.<id>]` typed
-bindings (`provider`, optional `manifest`/`lockfile`/`profile`, native `triplet`); native
-`vcpkg.json`/baseline and Conan manifest/lockfile/profile remain authoritative; no
-transcription into `polyorch.toml`, no second package lock. Materialization uses a clean
-tool environment and locked/frozen modes match env-provider rules (frozen verify-only, no
-tool invocation/network). Providers return typed contributions (env deltas/toolchain
+Built-in vcpkg and Conan DependencyProviders use `[deps.<id>]` typed bindings
+(`provider`, optional `manifest`/`lockfile`/`profile`, native `triplet`, plus the
+toolchain/tool fields above); native `vcpkg.json`/baseline and Conan
+manifest/lockfile/profile remain authoritative; no transcription into `polyorch.toml`,
+no second package lock. Provider executable source is explicit (`system` host PATH,
+`toolchain` selected env PATH, or `managed` pinned private bundle; Conan rejects
+`managed`); missing tools fail `POLYORCH_TOOL_MISSING` without host fallback.
+Materialization uses a clean tool environment and locked/frozen modes match env-provider
+rules (frozen verify-only, no tool invocation/network). Default mode auto-ensures a
+configured managed vcpkg bundle from the pinned catalog; `--locked`/`--frozen` never
+download or install it and fail `POLYORCH_TOOL_MISSING` with a `polyorch tool install`
+hint when absent. Providers return typed contributions (env deltas/toolchain
 files/prefixes/lock identity) consumed by adapters/tasks; independent namespaces and
 conflict diagnostics, never raw flags in TOML. Dependency materialization is binding-scoped
 at `.polyorch/deps/<provider>/<binding-id>`; vcpkg exposes the effective triplet directory
-as its CMake prefix while keeping `VCPKG_INSTALLED_DIR` at the binding root, and Conan
-exposes its output prefix plus `conan_toolchain.cmake`. A real dual-provider CMake example
-is documented in `examples/cpp-deps/README.md`. Conda is an EnvironmentProvider (`[env.<id>] provider = "conda"`, default manifest
+as its CMake prefix while keeping `VCPKG_INSTALLED_DIR` at the binding root, resolves
+`VCPKG_ROOT` from explicit toolchain env then nearest `.vcpkg-root` ancestor of the
+resolved executable then `<env-prefix>/share/vcpkg` (missing root fails
+`POLYORCH_PROVIDER_VCPKG_ROOT_MISSING`), and maps `VCPKG_DOWNLOADS` /
+`VCPKG_DEFAULT_BINARY_CACHE` to `.polyorch/cache/vcpkg/<binding-id>/` unless supplied by
+the selected env. Conan uses a workspace-local home (default
+`.polyorch/conan-home/<binding-id>`, optional workspace-relative `conan_home`, never
+ambient `~/.conan2`); when `profile` is omitted, default materialization runs
+`conan profile detect --force` once into that home and records the generated profile
+digest in `.polyorch/local-state.json` (`conanProfiles`), `--locked` requires the recorded
+unchanged profile, and `--frozen` verifies home/profile digest/prefix/toolchain without
+invoking Conan. Conan exposes its output prefix plus `conan_toolchain.cmake` and
+`CONAN_HOME`. A real dual-provider CMake example is documented in
+`examples/cpp-deps/README.md`. Conda is an EnvironmentProvider (`[env.<id>] provider = "conda"`, default manifest
 `environment.yml`, optional native lockfile, prefix `.polyorch/envs/conda/<env>`) with
 read-only probe, clean-env native materialization, frozen verify-only, and snapshot
 mutation detection; no second package lock. Xrepo is Phase 2b on-demand only (recorded

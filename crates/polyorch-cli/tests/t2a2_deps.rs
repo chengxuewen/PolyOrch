@@ -119,6 +119,7 @@ outputs = ["deps-env.txt"]
             trace.display()
         ),
     );
+    fs::write(fakebin.join(".vcpkg-root"), b"").unwrap();
     (ws, fakebin, trace)
 }
 
@@ -310,6 +311,7 @@ provider = "conan"
 manifest = "conanfile.py"
 lockfile = "conan.lock"
 profile = "conan-profile"
+conan_home = "custom-conan-home"
 
 [exec.host]
 provider = "host"
@@ -341,7 +343,8 @@ outputs = ["conan-env.txt"]
     write_executable(
         &fakebin.join("conan"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/conan.trace'\nmkdir -p .polyorch/deps/conan/cpp\ntouch .polyorch/deps/conan/cpp/conan_toolchain.cmake\nexit 0\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/conan.trace'\nprintf 'CONAN_HOME=%s\\n' \"$CONAN_HOME\" >> '{}/conan.trace'\nmkdir -p .polyorch/deps/conan/cpp\ntouch .polyorch/deps/conan/cpp/conan_toolchain.cmake\nexit 0\n",
+            ws.display(),
             ws.display()
         ),
     );
@@ -357,6 +360,14 @@ outputs = ["conan-env.txt"]
     let trace_text = fs::read_to_string(&trace).unwrap();
     assert!(trace_text.contains("install conanfile.py --lockfile conan.lock"));
     assert!(trace_text.contains("--profile:host conan-profile"));
+    assert!(
+        trace_text.contains(&format!(
+            "CONAN_HOME={}",
+            ws.join("custom-conan-home").display()
+        )),
+        "{trace_text}"
+    );
+    assert!(ws.join("custom-conan-home").is_dir());
     let conan_env = fs::read_to_string(ws.join("conan-env.txt")).unwrap();
     assert!(
         conan_env.contains(".polyorch/deps/conan/cpp/conan_toolchain.cmake"),
@@ -702,7 +713,10 @@ outputs = ["deps-env.txt"]
             host_trace = host_trace.display()
         ),
     );
+    fs::write(fakebin.join(".vcpkg-root"), b"").unwrap();
     if pixi_has_vcpkg {
+        fs::create_dir_all(ws.join(".pixi/envs/default/share/vcpkg")).unwrap();
+        fs::write(ws.join(".pixi/envs/default/share/vcpkg/.vcpkg-root"), b"").unwrap();
         write_executable(
             &ws.join(".pixi/envs/default/bin/vcpkg"),
             &format!(
@@ -880,4 +894,123 @@ fn cli_toolchain_override_switches_dep_resolution() {
         "{v}"
     );
     let _ = fs::remove_dir_all(&case.ws);
+}
+
+#[test]
+fn deps_provider_locked_frozen_managed_tool_matrix() {
+    let ws = temp_ws("managed-matrix");
+    let fixture = repo().join("tests/fixtures/workspace-min");
+    copy(&fixture.join("pixi.toml"), &ws.join("pixi.toml"));
+    copy(&fixture.join("pixi.lock"), &ws.join("pixi.lock"));
+    copy(
+        &repo().join("tests/fixtures/deps-vcpkg/vcpkg.json"),
+        &ws.join("vcpkg.json"),
+    );
+    fs::write(
+        ws.join("polyorch.toml"),
+        r#"[workspace]
+name = "deps-managed"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[deps.cpp]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+tool = "managed"
+tool_version = "2026-11-30"
+
+[exec.host]
+provider = "host"
+
+[tasks.show_deps]
+kind = "exec"
+command = ["/bin/sh", "-c", "printf '%s' \"$VCPKG_INSTALLED_DIR\" > deps-env.txt"]
+env_binding = "dev"
+exec_binding = "host"
+deps_binding = "cpp"
+outputs = ["deps-env.txt"]
+"#,
+    )
+    .unwrap();
+    let fakebin = ws.join("fakebin");
+    let host_trace = ws.join("host-vcpkg.trace");
+    write_executable(
+        &fakebin.join("pixi"),
+        "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then mkdir -p .pixi/envs/default; fi\nif [ \"$1\" = \"shell-hook\" ]; then printf '{\"environment_variables\":{},\"activation_scripts\":[]}\n'; fi\nexit 0\n",
+    );
+    write_executable(
+        &fakebin.join("vcpkg"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexit 0\n",
+            host_trace.display()
+        ),
+    );
+    let mirror = ws.join("mirror");
+    let repo_archive =
+        mirror.join("microsoft/vcpkg/archive/4a8137c3f270e790e83bf168ca4e7ddd3833e27e.tar.gz");
+    fs::create_dir_all(repo_archive.parent().unwrap()).unwrap();
+    fs::write(&repo_archive, b"not the pinned archive").unwrap();
+    let tool_asset = mirror.join("microsoft/vcpkg-tool/releases/download/2026-11-30/vcpkg-glibc");
+    fs::create_dir_all(tool_asset.parent().unwrap()).unwrap();
+    fs::write(&tool_asset, b"not the pinned tool").unwrap();
+    let cache = ws.join("cache");
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let mirror_url = format!("file://{}", mirror.display());
+    let run = |args: &[&str], mirror_value: &str| {
+        Command::new(binary())
+            .current_dir(&ws)
+            .env("PATH", &path)
+            .env("POLYORCH_CACHE_DIR", &cache)
+            .env(concat!("POLYORCH_", "TOOL_MIRROR"), mirror_value)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    // Default mode auto-ensures the configured managed bundle from the pinned catalog.
+    let out = run(&["run", "task:show_deps", "--json"], &mirror_url);
+    assert_eq!(out.status.code(), Some(2), "{:?}", out);
+    let v = json_output(&out);
+    assert_eq!(
+        v["diagnostics"][0]["code"], "POLYORCH_TOOL_DIGEST_MISMATCH",
+        "{v}"
+    );
+    assert!(!host_trace.exists(), "managed mode must not use host vcpkg");
+    assert!(!cache.join("tools/vcpkg-2026-11-30-linux-x64").exists());
+
+    // Locked/frozen never download; missing managed tool fails with install hint.
+    fs::remove_file(&repo_archive).unwrap();
+    let missing_mirror = format!("file://{}", ws.join("missing-mirror").display());
+    for (flag, mode) in [("--locked", "locked"), ("--frozen", "frozen")] {
+        let out = run(&["run", "task:show_deps", flag, "--json"], &missing_mirror);
+        assert_eq!(out.status.code(), Some(2), "{flag}: {:?}", out);
+        let v = json_output(&out);
+        let diag = v["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["code"] == "POLYORCH_TOOL_MISSING")
+            .unwrap_or_else(|| panic!("{flag}: missing tool diagnostic: {v}"));
+        assert!(
+            diag["help"]
+                .as_str()
+                .is_some_and(|help| help.contains("polyorch tool install vcpkg@2026-11-30")),
+            "{flag}: {diag}"
+        );
+        assert_eq!(diag["detail"]["mode"], mode, "{flag}: {diag}");
+        assert!(!host_trace.exists(), "{flag}: host vcpkg must not run");
+        assert!(!cache.join("tools/vcpkg-2026-11-30-linux-x64").exists());
+    }
+    let _ = fs::remove_dir_all(&ws);
 }

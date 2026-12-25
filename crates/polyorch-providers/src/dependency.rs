@@ -132,9 +132,16 @@ pub(crate) fn resolve_tool(
         }
         return Err(tool_missing(provider, program, ctx));
     }
+    if let Some(ToolSource::Managed { path, .. }) = &ctx.tool_source {
+        if is_executable(path) {
+            return Ok(path.clone());
+        }
+        return Err(tool_missing(provider, program, ctx));
+    }
     let path_value = match &ctx.tool_source {
         Some(ToolSource::System) => std::env::var("PATH").unwrap_or_default(),
         Some(ToolSource::Toolchain { .. }) => ctx.env.get("PATH").cloned().unwrap_or_default(),
+        Some(ToolSource::Managed { .. }) => unreachable!("handled above"),
         None => ctx
             .env
             .get("PATH")
@@ -155,6 +162,22 @@ pub(crate) fn resolve_tool(
 }
 
 fn tool_missing(provider: &str, program: &str, ctx: &RunContext) -> ProviderError {
+    if let Some(ToolSource::Managed { path, version }) = &ctx.tool_source {
+        return ProviderError::new(
+            TOOL_MISSING,
+            format!("provider `{provider}` requires managed `{program}@{version}` but it is not installed"),
+        )
+        .with_help(format!(
+            "Run `polyorch tool install {program}@{version}` in default mode; PolyOrch never falls back to host PATH or downloads tools under --locked/--frozen."
+        ))
+        .with_detail(json!({
+            "provider": provider,
+            "tool": program,
+            "toolSource": "managed",
+            "toolVersion": version,
+            "path": path,
+        }));
+    }
     if let Some(ToolSource::Toolchain { binding }) = &ctx.tool_source {
         return ProviderError::new(
             TOOL_MISSING,
