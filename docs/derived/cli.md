@@ -139,7 +139,8 @@ Global keys:
 `Tab`/`BackTab` cycle visible panes, `z` toggles pane zoom, `h` folds or expands the
 focused tool pane, `Enter`/`Space` expands a focused collapsed stub, `Ctrl-E` toggle the
 edit gate (default off), `b`/`t`/`p`/`r`/`c` execute only from Workspace focus or Main Details (task supports
-run only (r); config nodes are read-only), `x`/Ctrl-C cancel/reap, `q` quits via the
+run only (r); read-only config nodes reject target verbs), `i`/`v` run dependency
+install/verify when a Dependencies node is selected, `x`/Ctrl-C cancel/reap, `q` quits via the
 unsaved guard, `Ctrl-Z` suspends outside Edit, `?` opens the scrollable `Keybindings`
 help overlay, and `:`/`Ctrl-P` opens the context-aware Action Palette. Edit mode owns printable text,
 `Enter`, `Tab` (two spaces), navigation keys, `Ctrl-S` save, `Ctrl-Z`/`Ctrl-Y` undo/redo,
@@ -152,13 +153,18 @@ Target/task Details show `selector`, `kind`, `adapter`, `needs`, direct `depende
 effective `platforms`/`platformSet` and resolved `env`/`exec`/`deps` (values inherited
 from `[defaults]`, including platforms resolved from `defaults.platform_set`, carry a
 `(default)` marker; explicit target/task values and `--env` overrides do not), and doctor
-`tool`/`tool hint` fields; config-node Details show `status`, `provider`, `manifest`,
-`lockfile`, `environment`, `prefix`, `active`, and `hint` from read-only doctor checks
-(absent optional fields `-`) with display-width wrapping and scrolling. Target Details
-show a fixed Details action bar (`[Build b]`, `[Test t]`, `[Pack p]`, `[Run r]`, `[Clean c]`);
-task Details show `[Run r]`; read-only config nodes show none; while an execution runs
-they remain disabled and `[Cancel x]` is enabled; narrow panes fall back to compact
-`[b] [t] [p] [r] [c]` shortcut buttons. Clicking a button focuses Main and runs the same
+`tool`/`tool hint` fields and the effective `deps toolchain`; config-node Details show
+`status`, `provider`, `manifest`, `lockfile`, `environment`, `prefix`, `active`, and
+`hint` from read-only doctor checks (absent optional fields `-`) with display-width
+wrapping and scrolling. Dependencies Details additionally show `toolchain` (with
+`(override)` when `--toolchain` changed it), `tool source`, `tool`, `tool version`,
+`vcpkg root`/`conan home` where applicable, and `hint`; Environment Details show
+`used by deps` when referenced by dependency toolchains. Target Details show a fixed
+Details action bar (`[Build b]`, `[Test t]`, `[Pack p]`, `[Run r]`, `[Clean c]`); task
+Details show `[Run r]`; Dependencies Details show `[Install i]` (`polyorch deps install
+<id>`) and `[Verify v]` (frozen verify path); other read-only config nodes show none;
+while an execution runs they remain disabled and `[Cancel x]` is enabled; narrow panes
+fall back to compact `[b] [t] [p] [r] [c]` or `[i] [v]` shortcut buttons. Clicking a button focuses Main and runs the same
 enablement/dispatch path as keys and palette (disabled buttons report
 `action disabled: <reason>`, Clean keeps its confirmation); there is no Configure button
 because v1 has no configure execution verb. Logs show a fixed Logs action bar

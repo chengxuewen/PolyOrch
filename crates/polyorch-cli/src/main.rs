@@ -1067,6 +1067,7 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                             json!(toolchain_id.clone().unwrap_or_else(|| "-".into()));
                         item["toolchainProvider"] = json!(toolchain_provider);
                         item["toolSource"] = json!(tool_source);
+                        item["toolchainOverride"] = json!(flags.toolchain.is_some());
                         if let Some(probe) = item_extra.take() {
                             item["tool"] = json!(probe.tool);
                             item["toolVersion"] = json!(probe.tool_version);
@@ -1123,6 +1124,7 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                 item["toolchain"] = json!(toolchain_id.clone().unwrap_or_else(|| "-".into()));
                 item["toolchainProvider"] = json!(toolchain_provider);
                 item["toolSource"] = json!(tool_source);
+                item["toolchainOverride"] = json!(flags.toolchain.is_some());
                 if let Some(detail_value) = detail {
                     item["detail"] = json!(detail_value);
                 }

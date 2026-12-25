@@ -566,31 +566,75 @@ fn config_detail_lines(key: &NodeKey, model: &WorkspaceModel) -> Vec<String> {
     } else {
         "false".to_string()
     };
+    let toolchain_override = check
+        .and_then(|value| value.get("toolchainOverride"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     match key.kind {
-        NodeKind::Env => vec![
-            format!("selector: {}", sanitize_or_dash(&key.selector())),
-            "kind: env".to_string(),
-            format!("status: {}", field("status")),
-            format!("provider: {}", field("provider")),
-            format!("manifest: {}", field("manifest")),
-            format!("lockfile: {}", field("lockfile")),
-            format!("environment: {}", field("environment")),
-            format!("prefix: {}", field("prefix")),
-            format!("active: {active_text}"),
-            format!("hint: {}", field("hint")),
-        ],
-        NodeKind::Deps => vec![
-            format!("selector: {}", sanitize_or_dash(&key.selector())),
-            "kind: deps".to_string(),
-            format!("status: {}", field("status")),
-            format!("provider: {}", field("provider")),
-            format!("manifest: {}", field("manifest")),
-            format!("lockfile: {}", field("lockfile")),
-            format!("profile: {}", field("profile")),
-            format!("triplet: {}", field("triplet")),
-            format!("active: {active_text}"),
-            format!("hint: {}", field("hint")),
-        ],
+        NodeKind::Env => {
+            let mut lines = vec![
+                format!("selector: {}", sanitize_or_dash(&key.selector())),
+                "kind: env".to_string(),
+                format!("status: {}", field("status")),
+                format!("provider: {}", field("provider")),
+                format!("manifest: {}", field("manifest")),
+                format!("lockfile: {}", field("lockfile")),
+                format!("environment: {}", field("environment")),
+                format!("prefix: {}", field("prefix")),
+                format!("active: {active_text}"),
+                format!("hint: {}", field("hint")),
+            ];
+            let used_by: Vec<String> = check
+                .and_then(|value| value.get("usedByDeps"))
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(sanitize_or_dash)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !used_by.is_empty() {
+                lines.push(format!("used by deps: {}", used_by.join(", ")));
+            }
+            lines
+        }
+        NodeKind::Deps => {
+            let toolchain = field("toolchain");
+            let provider = field("toolchainProvider");
+            let mut toolchain_text = if toolchain == "-" {
+                "- (host PATH)".to_string()
+            } else {
+                format!("{toolchain} ({provider})")
+            };
+            if toolchain_override {
+                toolchain_text.push_str(" (override)");
+            }
+            let mut lines = vec![
+                format!("selector: {}", sanitize_or_dash(&key.selector())),
+                "kind: deps".to_string(),
+                format!("status: {}", field("status")),
+                format!("provider: {}", field("provider")),
+                format!("manifest: {}", field("manifest")),
+                format!("lockfile: {}", field("lockfile")),
+                format!("profile: {}", field("profile")),
+                format!("triplet: {}", field("triplet")),
+                format!("active: {active_text}"),
+                format!("toolchain: {toolchain_text}"),
+                format!("tool source: {}", field("toolSource")),
+                format!("tool: {}", field("tool")),
+                format!("tool version: {}", field("toolVersion")),
+            ];
+            if field("provider") == "vcpkg" {
+                lines.push(format!("vcpkg root: {}", field("vcpkgRoot")));
+            }
+            if field("provider") == "conan" {
+                lines.push(format!("conan home: {}", field("conanHome")));
+            }
+            lines.push(format!("hint: {}", field("hint")));
+            lines
+        }
         NodeKind::Exec => vec![
             format!("selector: {}", sanitize_or_dash(&key.selector())),
             "kind: exec".to_string(),
@@ -601,6 +645,40 @@ fn config_detail_lines(key: &NodeKey, model: &WorkspaceModel) -> Vec<String> {
         ],
         _ => Vec::new(),
     }
+}
+
+fn deps_toolchain_detail(model: &WorkspaceModel, deps_id: Option<&str>) -> String {
+    let Some(id) = deps_id else {
+        return "deps toolchain: -".to_string();
+    };
+    let Some(check) = model
+        .config_meta
+        .get(&NodeKey::new(NodeKind::Deps, id.to_string()))
+    else {
+        return format!("deps toolchain: {id} (-)");
+    };
+    let field = |name: &str| -> String {
+        check
+            .get(name)
+            .and_then(Value::as_str)
+            .map(sanitize_or_dash)
+            .unwrap_or_else(|| "-".to_string())
+    };
+    let toolchain = field("toolchain");
+    let provider = field("toolchainProvider");
+    let mut text = if toolchain == "-" {
+        "- (host PATH)".to_string()
+    } else {
+        format!("{toolchain} ({provider})")
+    };
+    if check
+        .get("toolchainOverride")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        text.push_str(" (override)");
+    }
+    format!("deps toolchain: {text}")
 }
 
 fn binding_line(
@@ -723,6 +801,7 @@ fn detail_lines_for_node(
                     "deps",
                     info.is_default("deps"),
                 ),
+                deps_toolchain_detail(model, info.deps.as_deref()),
             ];
             lines.extend(tool_detail_lines(key, model));
             lines
@@ -739,6 +818,7 @@ fn detail_lines_for_node(
                 "env: -".to_string(),
                 "exec: -".to_string(),
                 "deps: -".to_string(),
+                "deps toolchain: -".to_string(),
             ];
             lines.extend(tool_detail_lines(key, model));
             lines
@@ -755,6 +835,7 @@ fn detail_lines_for_node(
                 "env: -".to_string(),
                 "exec: -".to_string(),
                 "deps: -".to_string(),
+                "deps toolchain: -".to_string(),
             ];
             lines.extend(tool_detail_lines(key, model));
             lines
@@ -1952,6 +2033,13 @@ fn palette_context_priority(app: &App, action_id: &str) -> u8 {
                     1
                 }
             }
+            Selection::Node(key) if key.kind == NodeKind::Deps => {
+                if action_id.starts_with("deps.") {
+                    0
+                } else {
+                    1
+                }
+            }
             Selection::ActionGroup { .. } | Selection::TargetAction { .. } => {
                 if action_id.starts_with("target.") {
                     0
@@ -2522,6 +2610,19 @@ impl App {
                     }
                 }
             }
+            "deps.install" | "deps.verify" => {
+                if let Some(reason) = self.disabled {
+                    Err(reason.to_string())
+                } else if running {
+                    Err("execution already running".to_string())
+                } else {
+                    let selection = execution_context(self).map_err(str::to_string)?;
+                    match &selection {
+                        Selection::Node(key) if key.kind == NodeKind::Deps => Ok(()),
+                        _ => Err("select a dependency binding".to_string()),
+                    }
+                }
+            }
             "execution.cancel" => {
                 if running {
                     Ok(())
@@ -2719,6 +2820,9 @@ impl App {
             }
             "target.clean" => {
                 let _ = self.request_execution("clean", flags, now_ms);
+            }
+            "deps.install" | "deps.verify" => {
+                let _ = self.request_deps_action(action_id, flags);
             }
             "execution.cancel" => {
                 if self.running.is_some() {
@@ -4762,6 +4866,47 @@ impl App {
         KeyOutcome::Continue
     }
 
+    fn request_deps_action(&mut self, action_id: &'static str, flags: &Flags) -> KeyOutcome {
+        if let Some(reason) = self.disabled {
+            self.set_status_error(format!("action disabled: {reason}"));
+            return KeyOutcome::Continue;
+        }
+        if self.running.is_some() {
+            self.set_status_error("action disabled: execution already running");
+            return KeyOutcome::Continue;
+        }
+        let selection = match execution_context(self) {
+            Ok(selection) => selection,
+            Err(reason) => {
+                self.set_status_error(format!("action disabled: {reason}"));
+                return KeyOutcome::Continue;
+            }
+        };
+        let Selection::Node(key) = selection else {
+            self.set_status_error("action disabled: select a dependency binding");
+            return KeyOutcome::Continue;
+        };
+        if key.kind != NodeKind::Deps {
+            self.set_status_error("action disabled: select a dependency binding");
+            return KeyOutcome::Continue;
+        }
+        let verb = if action_id == "deps.verify" {
+            "deps-verify"
+        } else {
+            "deps-install"
+        };
+        if !self.guard_edit(PendingAction::ExecutionStart(verb)) {
+            return KeyOutcome::Continue;
+        }
+        let plan = ExecPlan {
+            verb,
+            selector: key.id.clone(),
+            node: key,
+        };
+        self.spawn_execution(plan, flags);
+        KeyOutcome::Continue
+    }
+
     fn confirm_cancel(&mut self) {
         if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
             self.palette_open = false;
@@ -4993,7 +5138,7 @@ fn help_content() -> Vec<&'static str> {
         "Edit: type text; Enter newline; Tab spaces; arrows/Home/End/PgUp/PgDn; Ctrl-S save; Ctrl-Z undo; Ctrl-Y redo; Esc exit with unsaved guard",
         "Edit gate: Ctrl-E toggles editing (default off); --dry-run/--frozen lock editing off; writes refused while off; [ro] marks protected/read-only files; save statuses report saved <rel> with durability best-effort/unconfirmed variants",
         "Hidden directories such as .pixi/.polyorch/.git are default-visible dot directories (protected dirs stay read-only); Show all reveals hidden dotfiles",
-        "Execution: b/t/p/r/c from Workspace or Main Details; Details action bar buttons mirror target build/test/pack/run/clean and task run; task supports run only (r); x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z suspend outside Edit",
+        "Execution: b/t/p/r/c from Workspace or Main Details; Details action bar buttons mirror target build/test/pack/run/clean, task run, and dependency install/verify (i/v on Dependencies); task supports run only (r); x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z suspend outside Edit",
         "Action Palette: Ctrl-P or : opens; type to filter; Up/Down select; Enter run; Esc close; clean requires confirmation",
         "Help: ? toggles; Esc closes; j/k/PgUp/PgDn/Home/End scroll",
         "Mouse: click visible panes/rows/Details action buttons/footer; wheel hovered pane; scrollbar drag/track; confirm buttons; --no-mouse keyboard-only fallback",
@@ -5451,12 +5596,22 @@ fn footer_token_plan(
         _ => "target.run",
     };
     let optional: Vec<FooterHint> = match app.focus {
-        PaneId::Workspace => vec![
-            footer_action_hint("target.build"),
-            footer_action_hint("target.test"),
-            footer_action_hint(run_action),
-            footer_action_hint("view.filter"),
-        ],
+        PaneId::Workspace => {
+            if matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Deps) {
+                vec![
+                    footer_action_hint("deps.install"),
+                    footer_action_hint("deps.verify"),
+                    footer_action_hint("view.filter"),
+                ]
+            } else {
+                vec![
+                    footer_action_hint("target.build"),
+                    footer_action_hint("target.test"),
+                    footer_action_hint(run_action),
+                    footer_action_hint("view.filter"),
+                ]
+            }
+        }
         PaneId::Files => vec![
             footer_action_hint("files.open"),
             footer_action_hint("files.new"),
@@ -5625,6 +5780,10 @@ fn details_action_ids(app: &App) -> Vec<&'static str> {
             ids.extend(target_action_ids().iter().copied());
         }
         Selection::Node(key) if key.kind == NodeKind::Task => ids.push("task.run"),
+        Selection::Node(key) if key.kind == NodeKind::Deps => {
+            ids.push("deps.install");
+            ids.push("deps.verify");
+        }
         _ => {}
     }
     if app.running.is_some() {
@@ -7769,6 +7928,12 @@ fn direct_action_id(app: &App, key: KeyEvent) -> Option<&'static str> {
             Selection::Node(key) if key.kind == NodeKind::Task => "task.run",
             _ => "target.run",
         }),
+        KeyCode::Char('i') if matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Deps) => {
+            Some("deps.install")
+        }
+        KeyCode::Char('v') if matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Deps) => {
+            Some("deps.verify")
+        }
         KeyCode::Char('x') => Some("execution.cancel"),
         KeyCode::Char('?') => Some("help.show"),
         KeyCode::Char('z') => Some("view.toggle_zoom"),

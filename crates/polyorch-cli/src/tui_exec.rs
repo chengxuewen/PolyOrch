@@ -254,15 +254,28 @@ pub(crate) fn child_args(request: &TuiExecRequest, flags: &Flags) -> Result<Vec<
     if flags.dry_run {
         return Err("dry-run execution is disabled".to_string());
     }
-    let mut args = vec![
-        request.verb.to_string(),
-        request.selector.clone(),
-        "--json".to_string(),
-    ];
-    if flags.locked {
-        args.push("--locked".to_string());
-    } else if flags.frozen {
-        args.push("--frozen".to_string());
+    let deps_verify = request.verb == "deps-verify";
+    let mut args = if request.verb == "deps-install" || deps_verify {
+        let mut args = vec!["deps".to_string(), "install".to_string()];
+        if deps_verify {
+            args.push("--frozen".to_string());
+        }
+        args.push(request.selector.clone());
+        args.push("--json".to_string());
+        args
+    } else {
+        vec![
+            request.verb.to_string(),
+            request.selector.clone(),
+            "--json".to_string(),
+        ]
+    };
+    if !deps_verify {
+        if flags.locked {
+            args.push("--locked".to_string());
+        } else if flags.frozen {
+            args.push("--frozen".to_string());
+        }
     }
     if let Some(manifest) = &flags.manifest {
         args.push("--manifest".to_string());
@@ -275,6 +288,10 @@ pub(crate) fn child_args(request: &TuiExecRequest, flags: &Flags) -> Result<Vec<
     if let Some(env_id) = &flags.env {
         args.push("--env".to_string());
         args.push(env_id.clone());
+    }
+    if let Some(toolchain) = &flags.toolchain {
+        args.push("--toolchain".to_string());
+        args.push(toolchain.clone());
     }
     if let Some(source) = &flags.source {
         args.push("--source".to_string());
@@ -1275,6 +1292,59 @@ mod tests {
             assert!(args.iter().all(|arg| arg != forbidden), "{args:?}");
         }
         assert_eq!(args, vec!["build", "target:demo", "--json"]);
+    }
+
+    #[test]
+    fn child_args_dispatch_deps_actions_and_forward_toolchain() {
+        let flags = Flags {
+            toolchain: Some("pixi".into()),
+            locked: true,
+            ..Flags::default()
+        };
+        let install = TuiExecRequest {
+            verb: "deps-install",
+            selector: "dv".into(),
+        };
+        assert_eq!(
+            child_args(&install, &flags).unwrap(),
+            vec![
+                "deps",
+                "install",
+                "dv",
+                "--json",
+                "--locked",
+                "--toolchain",
+                "pixi"
+            ]
+        );
+        let verify = TuiExecRequest {
+            verb: "deps-verify",
+            selector: "dv".into(),
+        };
+        assert_eq!(
+            child_args(&verify, &flags).unwrap(),
+            vec![
+                "deps",
+                "install",
+                "--frozen",
+                "dv",
+                "--json",
+                "--toolchain",
+                "pixi"
+            ]
+        );
+        let build = parse_exec_request("build", Some("target:demo")).unwrap();
+        assert_eq!(
+            child_args(&build, &flags).unwrap(),
+            vec![
+                "build",
+                "target:demo",
+                "--json",
+                "--locked",
+                "--toolchain",
+                "pixi"
+            ]
+        );
     }
 
     #[test]

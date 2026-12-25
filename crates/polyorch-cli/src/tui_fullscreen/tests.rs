@@ -826,6 +826,7 @@ fn detail_lines_render_all_fields_with_dashes_for_absent() {
             "env: -",
             "exec: -",
             "deps: -",
+            "deps toolchain: -",
             "tool: -",
             "tool hint: -"
         ]
@@ -859,6 +860,7 @@ fn detail_lines_render_all_fields_with_dashes_for_absent() {
             "env: -",
             "exec: -",
             "deps: -",
+            "deps toolchain: -",
             "tool: -",
             "tool hint: -"
         ]
@@ -6163,7 +6165,7 @@ fn filter_mouse_click_selects_and_wheel_scrolls_only() {
 }
 
 #[test]
-fn action_registry_covers_36_actions_and_derives_target_verbs() {
+fn action_registry_covers_38_actions_and_derives_target_verbs() {
     let actions = crate::tui_action::all_actions();
     let target_ids = crate::tui_action::target_action_ids();
     assert_eq!(
@@ -6194,7 +6196,7 @@ fn action_registry_covers_36_actions_and_derives_target_verbs() {
     assert_eq!(focus.title, "Focus Files");
     assert_eq!(focus.shortcut, None);
     assert_eq!(focus.footer_label, "Files");
-    assert_eq!(actions.len(), 36);
+    assert_eq!(actions.len(), 38);
     let expected_ids = [
         "target.build",
         "target.test",
@@ -6202,6 +6204,8 @@ fn action_registry_covers_36_actions_and_derives_target_verbs() {
         "target.run",
         "target.clean",
         "task.run",
+        "deps.install",
+        "deps.verify",
         "execution.cancel",
         "view.refresh",
         "view.filter",
@@ -6444,14 +6448,14 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     assert_eq!(app.input_mode(), InputMode::Palette);
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (36/36)"), "{text}");
+    assert!(text.contains("Actions (38/38)"), "{text}");
     assert!(text.contains("Build target"), "{text}");
     assert!(text.contains("[b]"), "{text}");
     assert!(!text.contains("No matching actions"));
     type_text(&mut app, &flags, "refresh");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (1/36)"), "{text}");
+    assert!(text.contains("Actions (1/38)"), "{text}");
     assert!(text.contains("Refresh workspace"), "{text}");
     let _ = handle_key(
         &mut app,
@@ -6468,7 +6472,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     let text = buffer_text(&terminal);
     assert!(text.contains("Run task"), "{text}");
     assert!(text.contains("(disabled: select a task)"), "{text}");
-    assert!(text.contains("Actions (1/36)"), "{text}");
+    assert!(text.contains("Actions (1/38)"), "{text}");
     let _ = handle_key(
         &mut app,
         key_event(KeyCode::Enter, KeyModifiers::NONE),
@@ -6490,7 +6494,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     type_text(&mut app, &flags, "zzzz");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (0/36)"), "{text}");
+    assert!(text.contains("Actions (0/38)"), "{text}");
     assert!(text.contains("No matching actions"), "{text}");
     let before_status = app.status.clone();
     let _ = handle_key(
@@ -6524,7 +6528,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     type_text(&mut app, &flags, "F5");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (1/36)"), "{text}");
+    assert!(text.contains("Actions (1/38)"), "{text}");
     assert!(text.contains("Refresh workspace"), "{text}");
     let _ = handle_key(
         &mut app,
@@ -10755,4 +10759,155 @@ fn help_content_and_no_mouse_parity() {
         std::fs::read_to_string(ide_root(&flags).join("a.txt")).unwrap(),
         "!hello"
     );
+}
+
+#[test]
+fn ide_deps_details_show_toolchain_source_tool_and_hint() {
+    let list = serde_json::json!({
+        "targets": ["alpha"],
+        "tasks": ["build"],
+        "envs": ["dev"],
+        "deps": ["dv", "cn"],
+        "exec": ["host"]
+    });
+    let graph = graph_json(&[("target", "alpha", &[]), ("task", "build", &[])], &[]);
+    let doctor = serde_json::json!({"checks": [
+        {
+            "name": "env:dev", "status": "ok", "provider": "pixi",
+            "manifest": "pixi.toml", "lockfile": "pixi.lock",
+            "environment": "default", "prefix": ".pixi/envs/default",
+            "active": true, "usedByDeps": ["dv"]
+        },
+        {
+            "name": "deps:dv", "status": "warn", "provider": "vcpkg",
+            "manifest": "vcpkg.json", "lockfile": "-", "profile": "-",
+            "triplet": "x64-linux", "active": true,
+            "toolchain": "pixi", "toolchainProvider": "pixi",
+            "toolchainOverride": true, "toolSource": "toolchain",
+            "tool": "vcpkg 2026-11-30", "toolVersion": "2026-11-30",
+            "toolPath": "/tmp/vcpkg", "vcpkgRoot": "/tmp/vcpkg-root",
+            "hint": "set VCPKG_ROOT"
+        },
+        {
+            "name": "deps:cn", "status": "ok", "provider": "conan",
+            "manifest": "conanfile.py", "lockfile": "conan.lock",
+            "profile": "-", "triplet": "-", "active": false,
+            "toolchain": "-", "toolchainProvider": "host",
+            "toolSource": "system", "tool": "conan 2.0",
+            "toolVersion": "2.0", "conanHome": "/tmp/conan-home",
+            "hint": "-"
+        },
+        {"name": "exec:host", "status": "ok", "provider": "host", "active": true},
+        {"name": "target:alpha", "status": "ok", "tool": "cmake", "detail": "cmake version 9"}
+    ]});
+    let mut app = App::from_queries_with_doctor(&Flags::default(), &list, Ok(graph), Ok(doctor));
+    app.disabled = None;
+    let deps = detail_lines_for_node(&NodeKey::new(NodeKind::Deps, "dv"), None, &app.model);
+    for expected in [
+        "toolchain: pixi (pixi) (override)",
+        "tool source: toolchain",
+        "tool: vcpkg 2026-11-30",
+        "tool version: 2026-11-30",
+        "vcpkg root: /tmp/vcpkg-root",
+        "hint: set VCPKG_ROOT",
+    ] {
+        assert!(
+            deps.contains(&expected.to_string()),
+            "{expected} missing: {deps:?}"
+        );
+    }
+    let conan = detail_lines_for_node(&NodeKey::new(NodeKind::Deps, "cn"), None, &app.model);
+    assert!(
+        conan.contains(&"conan home: /tmp/conan-home".to_string()),
+        "{conan:?}"
+    );
+    let env = detail_lines_for_node(&NodeKey::new(NodeKind::Env, "dev"), None, &app.model);
+    assert!(env.contains(&"used by deps: dv".to_string()), "{env:?}");
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    app.details.insert(
+        alpha.clone(),
+        Ok(DescribeInfo {
+            selector: "target:alpha".into(),
+            kind: "target".into(),
+            id: "alpha".into(),
+            adapter: Some("process".into()),
+            verbs: None,
+            needs: Some(Vec::new()),
+            platforms: Vec::new(),
+            platform_set: None,
+            defaulted: HashSet::new(),
+            env: Some("dev".into()),
+            exec: Some("host".into()),
+            deps: Some("dv".into()),
+        }),
+    );
+    let target_lines = detail_lines_for_node(&alpha, app.details.get(&alpha), &app.model);
+    assert!(
+        target_lines.contains(&"deps toolchain: pixi (pixi) (override)".to_string()),
+        "{target_lines:?}"
+    );
+}
+
+#[test]
+fn ide_deps_install_verify_actions_dispatch_and_gate() {
+    let mut app = config_app();
+    let flags = Flags::default();
+    let deps = NodeKey::new(NodeKind::Deps, "dv");
+    app.set_selection(Selection::Node(deps.clone()), &flags);
+    assert_eq!(
+        details_action_ids(&app),
+        vec!["deps.install", "deps.verify"]
+    );
+    assert_eq!(app.palette_action_enabled("deps.install"), Ok(()));
+    assert_eq!(app.palette_action_enabled("deps.verify"), Ok(()));
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('i'))),
+        Some("deps.install")
+    );
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('v'))),
+        Some("deps.verify")
+    );
+    let text = buffer_text(&draw_at(&mut app, 120, 30));
+    assert!(text.contains("[Install i]"), "{text}");
+    assert!(text.contains("[Verify v]"), "{text}");
+
+    app.disabled = Some("dry-run");
+    assert_eq!(
+        app.palette_action_enabled("deps.install"),
+        Err("dry-run".to_string())
+    );
+    let _ = app.dispatch_action("deps.install", &flags, 0);
+    assert_eq!(app.status, "action disabled: dry-run");
+    app.disabled = None;
+
+    let (tx, rx) = mpsc::sync_channel::<UiEvent>(1);
+    app.running = Some(RunningJob {
+        verb: "deps-install",
+        selector: "dv".into(),
+        node_key: Some(deps.clone()),
+        rx: Some(rx),
+        cancel: CancelState::default(),
+        retry_signal: None,
+        handle: None,
+    });
+    assert_eq!(
+        app.palette_action_enabled("deps.install"),
+        Err("execution already running".to_string())
+    );
+    let _ = app.dispatch_action("deps.verify", &flags, 0);
+    assert_eq!(app.status, "action disabled: execution already running");
+    app.running = None;
+    drop(tx);
+
+    app.set_selection(
+        Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
+        &flags,
+    );
+    assert_eq!(
+        app.palette_action_enabled("deps.install"),
+        Err("select a dependency binding".to_string())
+    );
+    let _ = app.dispatch_action("deps.install", &flags, 0);
+    assert_eq!(app.status, "action disabled: select a dependency binding");
 }

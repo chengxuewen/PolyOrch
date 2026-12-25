@@ -83,6 +83,18 @@ static NON_TARGET_ACTIONS: &[ActionDef] = &[
         footer_label: "Run",
     },
     ActionDef {
+        id: "deps.install",
+        title: "Install dependencies",
+        shortcut: Some("i"),
+        footer_label: "Install",
+    },
+    ActionDef {
+        id: "deps.verify",
+        title: "Verify dependencies",
+        shortcut: Some("v"),
+        footer_label: "Verify",
+    },
+    ActionDef {
         id: "execution.cancel",
         title: "Cancel execution",
         shortcut: Some("x"),

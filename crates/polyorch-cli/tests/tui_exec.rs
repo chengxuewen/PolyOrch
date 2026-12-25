@@ -2872,7 +2872,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("Targets (3)", Duration::from_secs(5));
         session.expect_screen_for("selector: target:app", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (36/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (38/38)", Duration::from_secs(5));
         session.expect_screen_for("Build target", Duration::from_secs(5));
         session.send("q/j/r");
         session.expect_screen_for("> q/j/r_", Duration::from_secs(5));
@@ -2888,14 +2888,14 @@ manifest = "alpha.toml"
         );
         session.send("\x15");
         session.send("refresh");
-        session.expect_screen_for("Actions (1/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/38)", Duration::from_secs(5));
         session.expect_screen_for("Refresh workspace", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("refreshed", Duration::from_secs(5));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
         session.send(":");
-        session.expect_screen_for("Actions (36/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (38/38)", Duration::from_secs(5));
         session.send("follow");
         session.send("\r");
         session.expect_screen_for("[paused]", Duration::from_secs(5));
@@ -2909,7 +2909,7 @@ manifest = "alpha.toml"
         session.send("cancel");
         session.expect_screen_for("(disabled: no running execution)", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (1/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/38)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_for(
             "action disabled: no running execution",
@@ -2917,10 +2917,10 @@ manifest = "alpha.toml"
         );
         session.send("\x10");
         session.send("zz");
-        session.expect_screen_for("Actions (0/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/38)", Duration::from_secs(5));
         session.expect_screen_for("No matching actions", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (0/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/38)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
@@ -2936,7 +2936,7 @@ manifest = "alpha.toml"
 
         // Click outside the palette closes it without selecting the outline row underneath.
         session.send("\x10");
-        session.expect_screen_for("Actions (36/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (38/38)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
@@ -2945,7 +2945,7 @@ manifest = "alpha.toml"
         // Click the first filtered action row (popup inner row 1 -> y=7 in 100x30).
         session.send("\x10");
         session.send("refresh");
-        session.expect_screen_for("Actions (1/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/38)", Duration::from_secs(5));
         session.send(&mouse_down(14, 7));
         session.send(&mouse_up(14, 7));
         session.expect_screen_for("refreshed", Duration::from_secs(5));
@@ -2960,7 +2960,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("selector: task:prep", Duration::from_secs(5));
         session.send("\x10");
         session.send("run task");
-        session.expect_screen_for("Actions (1/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/38)", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("run task:prep exited 0", Duration::from_secs(15));
         session.expect_screen_for("prep [ok]", Duration::from_secs(5));
@@ -2975,11 +2975,11 @@ manifest = "alpha.toml"
         let mut session = spawn_tui(&ws, &["tui", "--no-mouse"], &[]);
         session.expect_screen_for("Targets (2)", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (36/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (38/38)", Duration::from_secs(5));
         session.expect_screen_for("mouse:off (--no-mouse)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
-        session.expect_screen_for("Actions (36/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (38/38)", Duration::from_secs(5));
         session.send("\x15");
         session.send("refresh");
         session.send("\r");
@@ -3047,7 +3047,7 @@ manifest = "alpha.toml"
         );
 
         session.send(":");
-        session.expect_screen_for("Actions (36/36)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (38/38)", Duration::from_secs(5));
         session.send("\x03");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
         assert!(
@@ -3725,6 +3725,79 @@ manifest = "alpha.toml"
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+    }
+    #[test]
+    fn tty_fullscreen_deps_install_action_stream_and_cancel() {
+        let ws = temp_ws("ide-pty-deps-action");
+        fs::write(
+            ws.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            ws.join("vcpkg.json"),
+            r#"{"name":"acme","version-string":"1.0.0","builtin-baseline":"0000000000000000000000000000000000000000","dependencies":[]}"#,
+        )
+        .unwrap();
+        fs::write(
+            ws.join("polyorch.toml"),
+            r#"[workspace]
+name = "deps-tui"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "sys"
+exec = "host"
+
+[env.sys]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.alpha]
+adapter = "process"
+manifest = "alpha.toml"
+
+[deps.vp]
+provider = "vcpkg"
+manifest = "vcpkg.json"
+triplet = "x64-linux"
+"#,
+        )
+        .unwrap();
+        let fakebin = ws.join("fakebin");
+        write_executable(
+            &fakebin.join("vcpkg"),
+            "#!/bin/sh\nprintf 'dep-stream-start\\n'\n/bin/sleep 5\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${arg#--x-install-root=}\";; esac; done\n[ -n \"$root\" ] && /bin/mkdir -p \"$root\"\nprintf 'dep-stream-end\\n'\nexit 0\n",
+        );
+        fs::write(fakebin.join(".vcpkg-root"), b"").unwrap();
+        let path = format!(
+            "{}:{}",
+            fakebin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path.as_str())]);
+        session.expect_screen_for("Dependencies (1)", Duration::from_secs(5));
+        session.send("\x1b[F");
+        session.expect_screen_for("selector: exec:host", Duration::from_secs(5));
+        session.send("kk");
+        session.expect_screen_for("selector: deps:vp", Duration::from_secs(5));
+        session.expect_screen_for("[Install i]", Duration::from_secs(5));
+        session.expect_screen_for("[Verify v]", Duration::from_secs(5));
+        session.send("i");
+        session.expect_screen_for("running deps-install vp", Duration::from_secs(5));
+        session.expect_screen_for("task vp start", Duration::from_secs(5));
+        session.send("x");
+        session.expect_screen_for("deps-install vp cancelled", Duration::from_secs(10));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let raw = session.snapshot();
+        assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
+        assert!(session.termios_restored(), "termios not restored");
         let _ = fs::remove_dir_all(&ws);
     }
 }
