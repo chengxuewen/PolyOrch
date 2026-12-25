@@ -9,7 +9,7 @@
 > Conan home isolation, `--toolchain`, `deps install`, doctor fields, and TUI
 > Details/actions.
 
-> **D96 qualification (2026-12-25, adjudicated 8/8 A, pending implementation):**
+> **D96 qualification (2026-12-25, adjudicated 8/8 A, implemented locally in `18346c4`):**
 > D96 ([`../local-state-architecture/DESIGN.md`](../local-state-architecture/DESIGN.md),
 > [`../local-state-architecture/PLAN.md`](../local-state-architecture/PLAN.md))
 > qualifies this plan for reuse/frozen completion markers, rebuild transaction
@@ -17,8 +17,9 @@
 > backup/journal/recovery), per-selected-env activation fingerprint scope,
 > `.polyorch` state-path confinement, legacy ownership handling,
 > system-toolchain cache isolation, v1 observability, and provider state-root /
-> local-state ownership. The D95 implementation remains the current baseline
-> until D96 lands.
+> local-state ownership. D96 landed locally on 2026-12-25 and supersedes the
+> D95 backup/atomic and fingerprint details described here; see
+> [`../../governance/local-state-architecture-evidence.md`](../../governance/local-state-architecture-evidence.md).
 
 ## Scope
 

@@ -247,15 +247,17 @@ digest plus toolchain context in `.polyorch/local-state.json` (`conanProfiles`),
 `--locked` requires the recorded unchanged profile, and `--frozen` verifies
 home/profile digest/prefix/toolchain without invoking Conan. Dependency state records in
 local-state are keyed by `(provider, binding-id, toolchain-id)` with local-only
-fingerprints; default materialization rebuilds stale state, `--locked` rebuilds through
-backup/atomic replacement without modifying the lock or downloading managed tools while
-preserving old state on failure, and `--frozen` fails on missing/mismatched state.
-> **D96 pending qualification (2026-12-25):** reuse/frozen completeness, rebuild
-> transaction/crash recovery, activation fingerprint scope, state-path
-> confinement, legacy ownership handling, system-toolchain cache isolation, and
-> observability are qualified by
-> [`../plans/local-state-architecture/DESIGN.md`](../plans/local-state-architecture/DESIGN.md);
-> this section describes the current D95 baseline until D96 lands.
+fingerprints; default materialization reuses complete state or rebuilds stale state
+through journaled backup/restore without modifying the lock or downloading managed tools
+while preserving old state on failure, and `--frozen` verifies completion markers,
+required outputs, and fingerprints without writes or provider tool calls.
+> **D96 local-state hardening (implemented 2026-12-25):** local state uses
+> per-entry ownership/completion markers (`.polyorch/state/deps/...` and
+> `.polyorch/state/env/...`), required-output verification, journaled rebuild and
+> crash recovery, selected-env activation fingerprints, symlink confinement,
+> legacy refusal without deletion, workspace-local system-toolchain caches, and
+> read-only doctor observability; see
+> [`../governance/local-state-architecture-evidence.md`](../governance/local-state-architecture-evidence.md).
 Execution commands materialize only dependency bindings referenced by active plan nodes
 (and only their toolchain envs); `polyorch deps install` without ids prewarms all
 configured deps. Conan exposes its output prefix plus `conan_toolchain.cmake` and

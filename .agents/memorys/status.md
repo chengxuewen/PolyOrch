@@ -20,10 +20,10 @@
 
 ## Phase
 
-**G2b passed locally 2026-12-22 (D75); Phase 2c local (D76); D78-D82 examples/TUI/toolchain; D93 TUI hardening; D94 dependency toolchains landed 2026-12-25; D95 dependency-state isolation + TUI session env switch landed 2026-12-25.** G0a-G2b
-passed locally: `cargo test --workspace --locked` rc=0 (637 tests/50 groups),
+**G2b passed locally 2026-12-22 (D75); Phase 2c local (D76); D78-D82 examples/TUI/toolchain; D93 TUI hardening; D94 dependency toolchains landed 2026-12-25; D95 dependency-state isolation + TUI session env switch landed 2026-12-25; D96 local-state architecture hardening landed 2026-12-25.** G0a-G2b
+passed locally: `cargo test --workspace --locked` rc=0 (656 tests),
 `check.sh --strict` 38 legs clean tree, six lanes PASS; protocol v1.0 frozen (23
-cases), schemas 6/86 fixtures/7 JSON, diagnostics 126 codes; v0.1.0 unpublished.
+cases), schemas 6/86 fixtures/7 JSON, diagnostics 128 codes; v0.1.0 unpublished.
 T2B-8/T2B-10 deferred by LR7; T3-0 metrics basis/formula (D77/D84), Phase 3
 trigger assessment no trigger met, T3-9 landed (D85); T3-1..8 pending. D94/D95
 evidence under `docs/governance/`.
@@ -41,10 +41,10 @@ evidence under `docs/governance/`.
 
 | Check | Command | Result |
 |---|---|---|
-| Workspace tests | `cargo test --workspace --locked` | rc=0; 50 groups ok, 637 passed, 0 failed/ignored (2026-12-25; D95) |
-| Governance gates | `bash scripts/check.sh --strict` | ok=38 clean tree; local 37/38 when generated `examples/*/.polyorch` triggers gate-i18n (2026-12-25) |
-| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-25 |
-| Schema/diagnostics/docs | `validate-schemas.py`; `check-schema-golden.py`; `check-diagnostics.py`; `check-doc-examples.py`; `check-conventions.py` | 6 schemas/86 fixtures/7 JSON; 126 codes; doc examples/conventions PASS |
+| Workspace tests | `cargo test --workspace --locked` | rc=0; 656 passed, 0 failed/ignored (2026-12-25; D96) |
+| Governance gates | `bash scripts/check.sh --strict` | ok=38 clean tree with ignored `examples/*/.polyorch` present (2026-12-25; D96) |
+| CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-25 (D96) |
+| Schema/diagnostics/docs | `validate-schemas.py`; `check-schema-golden.py`; `check-diagnostics.py`; `check-doc-examples.py`; `check-conventions.py` | 6 schemas/86 fixtures/7 JSON; 128 codes; doc examples/conventions PASS |
 | QuickJS security | `bash scripts/ci/run-lane.sh security` | PASS (QuickJS/protocol/attestation checks; pinned clean-container system lane PASS) |
 | Old-line baseline | `bash tests/run.sh` (old line only) | pass=84 fail=15 skip=50 (2026-12-18 host baseline; not `next` evidence) |
 
@@ -82,8 +82,10 @@ evidence under `docs/governance/`.
 - [x] **Dependency state/TUI switch revision (D95, 2026-12-25)**: Tasks 1-4
   landed; toolchain-scoped state/fingerprints, scoped materialization, TUI session
   Activate/Reset, negative proofs (`deps-toolchain-evidence.md`).
-- [ ] **D96 local-state architecture (2026-12-25)**: 8/8 rulings A recorded;
-  tracked design/plan in `docs/plans/local-state-architecture/`; execution authorization open.
+- [x] **D96 local-state architecture (2026-12-25)**: 8/8 A; reuse markers,
+  journaled recovery, activation scope, confinement, legacy guards, cache
+  isolation, doctor checks landed (`local-state-architecture-evidence.md`);
+  real dual-provider smoke attempted but blocked on network patchelf download.
 - [x] **Roadmap follow-ups (2026-12-24)**: T1B-4 bootstrap matrix verified (36 checks);
   Node nested lock fallback fixed; vcpkg/Conan prefixes + real CMake smoke landed;
   Phase 3 trigger refresh still shows no T3-1..8 trigger.

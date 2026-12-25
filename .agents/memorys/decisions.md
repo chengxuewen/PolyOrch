@@ -1637,7 +1637,9 @@ This entry extends/qualifies D95 local-state/runtime-state architecture and
 implementation; no code or docs implementation changes were made in this
 adjudication round. Tracked design/plan:
 `docs/plans/local-state-architecture/DESIGN.md` and `PLAN.md`; explicit
-execution authorization remains open.
+execution authorization remains open in the adjudication round. Implementation
+then landed locally on 2026-12-25 in commit `18346c4` with evidence in
+`docs/governance/local-state-architecture-evidence.md`.
 
 1. **Reuse and frozen completeness (A):** dependency state reuse uses a local
    completion marker plus fingerprint match and required-output validation before

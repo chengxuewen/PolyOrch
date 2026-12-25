@@ -1,14 +1,14 @@
 # Local State Architecture Hardening Design (D96)
 
-> **Status: user-adjudicated one by one on 2026-12-25 (8/8 A); tracked design/plan
-> recorded 2026-12-25; implementation requires explicit execution authorization.**
+> **Status: implemented locally 2026-12-25** (user-adjudicated one by one on
+> 2026-12-25, 8/8 A; implementation commit `18346c4`; evidence
+> [`../../governance/local-state-architecture-evidence.md`](../../governance/local-state-architecture-evidence.md)).
 > D96 qualifies D95 ([`../deps-toolchain-revision/DESIGN.md`](../deps-toolchain-revision/DESIGN.md))
 > for dependency-state reuse/frozen completeness, rebuild transactions and crash
 > recovery, activation fingerprint scope, state-path trust boundaries, legacy
 > state handling, system-toolchain cache isolation, v1 observability, and provider
-> state-root/local-state ownership. D95 remains the current implementation
-> baseline until D96 lands; see [`./PLAN.md`](./PLAN.md) for task order, tests,
-> negative proofs, and execution handoff.
+> state-root/local-state ownership. See [`./PLAN.md`](./PLAN.md) for task order,
+> tests, and negative proofs.
 
 ## Scope
 

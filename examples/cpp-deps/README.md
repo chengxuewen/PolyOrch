@@ -71,12 +71,14 @@ single-toolchain directories under `.polyorch/deps/<provider>/<binding-id>/` or
 `.polyorch/conan-home/<binding-id>/` are legacy state and are not reused; remove them
 manually after stopping active runs when cleaning up (v1 has no `deps clean` command).
 
-> **D96 pending qualification (2026-12-25):** do not delete parent directories
-> that contain current `<toolchain-id>` children; ownership markers, exact safe
-> legacy cleanup lists, reuse/frozen rules, and state-path confinement are
-> defined in
+> **D96 local-state semantics (implemented 2026-12-25):** each dependency/env state
+> path has an ownership/completion marker under `.polyorch/state/` and is reused or
+> verified only when its fingerprint and required outputs are complete. Do not delete
+> parent directories that contain current `<toolchain-id>` children; legacy/unmarked
+> leaves are refused untouched and reported by `polyorch doctor` for manual move/rename
+> (v1 has no clean/GC command). State paths are symlink-confined, rebuilds are
+> journaled with startup recovery, and legacy cleanup rules are in
 > [`../../docs/plans/local-state-architecture/DESIGN.md`](../../docs/plans/local-state-architecture/DESIGN.md).
-> This example continues to describe D95 baseline behavior until D96 lands.
 
 vcpkg's CMake prefix
 contribution points at the effective triplet directory (`<prefix>/<triplet>`), while

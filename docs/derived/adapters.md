@@ -161,16 +161,17 @@ explicit: `system` resolves on host PATH, `toolchain` resolves on the selected e
 PATH, and `managed` resolves the pinned private vcpkg bundle (default auto-ensure via
 `polyorch deps install` or execution; locked/frozen missing fails `POLYORCH_TOOL_MISSING`
 with an install hint). `polyorch deps install` prewarms selected envs/providers and emits
-`deps-install` events/provenance. `--locked` materializes
-native lock state (with backup/atomic replacement of stale dependency state while
-preserving the lock and old state on failure); `--frozen` verifies existing
-prefix/toolchain outputs without invoking tools or network.
-> **D96 pending qualification (2026-12-25):** reuse/frozen completeness, rebuild
-> transaction/crash recovery, activation fingerprint scope, state-path
-> confinement, legacy ownership handling, system-toolchain cache isolation, and
-> observability are qualified by
+`deps-install` events/provenance. `--locked` reuses complete state or rebuilds stale
+dependency state through journaled backup/restore while preserving the lock and old
+state on failure; `--frozen` verifies existing markers/required outputs/fingerprints
+without invoking tools or network.
+> **D96 local-state hardening (implemented 2026-12-25):** dependency state reuse,
+> frozen completion checks, journaled rebuild/crash recovery, symlink confinement,
+> legacy-not-overwritten behavior, system-toolchain cache isolation, and doctor
+> observability follow
 > [`../plans/local-state-architecture/DESIGN.md`](../plans/local-state-architecture/DESIGN.md);
-> this section describes the current D95 baseline until D96 lands. Local materialization is
+> evidence is in
+> [`../governance/local-state-architecture-evidence.md`](../governance/local-state-architecture-evidence.md). Local materialization is
 scoped by binding and effective toolchain under
 `.polyorch/deps/<provider>/<binding-id>/<toolchain-id>` so multiple bindings or
 toolchains of the same provider never share installed state. vcpkg's CMake prefix

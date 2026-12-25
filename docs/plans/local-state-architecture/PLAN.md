@@ -5,9 +5,9 @@
 > implement this plan task-by-task after explicit user authorization. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
 >
-> **Status: D96 user-adjudicated 8/8 A on 2026-12-25; tracked design/plan
-> recorded 2026-12-25; awaiting explicit execution authorization.** No product
-> code changes have started.
+> **Status: implemented locally 2026-12-25** (D96 user-adjudicated 8/8 A;
+> implementation commit `18346c4`; evidence
+> [`../../governance/local-state-architecture-evidence.md`](../../governance/local-state-architecture-evidence.md)).
 
 **Goal:** Make `.polyorch` local state reusable, fail-closed, crash-recoverable,
 symlink-confined, observable, and provider-generic without changing existing
@@ -155,26 +155,26 @@ pinned test in the owning task:
     Conan prefix+home, Pixi `.pixi/envs/<env>`, Conda `.polyorch/envs/conda/<env>`,
     System empty.
 
-- [ ] **Step 1: Write failing core local-state tests**
+- [x] **Step 1: Write failing core local-state tests**
   - Test missing file initializes schemaVersion 1/platform/default arrays;
     invalid JSON/object fails with the passed error code; unknown top-level and
     nested fields survive updates; legacy records without toolchain survive
     untouched; file mode is 0600 after update; repeated update preserves shape.
-- [ ] **Step 2: Run them and verify they fail before implementation**
+- [x] **Step 2: Run them and verify they fail before implementation**
   - `cargo test --locked -p polyorch-core local_state -- --test-threads=1`
-- [ ] **Step 3: Implement `local_state::{load,update}` and route all three existing
+- [x] **Step 3: Implement `local_state::{load,update}` and route all three existing
       writers through it; replace provider/lib local-state helpers without changing
       record shapes or legacy behavior.**
-- [ ] **Step 4: Write failing provider state-root tests**
+- [x] **Step 4: Write failing provider state-root tests**
   - Assert vcpkg state roots paths (`deps/vcpkg/fmt/pixi` prefix,
     `cache/vcpkg/fmt/pixi` cache), Conan prefix+home, Pixi env root, Conda env
     root, `StateRootKey::marker_rel` for deps vs env, and that `local-state.json`
     byte paths are unchanged after refactor.
-- [ ] **Step 5: Implement `state_roots.rs` and trait methods in providers; run**
+- [x] **Step 5: Implement `state_roots.rs` and trait methods in providers; run**
   - `cargo test --locked -p polyorch-core local_state -- --test-threads=1`
   - `cargo test --locked -p polyorch-providers --test dependency_providers -- --test-threads=1`
   - `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1`
-- [ ] **Step 6: Run negative proof N8 (revert to duplicate writer / drop
+- [x] **Step 6: Run negative proof N8 (revert to duplicate writer / drop
       unknown-field preservation, observe red, restore green)** and commit
   - `refactor(state): centralize local state and provider roots`
 
@@ -204,7 +204,7 @@ pinned test in the owning task:
   - Activation cache read validation: reject symlink/unsafe permissions/wrong
     owner; canonical/fd-validated PATH candidates.
 
-- [ ] **Step 1: Write failing symlink/confinement tests**
+- [x] **Step 1: Write failing symlink/confinement tests**
   - Plant symlinks at `.polyorch`, `.polyorch/runs`, `.polyorch/env-activation`,
     `.polyorch/local-state.json`, `.polyorch/workspace.lock`,
     `.polyorch/deps/vcpkg/fmt/pixi` parent/leaf, Conan parent/home, and an
@@ -213,17 +213,17 @@ pinned test in the owning task:
     outside victim directory/file has unchanged contents and mode. Verify a
     legitimate symlink inside a vcpkg installed payload still works/does not
     trip PolyOrch-owned path confinement.
-- [ ] **Step 2: Run and verify failure** (tests show current follows/truncates).
-- [ ] **Step 3: Route provenance/state/lock/activation/backup paths through
+- [x] **Step 2: Run and verify failure** (tests show current follows/truncates).
+- [x] **Step 3: Route provenance/state/lock/activation/backup paths through
       confined helpers; replace `fs::copy` restore with atomic private write;
       remove symlink-following `WorkspaceLock` open; enforce 0700/0600.
-- [ ] **Step 4: Add activation cache permission/symlink/owner validation and
+- [x] **Step 4: Add activation cache permission/symlink/owner validation and
       run tests**
   - `cargo test --locked -p polyorch-core -- --test-threads=1`
   - `cargo test --locked -p polyorch-providers --test dependency_providers -- --test-threads=1`
   - `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1`
   - `cargo test --locked -p polyorch-cli --test d82_env -- --test-threads=1`
-- [ ] **Step 5: Run negative proof N1 (plant follow/ignore, see red, restore green)
+- [x] **Step 5: Run negative proof N1 (plant follow/ignore, see red, restore green)
       and commit**
   - `fix(state): confine local state paths and validate permissions`
 
@@ -256,7 +256,7 @@ pinned test in the owning task:
   - `--frozen`/`--locked` failure details include cause (`missing-marker`,
     `missing-required-output`, `fingerprint-mismatch`) using existing codes.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - Replace fake provider trace test: first default run materializes, second
     default/locked run has zero native provider invocations but still emits
     provider task success events and correct environment/prefix contributions.
@@ -266,17 +266,17 @@ pinned test in the owning task:
   - Conan omitted-profile path: default then `--locked` succeeds via reuse/valid
     profile; missing/changed profile still fails until default explicit profile
     path; keep legacy expected behavior aligned with D95 evidence ruling.
-- [ ] **Step 2: Run and verify failure** (current code re-materializes/follows old
+- [x] **Step 2: Run and verify failure** (current code re-materializes/follows old
       checks; Conan locked fails).
-- [ ] **Step 3: Implement marker write/read and reuse fast path for dependency
+- [x] **Step 3: Implement marker write/read and reuse fast path for dependency
       and Pixi/Conda env providers; preserve System provider behavior; keep
       event shapes stable.**
-- [ ] **Step 4: Implement required-output verification and cause details; run
+- [x] **Step 4: Implement required-output verification and cause details; run
       targeted tests**
   - `cargo test --locked -p polyorch-providers --test dependency_providers -- --test-threads=1`
   - `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1`
   - `cargo test --locked -p polyorch-cli --test d82_env -- --test-threads=1`
-- [ ] **Step 5: Run negative proofs N2 and N3; commit**
+- [x] **Step 5: Run negative proofs N2 and N3; commit**
   - `feat(state): reuse complete state with local markers`
 
 ### Task 4: Conan locked fix and journaled rebuild/crash recovery (D96 A2)
@@ -305,24 +305,24 @@ pinned test in the owning task:
     backup move or preserved through reuse; error still explicit when missing/
     changed.
 
-- [ ] **Step 1: Fix Conan failing test first**
+- [x] **Step 1: Fix Conan failing test first**
   - Test default materialization (no explicit `profile`) then `--locked` build
     succeeds; mutate generated profile / remove profile while stale-locked path
     fails with explicit diagnostic; not covered by reuse fast path.
-- [ ] **Step 2: Write failing crash/transaction tests**
+- [x] **Step 2: Write failing crash/transaction tests**
   - Simulate interruption after backup move/before marker commit by constructing
     fixture or injecting failpoint; next mutating command restores old
     prefix/home/local-state and removes journal/backup. Simulate orphan backup
     without journal; doctor reports (Task 8 test) and mutating startup reaps after
     ownership validation. Test restore error surfaces unchanged old state when
     feasible; vcpkg cache scratch not restored by rollback.
-- [ ] **Step 3: Implement journaled transaction + startup recovery; refactor
+- [x] **Step 3: Implement journaled transaction + startup recovery; refactor
       backup roots to provider contract; surface restore errors.**
-- [ ] **Step 4: Run tests and negative proof N4; update related docs wording in
+- [x] **Step 4: Run tests and negative proof N4; update related docs wording in
       code comments/hints (full docs Task 9)**
   - `cargo test --locked -p polyorch-providers --test dependency_providers -- --test-threads=1`
   - `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1`
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - `fix(state): journal dependency rebuilds and recover crashes`
 
 ### Task 5: Activation fingerprint scope and cache key/pruning (D96 A3)
@@ -350,7 +350,7 @@ pinned test in the owning task:
   - Dependency fingerprint uses selected env result's `activation_digest` +
     env delta; no whole-directory digest.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - Create two env bindings/cache entries; adding or deleting an unrelated
     activation entry must not change dependency frozen verification. Changing the
     selected env record must invalidate frozen. Reusing activation cache after
@@ -359,15 +359,15 @@ pinned test in the owning task:
   - Update old whole-directory digest test
     (`toolchain_env_activation_digest_invalidates_frozen_deps`) to selected-record
     semantics.
-- [ ] **Step 2: Run and verify failure.**
-- [ ] **Step 3: Implement per-env activation digest, key changes, pruning, bounded
+- [x] **Step 2: Run and verify failure.**
+- [x] **Step 3: Implement per-env activation digest, key changes, pruning, bounded
       read; remove directory digest.**
-- [ ] **Step 4: Run targeted tests and negative proof N5**
+- [x] **Step 4: Run targeted tests and negative proof N5**
   - `cargo test --locked -p polyorch-providers --test pixi_provider -- --test-threads=1`
   - `cargo test --locked -p polyorch-providers --test conda_provider -- --test-threads=1`
   - `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1`
   - `cargo test --locked -p polyorch-cli --test d82_env -- --test-threads=1`
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - `fix(state): scope activation fingerprints to selected env`
 
 ### Task 6: Legacy ownership detection and safe cleanup behavior (D96 A5)
@@ -392,7 +392,7 @@ pinned test in the owning task:
   - Pre-backup guard refuses to move/delete an unrecognized live target; default
     creates new child when target leaf absent even if parent has legacy siblings.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - Plant legacy `deps/vcpkg/fmt/x64-linux` and `vcpkg` siblings; materialize new
     `pixi` toolchain child (allowed) while legacy data remains untouched.
   - Configure env/toolchain id `x64-linux` colliding with legacy leaf; default/
@@ -401,14 +401,14 @@ pinned test in the owning task:
   - Existing recognized state marker permits normal backup/rebuild.
   - Existing markerless D95 state path is refused as unrecognized in
     default/locked/frozen (no silent adoption/overwrite) with actionable hint.
-- [ ] **Step 2: Run and verify failure** (current code overwrites/backups legacy).
-- [ ] **Step 3: Implement ownership classification and guard; add diagnostic
+- [x] **Step 2: Run and verify failure** (current code overwrites/backups legacy).
+- [x] **Step 3: Implement ownership classification and guard; add diagnostic
       registry/golden updates.**
-- [ ] **Step 4: Run tests and negative proof N6**
+- [x] **Step 4: Run tests and negative proof N6**
   - `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1`
   - `cargo test --locked -p polyorch-providers --test dependency_providers -- --test-threads=1`
   - run diagnostics gate command (per `scripts/check.sh --list`/conventions).
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - `fix(state): refuse unrecognized legacy state paths`
 
 ### Task 7: System-toolchain dependency cache isolation (D96 A6)
@@ -432,18 +432,18 @@ pinned test in the owning task:
   - vcpkg cache roots always resolve under workspace cache; explicit shared cache
     deferred.
 
-- [ ] **Step 1: Write failing test** exporting host `VCPKG_DOWNLOADS`,
+- [x] **Step 1: Write failing test** exporting host `VCPKG_DOWNLOADS`,
       `VCPKG_DEFAULT_BINARY_CACHE`, `VCPKG_BINARY_SOURCES` while using system
       toolchain; assert provider command env/cache paths use workspace
       `.polyorch/cache/vcpkg/...` and host cache dirs remain untouched; retain
       test that `VCPKG_ROOT`/host PATH resolves vcpkg tool/root.
-- [ ] **Step 2: Run and verify failure.**
-- [ ] **Step 3: Implement removal/filtering of ambient cache vars in system
+- [x] **Step 2: Run and verify failure.**
+- [x] **Step 3: Implement removal/filtering of ambient cache vars in system
       provider and ensure vcpkg defaults win.**
-- [ ] **Step 4: Run tests and negative proof N7**
+- [x] **Step 4: Run tests and negative proof N7**
   - `cargo test --locked -p polyorch-providers --test dependency_providers -- --test-threads=1`
   - `cargo test --locked -p polyorch-cli --test t2a2_deps -- --test-threads=1`
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - `fix(deps): keep system vcpkg caches inside workspace`
 
 ### Task 8: Doctor observability, CI cache docs, init gitignore, gate skip, small fixes (D96 A7)
@@ -475,20 +475,20 @@ pinned test in the owning task:
   - Docs publish state ownership/regeneration/CI-cache table and safe legacy
     cleanup instructions; v1 no clean command clearly stated.
 
-- [ ] **Step 1: Write failing doctor/init/gate tests**
+- [x] **Step 1: Write failing doctor/init/gate tests**
   - Fixture workspace with usage/legacy/tmp orphan/symlink/unparseable activation/
     busted local-state; doctor JSON reports expected additive checks and does not
     write or delete anything. `init` absent vs existing `.gitignore` behavior.
     `gate-i18n.sh --self-test` checks `.polyorch` skip and outside violation.
-- [ ] **Step 2: Run and verify failure.**
-- [ ] **Step 3: Implement doctor checks, init behavior, gate skip/self-test,
+- [x] **Step 2: Run and verify failure.**
+- [x] **Step 3: Implement doctor checks, init behavior, gate skip/self-test,
       small fixes; keep doctor query schema compatible.**
-- [ ] **Step 4: Run tests and negative proof N9**
+- [x] **Step 4: Run tests and negative proof N9**
   - `cargo test --locked -p polyorch-cli --test d82_doctor -- --test-threads=1`
   - `cargo test --locked -p polyorch-cli --test d82_env -- --test-threads=1`
   - `bash scripts/gate-i18n.sh --self-test`
   - `bash scripts/check.sh --strict` (with ignored `.polyorch` present)
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - `feat(state): add observability and state hygiene checks`
 
 ### Task 9: Docs/evidence reconciliation, final gates, fresh-context review (D96)
@@ -510,21 +510,21 @@ pinned test in the owning task:
 - Produces: docs matching implemented semantics; evidence record; final gate
   logs; fresh-context review disposition.
 
-- [ ] **Step 1: Reconcile docs**
+- [x] **Step 1: Reconcile docs**
   - Remove stale "staging + atomic replacement"/"stale-only"/frozen-writes/
     legacy-cleanup/provenance-smoke claims; state reuse marker/journal/
     confinement/legacy/system-cache/observability semantics and exact cleanup
     table; mark D96 implemented in plan index/status only after gates pass.
-- [ ] **Step 2: Run full verification and capture logs**
+- [x] **Step 2: Run full verification and capture logs**
   - touched rustfmt checks; `cargo test --workspace --locked`; clippy;
     `bash scripts/check.sh --strict` with `.polyorch` local state present;
     all six CI lanes; `scripts/ci/test-deps-real.sh`; fixture doctor/example
     commands.
-- [ ] **Step 3: Write evidence doc with commit list, test matrix, N1-N9 negative
+- [x] **Step 3: Write evidence doc with commit list, test matrix, N1-N9 negative
       proofs, deferred list, and honest environment caveats.**
-- [ ] **Step 4: Fresh-context read-only review of the whole branch; fix all
+- [x] **Step 4: Fresh-context read-only review of the whole branch; fix all
       Blocking/Important findings and record disposition.**
-- [ ] **Step 5: Final commit**
+- [x] **Step 5: Final commit**
   - `docs(state): record D96 local-state evidence`
 
 ## Execution Handoff
