@@ -52,21 +52,30 @@ reads them; `--locked` may call `materializeLocked` (Pixi `pixi install --locked
 - **v1 discovery:** explicit config/path (normal/`--locked` only, recorded) -> host PATH
   (record path/version as host-provided); provider returns exact executable paths and
   explicit environment deltas; PATH injection is recorded, never globally prepended.
-- **Phase 2a-2 narrow managed store (implemented):** `pixi` and optional `uv` only for
-  Linux x64; built-in pinned catalog entries with official GitHub release URL + SHA-256
-  (pixi 0.87.0, uv 0.14.0; checksum files checked 2026-12-22). Explicit `polyorch tool
-  install <name>@<version>` only (no online `latest`); `POLYORCH_TOOL_MIRROR` rewrite must
-  match the same catalog digest; private 0700 cache (`POLYORCH_CACHE_DIR`/XDG cache),
-  temp download, digest verify, allowlist tar.gz extraction (regular files/dirs only;
-  symlink/hardlink/escape/setuid/size rejected through core archive), atomic move under
-  flock with stale-lock recovery; `polyorch tool list|verify|remove`; `verify` is offline
-  and allowed under `--locked`/`--frozen`; install/remove are explicit default-mode only
-  and rejected locked/frozen; no background auto-update; the managed cache is an
-  explicit CLI management surface not auto-selected by env providers; project tools are
-  provisioned only through declared pixi/conda environment materialization
-  (default/`--locked`); `tool verify` re-verifies cached executable digests offline. Catalog update automation
-  owner: PolyOrch maintainers via explicit reviewed catalog-bump PR verified against
-  upstream `.sha256` files (no background updater in v1).
+- **Narrow managed store (implemented):** Linux x64 entries for `pixi` 0.87.0,
+  optional `uv` 0.14.0, and the pinned `vcpkg` 2026-11-30 bundle. Single-executable
+  entries carry an official GitHub release URL + SHA-256 (pixi/uv checksum files checked
+  2026-12-22). The vcpkg bundle pins the upstream repository snapshot at commit
+  `4a8137c3f270e790e83bf168ca4e7ddd3833e27e` (archive SHA-256
+  `94c9cb0a8c20ba1b94525b0115654e6e242b14a5f50e264f747772f9b4f2fe24`) and the
+  official `vcpkg-glibc` release executable from tag `2026-11-30` (SHA-256
+  `3a5511d35669995261b4e9befe2a947d0f30633b5cd7f316cdbe27d21aff7d81`, tool version
+  `2026-11-30-43a535d19973ad34883828ded8ccac274e6905ed`); the extracted root contains
+  ports/scripts/triplets/versions plus `.vcpkg-root`, with `vcpkg` staged inside that root.
+  Explicit `polyorch tool install <name>@<version>` only (no online `latest`);
+  `POLYORCH_TOOL_MIRROR` rewrite must match the same catalog digests; private 0700 cache
+  (`POLYORCH_CACHE_DIR`/XDG cache), temp downloads, digest verification of both bundle
+  artifacts, allowlist tar.gz extraction (regular files/dirs only; symlink/hardlink/
+  escape/setuid/size rejected through core archive), atomic move under flock with
+  stale-lock recovery; `polyorch tool list|verify|remove`; `verify` is offline and
+  checks cached executable digests plus the bundle root marker, and is allowed under
+  `--locked`/`--frozen`; install/remove are explicit default-mode only and rejected
+  locked/frozen; no background auto-update; the managed cache is an explicit CLI
+  management surface not auto-selected by env providers in this slice; project tools
+  are provisioned through declared pixi/conda environment materialization
+  (default/`--locked`). Catalog update automation owner: PolyOrch maintainers via
+  explicit reviewed catalog-bump PR verified against upstream checksum metadata (no
+  background updater in v1).
 - **No automatic breadth:** no `mode = auto|managed|system|path`, no implicit
   adapter-default discovery, no core delegation to rustup/mise/proto, no managed
   compilers/container engines/plugin binaries, no toolchain Bundle. External managers may

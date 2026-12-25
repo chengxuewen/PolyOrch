@@ -74,5 +74,16 @@
     "sha256": "8b101f60fcd7a3792e5788f92477f9e5d77ab7aa57f30ab25e244fbf7bac6aa7",
     "source": "https://github.com/prefix-dev/pixi/releases/tag/v0.87.0",
     "checked": "2026-12-23"
+  },
+  "vcpkg": {
+    "version": "2026-11-30",
+    "repoUrl": "https://github.com/microsoft/vcpkg/archive/4a8137c3f270e790e83bf168ca4e7ddd3833e27e.tar.gz",
+    "repoSha256": "94c9cb0a8c20ba1b94525b0115654e6e242b14a5f50e264f747772f9b4f2fe24",
+    "portsCommit": "4a8137c3f270e790e83bf168ca4e7ddd3833e27e",
+    "toolUrl": "https://github.com/microsoft/vcpkg-tool/releases/download/2026-11-30/vcpkg-glibc",
+    "toolSha256": "3a5511d35669995261b4e9befe2a947d0f30633b5cd7f316cdbe27d21aff7d81",
+    "toolVersion": "2026-11-30-43a535d19973ad34883828ded8ccac274e6905ed",
+    "source": "https://github.com/microsoft/vcpkg-tool/releases/tag/2026-11-30 + https://github.com/microsoft/vcpkg/commit/4a8137c3f270e790e83bf168ca4e7ddd3833e27e",
+    "checked": "2026-12-25"
   }
 }

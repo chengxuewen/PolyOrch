@@ -5,7 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use polyorch_core::archive::{extract_tar_gz, ArchiveLimits};
@@ -18,14 +18,31 @@ use serde_json::{json, Value};
 pub(crate) const TOOL_PLATFORM: &str = "linux-x64";
 pub(crate) const MAX_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CatalogKind {
+    SingleExecutable,
+    VcpkgBundle,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CatalogEntry {
     pub name: String,
     pub version: String,
     pub platform: String,
+    pub kind: CatalogKind,
     pub url: String,
     pub sha256: String,
+    pub tool_url: Option<String>,
+    pub tool_sha256: Option<String>,
+    pub ports_commit: Option<String>,
+    pub tool_version: Option<String>,
 }
+
+const BUNDLE_ARCHIVE_LIMITS: ArchiveLimits = ArchiveLimits {
+    max_file_bytes: 64 * 1024 * 1024,
+    max_total_bytes: 512 * 1024 * 1024,
+    max_entries: 100_000,
+};
 
 /// Built-in pinned catalog. Versions and digests are verified from the official
 /// upstream release checksum files (checked 2026-12-22). Updates are explicit
@@ -36,15 +53,37 @@ pub(crate) fn builtin_catalog() -> Vec<CatalogEntry> {
             name: "pixi".into(),
             version: "0.87.0".into(),
             platform: TOOL_PLATFORM.into(),
+            kind: CatalogKind::SingleExecutable,
             url: "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-unknown-linux-musl.tar.gz".into(),
             sha256: "8b101f60fcd7a3792e5788f92477f9e5d77ab7aa57f30ab25e244fbf7bac6aa7".into(),
+            tool_url: None,
+            tool_sha256: None,
+            ports_commit: None,
+            tool_version: None,
         },
         CatalogEntry {
             name: "uv".into(),
             version: "0.14.0".into(),
             platform: TOOL_PLATFORM.into(),
+            kind: CatalogKind::SingleExecutable,
             url: "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz".into(),
             sha256: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9".into(),
+            tool_url: None,
+            tool_sha256: None,
+            ports_commit: None,
+            tool_version: None,
+        },
+        CatalogEntry {
+            name: "vcpkg".into(),
+            version: "2026-11-30".into(),
+            platform: TOOL_PLATFORM.into(),
+            kind: CatalogKind::VcpkgBundle,
+            url: "https://github.com/microsoft/vcpkg/archive/4a8137c3f270e790e83bf168ca4e7ddd3833e27e.tar.gz".into(),
+            sha256: "94c9cb0a8c20ba1b94525b0115654e6e242b14a5f50e264f747772f9b4f2fe24".into(),
+            tool_url: Some("https://github.com/microsoft/vcpkg-tool/releases/download/2026-11-30/vcpkg-glibc".into()),
+            tool_sha256: Some("3a5511d35669995261b4e9befe2a947d0f30633b5cd7f316cdbe27d21aff7d81".into()),
+            ports_commit: Some("4a8137c3f270e790e83bf168ca4e7ddd3833e27e".into()),
+            tool_version: Some("2026-11-30-43a535d19973ad34883828ded8ccac274e6905ed".into()),
         },
     ]
 }
@@ -237,10 +276,12 @@ fn parse_spec(spec: &str) -> Result<(&str, &str), PolyError> {
             "tool install requires exact <name>@<version> (no latest/online resolution)",
         ));
     }
-    if !matches!(name, "pixi" | "uv") {
+    if !matches!(name, "pixi" | "uv" | "vcpkg") {
         return Err(tool_error(
             "POLYORCH_TOOL_VERSION_MISMATCH",
-            format!("managed tool store supports only pixi and optional uv, got `{name}`"),
+            format!(
+                "managed tool store supports pixi, optional uv, and vcpkg bundle, got `{name}`"
+            ),
         ));
     }
     Ok((name, version))
@@ -317,8 +358,49 @@ fn sha256_hex(path: &Path) -> Result<String, PolyError> {
         .to_string())
 }
 
+fn validate_metadata_rel(field: &str, rel: &str) -> Result<(), PolyError> {
+    let path = Path::new(rel);
+    if rel.is_empty()
+        || rel.contains('\0')
+        || path.is_absolute()
+        || path
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(tool_error(
+            "POLYORCH_TOOL_DIGEST_MISMATCH",
+            format!("installed tool metadata `{field}` is not a safe relative path: `{rel}`"),
+        ));
+    }
+    Ok(())
+}
+
 fn verify_metadata(dir: &Path, entry: Option<&CatalogEntry>) -> Result<Value, PolyError> {
     let meta = read_metadata(dir)?;
+    let kind = meta
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or("executable");
+    if let Some(entry) = entry {
+        let expected_kind = match entry.kind {
+            CatalogKind::SingleExecutable => "executable",
+            CatalogKind::VcpkgBundle => "bundle",
+        };
+        if kind != expected_kind {
+            return Err(tool_error(
+                "POLYORCH_TOOL_DIGEST_MISMATCH",
+                format!(
+                    "installed tool metadata kind `{kind}` differs from pinned catalog kind `{expected_kind}`"
+                ),
+            )
+            .with_detail(json!({
+                "name": entry.name,
+                "version": entry.version,
+                "recorded": kind,
+                "expected": expected_kind,
+            })));
+        }
+    }
     let executable_rel = meta
         .get("executable")
         .and_then(Value::as_str)
@@ -328,6 +410,7 @@ fn verify_metadata(dir: &Path, entry: Option<&CatalogEntry>) -> Result<Value, Po
                 "metadata missing executable",
             )
         })?;
+    validate_metadata_rel("executable", executable_rel)?;
     let recorded = meta
         .get("executableSha256")
         .and_then(Value::as_str)
@@ -376,6 +459,117 @@ fn verify_metadata(dir: &Path, entry: Option<&CatalogEntry>) -> Result<Value, Po
         )
         .with_detail(json!({"recorded": recorded, "actual": actual})));
     }
+    if kind == "bundle" {
+        let root_rel = meta.get("root").and_then(Value::as_str).ok_or_else(|| {
+            tool_error(
+                "POLYORCH_TOOL_DIGEST_MISMATCH",
+                "bundle metadata missing root",
+            )
+        })?;
+        validate_metadata_rel("root", root_rel)?;
+        let root_dir = dir.join(root_rel);
+        if !root_dir.is_dir() {
+            return Err(tool_error(
+                "POLYORCH_TOOL_MISSING",
+                format!("installed vcpkg root is missing: {root_rel}"),
+            ));
+        }
+        if !root_dir.join(".vcpkg-root").is_file() {
+            return Err(tool_error(
+                "POLYORCH_TOOL_MISSING",
+                format!("installed vcpkg root marker is missing: {root_rel}/.vcpkg-root"),
+            )
+            .with_detail(json!({"root": root_rel, "marker": ".vcpkg-root"})));
+        }
+        let tool_url = meta.get("toolUrl").and_then(Value::as_str).ok_or_else(|| {
+            tool_error(
+                "POLYORCH_TOOL_DIGEST_MISMATCH",
+                "bundle metadata missing toolUrl",
+            )
+        })?;
+        let tool_sha = meta
+            .get("toolSha256")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                tool_error(
+                    "POLYORCH_TOOL_DIGEST_MISMATCH",
+                    "bundle metadata missing toolSha256",
+                )
+            })?;
+        let ports_commit = meta
+            .get("portsCommit")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                tool_error(
+                    "POLYORCH_TOOL_DIGEST_MISMATCH",
+                    "bundle metadata missing portsCommit",
+                )
+            })?;
+        if recorded != tool_sha {
+            return Err(tool_error(
+                "POLYORCH_TOOL_DIGEST_MISMATCH",
+                "bundle executable digest differs from recorded tool digest",
+            )
+            .with_detail(json!({"executableSha256": recorded, "toolSha256": tool_sha})));
+        }
+        if let Some(entry) = entry {
+            let entry_tool_url = entry.tool_url.as_deref().ok_or_else(|| {
+                tool_error(
+                    "POLYORCH_TOOL_VERSION_MISMATCH",
+                    "vcpkg bundle catalog entry missing tool_url",
+                )
+            })?;
+            let entry_tool_sha = entry.tool_sha256.as_deref().ok_or_else(|| {
+                tool_error(
+                    "POLYORCH_TOOL_VERSION_MISMATCH",
+                    "vcpkg bundle catalog entry missing tool_sha256",
+                )
+            })?;
+            let entry_commit = entry.ports_commit.as_deref().ok_or_else(|| {
+                tool_error(
+                    "POLYORCH_TOOL_VERSION_MISMATCH",
+                    "vcpkg bundle catalog entry missing ports_commit",
+                )
+            })?;
+            if tool_url != entry_tool_url
+                || tool_sha != entry_tool_sha
+                || ports_commit != entry_commit
+            {
+                return Err(tool_error(
+                    "POLYORCH_TOOL_DIGEST_MISMATCH",
+                    "installed vcpkg bundle metadata differs from pinned catalog",
+                )
+                .with_detail(json!({
+                    "name": entry.name,
+                    "version": entry.version,
+                    "recorded": {
+                        "toolUrl": tool_url,
+                        "toolSha256": tool_sha,
+                        "portsCommit": ports_commit,
+                    },
+                    "expected": {
+                        "toolUrl": entry_tool_url,
+                        "toolSha256": entry_tool_sha,
+                        "portsCommit": entry_commit,
+                    },
+                })));
+            }
+        }
+        return Ok(json!({
+            "kind": "bundle",
+            "name": meta["name"],
+            "version": meta["version"],
+            "platform": meta["platform"],
+            "root": root_rel,
+            "executable": executable_rel,
+            "executableSha256": actual,
+            "catalogSha256": catalog_sha,
+            "portsCommit": ports_commit,
+            "toolUrl": tool_url,
+            "toolSha256": tool_sha,
+            "toolVersion": meta.get("toolVersion").cloned().unwrap_or(Value::Null),
+        }));
+    }
     Ok(json!({
         "name": meta["name"],
         "version": meta["version"],
@@ -384,6 +578,87 @@ fn verify_metadata(dir: &Path, entry: Option<&CatalogEntry>) -> Result<Value, Po
         "executableSha256": actual,
         "catalogSha256": catalog_sha,
     }))
+}
+
+fn install_response(entry: &CatalogEntry, verified: &Value, already_installed: bool) -> Value {
+    if entry.kind == CatalogKind::VcpkgBundle {
+        return json!({
+            "action": "install",
+            "kind": "bundle",
+            "name": entry.name,
+            "version": entry.version,
+            "platform": entry.platform,
+            "root": verified["root"],
+            "executable": verified["executable"],
+            "executableSha256": verified["executableSha256"],
+            "catalogSha256": verified["catalogSha256"],
+            "portsCommit": verified["portsCommit"],
+            "toolUrl": verified["toolUrl"],
+            "toolSha256": verified["toolSha256"],
+            "toolVersion": verified["toolVersion"],
+            "alreadyInstalled": already_installed,
+        });
+    }
+    json!({
+        "action": "install",
+        "name": entry.name,
+        "version": entry.version,
+        "platform": entry.platform,
+        "catalogSha256": entry.sha256,
+        "executableSha256": verified["executableSha256"],
+        "alreadyInstalled": already_installed,
+    })
+}
+
+fn installed_summary(meta: &Value) -> Value {
+    if meta.get("kind").and_then(Value::as_str) == Some("bundle") {
+        return json!({
+            "kind": "bundle",
+            "name": meta["name"],
+            "version": meta["version"],
+            "platform": meta["platform"],
+            "root": meta["root"],
+            "executable": meta["executable"],
+            "executableSha256": meta["executableSha256"],
+            "catalogSha256": meta["catalogSha256"],
+            "portsCommit": meta["portsCommit"],
+            "toolUrl": meta["toolUrl"],
+            "toolSha256": meta["toolSha256"],
+            "toolVersion": meta["toolVersion"],
+        });
+    }
+    json!({
+        "name": meta["name"],
+        "version": meta["version"],
+        "platform": meta["platform"],
+        "executable": meta["executable"],
+        "executableSha256": meta["executableSha256"],
+        "catalogSha256": meta["catalogSha256"],
+    })
+}
+
+fn catalog_summary(entry: &CatalogEntry) -> Value {
+    if entry.kind == CatalogKind::VcpkgBundle {
+        return json!({
+            "kind": "bundle",
+            "name": entry.name,
+            "version": entry.version,
+            "platform": entry.platform,
+            "sha256": entry.sha256,
+            "url": entry.url,
+            "toolUrl": entry.tool_url,
+            "toolSha256": entry.tool_sha256,
+            "portsCommit": entry.ports_commit,
+            "toolVersion": entry.tool_version,
+        });
+    }
+    json!({
+        "name": entry.name,
+        "version": entry.version,
+        "platform": entry.platform,
+        "sha256": entry.sha256,
+        "url": entry.url,
+    })
 }
 
 fn resolve_download_url(official: &str, mirror: Option<&str>) -> Result<String, PolyError> {
@@ -553,6 +828,194 @@ fn find_named_executable(root: &Path, name: &str) -> Result<Option<PathBuf>, Pol
     Ok(found.into_iter().next())
 }
 
+fn find_vcpkg_root_dir(extract_root: &Path) -> Result<PathBuf, PolyError> {
+    let mut stack = vec![extract_root.to_path_buf()];
+    let mut markers: Vec<PathBuf> = Vec::new();
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).map_err(|e| PolyError::io("read extracted archive", &e))? {
+            let entry = entry.map_err(|e| PolyError::io("read extracted entry", &e))?;
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path)
+                .map_err(|e| PolyError::io("stat extracted entry", &e))?;
+            if meta.file_type().is_symlink() {
+                return Err(tool_error(
+                    "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY",
+                    "extracted archive contains symlink",
+                ));
+            }
+            if meta.is_dir() {
+                stack.push(path);
+            } else if meta.is_file() && entry.file_name() == ".vcpkg-root" {
+                markers.push(path);
+            }
+        }
+    }
+    markers.sort();
+    if markers.len() != 1 {
+        return Err(tool_error(
+            "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY",
+            format!(
+                "vcpkg repository snapshot must contain exactly one .vcpkg-root marker, found {}",
+                markers.len()
+            ),
+        ));
+    }
+    let marker = &markers[0];
+    let root_dir = marker.parent().ok_or_else(|| {
+        tool_error(
+            "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY",
+            "vcpkg repository snapshot marker has no parent directory",
+        )
+    })?;
+    if root_dir.parent() != Some(extract_root) {
+        return Err(tool_error(
+            "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY",
+            "vcpkg repository snapshot must have a single top-level directory",
+        ));
+    }
+    for required in ["ports", "scripts", "triplets", "versions"] {
+        if !root_dir.join(required).is_dir() {
+            return Err(tool_error(
+                "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY",
+                format!("vcpkg repository snapshot is missing required directory `{required}`"),
+            ));
+        }
+    }
+    Ok(root_dir.to_path_buf())
+}
+
+fn install_vcpkg_bundle(
+    tools: &Path,
+    entry: &CatalogEntry,
+    options: &InstallOptions<'_>,
+    final_dir: &Path,
+) -> Result<Value, PolyError> {
+    let tool_url = entry.tool_url.as_deref().ok_or_else(|| {
+        tool_error(
+            "POLYORCH_TOOL_VERSION_MISMATCH",
+            "vcpkg bundle catalog entry missing tool_url",
+        )
+    })?;
+    let tool_sha = entry.tool_sha256.as_deref().ok_or_else(|| {
+        tool_error(
+            "POLYORCH_TOOL_VERSION_MISMATCH",
+            "vcpkg bundle catalog entry missing tool_sha256",
+        )
+    })?;
+    let ports_commit = entry.ports_commit.as_deref().ok_or_else(|| {
+        tool_error(
+            "POLYORCH_TOOL_VERSION_MISMATCH",
+            "vcpkg bundle catalog entry missing ports_commit",
+        )
+    })?;
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temp_repo = tools.join(format!(
+        ".download-{}-{unique}-repo.tar.gz",
+        std::process::id()
+    ));
+    let temp_tool = tools.join(format!(".download-{}-{unique}-tool", std::process::id()));
+    let temp_extract_rel = format!(".extract-{}-{unique}", std::process::id());
+    let temp_extract = tools.join(&temp_extract_rel);
+    let temp_install = tools.join(format!(".install-{}-{unique}", std::process::id()));
+    let cleanup = |paths: &[PathBuf]| {
+        for path in paths {
+            if path.is_dir() {
+                let _ = fs::remove_dir_all(path);
+            } else {
+                let _ = fs::remove_file(path);
+            }
+        }
+    };
+    let temps = [
+        temp_repo.clone(),
+        temp_tool.clone(),
+        temp_extract.clone(),
+        temp_install.clone(),
+    ];
+    let result = (|| -> Result<Value, PolyError> {
+        let repo_url = resolve_download_url(&entry.url, options.mirror)?;
+        let resolved_tool_url = resolve_download_url(tool_url, options.mirror)?;
+        download_to(&repo_url, &temp_repo)?;
+        download_to(&resolved_tool_url, &temp_tool)?;
+        verify_archive_digest(&temp_repo, &entry.sha256)?;
+        verify_archive_digest(&temp_tool, tool_sha)?;
+        let archive_bytes = fs::read(&temp_repo)
+            .map_err(|e| PolyError::io("read downloaded vcpkg repository archive", &e))?;
+        let fsroot = FsRoot::open(tools)?;
+        extract_tar_gz(
+            &fsroot,
+            &temp_extract_rel,
+            &archive_bytes,
+            &BUNDLE_ARCHIVE_LIMITS,
+        )?;
+        let root_source = find_vcpkg_root_dir(&temp_extract)?;
+        ensure_private_dir(&temp_install)?;
+        let staged_root = temp_install.join("root");
+        fs::rename(&root_source, &staged_root)
+            .map_err(|e| PolyError::io("stage vcpkg repository snapshot", &e))?;
+        let destination = staged_root.join("vcpkg");
+        fs::rename(&temp_tool, &destination)
+            .or_else(|_| fs::copy(&temp_tool, &destination).map(|_| ()))
+            .map_err(|e| PolyError::io("stage vcpkg executable", &e))?;
+        fs::set_permissions(&destination, fs::Permissions::from_mode(0o755))
+            .map_err(|e| PolyError::io("chmod vcpkg executable", &e))?;
+        let executable_sha = sha256_hex(&destination)?;
+        if executable_sha != tool_sha {
+            return Err(tool_error(
+                "POLYORCH_TOOL_DIGEST_MISMATCH",
+                "staged vcpkg executable digest differs from pinned catalog",
+            )
+            .with_detail(json!({"expected": tool_sha, "actual": executable_sha})));
+        }
+        let meta = json!({
+            "schemaVersion": 1,
+            "kind": "bundle",
+            "name": entry.name,
+            "version": entry.version,
+            "platform": entry.platform,
+            "catalogSha256": entry.sha256,
+            "url": entry.url,
+            "portsCommit": ports_commit,
+            "toolUrl": tool_url,
+            "toolSha256": tool_sha,
+            "toolVersion": entry.tool_version,
+            "root": "root",
+            "executable": "root/vcpkg",
+            "executableSha256": executable_sha,
+            "installedAt": crate::util::now_rfc3339(),
+        });
+        let mut bytes = serde_json::to_vec_pretty(&meta).unwrap_or_default();
+        bytes.push(b'\n');
+        polyorch_core::provenance::write_private_file(&metadata_path(&temp_install), &bytes)?;
+        fs::rename(&temp_install, final_dir)
+            .map_err(|e| PolyError::io("install vcpkg bundle into cache", &e))?;
+        Ok(json!({
+            "action": "install",
+            "kind": "bundle",
+            "name": entry.name,
+            "version": entry.version,
+            "platform": entry.platform,
+            "root": "root",
+            "executable": "root/vcpkg",
+            "executableSha256": executable_sha,
+            "catalogSha256": entry.sha256,
+            "portsCommit": ports_commit,
+            "toolUrl": tool_url,
+            "toolSha256": tool_sha,
+            "toolVersion": entry.tool_version,
+            "alreadyInstalled": false,
+        }))
+    })();
+    cleanup(&temps);
+    if result.is_err() {
+        let _ = fs::remove_dir_all(final_dir);
+    }
+    result
+}
+
 pub(crate) struct InstallOptions<'a> {
     pub mode: ToolMode,
     pub mirror: Option<&'a str>,
@@ -575,15 +1038,10 @@ pub(crate) fn install_tool(
     let final_dir = install_dir(&tools, entry);
     if final_dir.is_dir() {
         let verified = verify_metadata(&final_dir, Some(entry))?;
-        return Ok(json!({
-            "action": "install",
-            "name": entry.name,
-            "version": entry.version,
-            "platform": entry.platform,
-            "catalogSha256": entry.sha256,
-            "executableSha256": verified["executableSha256"],
-            "alreadyInstalled": true,
-        }));
+        return Ok(install_response(entry, &verified, true));
+    }
+    if entry.kind == CatalogKind::VcpkgBundle {
+        return install_vcpkg_bundle(&tools, entry, options, &final_dir);
     }
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -695,15 +1153,10 @@ pub(crate) fn install_tool(
         polyorch_core::provenance::write_private_file(&metadata_path(&temp_install), &bytes)?;
         fs::rename(&temp_install, &final_dir)
             .map_err(|e| PolyError::io("install tool into cache", &e))?;
-        Ok(json!({
-            "action": "install",
-            "name": entry.name,
-            "version": entry.version,
-            "platform": entry.platform,
-            "catalogSha256": entry.sha256,
+        let verified = json!({
             "executableSha256": executable_sha,
-            "alreadyInstalled": false,
-        }))
+        });
+        Ok(install_response(entry, &verified, false))
     })();
     cleanup(&[temp_download, temp_extract, temp_install.clone()]);
     match install_result {
@@ -740,28 +1193,10 @@ pub(crate) fn list_tools(root: &Path, catalog: &[CatalogEntry]) -> Result<Value,
         .into_iter()
         .filter_map(|dir| {
             let meta = read_metadata(&dir).ok()?;
-            Some(json!({
-                "name": meta["name"],
-                "version": meta["version"],
-                "platform": meta["platform"],
-                "executable": meta["executable"],
-                "executableSha256": meta["executableSha256"],
-                "catalogSha256": meta["catalogSha256"],
-            }))
+            Some(installed_summary(&meta))
         })
         .collect();
-    let catalog_values: Vec<Value> = catalog
-        .iter()
-        .map(|e| {
-            json!({
-                "name": e.name,
-                "version": e.version,
-                "platform": e.platform,
-                "sha256": e.sha256,
-                "url": e.url,
-            })
-        })
-        .collect();
+    let catalog_values: Vec<Value> = catalog.iter().map(catalog_summary).collect();
     Ok(json!({
         "action": "list",
         "installed": installed,
@@ -829,13 +1264,17 @@ pub(crate) fn remove_tool(
         ));
     }
     fs::remove_dir_all(&dir).map_err(|e| PolyError::io("remove managed tool", &e))?;
-    Ok(json!({
+    let mut value = json!({
         "action": "remove",
         "name": name,
         "version": version,
         "platform": TOOL_PLATFORM,
         "removed": true,
-    }))
+    });
+    if entry.kind == CatalogKind::VcpkgBundle {
+        value["kind"] = json!("bundle");
+    }
+    Ok(value)
 }
 
 #[cfg(test)]
@@ -901,8 +1340,13 @@ mod tests {
             name: name.into(),
             version: version.into(),
             platform: TOOL_PLATFORM.into(),
+            kind: CatalogKind::SingleExecutable,
             url: format!("file://{}", path.display()),
             sha256: hex_digest(archive),
+            tool_url: None,
+            tool_sha256: None,
+            ports_commit: None,
+            tool_version: None,
         }]
     }
 
@@ -916,7 +1360,7 @@ mod tests {
         assert!(!catalog.is_empty());
         let mut keys = std::collections::BTreeSet::new();
         for entry in &catalog {
-            assert!(matches!(entry.name.as_str(), "pixi" | "uv"));
+            assert!(matches!(entry.name.as_str(), "pixi" | "uv" | "vcpkg"));
             assert_eq!(entry.platform, "linux-x64");
             assert!(entry.url.starts_with("https://github.com/"));
             assert_eq!(entry.sha256.len(), 64);
@@ -924,6 +1368,24 @@ mod tests {
                 .sha256
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+            match entry.kind {
+                CatalogKind::SingleExecutable => {
+                    assert!(entry.tool_url.is_none());
+                    assert!(entry.tool_sha256.is_none());
+                    assert!(entry.ports_commit.is_none());
+                    assert!(entry.tool_version.is_none());
+                }
+                CatalogKind::VcpkgBundle => {
+                    assert!(entry.name == "vcpkg");
+                    assert!(entry
+                        .tool_url
+                        .as_deref()
+                        .is_some_and(|u| u.starts_with("https://github.com/")));
+                    assert!(entry.tool_sha256.as_deref().is_some_and(|s| s.len() == 64));
+                    assert!(entry.ports_commit.as_deref().is_some_and(|s| s.len() == 40));
+                    assert!(entry.tool_version.is_some());
+                }
+            }
             assert!(keys.insert((
                 entry.name.clone(),
                 entry.version.clone(),
@@ -932,6 +1394,7 @@ mod tests {
         }
         assert!(keys.iter().any(|(name, _, _)| name == "pixi"));
         assert!(keys.iter().any(|(name, _, _)| name == "uv"));
+        assert!(keys.iter().any(|(name, _, _)| name == "vcpkg"));
     }
 
     #[test]
@@ -1213,5 +1676,351 @@ mod tests {
         assert_eq!(pixi.version, pin["version"].as_str().unwrap());
         assert_eq!(pixi.url, pin["url"].as_str().unwrap());
         assert_eq!(pixi.sha256, pin["sha256"].as_str().unwrap());
+    }
+
+    fn local_bundle_catalog(
+        version: &str,
+        repo_archive: &[u8],
+        tool_bytes: &[u8],
+        dir: &Path,
+        tool_sha_override: Option<&str>,
+    ) -> Vec<CatalogEntry> {
+        let repo_path = dir.join(format!("vcpkg-{version}-repo.tar.gz"));
+        let tool_path = dir.join(format!("vcpkg-{version}-tool"));
+        fs::write(&repo_path, repo_archive).unwrap();
+        fs::write(&tool_path, tool_bytes).unwrap();
+        vec![CatalogEntry {
+            name: "vcpkg".into(),
+            version: version.into(),
+            platform: TOOL_PLATFORM.into(),
+            kind: CatalogKind::VcpkgBundle,
+            url: format!("file://{}", repo_path.display()),
+            sha256: hex_digest(repo_archive),
+            tool_url: Some(format!("file://{}", tool_path.display())),
+            tool_sha256: Some(
+                tool_sha_override
+                    .map(str::to_string)
+                    .unwrap_or_else(|| hex_digest(tool_bytes)),
+            ),
+            ports_commit: Some("4a8137c3f270e790e83bf168ca4e7ddd3833e27e".into()),
+            tool_version: Some("2026-11-30-43a535d19973ad34883828ded8ccac274e6905ed".into()),
+        }]
+    }
+
+    fn bundle_repo_archive(commit: &str) -> Vec<u8> {
+        tar_gz(&[
+            (&format!("vcpkg-{commit}/.vcpkg-root"), b"", 0o644, b'0'),
+            (
+                &format!("vcpkg-{commit}/ports/demo/vcpkg.json"),
+                b"{\"name\":\"demo\"}\n",
+                0o644,
+                b'0',
+            ),
+            (
+                &format!("vcpkg-{commit}/scripts/bootstrap.sh"),
+                b"#!/bin/sh\n",
+                0o755,
+                b'0',
+            ),
+            (
+                &format!("vcpkg-{commit}/triplets/x64-linux.cmake"),
+                b"set(VCPKG_TARGET_ARCHITECTURE x64)\n",
+                0o644,
+                b'0',
+            ),
+            (
+                &format!("vcpkg-{commit}/versions/baseline.json"),
+                b"{}\n",
+                0o644,
+                b'0',
+            ),
+        ])
+    }
+
+    #[test]
+    fn tool_vcpkg_bundle_install_verify_remove_local_archive() {
+        let cache = temp_dir("bundle-cache");
+        let src = temp_dir("bundle-src");
+        let commit = "4a8137c3f270e790e83bf168ca4e7ddd3833e27e";
+        let repo_archive = bundle_repo_archive(commit);
+        let tool_bytes = b"#!/bin/sh\necho fake-vcpkg\n";
+        let catalog = local_bundle_catalog("2026-11-30", &repo_archive, tool_bytes, &src, None);
+        let installed = install_tool(
+            &cache,
+            &catalog,
+            "vcpkg@2026-11-30",
+            &offline_opts(ToolMode::Default),
+        )
+        .unwrap();
+        assert_eq!(installed["kind"], "bundle");
+        assert_eq!(installed["name"], "vcpkg");
+        assert_eq!(installed["version"], "2026-11-30");
+        assert_eq!(installed["root"], "root");
+        assert_eq!(installed["executable"], "root/vcpkg");
+        assert_eq!(installed["executableSha256"], hex_digest(tool_bytes));
+        assert_eq!(installed["catalogSha256"], hex_digest(&repo_archive));
+        assert_eq!(installed["portsCommit"], commit);
+        assert_eq!(
+            installed["toolUrl"],
+            format!("file://{}", src.join("vcpkg-2026-11-30-tool").display())
+        );
+        assert_eq!(installed["alreadyInstalled"], false);
+
+        let dir = cache.join("tools/vcpkg-2026-11-30-linux-x64");
+        assert!(dir.join("root/.vcpkg-root").is_file());
+        assert!(dir.join("root/ports/demo/vcpkg.json").is_file());
+        assert!(dir.join("root/scripts/bootstrap.sh").is_file());
+        assert_eq!(
+            fs::metadata(dir.join("root/vcpkg"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o755
+        );
+        assert_eq!(
+            fs::metadata(dir.join("tool.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+
+        let listed = list_tools(&cache, &catalog).unwrap();
+        let installed_list = listed["installed"].as_array().unwrap();
+        assert_eq!(installed_list.len(), 1);
+        assert_eq!(installed_list[0]["kind"], "bundle");
+        assert_eq!(installed_list[0]["root"], "root");
+        assert_eq!(installed_list[0]["portsCommit"], commit);
+        assert_eq!(installed_list[0]["toolUrl"], installed["toolUrl"]);
+        assert_eq!(listed["catalog"][0]["kind"], "bundle");
+        assert_eq!(listed["catalog"][0]["portsCommit"], commit);
+
+        // Offline verify works after source artifacts disappear.
+        fs::remove_file(src.join("vcpkg-2026-11-30-repo.tar.gz")).unwrap();
+        fs::remove_file(src.join("vcpkg-2026-11-30-tool")).unwrap();
+        let verified = verify_tools(&cache, &catalog, Some("vcpkg@2026-11-30")).unwrap();
+        let item = &verified["verified"][0];
+        assert_eq!(item["kind"], "bundle");
+        assert_eq!(item["root"], "root");
+        assert_eq!(item["executable"], "root/vcpkg");
+        assert_eq!(item["executableSha256"], hex_digest(tool_bytes));
+        assert_eq!(item["catalogSha256"], hex_digest(&repo_archive));
+        assert_eq!(item["portsCommit"], commit);
+
+        // Missing root marker fails offline verify.
+        fs::remove_file(dir.join("root/.vcpkg-root")).unwrap();
+        assert_eq!(
+            verify_tools(&cache, &catalog, None).unwrap_err().code(),
+            "POLYORCH_TOOL_MISSING"
+        );
+        fs::write(dir.join("root/.vcpkg-root"), b"").unwrap();
+
+        // Tampered cached executable fails offline reverify.
+        fs::write(dir.join("root/vcpkg"), b"#!/bin/sh\necho tampered\n").unwrap();
+        assert_eq!(
+            verify_tools(&cache, &catalog, None).unwrap_err().code(),
+            "POLYORCH_TOOL_DIGEST_MISMATCH"
+        );
+        assert_eq!(
+            install_tool(
+                &cache,
+                &catalog,
+                "vcpkg@2026-11-30",
+                &offline_opts(ToolMode::Default)
+            )
+            .unwrap_err()
+            .code(),
+            "POLYORCH_TOOL_DIGEST_MISMATCH"
+        );
+
+        let removed = remove_tool(&cache, &catalog, "vcpkg@2026-11-30", ToolMode::Default).unwrap();
+        assert_eq!(removed["removed"], true);
+        assert_eq!(removed["kind"], "bundle");
+        assert!(!dir.exists());
+        assert_eq!(
+            verify_tools(&cache, &catalog, Some("vcpkg@2026-11-30"))
+                .unwrap_err()
+                .code(),
+            "POLYORCH_TOOL_MISSING"
+        );
+    }
+
+    #[test]
+    fn tool_vcpkg_bundle_rejects_bad_digest_and_unsafe_entries() {
+        let commit = "4a8137c3f270e790e83bf168ca4e7ddd3833e27e";
+        let repo_archive = bundle_repo_archive(commit);
+        let tool_bytes = b"#!/bin/sh\necho fake-vcpkg\n";
+
+        // Bad tool digest leaves no install or temp artifacts.
+        let cache = temp_dir("bundle-bad-tool");
+        let src = temp_dir("bundle-bad-tool-src");
+        let bad_tool = local_bundle_catalog(
+            "2026-11-30",
+            &repo_archive,
+            tool_bytes,
+            &src,
+            Some(&"0".repeat(64)),
+        );
+        assert_eq!(
+            install_tool(
+                &cache,
+                &bad_tool,
+                "vcpkg@2026-11-30",
+                &offline_opts(ToolMode::Default)
+            )
+            .unwrap_err()
+            .code(),
+            "POLYORCH_TOOL_DIGEST_MISMATCH"
+        );
+        assert!(!cache.join("tools/vcpkg-2026-11-30-linux-x64").exists());
+        if cache.join("tools").is_dir() {
+            let leftovers: Vec<_> = fs::read_dir(cache.join("tools"))
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n != ".lock")
+                .collect();
+            assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
+        }
+
+        // Bad repo snapshot digest.
+        let cache2 = temp_dir("bundle-bad-repo");
+        let src2 = temp_dir("bundle-bad-repo-src");
+        let mut bad_repo =
+            local_bundle_catalog("2026-11-30", &repo_archive, tool_bytes, &src2, None);
+        bad_repo[0].sha256 = "0".repeat(64);
+        assert_eq!(
+            install_tool(
+                &cache2,
+                &bad_repo,
+                "vcpkg@2026-11-30",
+                &offline_opts(ToolMode::Default)
+            )
+            .unwrap_err()
+            .code(),
+            "POLYORCH_TOOL_DIGEST_MISMATCH"
+        );
+        assert!(!cache2.join("tools/vcpkg-2026-11-30-linux-x64").exists());
+
+        // Unsafe symlink entry in the repo snapshot.
+        let symlink_archive = tar_gz(&[
+            (&format!("vcpkg-{commit}/.vcpkg-root"), b"", 0o644, b'0'),
+            (
+                &format!("vcpkg-{commit}/ports/evil"),
+                b"target",
+                0o777,
+                b'2',
+            ),
+        ]);
+        let cache3 = temp_dir("bundle-symlink");
+        let src3 = temp_dir("bundle-symlink-src");
+        let symlink_catalog =
+            local_bundle_catalog("2026-11-30", &symlink_archive, tool_bytes, &src3, None);
+        assert_eq!(
+            install_tool(
+                &cache3,
+                &symlink_catalog,
+                "vcpkg@2026-11-30",
+                &offline_opts(ToolMode::Default)
+            )
+            .unwrap_err()
+            .code(),
+            "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY"
+        );
+        assert!(!cache3.join("tools/vcpkg-2026-11-30-linux-x64").exists());
+
+        // Path escape entry in the repo snapshot.
+        let escape_archive = tar_gz(&[
+            (&format!("vcpkg-{commit}/.vcpkg-root"), b"", 0o644, b'0'),
+            ("../escape.txt", b"bad\n", 0o644, b'0'),
+        ]);
+        let cache4 = temp_dir("bundle-escape");
+        let src4 = temp_dir("bundle-escape-src");
+        let escape_catalog =
+            local_bundle_catalog("2026-11-30", &escape_archive, tool_bytes, &src4, None);
+        assert_eq!(
+            install_tool(
+                &cache4,
+                &escape_catalog,
+                "vcpkg@2026-11-30",
+                &offline_opts(ToolMode::Default)
+            )
+            .unwrap_err()
+            .code(),
+            "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY"
+        );
+        assert!(!cache4.join("tools/vcpkg-2026-11-30-linux-x64").exists());
+
+        // Missing root marker in the repo snapshot.
+        let no_root_archive = tar_gz(&[(
+            &format!("vcpkg-{commit}/ports/demo/vcpkg.json"),
+            b"{}\n",
+            0o644,
+            b'0',
+        )]);
+        let cache5 = temp_dir("bundle-no-root");
+        let src5 = temp_dir("bundle-no-root-src");
+        let no_root_catalog =
+            local_bundle_catalog("2026-11-30", &no_root_archive, tool_bytes, &src5, None);
+        assert_eq!(
+            install_tool(
+                &cache5,
+                &no_root_catalog,
+                "vcpkg@2026-11-30",
+                &offline_opts(ToolMode::Default)
+            )
+            .unwrap_err()
+            .code(),
+            "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY"
+        );
+        assert!(!cache5.join("tools/vcpkg-2026-11-30-linux-x64").exists());
+    }
+
+    #[test]
+    fn builtin_catalog_vcpkg_bundle_matches_pins() {
+        let catalog = builtin_catalog();
+        let entry = catalog
+            .iter()
+            .find(|e| e.name == "vcpkg")
+            .expect("vcpkg catalog entry");
+        assert_eq!(entry.version, "2026-11-30");
+        assert_eq!(entry.platform, "linux-x64");
+        assert_eq!(entry.kind, CatalogKind::VcpkgBundle);
+        assert_eq!(entry.sha256.len(), 64);
+        assert_eq!(
+            entry.ports_commit.as_deref(),
+            Some("4a8137c3f270e790e83bf168ca4e7ddd3833e27e")
+        );
+        let tool_url = entry.tool_url.as_deref().unwrap();
+        assert!(tool_url
+            .starts_with("https://github.com/microsoft/vcpkg-tool/releases/download/2026-11-30/"));
+        assert_eq!(
+            entry.tool_sha256.as_deref(),
+            Some("3a5511d35669995261b4e9befe2a947d0f30633b5cd7f316cdbe27d21aff7d81")
+        );
+        assert!(entry
+            .tool_version
+            .as_deref()
+            .is_some_and(|v| v.starts_with("2026-11-30-")));
+        assert!(entry
+            .url
+            .starts_with("https://github.com/microsoft/vcpkg/archive/"));
+        assert!(!entry.url.contains("latest"));
+        assert!(!tool_url.contains("latest"));
+        assert!(!entry.version.contains("latest"));
+
+        let pins_path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/ci/pins.json");
+        let pins: Value = serde_json::from_str(&fs::read_to_string(pins_path).unwrap()).unwrap();
+        let pin = &pins["vcpkg"];
+        assert_eq!(pin["version"], entry.version);
+        assert_eq!(pin["repoUrl"], entry.url);
+        assert_eq!(pin["repoSha256"], entry.sha256);
+        assert_eq!(pin["portsCommit"], entry.ports_commit.as_deref().unwrap());
+        assert_eq!(pin["toolUrl"], tool_url);
+        assert_eq!(pin["toolSha256"], entry.tool_sha256.as_deref().unwrap());
+        assert_eq!(pin["toolVersion"], entry.tool_version.as_deref().unwrap());
     }
 }

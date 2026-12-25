@@ -210,3 +210,46 @@ fn tool_catalog_list_refusals_and_frozen_verify_are_offline() {
     assert_eq!(code(&json(&out)), "POLYORCH_TOOL_MISSING");
     let _ = fs::remove_dir_all(&cache);
 }
+
+#[test]
+fn tool_vcpkg_bundle_cli_catalog_and_mode_refusals() {
+    let cache = temp_dir("vcpkg-bundle");
+    let out = run(&cache, &["tool", "list", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let listed = json(&out);
+    let catalog = listed["data"]["catalog"].as_array().unwrap();
+    let entry = catalog
+        .iter()
+        .find(|e| e["name"] == "vcpkg")
+        .expect("vcpkg catalog entry");
+    assert_eq!(entry["version"], "2026-11-30");
+    assert_eq!(entry["kind"], "bundle");
+    assert_eq!(
+        entry["portsCommit"],
+        "4a8137c3f270e790e83bf168ca4e7ddd3833e27e"
+    );
+    assert!(entry["toolUrl"]
+        .as_str()
+        .unwrap()
+        .starts_with("https://github.com/microsoft/vcpkg-tool/releases/download/2026-11-30/"));
+    assert_eq!(entry["sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(entry["toolSha256"].as_str().unwrap().len(), 64);
+
+    for flag in ["--locked", "--frozen"] {
+        let out = run(
+            &cache,
+            &["tool", "install", "vcpkg@2026-11-30", flag, "--json"],
+        );
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(code(&json(&out)), "POLYORCH_TOOL_INSTALL_FORBIDDEN");
+    }
+    assert!(!cache.join("tools/vcpkg-2026-11-30-linux-x64").exists());
+
+    let out = run(&cache, &["tool", "verify", "vcpkg@2026-11-30", "--json"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(code(&json(&out)), "POLYORCH_TOOL_MISSING");
+    let out = run(&cache, &["tool", "install", "vcpkg@9.9.9", "--json"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(code(&json(&out)), "POLYORCH_TOOL_VERSION_MISMATCH");
+    let _ = fs::remove_dir_all(&cache);
+}

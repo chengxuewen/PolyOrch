@@ -129,13 +129,14 @@ as substitute for PolyOrch freshness check).
 - Host-first discovery records path/version; explicit `system` fallback non-hermetic;
   host tool path/digest lives in local state/provenance, portable lock keeps logical
   identity (D64 #1).
-- Phase 2a-2 narrow managed store implemented: `pixi` and optional `uv` only (linux-x64);
-  built-in pinned catalog official URL + SHA-256; explicit `polyorch tool install
-  <name>@<version>` only; mirror must match digest; private 0700 cache/secure allowlist
-  extraction/atomic move/flock; `tool list|verify|remove`; offline `verify` allowed under
-  locked/frozen, install/remove default-only; offline `tool verify` rechecks cached
-  executable digests; managed entries are not auto-selected by env providers in
-  Phase 2a-2 (explicit cache surface only).
+- Narrow managed store implemented: `pixi`, optional `uv`, and the pinned `vcpkg`
+  2026-11-30 bundle (linux-x64); built-in catalog pins official URL(s) + SHA-256;
+  explicit `polyorch tool install <name>@<version>` only; mirror must match digests;
+  private 0700 cache/secure allowlist extraction/atomic move/flock; `tool
+  list|verify|remove`; offline `verify` allowed under locked/frozen, install/remove
+  default-only; offline `tool verify` rechecks cached executable digests and the vcpkg
+  root marker; managed entries are not auto-selected by env providers in this slice
+  (explicit cache surface only).
 - No `mode = auto|managed|system|path`, no implicit adapter-default discovery, no core
   delegation to rustup/mise/proto, no managed compilers/container engines/plugin binaries,
   no toolchain bundling.
