@@ -111,3 +111,4 @@
 | D91 | Logs action bar with clear, follow, wrap, top, and bottom (2026-12-24) | [active](../decisions.md) |
 | D92 | Workspace target Actions group with action bar kept (2026-12-24) | [active](../decisions.md) |
 | D93 | TUI hardening rulings and plan (2026-12-24, delegated adjudication) | [active](../decisions.md) |
+| D94 | vcpkg/Conan tooling and toolchain integration plan (2026-12-24/25, user-adopted) | [active](../decisions.md) |

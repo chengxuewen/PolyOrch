@@ -1,7 +1,8 @@
 # vcpkg/Conan Tooling and Toolchain Integration Design (D94 draft)
 
-> **Status: architecture adopted by the user 2026-12-24; CLI/TUI UX in this document is
-> proposed for the next walkthrough; implementation pending CLI/TUI walkthrough.**
+> **Status: architecture adopted 2026-12-24; CLI/TUI walkthrough resolved A/A/A
+> 2026-12-25; final plan ready, awaiting execution authorization. No product code has
+> been implemented yet.**
 >
 > Branch: `next`. No push, public release, or remote CI claim. Related:
 > [`docs/plans/next-gen-orchestrator/PLAN.md`](../next-gen-orchestrator/PLAN.md),
@@ -137,7 +138,7 @@ Non-goals for this slice:
   existing `VCPKG_INSTALLED_DIR`, `CMAKE_PREFIX_PATH`, `CMAKE_TOOLCHAIN_FILE`, and
   binding-scoped output rules remain.
 
-## 4. Lifecycle and switching (proposed CLI/TUI UX)
+## 4. Lifecycle and switching (finalized CLI/TUI UX)
 
 ### 4.1 CLI commands
 
@@ -209,7 +210,7 @@ Switching:
 - TUI launch switch: `polyorch tui --env pixi --toolchain pixi`; effective values are
   displayed in Details and doctor hints.
 
-### 4.2 TUI behavior (proposed)
+### 4.2 TUI behavior
 
 - Dependencies node Details show additional read-only lines:
   - `toolchain: <id> (<provider>)` or `toolchain: - (host PATH)` plus `(override)` when
@@ -265,13 +266,15 @@ Switching:
   root derivation, Conan home isolation, frozen verification gate, and TUI action
   enablement each turn the owning test red and restore green.
 
-## 7. Open CLI/TUI questions for walkthrough
+## 7. Resolved CLI/TUI walkthrough (2026-12-25: A/A/A)
 
-1. TUI switching: proposed read-only + `--toolchain` launch flag; should TUI also get
-   an in-session `toolchain` selector action that changes only the TUI process state
-   (not config) or stay strictly relaunch/config-switch?
-2. Action scope: proposed `deps.install` + `deps.verify`; keep `tool install` CLI-only
-   or expose a TUI `Tool: install vcpkg@...` palette action too?
-3. Conan auto-profile: keep generated default profile in workspace-local home as
-   proposed, or require explicit `profile` for deterministic lock identity and make
-   `deps init` write a profile file into the workspace?
+1. **A — TUI switching stays read-only:** TUI displays effective env/toolchain with
+   `(override)` markers; switching is via config or `--env`/`--toolchain` launch flags.
+   No in-session selector or config writes.
+2. **A — TUI action scope:** expose `deps.install` and `deps.verify` only on
+   Dependencies; global managed-tool `polyorch tool install/remove/list/verify` stays
+   CLI-only (explicit cache lifecycle outside TUI).
+3. **A — Conan auto-profile:** default-mode `deps install`/materialization initializes
+   workspace-local home and runs `conan profile detect --force` once when `profile` is
+   omitted, recording profile digest in local-state/provenance; explicit `profile`
+   remains preferred and locked/frozen verify existing profile/digest without detect.

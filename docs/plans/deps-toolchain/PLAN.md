@@ -8,11 +8,12 @@
 
 **Tech Stack:** Rust 2021/MSRV 1.85, existing `polyorch-providers`, `polyorch-cli`, `polyorch-config`, `polyorch-lock`, `FsRoot`/`extract_tar_gz`, `ratatui 0.29`/`crossterm 0.28.1`; no new crate.
 
-**Spec:** [`./DESIGN.md`](./DESIGN.md) (D94 draft; architecture adopted, CLI/TUI UX pending walkthrough).
+**Spec:** [`./DESIGN.md`](./DESIGN.md) (D94 adopted; CLI/TUI walkthrough A/A/A resolved 2026-12-25).
 
-> **Status: draft plan for user review; no code implementation started.** Open CLI/TUI
-> questions in DESIGN §7 must be resolved before Task 6 execution; Tasks 1-5 are
-> independent of those answers.
+> **Status: final plan 2026-12-25; awaiting explicit execution authorization. No
+> product code has been implemented yet.** CLI/TUI questions resolved A/A/A in DESIGN
+> §7; Task 6 uses read-only TUI display, launch-flag switching, `deps.install`/
+> `deps.verify` actions only, and Conan auto-profile strategy A.
 
 ## Global Constraints
 
@@ -258,5 +259,5 @@
 ## Self-Review Notes
 
 - Spec coverage: config/toolchain/tool source, managed vcpkg lifecycle, Conan home/profile, CLI `deps install`/`--toolchain`, TUI details/actions, example/smoke/evidence all have owning tasks.
-- Open items: DESIGN §7 CLI/TUI questions must be adjudicated before Task 6; plan Tasks 1-5 remain valid regardless.
+- Open items: none in design; execution method/authorization pending before Task 1.
 - Type/interface consistency: `toolchain` references env binding ids; provider context receives env delta; managed vcpkg catalog bundle path is shared by `tool` and provider resolution; no second lock schema.

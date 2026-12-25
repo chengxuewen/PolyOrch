@@ -1529,3 +1529,46 @@ complete negative-proof matrix into 12 executable tasks (1a/1b, 2-6, 7a/7b,
 documented metadata/concurrency/SIGQUIT limitations remain open.
 
 D92 item 3's "no schema change is implied" referred to no config/lock schema change; the query schema later gained the additive optional verbs field and fixture/golden were updated.
+
+## D94: vcpkg/Conan tooling and toolchain integration plan (2026-12-24/25, user-adopted)
+
+User adopted the architecture and CLI/TUI walkthrough A/A/A for dependency provider
+tooling and toolchain management. Design and plan:
+`docs/plans/deps-toolchain/DESIGN.md` and `docs/plans/deps-toolchain/PLAN.md`.
+
+1. **Toolchain source:** optional `[deps.<id>].toolchain = "<env-binding-id>"` and
+   `[defaults].toolchain = "<env-binding-id>"` reference existing `[env.*]` bindings
+   (`system` or `pixi`); omitted keeps legacy host-PATH behavior. CLI `--toolchain
+   <env-binding-id>` overrides dep toolchains for one invocation (independent from
+   `--env` target/task env override). Selected env materializes before dependencies;
+   provider context receives its env delta; missing selected tool fails closed with no
+   host fallback.
+2. **Provider executable source:** optional `[deps.<id>].tool = "system" |
+   "toolchain" | "managed"`; default `toolchain` when `toolchain` is set else `system`.
+   `tool_version` exact string is required iff managed and rejected otherwise. First
+   slice supports managed vcpkg bundle only; Conan managed is rejected with a config
+   error (use Pixi/system). Tool identity stays in provenance/local-state, not portable
+   lock.
+3. **Managed vcpkg bundle:** pinned repo snapshot + pinned vcpkg-tool executable in
+   built-in tool catalog/private cache with SHA-256 verification; existing `polyorch
+   tool install/list/verify/remove` lifecycle, default-only mutations; default
+   deps install/execution auto-ensures configured managed bundle, locked/frozen never
+   download/install and fail closed if missing. vcpkg root resolves from explicit env
+   `VCPKG_ROOT`, `.vcpkg-root` ancestor, or `<env-prefix>/share/vcpkg`; workspace vcpkg
+   caches under `.polyorch/cache/vcpkg/<binding-id>/`.
+4. **Conan home/profile:** Conan comes from system or Pixi toolchain env; workspace-local
+   `CONAN_HOME` default `.polyorch/conan-home/<binding-id>` with optional workspace-
+   relative `conan_home`; ambient `~/.conan2` never implicit. Explicit `profile` is
+   native input; if omitted, default/locked initialization runs `conan profile detect
+   --force` once into workspace-local home and records digest in local-state/provenance,
+   reused while unchanged; frozen verifies only without tool/network.
+5. **CLI/TUI:** add `polyorch deps install [--locked|--frozen] [deps-id...]` lifecycle
+   (deps-install NDJSON/provenance), `--toolchain` flag, doctor additive toolchain/
+   toolSource/toolVersion/tool/root/home/hint fields, and TUI read-only Dependencies
+   details plus `deps.install`/`deps.verify` actions. Walkthrough rulings A/A/A: (A)
+   TUI switching stays config/launch-flag only, no in-session selector or config writes;
+   (A) TUI exposes only deps install/verify actions, global tool install/remove stays
+   CLI-only; (A) Conan auto-profile strategy uses workspace-local home + detect-once
+   digest as above, explicit profile preferred.
+
+Final plan is ready; implementation requires explicit execution authorization first.
