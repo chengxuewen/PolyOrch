@@ -857,6 +857,22 @@ provider = "host"
     assert_eq!(find("runs-usage")["detail"]["count"], 1);
     let after: Vec<(String, Vec<u8>)> = walk_files(&ws.join(".polyorch"));
     assert_eq!(before, after, "doctor must not mutate local state");
+    // Valid schemaVersion must also be enforced in doctor's read-only check.
+    fs::write(
+        ws.join(".polyorch/local-state.json"),
+        br#"{"schemaVersion":99,"platform":"linux-x64"}"#,
+    )
+    .unwrap();
+    fs::set_permissions(
+        ws.join(".polyorch/local-state.json"),
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    let out = run_with_path(&ws, &path, &["doctor", "--json"]);
+    let doc = json_output(&out);
+    let checks = doc["data"]["checks"].as_array().unwrap();
+    let local = checks.iter().find(|c| c["name"] == "state-local").unwrap();
+    assert_eq!(local["status"], "error", "{local}");
 
     // init writes .gitignore only when absent; existing file is untouched.
     let init1 = temp_ws("init1");
@@ -1136,4 +1152,64 @@ fn d96_symlink_matrix_rejects_owned_paths_and_allows_payload_links() {
     );
     assert_eq!(fs::read(&victim).unwrap(), b"outside-cache");
     let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn d96_copied_workspace_state_is_rejected_by_workspace_identity() {
+    let ws = temp_ws("workspace-id");
+    let fakebin = ws.join("fakebin");
+    let trace = ws.join("vcpkg.trace");
+    setup_vcpkg(&ws, &trace, &fakebin, "tc");
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(
+        &ws,
+        &path,
+        &[
+            "run",
+            "task:show_deps",
+            "--env",
+            "tc",
+            "--toolchain",
+            "tc",
+            "--json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{:?}", out);
+    let moved = temp_ws("workspace-id-moved");
+    let status = Command::new("/bin/cp")
+        .args(["-a"])
+        .arg(format!("{}/.", ws.display()))
+        .arg(&moved)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let out = run_with_path(
+        &moved,
+        &path,
+        &[
+            "run",
+            "task:show_deps",
+            "--env",
+            "tc",
+            "--toolchain",
+            "tc",
+            "--frozen",
+            "--json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let v = terminal(&out);
+    assert!(
+        v["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(
+                |d| d["code"] == "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED"
+                    || d["code"] == "POLYORCH_LOCAL_STATE_UNRECOGNIZED"
+            ),
+        "{v}"
+    );
+    let _ = fs::remove_dir_all(&ws);
+    let _ = fs::remove_dir_all(&moved);
 }
