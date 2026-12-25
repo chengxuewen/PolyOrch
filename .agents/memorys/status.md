@@ -25,7 +25,7 @@ deferred; D78-D82 examples/front-door/TUI/toolchain landed; D93 TUI hardening la
 locally 2026-12-24 (12 tasks/50 negative proofs, evidence
 `docs/governance/tui-hardening-evidence.md`); outline indentation and
 fail-closed CMake empty-pack fixes landed.** G0a-G2b passed locally:
-`cargo test --workspace --locked` rc=0 (620 tests/50 groups), `check.sh --strict` 38 legs
+`cargo test --workspace --locked` rc=0 (621 tests/50 groups), `check.sh --strict` 38 legs
 on clean tree (local 37/38 with generated venv), six lanes PASS;
 protocol v1.0 frozen (23 cases), schemas 6/86 fixtures/7 JSON, diagnostics 126 codes;
 v0.1.0 unpublished. T2B-8/T2B-10 deferred by LR7; T3-0 metrics basis landed (D77), formula v2 landed (D84), trigger assessment
@@ -47,7 +47,7 @@ release pixi, and TUI env/deps/exec nodes. D94 dependency toolchain/tool bundle/
 
 | Check | Command | Result |
 |---|---|---|
-| Workspace tests | `cargo test --workspace --locked` | rc=0; 50 groups ok, 620 passed, 0 failed/ignored (2026-12-25; D94) |
+| Workspace tests | `cargo test --workspace --locked` | rc=0; 50 groups ok, 621 passed, 0 failed/ignored (2026-12-25; D94) |
 | Governance gates | `bash scripts/check.sh --strict` | ok=38 clean tree; local 37/38 when generated `examples/*/.polyorch` triggers gate-i18n (2026-12-25) |
 | CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS 2026-12-25 |
 | Schema/diagnostics/docs | `validate-schemas.py`; `check-schema-golden.py`; `check-diagnostics.py`; `check-doc-examples.py`; `check-conventions.py` | 6 schemas/86 fixtures/7 JSON; 126 codes; doc examples/conventions PASS |

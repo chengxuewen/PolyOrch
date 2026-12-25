@@ -1985,6 +1985,21 @@ fn skip_diagnostic(node: &polyorch_core::graph::PlanNode, platform: &str) -> Dia
     diag
 }
 
+fn emit_provider_logs(
+    provider_results: &[ProviderRunResult],
+    dependency_results: &[ProviderRunResult],
+) {
+    for result in provider_results.iter().chain(dependency_results.iter()) {
+        if result.logs.is_empty() {
+            continue;
+        }
+        eprint!("{}", result.logs);
+        if !result.logs.ends_with('\n') {
+            eprintln!();
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn write_provenance(
     root: &Path,
@@ -2247,6 +2262,7 @@ pub(crate) fn execute(
     if let Err(e) = process_exec_providers(&root, &config, &platform, mode) {
         pre_run_error(flags, command, &e);
     }
+    emit_provider_logs(&provider_results, &dependency_results);
     let status_info = provider_status(
         &config,
         &platform,

@@ -1413,3 +1413,30 @@ provider = "host"
     assert!(!cache.join("tools/vcpkg-2026-11-30-linux-x64").exists());
     let _ = fs::remove_dir_all(&ws);
 }
+
+#[test]
+fn vcpkg_provider_logs_are_surfaced_during_execution() {
+    let (ws, fakebin, trace) = setup_vcpkg("provider-logs");
+    write_executable(
+        &fakebin.join("vcpkg"),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nprintf 'vcpkg-provider-log\\n'\nroot=''\nfor arg in \"$@\"; do case \"$arg\" in --x-install-root=*) root=\"${{arg#--x-install-root=}}\";; esac; done\n[ -n \"$root\" ] && mkdir -p \"$root\"\nexit 0\n",
+            trace.display()
+        ),
+    );
+    let path = format!("{}:{}", fakebin.display(), clean_host_path());
+    let out = run_with_path(&ws, &path, &["run", "task:show_deps", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("vcpkg-provider-log"),
+        "provider logs missing from stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = fs::remove_dir_all(&ws);
+}

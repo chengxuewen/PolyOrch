@@ -86,7 +86,7 @@
 | TUI details/actions | `cargo test --locked -p polyorch-cli --bin polyorch tui_fullscreen -- --test-threads=1` | 165 passed |
 | TUI PTY | `cargo test --locked -p polyorch-cli --test tui_exec -- --test-threads=1` | 69 passed (stream/cancel/terminal restore incl. `tty_fullscreen_deps_install_action_stream_and_cancel`) |
 | Schema contract | doctor envelope validated against `schemas/query.schema.json` in `d82_doctor` | PASS (query golden refreshed) |
-| Workspace | `cargo test --workspace --locked` | rc=0; 50 groups, 620 passed, 0 failed/ignored |
+| Workspace | `cargo test --workspace --locked` | rc=0; 50 groups, 621 passed, 0 failed/ignored |
 | Lint | `cargo clippy --workspace --all-targets --locked -- -D warnings` | PASS |
 | Governance gates | `bash scripts/check.sh --strict` | 38/38 PASS on clean tree (local generated ignored `examples/*/.polyorch` artifacts trigger gate-i18n C4 and yield 37/38 until moved aside) |
 | CI lanes | `bash scripts/ci/run-lane.sh {fast,msrv,integration,security,system,perf}` | all six PASS locally (2026-12-25) |
