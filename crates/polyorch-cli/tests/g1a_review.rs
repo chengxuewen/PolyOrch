@@ -653,30 +653,38 @@ fn git_release_guard_and_dev_override_matrix() {
     assert_eq!(prov["source"]["dirty"], false);
     assert_eq!(prov["source"]["commit"].as_str().unwrap().len(), 40);
 
-    // Dirty tracked source fails the start guard.
+    // Dirty tracked source warns and downgrades provenance instead of blocking.
+    let _ = fs::remove_dir_all(ws.join("out"));
     let readme = ws.join("README.md");
     let original = fs::read_to_string(&readme).unwrap();
     fs::write(&readme, format!("{original}\ndirty\n")).unwrap();
     let out = run(&ws, &["run", "task:copy_assets", "--json"]);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    let lines = assert_event_stream(&out, "validation_failed");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let lines = assert_event_stream(&out, "success");
     assert!(lines.last().unwrap()["diagnostics"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|d| d["code"] == "POLYORCH_RELEASE_DIRTY_WORKTREE"));
+        .any(|d| d["code"] == "POLYORCH_RELEASE_DIRTY_WORKTREE" && d["severity"] == "warning"));
+    let prov = latest_provenance(&ws);
+    assert_eq!(prov["source"]["origin"], "dev", "{prov}");
+    assert_eq!(prov["source"]["dirty"], true);
     fs::write(&readme, original).unwrap();
 
-    // Untracked non-ignored file fails.
+    // Untracked non-ignored file also warns and runs.
+    let _ = fs::remove_dir_all(ws.join("out"));
     fs::write(ws.join("untracked.txt"), "x").unwrap();
     let out = run(&ws, &["run", "task:copy_assets", "--json"]);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    let lines = assert_event_stream(&out, "validation_failed");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let lines = assert_event_stream(&out, "success");
     assert!(lines.last().unwrap()["diagnostics"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|d| d["code"] == "POLYORCH_RELEASE_UNTRACKED_FILE"));
+        .any(|d| d["code"] == "POLYORCH_RELEASE_UNTRACKED_FILE" && d["severity"] == "warning"));
+    let prov = latest_provenance(&ws);
+    assert_eq!(prov["source"]["origin"], "dev", "{prov}");
+    assert_eq!(prov["source"]["dirty"], true);
     fs::remove_file(ws.join("untracked.txt")).unwrap();
 
     // Dev override is allowed in default mode and marks provenance dev.

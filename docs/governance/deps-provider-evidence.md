@@ -1,5 +1,7 @@
 # Dependency Provider Hardening Evidence (2026-12-24)
 
+> Note: `examples/cpp-deps` was later renamed to `examples/dependencies/`; commands below preserve the original path.
+
 > Scope: Phase 2a-2 vcpkg/Conan follow-up hardening on branch `next`
 > (binding-scoped prefixes, real vcpkg triplet CMake prefix, real-tool smoke).
 > Candidate commit: `2c180a4` (`fix(deps): isolate bindings and harden vcpkg triplet prefix`).

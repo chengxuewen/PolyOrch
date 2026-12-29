@@ -51,3 +51,6 @@ package = "polyglot-node-js"
 adapter = "node"
 manifest = "js-ts/package.json"
 package = "@polyglot/ts-core"
+
+[targets.cpp.actions.install]
+prefix = "dist/install/cpp"

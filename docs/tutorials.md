@@ -256,8 +256,9 @@ old-glibc smoke; no glibc bundling.
   secure extraction, offline from cache, reverify cached binary, no frozen download).
 - Local dev: `.polyorch.local.toml` `source = "../polyorch"` (gitignored) or
   `--source`/`POLYORCH_DEV_SOURCE`; rejected under locked/frozen; provenance marked `dev`
-  with commit/dirty; release guard exact git porcelain-v2 cleanliness + tracked config/
-  lock/scripts + no override + lock match; local provenance not signed.
+  with commit/dirty; dirty/untracked/submodule/dev-override states emit warnings and
+  stay `dev`, while only a clean tagged commit with matching config/lock/script digests
+  yields `release` (porcelain-v2 start/end checks); local provenance not signed.
 - v1 release trust: GitHub Releases Linux x64 archive + `.sha256` (integrity only);
   dual license MIT OR Apache-2.0 + `THIRD_PARTY_NOTICES` (QuickJS MIT); measured Linux
   compatibility baseline + unconditional old-glibc smoke; Phase 2a-2 adds GitHub Immutable
@@ -346,6 +347,8 @@ polyorch --manifest examples/tutorial/polyorch.toml build target:node_ts
 polyorch --manifest examples/tutorial/polyorch.toml test target:node_ts
 # run/pack/clean are supported for every tutorial target; run uses the first
 # [project.scripts] entry for Python and the `start` script for Node.
+# target:cpp has a demo config install prefix binding (dist/install/cpp).
+polyorch --manifest examples/tutorial/polyorch.toml install target:cpp
 polyorch --manifest examples/tutorial/polyorch.toml run target:cpp
 polyorch --manifest examples/tutorial/polyorch.toml run target:python
 polyorch --manifest examples/tutorial/polyorch.toml run target:node_ts
@@ -359,6 +362,45 @@ verification for every stack. Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, 
 Colcon/ROS 2 public examples/tutorials are later scope; existing adapters and fixtures
 remain unchanged. See [the public examples index](../examples/README.md) and
 `examples/tutorial/README.md`.
+
+## 9.1 Bindings and Web UI Example Workspace (Rust Core, C++ Utility, C ABI)
+
+The tracked bindings workspace lives at `examples/bindings/` (`bindings-example`).
+Its Rust core crate `rust_core` links the CMake C++ utility library `cpp_util`
+through `build.rs`, exports a C ABI, and feeds C, C++, Python, C#, and JS/TS Node
+binding examples. A `web_ui` target serves a zero-dependency browser TS/JS frontend
+and calls the Node binding through a local Node HTTP server. Target ids are
+`cpp_util`, `rust_core`, `c_binding`, `cpp_binding`, `python_binding`,
+`csharp_binding`, `node_binding`, and `web_ui`; `clean` is an independent
+inverse and does not rebuild target prerequisites. Each target has an `install`
+action: `cpp_util`/`c_binding`/`cpp_binding` use native managed CMake install,
+while `rust_core`/`python_binding`/`csharp_binding`/`node_binding`/`web_ui` bind
+their standard `install` verb to a custom JS action (`packaging/install_member.js`,
+outside the managed ledger) with exact per-target prefixes under
+`dist/install/bindings/<target>/`. Build/test/pack/run/clean are target actions
+only; four thin group tasks (`install_native`, `install_native_web`,
+`install_python_csharp`, `install_all`, run via `polyorch run task:<id>`) alias
+target install actions. TUI/`describe` show existing fields only; per-target
+prefixes and `POLYORCH_INSTALL_PREFIX` are documented in the example README.
+
+```bash
+polyorch --manifest examples/bindings/polyorch.toml env install
+polyorch --manifest examples/bindings/polyorch.toml build target:rust_core
+polyorch --manifest examples/bindings/polyorch.toml run target:rust_core
+polyorch --manifest examples/bindings/polyorch.toml test target:python_binding
+polyorch --manifest examples/bindings/polyorch.toml test target:web_ui
+polyorch --manifest examples/bindings/polyorch.toml run target:web_ui
+polyorch --manifest examples/bindings/polyorch.toml install target:python_binding
+polyorch --manifest examples/bindings/polyorch.toml run task:install_all
+# optional parallel budget: total CPU job slots and outer target/task cap
+polyorch --manifest examples/bindings/polyorch.toml run task:install_all --jobs auto --workers 2
+polyorch --manifest examples/bindings/polyorch.toml clean-staging-root --dry-run --json
+python3 examples/bindings/packaging/build_release.py --workspace examples/bindings
+```
+
+See [`../examples/bindings/README.md`](../examples/bindings/README.md) for the
+directory structure, architecture diagrams, commands, and limits. Real-tool smoke:
+`bash scripts/ci/test-examples-real.sh bindings`.
 
 ## 10. Self-Hosting Dogfood Configuration
 

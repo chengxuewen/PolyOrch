@@ -1,0 +1,14 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "release",
+      "hidden": false,
+      "binaryDir": "${sourceDir}/../../.polyorch/build/c_binding/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      },
+      "generator": "Ninja"
+    }
+  ]
+}

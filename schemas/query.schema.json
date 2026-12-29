@@ -207,7 +207,8 @@
                   "enum": [
                     "target",
                     "task",
-                    "artifact"
+                    "artifact",
+                    "bundle"
                   ]
                 },
                 "id": {
@@ -220,11 +221,14 @@
                   "type": "array",
                   "items": {
                     "enum": [
+                      "configure",
                       "build",
                       "test",
                       "pack",
                       "clean",
-                      "run"
+                      "run",
+                      "install",
+                      "deploy"
                     ]
                   }
                 },
@@ -264,6 +268,129 @@
                 },
                 "deps": {
                   "type": "string"
+                },
+                "actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "actionId",
+                      "enabled",
+                      "prerequisites"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "actionId": {
+                        "type": "string"
+                      },
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "prerequisites": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "custom": {
+                        "type": "boolean"
+                      },
+                      "action": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "prefix": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "installMode": {
+                        "enum": [
+                          "managed",
+                          "custom"
+                        ]
+                      },
+                      "destructiveReset": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "layout": {
+                  "enum": [
+                    "auto",
+                    "merged",
+                    "isolated"
+                  ]
+                },
+                "outDir": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "members": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "target": {
+                        "type": "string"
+                      },
+                      "slot": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "dest": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "env": {
+                        "type": "string"
+                      },
+                      "adapter": {
+                        "type": "string"
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -401,6 +528,129 @@
                       "executed": {
                         "const": false
                       }
+                    }
+                  }
+                },
+                "actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "verb"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "verb": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "string"
+                      },
+                      "adapter": {
+                        "type": "string"
+                      },
+                      "runtime": {
+                        "enum": [
+                          "js"
+                        ]
+                      },
+                      "script": {
+                        "type": "string"
+                      },
+                      "permissions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "commands": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      },
+                      "outputs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "notes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "outputSizes": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "prerequisites": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                "parallel": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "jobs",
+                    "workers",
+                    "jobsSource",
+                    "workersSource"
+                  ],
+                  "properties": {
+                    "jobs": {
+                      "oneOf": [
+                        {
+                          "const": "auto"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 256
+                        }
+                      ]
+                    },
+                    "workers": {
+                      "oneOf": [
+                        {
+                          "const": "auto"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 256
+                        }
+                      ]
+                    },
+                    "jobsSource": {
+                      "enum": [
+                        "cli",
+                        "env",
+                        "config",
+                        "auto"
+                      ]
+                    },
+                    "workersSource": {
+                      "enum": [
+                        "cli",
+                        "env",
+                        "config",
+                        "auto"
+                      ]
                     }
                   }
                 }

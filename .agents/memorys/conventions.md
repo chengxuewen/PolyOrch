@@ -125,7 +125,7 @@ ALLOWED = "面向多语言 monorepo 的可扩展构建编排器。"
 # .superpowers is the subagent-dev scratch (git-ignored, holds Chinese plan-excerpt
 # briefs like .omo); SKIP excludes both.
 SKIP = {".git", "node_modules", ".omo", ".superpowers", "target", ".pixi", "book-to-skill",
-        ".codegraph", ".refinfo", ".npm-prefix", "__pycache__"}
+        ".codegraph", ".refinfo", ".npm-prefix", "__pycache__", "dist"}
 # Nested git repositories (git submodules) are third-party checkouts: never edit or gate
 # their content here; skip every file under a directory containing .git.
 def in_nested_repo(p):

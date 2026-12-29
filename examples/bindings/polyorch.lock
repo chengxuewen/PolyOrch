@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": {
+    "polyorch": "0.1.0",
+    "adapters": [
+      "cargo",
+      "cmake",
+      "dotnet",
+      "node",
+      "python"
+    ]
+  },
+  "inputDigests": {
+    "config": "sha256:6c425c395fe2e307ff73c8048177d9a9dc1eb3e42b6555811826b926703c0623",
+    "scripts": "sha256:42094a21b21cc3ca126aed2504df5ef01ef042aca7230e3d74e9f59ecda8ba51",
+    "nativeIdentities": {
+      "cargo": "sha256:21fd8c6d775534667b60cbce313bef7948e2e0e04f7d0475395b8d4319c39c0e",
+      "cmake": "sha256:f02c46b0c0027ee9abfc88fe5780b4049b4068c33e087a84b04268a3f61dc915",
+      "dotnet": "sha256:ca8e11de0d87d8e7bd593f5db11e2c054cb59dd58e7f78fddf022abad33c4976",
+      "node": "sha256:97fcb0fd06c1d26c9b41e7939d03bab4a0c245682d0ef640b02e83e6d27db135",
+      "python": "sha256:aadd411d5776982642ef80deff5f1086803881ccc3d6bae2636ef095ff7fa924"
+    },
+    "nativeLocks": {
+      "bindings/c/CMakeLists.txt": "sha256:751f1079cc44fe89b137f3ca9ab0a69d4a732f8ea6ece2b0b1191395989d7f2c",
+      "bindings/c/CMakePresets.json": "sha256:a484498d764661d3699acd51cb2606380db641ba064d0f7f73019d7130d7556d",
+      "bindings/cpp/CMakeLists.txt": "sha256:86b24a553be4ab4663691d4da7d6312ff6f69f3a3eefaced2629a20bb0214632",
+      "bindings/cpp/CMakePresets.json": "sha256:815901a49b78857af69f6950b6120c6f75a61f003b9ec538fc0b7a5f4c5cc4b9",
+      "bindings/csharp/PolyglotCSharp.csproj": "sha256:3c4dec47bae89acbe63e8bba8f649dfd1d3207f46ea8a13b349eeb01de4e2b97",
+      "bindings/csharp/packages.lock.json": "sha256:e9d7dcf10be9484ef697cc334fc420be9b71aa6221d89202cd2c5030a3b93f44",
+      "bindings/node/package.json": "sha256:be339f707d330496d4dea1b0dda3e504602cf19fae5a3743b79baaa2a0fe79ea",
+      "bindings/node/pnpm-lock.yaml": "sha256:17c814b167307942d3609c7b9d916ceddb85839573ab39baa114e30edb132a1a",
+      "bindings/python/pyproject.toml": "sha256:bf2b79acd5666cf3578ba7d8cdb76832bd324f8aa0e8cc18a56d416c9de7d0bf",
+      "bindings/python/uv.lock": "sha256:92a504f4411a320a54243507f02c397fd235a433a2ae12a675a72c9461cfbfcf",
+      "cpp-util/CMakeLists.txt": "sha256:a964a0457a640bdecef0451bb1fae68eab2f6d5133b0f1a211a1f8816d06f163",
+      "cpp-util/CMakePresets.json": "sha256:fcbb614d37b317ab16a54b5dcec3d3eb8447e16725fa40178a8560e3fdb9efb4",
+      "rust-core/Cargo.lock": "sha256:d0a236ee33812d18b046fc2f8443f42776dc791addfb0641c8b098dae4d62450",
+      "rust-core/Cargo.toml": "sha256:39244c0888a24946d097eb775da3d6f0357e1853a75bd01c82dbb7ca30b91f7e",
+      "web/package.json": "sha256:4b13180550711c3558fdb877e3c4a818f7d082fb90cd748a2272d839e9c1a49b",
+      "web/pnpm-lock.yaml": "sha256:17c814b167307942d3609c7b9d916ceddb85839573ab39baa114e30edb132a1a"
+    }
+  },
+  "platforms": {
+    "linux-x64": {
+      "targetGraphDigest": "sha256:27002d41412b06dfb2541e606678bdfcb566757d62b02c4dd6e0e7fb82881369",
+      "targets": [
+        "c_binding",
+        "cpp_binding",
+        "cpp_util",
+        "csharp_binding",
+        "node_binding",
+        "python_binding",
+        "rust_core",
+        "web_ui"
+      ],
+      "adapters": [
+        {
+          "id": "cargo",
+          "contract": "builtin-1"
+        },
+        {
+          "id": "cmake",
+          "contract": "builtin-1"
+        },
+        {
+          "id": "dotnet",
+          "contract": "builtin-1"
+        },
+        {
+          "id": "node",
+          "contract": "builtin-1"
+        },
+        {
+          "id": "python",
+          "contract": "builtin-1"
+        }
+      ],
+      "providers": {
+        "env": [
+          {
+            "id": "dev",
+            "protocol": "builtin-1",
+            "lockPath": "pixi.lock",
+            "lockDigest": "sha256:5bb43d8cc89b155bc40f09a60b47cd3e45bfe6c276caf1ddfac2e53e8bdbc450",
+            "locked": true
+          }
+        ],
+        "deps": [],
+        "exec": [
+          {
+            "id": "host",
+            "protocol": "builtin-1",
+            "locked": true
+          }
+        ]
+      },
+      "tools": [
+        {
+          "name": "quickjs",
+          "version": "2026-06-04",
+          "source": "host"
+        }
+      ],
+      "environment": {
+        "scriptEngine": {
+          "name": "quickjs",
+          "version": "2026-06-04",
+          "snapshot": "sha256:b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a"
+        },
+        "snapshotDigest": "sha256:b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a",
+        "locked": true
+      },
+      "artifactPlan": []
+    }
+  }
+}

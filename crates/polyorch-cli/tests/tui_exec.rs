@@ -1284,8 +1284,8 @@ manifest = "{target_id}.toml"
             "task hello start",
             "task hello success exit=0 duration=",
             "run success exitCode=0 tasks=1",
-            "runDir=",
-            "provenance=",
+            "runDir",
+            "provenance",
             "bye",
         ] {
             assert!(out.contains(expected), "missing {expected:?} in:\n{out}");
@@ -1330,7 +1330,7 @@ manifest = "{target_id}.toml"
         assert_eq!(status.code(), Some(0), "output:\n{}", session.snapshot());
         let out = session.snapshot();
         assert!(
-            out.matches("log noisy stderr:").count() > 100,
+            out.matches("log noisy stderr").count() > 100,
             "expected streamed log lines, got:\n{out}"
         );
         assert!(out.contains("run success exitCode=0 tasks=1"), "{out}");
@@ -1707,7 +1707,7 @@ provider = "host"
         session.expect_screen_for("selector: target:beta", Duration::from_secs(5));
         session.send("b");
         session.expect_screen_for("build target:beta exited 0", Duration::from_secs(15));
-        session.expect_screen_for("beta [ok]", Duration::from_secs(5));
+        session.expect_screen_for("beta [ok build]", Duration::from_secs(5));
         assert!(wait_for_file(&ws.join("alpha.txt"), Duration::from_secs(5)));
         assert!(wait_for_file(&ws.join("beta.txt"), Duration::from_secs(5)));
         assert_eq!(fs::read_to_string(ws.join("alpha.txt")).unwrap(), "alpha");
@@ -1734,7 +1734,7 @@ provider = "host"
         session.expect_screen_for("Targets (1)", Duration::from_secs(5));
         session.send("b");
         session.expect_screen_for("build target:bad exited 1", Duration::from_secs(15));
-        session.expect_screen_for("bad [failed]", Duration::from_secs(5));
+        session.expect_screen_for("bad [failed build]", Duration::from_secs(5));
         let screen = session.screen();
         assert!(
             screen.contains("failed") || screen.contains("diagnostic"),
@@ -2069,7 +2069,7 @@ exec_binding = "host"
             "error build: child exited with signal 9",
             Duration::from_secs(15),
         );
-        session.expect_screen_for("crash [failed]", Duration::from_secs(5));
+        session.expect_screen_for("crash [failed build]", Duration::from_secs(5));
         session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
@@ -2160,7 +2160,7 @@ exec_binding = "host"
         session.send("b");
         session.expect_screen_for("worker panic", Duration::from_secs(10));
         session.expect_screen_for("build target:python exited 1", Duration::from_secs(10));
-        session.expect_screen_for("python [failed]", Duration::from_secs(5));
+        session.expect_screen_for("python [failed build]", Duration::from_secs(5));
         if let Ok(text) = fs::read_to_string(ws.join("uv.pid")) {
             if let Ok(pid) = text.trim().parse::<i32>() {
                 assert!(
@@ -2222,6 +2222,7 @@ exec_binding = "host"
             "",
         );
         let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.resize(160, 40);
         session.expect_screen_for("Targets (1)", Duration::from_secs(5));
         session.send("b");
         session.expect_screen_for("noisy-line-", Duration::from_secs(10));
@@ -2872,8 +2873,8 @@ manifest = "alpha.toml"
         session.expect_screen_for("Targets (3)", Duration::from_secs(5));
         session.expect_screen_for("selector: target:app", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (40/40)", Duration::from_secs(5));
-        session.expect_screen_for("Build target", Duration::from_secs(5));
+        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
+        session.expect_screen_for("Configure target", Duration::from_secs(5));
         session.send("q/j/r");
         session.expect_screen_for("> q/j/r_", Duration::from_secs(5));
         assert!(
@@ -2888,14 +2889,14 @@ manifest = "alpha.toml"
         );
         session.send("\x15");
         session.send("refresh");
-        session.expect_screen_for("Actions (1/40)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/45)", Duration::from_secs(5));
         session.expect_screen_for("Refresh workspace", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("refreshed", Duration::from_secs(5));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
         session.send(":");
-        session.expect_screen_for("Actions (40/40)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
         session.send("follow");
         session.send("\r");
         session.expect_screen_for("[paused]", Duration::from_secs(5));
@@ -2909,7 +2910,7 @@ manifest = "alpha.toml"
         session.send("cancel");
         session.expect_screen_for("(disabled: no running execution)", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (1/40)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/45)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_for(
             "action disabled: no running execution",
@@ -2917,10 +2918,10 @@ manifest = "alpha.toml"
         );
         session.send("\x10");
         session.send("zz");
-        session.expect_screen_for("Actions (0/40)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/45)", Duration::from_secs(5));
         session.expect_screen_for("No matching actions", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (0/40)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/45)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
@@ -2936,7 +2937,7 @@ manifest = "alpha.toml"
 
         // Click outside the palette closes it without selecting the outline row underneath.
         session.send("\x10");
-        session.expect_screen_for("Actions (40/40)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
@@ -2945,7 +2946,7 @@ manifest = "alpha.toml"
         // Click the first filtered action row (popup inner row 1 -> y=7 in 100x30).
         session.send("\x10");
         session.send("refresh");
-        session.expect_screen_for("Actions (1/40)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/45)", Duration::from_secs(5));
         session.send(&mouse_down(14, 7));
         session.send(&mouse_up(14, 7));
         session.expect_screen_for("refreshed", Duration::from_secs(5));
@@ -2960,7 +2961,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("selector: task:prep", Duration::from_secs(5));
         session.send("\x10");
         session.send("run task");
-        session.expect_screen_for("Actions (1/40)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/45)", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("run task:prep exited 0", Duration::from_secs(15));
         session.expect_screen_for("prep [ok]", Duration::from_secs(5));
@@ -2975,11 +2976,11 @@ manifest = "alpha.toml"
         let mut session = spawn_tui(&ws, &["tui", "--no-mouse"], &[]);
         session.expect_screen_for("Targets (2)", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (40/40)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
         session.expect_screen_for("mouse:off (--no-mouse)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
-        session.expect_screen_for("Actions (40/40)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
         session.send("\x15");
         session.send("refresh");
         session.send("\r");
@@ -3047,7 +3048,7 @@ manifest = "alpha.toml"
         );
 
         session.send(":");
-        session.expect_screen_for("Actions (40/40)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
         session.send("\x03");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
         assert!(
@@ -3351,13 +3352,13 @@ manifest = "alpha.toml"
     fn tty_fullscreen_details_actions_mouse_clean_and_keyboard_build() {
         let ws = fs_workspace("ide-pty-details-actions");
         let mut session = spawn_tui(&ws, &["tui"], &[]);
-        for token in ["[Build b]", "[Test t]", "[Pack p]", "[Run r]", "[Clean c]"] {
+        for token in ["[C]", "[b]", "[t]", "[p]", "[r]", "[c]", "[i]", "[D]"] {
             session.expect_screen_for(token, Duration::from_secs(5));
         }
         let panes = ide_rect(100, 30, "Workspace", IdeState::normal());
         let main_inner = ide_inner(panes[2]);
-        // Clean is the fifth full button: offsets start 0/10/19/28/36.
-        let clean_x = main_inner.0 + 38;
+        // Clean is the sixth compact button `[c]`: offsets start 0/4/8/12/16/20.
+        let clean_x = main_inner.0 + 21;
         let bar_y = main_inner.1;
         session.send(&mouse_down(clean_x, bar_y));
         session.send(&mouse_up(clean_x, bar_y));
@@ -3374,6 +3375,7 @@ manifest = "alpha.toml"
         session.send("\x1b");
         std::thread::sleep(Duration::from_millis(50));
         session.expect_screen_for("▸ Details", Duration::from_secs(5));
+        session.send("\x1b[C");
         session.send("\x1b[C");
         std::thread::sleep(Duration::from_millis(20));
         session.send("\r");
@@ -3449,10 +3451,13 @@ manifest = "alpha.toml"
         session.expect_screen_for("Actions", Duration::from_secs(5));
         session.send("j");
         session.send("\r");
-        session.expect_screen_for("Test t (disabled)", Duration::from_secs(5));
+        session.expect_screen_for("Test t (disabled", Duration::from_secs(5));
         session.expect_screen_for("Build b", Duration::from_secs(5));
-        // Actions group -> Build -> Test; Enter reports disabled reason.
-        session.send("jj");
+        // Actions group -> Configure -> Build -> Test; Enter reports disabled reason.
+        for _ in 0..3 {
+            session.send("j");
+            std::thread::sleep(Duration::from_millis(30));
+        }
         session.send("\r");
         session.expect_screen_for(
             "action disabled: adapter does not support verb `test`",
@@ -3462,17 +3467,236 @@ manifest = "alpha.toml"
         session.send("k");
         session.send("\r");
         session.expect_screen_for("build target:alpha exited 0", Duration::from_secs(15));
-        // Collapse alpha, expand beta Actions, click Test row (row 5 -> y=9).
-        session.send("kk");
+        // Collapse alpha, expand beta Actions, click Test row (screen row 11 -> mouse y=10).
+        session.send("kkk");
         session.send("\r");
         session.send("j");
         session.send("\r");
         session.send("j");
         session.send("\r");
         session.expect_screen_for("Clean c", Duration::from_secs(5));
-        session.send(&mouse_down(7, 9));
-        session.send(&mouse_up(7, 9));
+        session.send(&mouse_down(7, 10));
+        session.send(&mouse_up(7, 10));
         session.expect_screen_for("test target:beta exited 0", Duration::from_secs(15));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_install_prefix_capability_disabled_and_enabled() {
+        let ws = temp_ws("ide-pty-install-prefix");
+        write_fs_workspace(&ws);
+        fs::write(
+            ws.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"printf alpha > alpha.txt\"]\n[install]\ncommand = [\"/bin/sh\", \"-c\", \"printf installed > installed.txt\"]\n",
+        )
+        .unwrap();
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.resize(180, 40);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("\r");
+        session.send("j");
+        session.send("\r");
+        session.expect_screen_for("Install i (disabled:", Duration::from_secs(5));
+        session.send("i");
+        session.expect_screen_for(
+            "action disabled: install prefix is not configured: pass --prefix",
+            Duration::from_secs(5),
+        );
+        assert!(!ws.join("installed.txt").exists());
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+
+        let mut enabled = spawn_tui(&ws, &["tui", "--prefix", "dist/install"], &[]);
+        enabled.resize(180, 40);
+        enabled.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        enabled.send("\r");
+        enabled.send("j");
+        enabled.send("\r");
+        enabled.expect_screen_for("Install i", Duration::from_secs(5));
+        enabled.send("i");
+        enabled.expect_screen_for("install target:alpha exited 0", Duration::from_secs(15));
+        assert!(ws.join("installed.txt").is_file());
+        enabled.send("q");
+        let status = enabled.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", enabled.screen());
+        assert!(enabled.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_install_overwrite_modal_cancel_and_confirm_worker_boundary() {
+        let ws = temp_ws("ide-pty-install-overwrite");
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        copy_dir(
+            &repo.join("tests/fixtures/workspace-min/native"),
+            &ws.join("native"),
+        );
+        fs::write(
+            ws.join("polyorch.toml"),
+            r#"[workspace]
+name = "pty-install-overwrite"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "system"
+exec = "host"
+
+[env.system]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.cpp_core]
+adapter = "cmake"
+manifest = "native/CMakePresets.json"
+preset = "release"
+
+[targets.cpp_core.actions.install]
+prefix = "dist/install/cpp"
+"#,
+        )
+        .unwrap();
+        fs::create_dir_all(ws.join("dist/install/cpp")).unwrap();
+        fs::write(ws.join("dist/install/cpp/user.txt"), "user").unwrap();
+
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.resize(180, 40);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("\r");
+        session.send("j");
+        session.send("\r");
+        session.expect_screen_for("Install i", Duration::from_secs(5));
+        session.send("i");
+        session.expect_screen_for("Replace install prefix", Duration::from_secs(5));
+        assert_eq!(
+            fs::read_to_string(ws.join("dist/install/cpp/user.txt")).unwrap(),
+            "user"
+        );
+        session.send("n");
+        session.expect_screen_for("install replacement cancelled", Duration::from_secs(5));
+        assert_eq!(
+            fs::read_to_string(ws.join("dist/install/cpp/user.txt")).unwrap(),
+            "user"
+        );
+        assert!(
+            !ws.join(".polyorch/runs").exists()
+                || fs::read_dir(ws.join(".polyorch/runs"))
+                    .unwrap()
+                    .next()
+                    .is_none(),
+            "cancel must not spawn a worker run"
+        );
+        session.send("i");
+        session.expect_screen_for("Replace install prefix", Duration::from_secs(5));
+        session.send("y");
+        session.expect_screen_for("install target:cpp_core exited 0", Duration::from_secs(30));
+        assert!(ws.join("dist/install/cpp/include/engine.h").is_file());
+        assert!(!ws.join("dist/install/cpp/user.txt").exists());
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_release_warning_and_stderr_log_projection() {
+        let ws = fs_workspace("ide-pty-log-projection");
+        fs::write(
+            ws.join("alpha.toml"),
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", \"echo stderr-canary-line >&2; printf alpha > alpha.txt\"]\n[test]\ncommand = [\"/bin/true\"]\n[pack]\ncommand = [\"/bin/true\"]\n[run]\ncommand = [\"/bin/true\"]\n[clean]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.resize(160, 45);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("build target:alpha exited 0", Duration::from_secs(20));
+        session.expect_screen_for("POLYORCH_RELEASE_NO_GIT", Duration::from_secs(5));
+        session.expect_screen_for("warning", Duration::from_secs(5));
+        session.expect_screen_for("stderr-canary-line", Duration::from_secs(5));
+        let screen = session.screen();
+        assert!(
+            screen
+                .lines()
+                .any(|line| line.contains("diagnostic warning")),
+            "release warning must render with warning token:\n{screen}"
+        );
+        assert!(
+            !screen.lines().any(|line| line.contains("diagnostic error")),
+            "warning rendered as error:\n{screen}"
+        );
+        assert!(
+            screen.lines().any(|line| {
+                line.contains("log alpha")
+                    && line.contains("stderr")
+                    && line.contains("stderr-canary-line")
+            }),
+            "child stderr stream row missing:\n{screen}"
+        );
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_prerequisite_failure_renders_install_skipped() {
+        let ws = temp_ws("ide-pty-prereq-skip");
+        fs::write(
+            ws.join("polyorch.toml"),
+            r#"[workspace]
+name = "pty-prereq-skip"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.tool]
+adapter = "process"
+manifest = "tool.toml"
+
+[targets.tool.actions.install]
+prefix = "dist/install"
+requires = ["pack"]
+"#,
+        )
+        .unwrap();
+        fs::write(
+            ws.join("tool.toml"),
+            "[pack]\ncommand = [\"/bin/sh\", \"-c\", \"exit 7\"]\n[install]\ncommand = [\"/bin/sh\", \"-c\", \"printf installed > installed.txt\"]\n",
+        )
+        .unwrap();
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("\r");
+        session.send("j");
+        session.send("\r");
+        session.expect_screen_for("Install i", Duration::from_secs(5));
+        session.send("i");
+        session.expect_screen_for("install target:tool exited 1", Duration::from_secs(15));
+        session.expect_screen_for("Install i [skipped", Duration::from_secs(5));
+        session.expect_screen_not_for("Install i [failed", Duration::from_secs(1));
+        assert!(!ws.join("installed.txt").exists());
         session.send("q");
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
@@ -3781,6 +4005,7 @@ triplet = "x64-linux"
             std::env::var("PATH").unwrap_or_default()
         );
         let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path.as_str())]);
+        session.resize(160, 40);
         session.expect_screen_for("Dependencies (1)", Duration::from_secs(5));
         session.send("\x1b[F");
         session.expect_screen_for("selector: exec:host", Duration::from_secs(5));
@@ -3938,6 +4163,7 @@ triplet = "x64-linux"
             std::env::var("PATH").unwrap_or_default()
         );
         let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path.as_str())]);
+        session.resize(160, 40);
         session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
         session.send("b");
         session.expect_screen_for("running build target:alpha", Duration::from_secs(5));
@@ -3951,6 +4177,199 @@ triplet = "x64-linux"
         let raw = session.snapshot();
         assert!(raw.contains("\x1b[?1049l"), "missing alt leave");
         assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    fn process_build_manifest(script: &str) -> String {
+        format!(
+            "[build]\ncommand = [\"/bin/sh\", \"-c\", {}]\noutputs = []\n",
+            serde_json::to_string(script).unwrap()
+        )
+    }
+
+    #[test]
+    fn tty_live_task_output_appears_in_open_block_before_exit() {
+        let ws = process_workspace(
+            "ide-pty-live-sentinel",
+            "live",
+            &process_build_manifest(
+                "printf 'live-sentinel-one\\n'; while [ ! -f go.flag ]; do /bin/sleep 0.02; done; printf 'live-sentinel-two\\n'",
+            ),
+            "",
+            "",
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.resize(160, 40);
+        session.expect_screen_for("selector: target:live", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("live-sentinel-one", Duration::from_secs(10));
+        let screen = session.screen();
+        assert!(screen.contains("┌ task live#build start"), "{screen}");
+        assert!(
+            !screen.contains("task live#build success"),
+            "task finished before sentinel was released:\n{screen}"
+        );
+        fs::write(ws.join("go.flag"), b"go").unwrap();
+        session.expect_screen_for("live-sentinel-two", Duration::from_secs(10));
+        session.expect_screen_for("task live#build success", Duration::from_secs(10));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_live_blocks_survive_scroll_follow_resize_and_cancel() {
+        let ws = process_workspace(
+            "ide-pty-live-scroll",
+            "live",
+            &process_build_manifest(
+                "i=0; while [ $i -lt 60 ]; do printf 'live-scroll-line-%s\\n' \"$i\"; i=$((i+1)); done; echo ready > ready.flag; /bin/sleep 30",
+            ),
+            "",
+            "",
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.resize(160, 40);
+        session.expect_screen_for("selector: target:live", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("live-scroll-line-", Duration::from_secs(10));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ws.join("ready.flag").exists() {
+            assert!(Instant::now() < deadline, "script never reached sleep");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        session.send("\t\t\t");
+        session.expect_screen_for("▸ Logs", Duration::from_secs(5));
+        session.send("w");
+        session.expect_screen_for("log wrap", Duration::from_secs(5));
+        session.send("g");
+        session.expect_screen_for("live-scroll-line-0", Duration::from_secs(5));
+        session.expect_screen_for("[paused]", Duration::from_secs(5));
+        session.send("G");
+        session.expect_screen_for("live-scroll-line-59", Duration::from_secs(5));
+        session.expect_screen_for("[follow]", Duration::from_secs(5));
+        session.resize(130, 32);
+        session.expect_screen_for("live-scroll-line-59", Duration::from_secs(5));
+        session.resize(160, 40);
+        session.expect_screen_for("▸ Logs", Duration::from_secs(5));
+        session.send("x");
+        session.expect_screen_for("build target:live cancelled", Duration::from_secs(15));
+        session.expect_screen_for("task live#build cancelled", Duration::from_secs(15));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_live_high_volume_output_stays_responsive() {
+        let ws = process_workspace(
+            "ide-pty-live-high-volume",
+            "live",
+            &process_build_manifest(
+                "i=0; while [ $i -lt 20000 ]; do printf 'live-hv-line-%s\\n' \"$i\"; i=$((i+1)); done; printf done > hv.done",
+            ),
+            "",
+            "",
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.resize(160, 40);
+        session.expect_screen_for("selector: target:live", Duration::from_secs(5));
+        session.send("b");
+        session.expect_screen_for("live-hv-line-", Duration::from_secs(10));
+        session.expect_screen_for("task live#build success", Duration::from_secs(20));
+        session.expect_screen_for("run success exitCode=0 tasks=", Duration::from_secs(10));
+        let started = Instant::now();
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "high-volume live output blocked quit: {:?}",
+            started.elapsed()
+        );
+        assert!(session.termios_restored());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_parallel_settings_cancel_no_write_and_worker_flags() {
+        let ws = temp_ws("parallel-modal-pty");
+        write_fs_workspace(&ws);
+        let manifest = ws.join("polyorch.toml");
+        let before = fs::read(&manifest).unwrap();
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+
+        // Open Parallel settings, then Esc cancels without writing config.
+        session.send("\x10");
+        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
+        session.send("parallel");
+        session.send("\r");
+        session.expect_screen_for(
+            "parallel settings: jobs[auto] workers[auto]",
+            Duration::from_secs(5),
+        );
+        session.send("\x1b");
+        session.expect_screen_not_for("parallel settings: jobs[", Duration::from_secs(5));
+        assert_eq!(fs::read(&manifest).unwrap(), before);
+        assert!(session.screen().contains("P:8/8") || session.screen().contains("P:"));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+
+        // Reopen, set jobs=4/workers=2 with session-only override and run build.
+        let mut session = spawn_tui(&ws, &["tui"], &[]);
+        session.expect_screen_for("selector: target:alpha", Duration::from_secs(5));
+        session.send("\x10");
+        session.send("parallel");
+        session.send("\r");
+        session.expect_screen_for(
+            "parallel settings: jobs[auto] workers[auto]",
+            Duration::from_secs(5),
+        );
+        session.send("\x15");
+        session.send("4");
+        session.send("\t");
+        session.send("\x15");
+        session.send("2");
+        session.send("\r");
+        session.expect_screen_for(
+            "parallel settings applied to this session: 4 jobs, 2 workers",
+            Duration::from_secs(5),
+        );
+        session.expect_screen_for("P:4/2 session", Duration::from_secs(5));
+        assert_eq!(fs::read(&manifest).unwrap(), before);
+        session.send("b");
+        session.expect_screen_for("task alpha#build success", Duration::from_secs(15));
+        session.expect_screen_for("run success exitCode=0 tasks=", Duration::from_secs(10));
+        // Worker received session override as CLI flags.
+        let runs = ws.join(".polyorch/runs");
+        let mut newest = None;
+        for entry in fs::read_dir(&runs).unwrap() {
+            let path = entry.unwrap().path();
+            if path.join("events.ndjson").is_file() {
+                newest = Some(path);
+            }
+        }
+        let run_dir = newest.expect("run dir");
+        let events = fs::read_to_string(run_dir.join("events.ndjson")).unwrap();
+        let started: serde_json::Value = events
+            .lines()
+            .find_map(|line| {
+                let v: serde_json::Value = serde_json::from_str(line).ok()?;
+                (v["type"] == "runStarted").then_some(v)
+            })
+            .expect("runStarted event");
+        assert_eq!(started["parallel"]["jobs"], 4, "{started}");
+        assert_eq!(started["parallel"]["workers"], 2, "{started}");
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert_eq!(fs::read(&manifest).unwrap(), before);
         let _ = fs::remove_dir_all(&ws);
     }
 }

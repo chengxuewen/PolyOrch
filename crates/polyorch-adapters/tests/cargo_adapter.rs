@@ -356,3 +356,229 @@ fn offline_plan_on_real_cargo_uses_locked_and_offline() {
 }
 
 fn _unused(_: &Path) {}
+
+#[test]
+fn cargo_clean_is_owned_and_runs_without_external_command_or_path() {
+    let workspace = host_workspace("cargo-clean");
+    let ctx = polyorch_adapters::RunContext::new(&workspace.path, "linux-x64", Mode::Default);
+    let adapter =
+        host_adapter(CargoSelector::default()).with_program("/nonexistent/cargo-must-not-run");
+    let target_rel = ".polyorch/build/host/linux-x64/cargo";
+    let owned = workspace.path.join(target_rel);
+    fs::create_dir_all(owned.join("debug")).unwrap();
+    fs::write(owned.join("debug/artifact"), "built").unwrap();
+
+    let plan = adapter.plan(&ctx, Verb::Clean).expect("clean plan");
+    assert!(
+        plan.commands.is_empty(),
+        "clean plan must not declare external commands: {:?}",
+        plan.commands
+    );
+    assert_eq!(plan.outputs, vec![target_rel.to_string()]);
+
+    let outcome = adapter.run(&ctx, Verb::Clean).expect("clean run");
+    assert!(outcome.success, "{}", outcome.logs);
+    assert!(!owned.exists(), "clean must remove owned Cargo target dir");
+    let missing = adapter.run(&ctx, Verb::Clean).expect("clean no-op");
+    assert!(missing.success);
+
+    // Symlink target or escaping build root must fail without touching outside state.
+    let outside = TempDir::new("cargo-clean-outside");
+    let marker = outside.path.join("marker");
+    fs::write(&marker, "keep").unwrap();
+    fs::create_dir_all(workspace.path.join(".polyorch/build/host/linux-x64")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(&outside.path, &owned).unwrap();
+        let error = adapter.run(&ctx, Verb::Clean).expect_err("symlink target");
+        assert!(
+            error.diagnostic.message.contains("symlink"),
+            "{}",
+            error.diagnostic.message
+        );
+        assert!(marker.is_file(), "outside state must remain untouched");
+        fs::remove_file(&owned).unwrap();
+    }
+
+    let outside_root = TempDir::new("cargo-clean-escape");
+    let escaped = outside_root.path.join("host/linux-x64/cargo");
+    fs::create_dir_all(&escaped).unwrap();
+    fs::write(escaped.join("keep"), "keep").unwrap();
+    let mut escaped_ctx =
+        polyorch_adapters::RunContext::new(&workspace.path, "linux-x64", Mode::Default);
+    escaped_ctx.build_root = outside_root.path.to_path_buf();
+    let error = adapter
+        .run(&escaped_ctx, Verb::Clean)
+        .expect_err("escaping target dir");
+    assert!(
+        error.diagnostic.message.contains("outside the workspace"),
+        "{}",
+        error.diagnostic.message
+    );
+    assert!(escaped.join("keep").is_file());
+}
+
+#[test]
+fn cargo_pack_default_reports_crate_outputs_and_excludes_tmp_crate() {
+    let workspace = host_workspace("cargo-pack-default");
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let adapter = host_adapter(CargoSelector::default());
+    let outcome = adapter.run(&ctx, Verb::Pack).expect("default pack");
+    assert!(outcome.success, "{}", outcome.logs);
+    let crate_outputs: Vec<&String> = outcome
+        .outputs
+        .iter()
+        .filter(|output| output.ends_with(".crate"))
+        .collect();
+    assert_eq!(crate_outputs.len(), 1, "{:?}", outcome.outputs);
+    assert!(
+        crate_outputs[0].starts_with(".polyorch/build/host/linux-x64/cargo/package/"),
+        "{}",
+        crate_outputs[0]
+    );
+    assert!(!crate_outputs[0].contains("tmp-crate"));
+    assert!(workspace.path.join(crate_outputs[0]).is_file());
+    assert!(!outcome.artifacts.is_empty());
+    for artifact in &outcome.artifacts {
+        assert!(artifact.locator.path.ends_with(".crate"));
+        assert!(!artifact.locator.path.contains("tmp-crate"));
+    }
+    assert_eq!(adapter.artifacts(&ctx).unwrap(), outcome.artifacts);
+
+    // Scratch directory content must not be reported if present.
+    let package_dir = workspace
+        .path
+        .join(".polyorch/build/host/linux-x64/cargo/package");
+    let scratch_file = package_dir.join("tmp-crate/leak.crate");
+    fs::create_dir_all(scratch_file.parent().unwrap()).unwrap();
+    fs::write(&scratch_file, "scratch").unwrap();
+    let outcome = adapter.run(&ctx, Verb::Pack).expect("pack with scratch");
+    assert!(outcome.success, "{}", outcome.logs);
+    assert!(outcome
+        .outputs
+        .iter()
+        .all(|output| !output.contains("tmp-crate")));
+    assert!(outcome
+        .artifacts
+        .iter()
+        .all(|artifact| !artifact.locator.path.contains("tmp-crate")));
+
+    // Explicit --out-dir keeps copying crates and reporting the destination dir.
+    let out_ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default)
+        .with_action_out_dir("dist/explicit");
+    let outcome = adapter.run(&out_ctx, Verb::Pack).expect("explicit pack");
+    assert!(outcome.success, "{}", outcome.logs);
+    assert_eq!(outcome.outputs, vec!["dist/explicit".to_string()]);
+    let copied: Vec<_> = fs::read_dir(workspace.path.join("dist/explicit"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("crate"))
+        .collect();
+    assert_eq!(copied.len(), 1, "{copied:?}");
+}
+
+#[test]
+fn cargo_compiler_spans_map_to_native_location_and_failure_detail() {
+    let workspace = TempDir::new("cargo-span-location");
+    fs::create_dir_all(workspace.path.join("rust/src")).unwrap();
+    fs::write(
+        workspace.path.join("rust/src/main.rs"),
+        "fn main() { let x = 1; }\n",
+    )
+    .unwrap();
+    fs::write(
+        workspace.path.join("rust/Cargo.toml"),
+        "[package]\nname = \"span\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    let trace_dir = TempDir::new("cargo-span-bin");
+    let fake = trace_dir.path.join("fake-cargo");
+    let metadata = json!({
+        "packages": [{
+            "id": "span-id",
+            "name": "span",
+            "version": "0.1.0",
+            "manifest_path": workspace.path.join("rust/Cargo.toml").to_string_lossy(),
+            "features": {},
+            "targets": [{"name": "span"}]
+        }],
+        "workspace_members": ["span-id"],
+        "workspace_default_members": ["span-id"],
+        "workspace_root": workspace.path.to_string_lossy(),
+    });
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "metadata" ]; then
+cat <<'JSON'
+{metadata}
+JSON
+exit 0
+fi
+if [ "$1" = "build" ]; then
+cat <<'JSON'
+{{"reason":"compiler-message","message":{{"level":"warning","message":"unused variable","code":null,"rendered":"warning: unused variable\n  --> rust/src/main.rs:1:14\n","spans":[{{"file_name":"rust/other.rs","is_primary":false,"line_start":9,"column_start":1,"line_end":9,"column_end":2}},{{"file_name":"rust/src/main.rs","is_primary":true,"line_start":1,"column_start":14,"line_end":1,"column_end":18}}]}}}}
+{{"reason":"build-finished","success":true}}
+JSON
+exit 0
+fi
+cat <<'JSON'
+{{"reason":"compiler-message","message":{{"level":"error","message":"mismatched types","code":{{"code":"E0308"}},"rendered":"error[E0308]: mismatched types\n  --> rust/src/main.rs:1:22\n","spans":[{{"file_name":"rust/src/main.rs","is_primary":true,"line_start":1,"column_start":22,"line_end":1,"column_end":30}}]}}}}
+{{"reason":"build-finished","success":false}}
+JSON
+exit 1
+"#,
+        metadata = serde_json::to_string(&metadata).unwrap()
+    );
+    write_executable(&fake, &script);
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let adapter = CargoAdapter::new("span", "rust/Cargo.toml", CargoSelector::default())
+        .unwrap()
+        .with_program(fake.to_string_lossy().into_owned());
+
+    let build = adapter.run(&ctx, Verb::Build).expect("build outcome");
+    assert!(build.success, "{}", build.logs);
+    assert_eq!(build.compiler_diagnostics.len(), 1);
+    let diag = &build.compiler_diagnostics[0];
+    assert_eq!(diag.source, "rustc");
+    assert_eq!(diag.severity, "warning");
+    let location = diag.location.as_ref().expect("primary span location");
+    assert_eq!(location.path, "rust/src/main.rs");
+    assert_eq!(location.line, 1);
+    assert_eq!(location.column, 14);
+    assert_eq!(location.end_line, Some(1));
+    assert_eq!(location.end_column, Some(18));
+    assert!(diag
+        .rendered
+        .as_deref()
+        .unwrap()
+        .contains("rust/src/main.rs:1:14"));
+    assert!(build.diagnostics.is_empty());
+
+    let failed = adapter.run(&ctx, Verb::Test).expect("test outcome");
+    assert!(!failed.success);
+    assert_eq!(failed.compiler_diagnostics.len(), 1);
+    let location = failed.compiler_diagnostics[0]
+        .location
+        .as_ref()
+        .expect("error span location");
+    assert_eq!(location.path, "rust/src/main.rs");
+    assert_eq!(location.line, 1);
+    assert_eq!(location.column, 22);
+    assert_eq!(failed.diagnostics.len(), 1);
+    assert_eq!(
+        failed.diagnostics[0].code,
+        "POLYORCH_ADAPTER_CARGO_BUILD_FAILED"
+    );
+    let detail_location = failed.diagnostics[0]
+        .detail
+        .as_ref()
+        .and_then(|detail| detail.get("location"))
+        .expect("failure diagnostic detail.location");
+    assert_eq!(detail_location["path"], "rust/src/main.rs");
+    assert_eq!(detail_location["line"], 1);
+    assert_eq!(detail_location["column"], 22);
+    assert_eq!(detail_location["endLine"], 1);
+    assert_eq!(detail_location["endColumn"], 30);
+}

@@ -1,5 +1,7 @@
 # Local State Architecture Hardening Implementation Plan (D96)
 
+> Note: `examples/cpp-deps` was later renamed to `examples/dependencies/`; commands below preserve the original path.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `parallel-subagent-delivery`
 > (recommended for multi-task dispatch) or `executing-plans` (inline) to
 > implement this plan task-by-task after explicit user authorization. Steps use

@@ -30,7 +30,22 @@ The public five-stack tutorial workspace lives at
 single `polyorch.toml`. Its automated contract tests use existing fake-tool boundaries when
 native tools are absent; Gradle/Android, Flutter/Dart, SwiftPM/xcodebuild, and
 Colcon/ROS 2 public examples/tutorials remain deferred (their adapters and language
-fixtures stay unchanged).
+fixtures stay unchanged). The bindings example at
+[`../../examples/bindings/README.md`](../../examples/bindings/README.md) demonstrates a
+CMake C++ utility library feeding a Cargo Rust core crate that exports a C ABI consumed
+by C, C++, Python, C#, JS/TS Node, and a browser TS/JS web UI via a local Node bridge;
+each target exposes an `install` action (native managed CMake install for
+`cpp_util`/`c_binding`/`cpp_binding`; custom JS `packaging/install_member.js`
+actions outside the managed ledger for `rust_core`/`python_binding`/`csharp_binding`/
+`node_binding`/`web_ui`) with exact per-target prefixes under
+`dist/install/bindings/<target>/`. Four thin group tasks (`install_native`,
+`install_native_web`, `install_python_csharp`, `install_all`) alias target install
+actions; build/pack/test/run/clean remain target actions only. Staging keeps
+only C/C++ SDK prefixes carrying core runtime; `clean-staging-root` cleans legacy
+staging entries safely; `packaging/build_release.py` produces per-ecosystem
+self-contained release packages + manifest/checksums/SBOM. `describe` exposes
+optional install metadata (`prefix`, `installMode`, `destructiveReset`) and TUI
+Details show it before Install.
 
 Every face exposes a normative capability card (readonly vs configure probe, verbs,
 `supports_job_hint`, cancellation/events/limits/secrets, contribution/output declarations,
@@ -45,16 +60,34 @@ CacheBackend or BundleStore face in v1/Phase 2; Bundle/CAS Phase 3 trigger-gated
 ## BuildAdapter
 
 Operations (capability-gated): `probe_readonly`, `probe_configure` (explicit only,
-never in `plan`/`--dry-run`/`--frozen`), `graph`, `plan`, `build`, `test`, `pack`, `clean`,
-`run` (if supported), `artifacts`. Probing returns native facts only; cross-target edges
-come from explicit typed `needs` (`target:`, `target:<id>#<verb>`, `task:`,
-`artifact:<target>/<artifact-id>`), not manifest inference (D62/S6). Adapters never write
-into bridged source directories.
+never in `plan`/`--dry-run`/`--frozen`), `graph`, `plan`, `configure`, `build`, `test`,
+`pack`, `clean`, `run`, `install`, `deploy` (if supported), `artifacts`. The capability
+card declares supported verbs and typed prerequisite edges; all actions share one DAG
+with declared configure/provider prerequisites, visible in plan/describe/TUI. Pack uses
+a specified output directory (`--out-dir`/binding default) with fail-closed non-empty
+destination protection; install materializes packed output to an explicit local prefix
+(`--prefix` or config binding; describe/TUI disable install with a truthful reason when
+neither is set) through the shared managed install lifecycle/ownership ledger
+(transactional owned-prefix replacement, `--replace`/interactive confirmation for
+foreign/modified destinations, process/JS custom installs outside the managed scope);
+deploy is explicit external publish/push (confirmation, secret allowlist,
+`--frozen` rejected); clean is an ownership-scoped independent inverse with no provider
+materialization. JS/custom actions use `[actions.<id>]` + target bindings and the same
+capability/action contract (explicit `process` permission, argv-only, clean env, bounds,
+redaction). Probing returns native facts only; cross-target edges come from explicit typed
+`needs` (`target:`, `target:<id>#<verb>`, `task:`, `artifact:<target>/<artifact-id>`), not
+manifest inference (D62/S6). Adapters never write into bridged source directories.
+D98 F2 adds explicit `BuildAdapter::run_streaming` with a default that delegates to
+`run`; external command adapters (`process`/`cargo`/`cmake`/`python`/`node`/`dotnet`)
+override it to forward raw byte chunks through the shared scheduler streaming seam, while
+the CLI `run.rs` owns line framing, cross-chunk secret redaction, bounds/truncation,
+flush/order, and `taskLog` emission. QuickJS script tasks and internal steps remain
+end-of-task.
 
 | Phase | Adapter | Notes |
 |---|---|---|
-| v1 | `cmake` | CMakePresets + File API (configure explicit; readonly probe reads presets/pre-generated replies) + `compile_commands.json`; adapter-owned out-of-tree build root under declared output/state; rejects source-tree `binaryDir`; native `preset`/`native_target` selectors; build/test/clean via native CMake; pack = native install to declared staging (fails closed when no files are installed); installed artifact locators reported; native parallelism/jobserver preserved |
-| v1 | `cargo` | `cargo metadata --format-version 1` with `--locked`/`--offline` mapping; native `package`/`profile`/`features` selectors validated from metadata (no raw rustc flags); `--message-format=json` stable diagnostics/artifacts mapping; test outcome exit/log (no nightly test JSON dependence); owns Cargo.lock/deps |
+| v1 | `cmake` | Parallel (D101): `configure`/`build`/`pack` jobserver-shared only when target outputs are derived and tool probe passes; `test`/clean/install/deploy exclusive-fixed with explicit `CMAKE_BUILD_PARALLEL_LEVEL`; CMakePresets + File API (explicit configure action with env-fingerprinted cache invalidation; readonly probe reads presets/pre-generated replies) + `compile_commands.json`; adapter-owned out-of-tree build root under declared output/state; rejects source-tree `binaryDir`; native `preset`/`native_target` selectors; configure/build/test/clean via native CMake; pack = native install to staging/`--out-dir` with SDK validation (headers, CMake package config, relocatable `.pc`, fail-closed non-empty destination) and `sdk-manifest.json`; dependency prefixes exported under `deps/<provider>/<id>` with absolute-path leak scan (or fail closed under frozen/missing state); install materializes packed staging to explicit prefix; run forwards `--` args verbatim; clean removes the managed build directory; native parallelism/jobserver preserved |
+| v1 | `cargo` | Parallel (D101): `build`/`pack` jobserver-shared when outputs derived and probe passes; other verbs exclusive-fixed (`CARGO_BUILD_JOBS`); `cargo metadata --format-version 1` with `--locked`/`--offline` mapping; native `package`/`profile`/`features` selectors validated from metadata (no raw rustc flags); `--message-format=json` stable diagnostics/artifacts mapping; test outcome exit/log (no nightly test JSON dependence); pack default reports `.crate` outputs/artifacts/provenance (excluding `tmp-crate` scratch) while explicit `--out-dir` copies crates there; clean safely removes the adapter-owned target dir via core safe-fs without cargo metadata/clean or provider/PATH; owns Cargo.lock/deps |
 | v1 | `process` | Manifest reuses task schema subset (per-verb tables with exec command/script, env/pass_env/secrets, inputs/outputs/artifacts); same validation/security; no second config language |
 | Phase 2b | `python` (PEP 517/uv) -> `node`/pnpm -> `dotnet`/NuGet -> `gradle`/Android -> `flutter`/Dart -> `swiftpm`/xcodebuild -> `colcon`/ROS 2 | Order by real fixture; every adapter needs representative fixture + contract tests before mainline |
 | Demand | `luarocks` | Only when a real rockspec project exists |
@@ -110,6 +143,30 @@ Coupled suites (Cargo, dotnet/NuGet, pnpm/npm workspaces, Flutter/pub, Gradle/Ma
 Python PEP 517 frontends) own internal dependency resolution/native locks inside adapter;
 not forced through an orthogonal `DependencyProvider`. Language labels are typed
 non-build metadata only.
+
+### SDK Export, Install/Deploy, and Bundles
+
+Single-target pack output is a standard prefix (`include/`, `lib/`, `bin/`,
+`lib/cmake/<pkg>/`, `lib/pkgconfig/*.pc`, dependency `deps/<provider>/<id>/`, and
+`sdk-manifest.json`). Metadata is scanned for workspace/`.polyorch`/provider-prefix
+absolute path leaks and fails closed; CMake `pack` requires installed headers,
+`install(EXPORT)` package config, and `.pc` metadata. Provider dependency payloads are
+produced from verified provider state/prefixes (no provider tool invocation under
+`--frozen`; missing state fails closed). `install` copies a packed prefix to an explicit
+local prefix (capability-disabled with reason when no CLI/config prefix exists) through
+the transactional managed lifecycle: owned unchanged prefixes are replaced automatically
+with stale owned files removed, foreign or modified non-empty destinations require
+interactive confirmation or `--replace` (fail closed with
+`POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED` in non-interactive contexts), old
+prefixes are preserved/recoverable on failure, and bundle install uses the same lifecycle;
+process/JS custom installs remain outside the managed ledger; `deploy` requires explicit confirmation
+and allowlisted secrets and is always rejected under `--frozen`. Bundle declarations
+`[bundles.<id>]` compose member target pack outputs with `merged` (collision check:
+identical content dedupe, differing content fails `POLYORCH_ADAPTER_BUNDLE_COLLISION`), `isolated`
+(per-member slot/dest), or `auto` layout; the manifest records effective layouts,
+member env/provider/external honesty (system env marked external), and root CMake
+wrapper entry points for merged bundles. JS action bindings can provide custom pack
+behavior under the same action contract.
 
 ## Toolchain / EnvironmentProvider
 
@@ -192,7 +249,7 @@ contributions to same key match or produce `POLYORCH_PROVIDER_CONTRIBUTION_CONFL
 (never silent overwrite). Lock records logical provider identity plus native
 manifest/lock digest; host paths and executable/generated-profile digests stay out of the
 portable lock. No raw flags in `polyorch.toml`. Real vcpkg and Conan CMake examples live in
-`examples/cpp-deps/README.md` with optional smoke `scripts/ci/test-deps-real.sh`. Xrepo is
+`examples/dependencies/README.md` with optional smoke `scripts/ci/test-deps-real.sh`. Xrepo is
 on-demand only in Phase 2b with a recorded demand record; rosdep/system later candidates.
 
 ## ExecutionProvider

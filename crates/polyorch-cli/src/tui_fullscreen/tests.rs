@@ -1,6 +1,7 @@
 use super::*;
 use crate::tui_terminal::*;
 use polyorch_core::diag::{Diagnostic, PolyError};
+use polyorch_core::event_log::LogLinkKind;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -621,6 +622,11 @@ fn filter_matches_only_id_selector_kind_not_adapter() {
             env: None,
             exec: None,
             deps: None,
+            action_prereqs: HashMap::new(),
+            disabled_actions: HashMap::new(),
+            install_prefix: None,
+            install_mode: None,
+            destructive_reset: false,
         }),
     );
     assert!(app.node_matches_filter(&alpha));
@@ -683,7 +689,7 @@ fn lazy_describe_cache_and_error_event() {
     assert!(matches!(app.details.get(&ghost), Some(Err(_))));
     assert_eq!(app.logs.len(), 1);
     assert!(
-        app.logs.entries[0].text.starts_with("error describe:"),
+        app.logs.entries[0].text.starts_with("- error describe:"),
         "{:?}",
         app.logs
             .entries
@@ -700,7 +706,7 @@ fn lazy_describe_cache_and_error_event() {
     // Draw never retries; explicit selection retries a cached error once.
     app.capabilities.insert(
         alpha.clone(),
-        crate::tui_action::TargetCapability::Known(all_verbs()),
+        crate::tui_action::TargetCapability::known(all_verbs()),
     );
     app.details.insert(alpha.clone(), Err("cached".into()));
     app.selection = Selection::Node(alpha.clone());
@@ -713,7 +719,7 @@ fn lazy_describe_cache_and_error_event() {
     assert!(matches!(app.details.get(&alpha), Some(Ok(_))));
     assert_eq!(
         app.capabilities.get(&alpha),
-        Some(&crate::tui_action::TargetCapability::Known(all_verbs()))
+        Some(&crate::tui_action::TargetCapability::known(all_verbs()))
     );
 }
 
@@ -811,6 +817,11 @@ fn detail_lines_render_all_fields_with_dashes_for_absent() {
         env: None,
         exec: None,
         deps: None,
+        action_prereqs: HashMap::new(),
+        disabled_actions: HashMap::new(),
+        install_prefix: None,
+        install_mode: None,
+        destructive_reset: false,
     };
     let lines = detail_lines_for_node(&key, Some(&Ok(info)), &app.model);
     assert_eq!(
@@ -845,6 +856,11 @@ fn detail_lines_render_all_fields_with_dashes_for_absent() {
         env: None,
         exec: None,
         deps: None,
+        action_prereqs: HashMap::new(),
+        disabled_actions: HashMap::new(),
+        install_prefix: None,
+        install_mode: None,
+        destructive_reset: false,
     };
     let task_lines = detail_lines_for_node(&task_key, Some(&Ok(task_info)), &app.model);
     assert_eq!(
@@ -968,12 +984,13 @@ fn refresh_refuses_while_running() {
     let mut app = sample_app();
     let beta = NodeKey::new(NodeKind::Target, "beta");
     app.running = Some(RunningJob {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:beta".into(),
         node_key: Some(beta),
         rx: Some(rx),
         cancel: CancelState::default(),
         retry_signal: None,
+        task_finished_event: false,
         handle: None,
     });
     app.status.clear();
@@ -1023,16 +1040,17 @@ fn node_state_updates_by_key_when_filtered() {
     app.filter_query = "alpha".into();
     app.states.insert(beta.clone(), NodeState::Running);
     app.running = Some(RunningJob {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:beta".into(),
         node_key: Some(beta.clone()),
         rx: Some(rx),
         cancel: CancelState::default(),
         retry_signal: None,
+        task_finished_event: false,
         handle: None,
     });
     tx.send(UiEvent::Done {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:beta".into(),
         code: 0,
     })
@@ -1068,7 +1086,7 @@ exec_binding = "host"
     exec_flags.dry_run = true;
     app.start_execution("run", &exec_flags);
     let job = app.running.as_ref().expect("task run job");
-    assert_eq!(job.verb, "run");
+    assert_eq!(job.verb.as_str(), "run");
     assert_eq!(job.selector, "task:demo");
     assert_eq!(job.node_key, Some(task.clone()));
     assert_eq!(app.states.get(&task), Some(&NodeState::Running));
@@ -1519,9 +1537,18 @@ fn focus_title_prefix_and_style_cells() {
 fn draw_color_and_no_color_cells_and_tokens() {
     let mut app = sample_app();
     app.color = true;
-    app.logs.push("error e: boom".into());
-    app.logs.push("stderr: warn".into());
-    app.logs.push("run success: yes".into());
+    app.logs
+        .push_ui(LogSeverity::Error, LogStream::None, "error e: boom".into());
+    app.logs.push_ui(
+        LogSeverity::Warning,
+        LogStream::Stderr,
+        "stderr: warn".into(),
+    );
+    app.logs.push_ui(
+        LogSeverity::Success,
+        LogStream::None,
+        "run success: yes".into(),
+    );
     app.states
         .insert(NodeKey::new(NodeKind::Target, "beta"), NodeState::Ok);
     app.set_status_success("done ok");
@@ -1809,7 +1836,7 @@ fn footer_click_dispatches_actions_and_opens_palette() {
         0,
     );
     let job = app.running.as_ref().expect("build dispatched");
-    assert_eq!(job.verb, "build");
+    assert_eq!(job.verb.as_str(), "build");
     assert_eq!(job.selector, "target:alpha");
     drain_running(&mut app);
 
@@ -1838,22 +1865,22 @@ fn footer_click_dispatches_actions_and_opens_palette() {
         &Flags::default(),
     );
     let _ = draw_at(&mut config, 100, 30);
-    let build_hit = config
-        .footer_hits
-        .iter()
-        .find(|hit| hit.action == FooterAction::Action("target.build"))
-        .copied()
-        .expect("config build hit");
-    handle_mouse_at(
-        &mut config,
-        mouse_event(
-            MouseEventKind::Down(MouseButton::Left),
-            build_hit.rect.x,
-            build_hit.rect.y,
-        ),
-        &flags,
-        0,
+    assert!(
+        !config.footer_hits.iter().any(|hit| matches!(
+            hit.action,
+            FooterAction::Action("target.build")
+                | FooterAction::Action("target.test")
+                | FooterAction::Action("target.run")
+                | FooterAction::Action("target.pack")
+                | FooterAction::Action("target.clean")
+                | FooterAction::Action("target.configure")
+                | FooterAction::Action("target.install")
+                | FooterAction::Action("target.deploy")
+        )),
+        "disabled target actions must not appear in footer: {:?}",
+        config.footer_hits
     );
+    let _ = config.dispatch_action("target.build", &flags, 0);
     assert!(
         config.status.contains("read-only config node selected"),
         "{}",
@@ -1917,10 +1944,11 @@ fn ide_dispatch_disabled_errors_use_action_disabled_prefix() {
     app.set_selection(Selection::Node(alpha.clone()), &flags);
     app.focus_pane(PaneId::Main);
     let _ = draw_at(&mut app, 100, 30);
-    let test_hit = *app
+    let test_hit = app
         .detail_action_hits
         .iter()
         .find(|hit| hit.action_id == "target.test")
+        .cloned()
         .expect("test button");
     handle_mouse_at(
         &mut app,
@@ -1940,9 +1968,9 @@ fn ide_dispatch_disabled_errors_use_action_disabled_prefix() {
     app.activate_target_action(
         Selection::TargetAction {
             target: alpha,
-            action_id: "target.test",
+            action_id: "target.test".to_string(),
         },
-        "target.test",
+        "target.test".to_string(),
         &flags,
         0,
     );
@@ -1958,23 +1986,12 @@ fn ide_dispatch_disabled_errors_use_action_disabled_prefix() {
     );
     assert_eq!(app.status, "action disabled: no target selected");
     let _ = draw_at(&mut app, 100, 30);
-    let build_hit = app
-        .footer_hits
-        .iter()
-        .find(|hit| hit.action == FooterAction::Action("target.build"))
-        .copied()
-        .expect("build footer hit");
-    handle_mouse_at(
-        &mut app,
-        mouse_event(
-            MouseEventKind::Down(MouseButton::Left),
-            build_hit.rect.x + 1,
-            build_hit.rect.y,
-        ),
-        &flags,
-        0,
+    assert!(
+        !app.footer_hits
+            .iter()
+            .any(|hit| hit.action == FooterAction::Action("target.build")),
+        "disabled target build must not appear in footer"
     );
-    assert_eq!(app.status, "action disabled: no target selected");
     assert!(app.running.is_none());
 }
 
@@ -2015,7 +2032,10 @@ fn ide_clean_confirmation_covers_shared_surfaces_and_executes_after_confirm() {
         0,
     );
     let job = app.running.as_ref().expect("palette clean started");
-    assert_eq!((job.verb, job.selector.as_str()), ("clean", "target:alpha"));
+    assert_eq!(
+        (job.verb.as_str(), job.selector.as_str()),
+        ("clean", "target:alpha")
+    );
     drain_running(&mut app);
 
     let mut app = make_app();
@@ -2052,10 +2072,11 @@ fn ide_clean_confirmation_covers_shared_surfaces_and_executes_after_confirm() {
     let mut app = make_app();
     app.focus_pane(PaneId::Main);
     let _ = draw_at(&mut app, 100, 30);
-    let clean_hit = *app
+    let clean_hit = app
         .detail_action_hits
         .iter()
         .find(|hit| hit.action_id == "target.clean")
+        .cloned()
         .expect("clean button");
     handle_mouse_at(
         &mut app,
@@ -2087,8 +2108,10 @@ fn ide_clean_confirmation_covers_shared_surfaces_and_executes_after_confirm() {
     let mut app = make_app();
     app.focus_pane(PaneId::Main);
     let _ = draw_at(&mut app, 100, 30);
-    let _ = handle_key(&mut app, key(KeyCode::Left), &flags, 0);
-    assert_eq!(app.details_action_focus, Some(4));
+    for _ in 0..6 {
+        let _ = handle_key(&mut app, key(KeyCode::Right), &flags, 0);
+    }
+    assert_eq!(app.details_action_focus, Some(5));
     let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
     assert_eq!(
         app.confirm,
@@ -2105,7 +2128,7 @@ fn ide_clean_confirmation_covers_shared_surfaces_and_executes_after_confirm() {
     app.set_selection(
         Selection::TargetAction {
             target: alpha.clone(),
-            action_id: "target.clean",
+            action_id: "target.clean".to_string(),
         },
         &flags,
     );
@@ -2197,12 +2220,12 @@ fn ide_tree_action_row_selection_precedes_dispatch() {
         app.selection,
         Selection::TargetAction {
             target: beta,
-            action_id: "target.build",
+            action_id: "target.build".to_string(),
         }
     );
     assert_eq!(app.focus, PaneId::Workspace);
     let job = app.running.as_ref().expect("beta build started");
-    assert_eq!(job.verb, "build");
+    assert_eq!(job.verb.as_str(), "build");
     assert_eq!(job.selector, "target:beta");
     drain_running(&mut app);
 }
@@ -2443,7 +2466,10 @@ fn ide_direct_key_action_map_context_matrix() {
     );
     let _ = handle_key(&mut app, key(KeyCode::Char('r')), &flags, 0);
     let job = app.running.as_ref().expect("task run started");
-    assert_eq!((job.verb, job.selector.as_str()), ("run", "task:build"));
+    assert_eq!(
+        (job.verb.as_str(), job.selector.as_str()),
+        ("run", "task:build")
+    );
     drain_running(&mut app);
     app.set_selection(
         Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
@@ -2493,7 +2519,10 @@ fn ide_direct_c_clean_requires_confirmation_and_cancel_invalidates() {
     assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
     let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
     let job = app.running.as_ref().expect("clean started");
-    assert_eq!((job.verb, job.selector.as_str()), ("clean", "target:alpha"));
+    assert_eq!(
+        (job.verb.as_str(), job.selector.as_str()),
+        ("clean", "target:alpha")
+    );
     drain_running(&mut app);
 }
 
@@ -2617,7 +2646,7 @@ fn ide_capability_batch_error_clears_stale_known_entries() {
     for key in [&alpha, &beta] {
         app.capabilities.insert(
             key.clone(),
-            crate::tui_action::TargetCapability::Known(all_verbs()),
+            crate::tui_action::TargetCapability::known(all_verbs()),
         );
     }
     app.apply_capability_result(Err("config failed \x1b[31m".to_string()));
@@ -2684,7 +2713,7 @@ fn ide_capability_unknown_fails_closed_on_all_surfaces() {
     app.expanded.insert(alpha.clone(), true);
     app.actions_expanded.insert(alpha.clone(), true);
     let text = buffer_text(&draw_at(&mut app, 100, 30));
-    assert!(text.contains("Build b (disabled)"), "{text}");
+    assert!(text.contains("Build b (disabled"), "{text}");
 
     app.open_palette();
     type_text(&mut app, &flags, "build");
@@ -2701,10 +2730,11 @@ fn ide_capability_unknown_fails_closed_on_all_surfaces() {
     app.selection = Selection::Node(alpha.clone());
     app.focus_pane(PaneId::Main);
     let _ = draw_at(&mut app, 100, 30);
-    let build_hit = *app
+    let build_hit = app
         .detail_action_hits
         .iter()
         .find(|hit| hit.action_id == "target.build")
+        .cloned()
         .expect("build bar hit");
     handle_mouse_at(
         &mut app,
@@ -2721,22 +2751,13 @@ fn ide_capability_unknown_fails_closed_on_all_surfaces() {
 
     app.focus_pane(PaneId::Workspace);
     let _ = draw_at(&mut app, 100, 30);
-    let build_footer = app
-        .footer_hits
-        .iter()
-        .find(|hit| hit.action == FooterAction::Action("target.build"))
-        .copied()
-        .expect("build footer hit");
-    handle_mouse_at(
-        &mut app,
-        mouse_event(
-            MouseEventKind::Down(MouseButton::Left),
-            build_footer.rect.x + 1,
-            build_footer.rect.y,
-        ),
-        &flags,
-        0,
+    assert!(
+        !app.footer_hits
+            .iter()
+            .any(|hit| hit.action == FooterAction::Action("target.build")),
+        "unknown capability target action must not appear in footer"
     );
+    let _ = app.dispatch_action("target.build", &flags, 0);
     assert_eq!(app.status, expected);
 
     let scroll = app.outline_scroll;
@@ -2768,7 +2789,7 @@ fn ide_capability_unknown_fails_closed_on_all_surfaces() {
     app.set_selection(
         Selection::TargetAction {
             target: alpha.clone(),
-            action_id: "target.build",
+            action_id: "target.build".to_string(),
         },
         &flags,
     );
@@ -2828,7 +2849,7 @@ fn ide_capability_retries_once_on_explicit_selection_and_refresh_not_draw() {
     app.set_selection(Selection::Node(alpha.clone()), &flags);
     assert_eq!(
         app.capabilities.get(&alpha),
-        Some(&crate::tui_action::TargetCapability::Known(all_verbs()))
+        Some(&crate::tui_action::TargetCapability::known(all_verbs()))
     );
 
     app.capabilities
@@ -2841,7 +2862,7 @@ fn ide_capability_retries_once_on_explicit_selection_and_refresh_not_draw() {
     );
     assert_eq!(
         app.capabilities.get(&alpha),
-        Some(&crate::tui_action::TargetCapability::Known(all_verbs()))
+        Some(&crate::tui_action::TargetCapability::known(all_verbs()))
     );
 }
 
@@ -2863,7 +2884,7 @@ fn ide_refresh_hydrates_expanded_targets_from_batch_map() {
     let beta = NodeKey::new(NodeKind::Target, "beta");
     app.capabilities.insert(
         alpha.clone(),
-        crate::tui_action::TargetCapability::Known(all_verbs()),
+        crate::tui_action::TargetCapability::known(all_verbs()),
     );
     app.capabilities
         .insert(beta.clone(), crate::tui_action::TargetCapability::Unknown);
@@ -2882,13 +2903,13 @@ fn ide_refresh_hydrates_expanded_targets_from_batch_map() {
     assert!((1..=2).contains(&loads), "load_config count {loads}");
     assert_eq!(
         app.capabilities.get(&alpha),
-        Some(&crate::tui_action::TargetCapability::Known(vec![
+        Some(&crate::tui_action::TargetCapability::known(vec![
             "build".to_string()
         ]))
     );
     assert_eq!(
         app.capabilities.get(&beta),
-        Some(&crate::tui_action::TargetCapability::Known(all_verbs()))
+        Some(&crate::tui_action::TargetCapability::known(all_verbs()))
     );
     assert_eq!(
         app.palette_action_enabled("target.test"),
@@ -2898,7 +2919,7 @@ fn ide_refresh_hydrates_expanded_targets_from_batch_map() {
     assert!(app.expanded.get(&alpha).copied().unwrap_or(false));
     assert!(app.actions_group_expanded(&alpha));
     let text = buffer_text(&draw_at(&mut app, 100, 30));
-    assert!(text.contains("Test t (disabled)"), "{text}");
+    assert!(text.contains("Test t (disabled"), "{text}");
 }
 
 #[test]
@@ -2923,13 +2944,13 @@ fn ide_expand_all_uses_batch_capabilities() {
     assert_eq!(crate::load_config_count(), 1);
     assert_eq!(
         app.capabilities.get(&alpha),
-        Some(&crate::tui_action::TargetCapability::Known(vec![
+        Some(&crate::tui_action::TargetCapability::known(vec![
             "build".to_string()
         ]))
     );
     assert_eq!(
         app.capabilities.get(&beta),
-        Some(&crate::tui_action::TargetCapability::Known(all_verbs()))
+        Some(&crate::tui_action::TargetCapability::known(all_verbs()))
     );
     assert!(
         app.details.is_empty(),
@@ -2938,7 +2959,7 @@ fn ide_expand_all_uses_batch_capabilities() {
     app.actions_expanded.insert(alpha.clone(), true);
     app.actions_expanded.insert(beta.clone(), true);
     let text = buffer_text(&draw_at(&mut app, 100, 30));
-    assert!(text.contains("Test t (disabled)"), "{text}");
+    assert!(text.contains("Test t (disabled"), "{text}");
     assert!(!app.capabilities.is_empty());
 }
 
@@ -3276,7 +3297,7 @@ fn ide_tiny_help_palette_footer_fallback() {
     let text = buffer_text(&draw_at(&mut app, 20, 4));
     assert_ne!(second_before, app.palette_selected);
     assert!(
-        text.contains("Test"),
+        text.contains("Build"),
         "selected action title not shown:
 {text}"
     );
@@ -3810,12 +3831,13 @@ fn ide_modal_error_rows_priority_and_clear_lifecycle() {
     let (tx, rx) = mpsc::sync_channel::<UiEvent>(1);
     let _ = tx;
     app.running = Some(RunningJob {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:alpha".into(),
         node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
         rx: Some(rx),
         cancel: CancelState::default(),
         retry_signal: None,
+        task_finished_event: false,
         handle: None,
     });
     assert_eq!(
@@ -4080,25 +4102,30 @@ fn force_cancel_drops_receiver_before_join_without_deadlock() {
     let mut cancel = CancelState::default();
     cancel.request(0, false);
     app.running = Some(RunningJob {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:alpha".into(),
         node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
         rx: Some(rx),
         cancel,
         retry_signal: None,
+        task_finished_event: false,
         handle: Some(handle),
     });
     let started = Instant::now();
     let code = service_running(&mut app, 6000);
-    assert_eq!(code, Some(1));
+    assert_eq!(code, None, "force cancel must stay in TUI");
     assert!(
         started.elapsed() < Duration::from_secs(2),
         "force cancel hung: {:?}",
         started.elapsed()
     );
     assert!(receiver_dropped.load(Ordering::SeqCst));
-    assert!(app.status.contains("force killing"), "{}", app.status);
+    assert!(app.status.contains("force killed"), "{}", app.status);
     assert!(app.running.is_none());
+    assert_eq!(
+        app.action_states.get("target:alpha#build"),
+        Some(&ActionState::Cancelled)
+    );
 }
 
 #[test]
@@ -4137,7 +4164,11 @@ fn ide_execution_disabled_gate_blocks_all_start_paths_and_cancel_rules() {
     assert!(app.running.is_none());
 
     app.status.clear();
-    let _ = app.execute_pending(PendingAction::ExecutionStart("build"), &flags, 0);
+    let _ = app.execute_pending(
+        PendingAction::ExecutionStart("build".to_string()),
+        &flags,
+        0,
+    );
     assert_eq!(app.status, expected);
     assert!(app.running.is_none());
 
@@ -4184,12 +4215,13 @@ fn ide_execution_disabled_gate_blocks_all_start_paths_and_cancel_rules() {
     let (tx, rx) = mpsc::sync_channel::<UiEvent>(1);
     let _ = tx;
     app.running = Some(RunningJob {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:alpha".into(),
         node_key: Some(alpha),
         rx: Some(rx),
         cancel: CancelState::default(),
         retry_signal: None,
+        task_finished_event: false,
         handle: None,
     });
     assert_eq!(app.palette_action_enabled("execution.cancel"), Ok(()));
@@ -4818,7 +4850,7 @@ fn palette_orders_context_actions_first() {
         .into_iter()
         .map(|index| all_actions()[index].id)
         .collect();
-    assert_eq!(ids.first(), Some(&"view.refresh"));
+    assert_eq!(ids.first(), Some(&"env.activate"));
     assert!(
         ids.iter().position(|id| *id == "target.build").unwrap()
             > ids.iter().position(|id| *id == "help.show").unwrap()
@@ -4898,19 +4930,24 @@ fn force_deadline_renders_notice_before_exit() {
     let mut app = sample_app();
     let beta = NodeKey::new(NodeKind::Target, "beta");
     app.running = Some(RunningJob {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:beta".into(),
         node_key: Some(beta),
         rx: Some(rx),
         cancel: CancelState::default(),
         retry_signal: None,
+        task_finished_event: false,
         handle: None,
     });
     app.request_cancel(0, false);
-    assert_eq!(service_running(&mut app, 6000), Some(1));
-    assert!(app.status.starts_with("force killing build target:beta"));
+    assert_eq!(service_running(&mut app, 6000), None);
+    assert!(app.status.starts_with("force killed build target:beta"));
+    assert_eq!(
+        app.action_states.get("target:beta#build"),
+        Some(&ActionState::Cancelled)
+    );
     let terminal = draw_at(&mut app, 100, 30);
-    assert!(buffer_text(&terminal).contains("force killing build target:beta"));
+    assert!(buffer_text(&terminal).contains("force killed build target:beta"));
 }
 
 fn mouse_event(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
@@ -5789,12 +5826,13 @@ fn modal_key_precedence_matrix() {
         let (tx, rx) = mpsc::sync_channel::<UiEvent>(4);
         let _ = tx;
         app.running = Some(RunningJob {
-            verb: "build",
+            verb: "build".to_string(),
             selector: "target:alpha".into(),
             node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
             rx: Some(rx),
             cancel: CancelState::default(),
             retry_signal: None,
+            task_finished_event: false,
             handle: None,
         });
         match mode {
@@ -6171,11 +6209,14 @@ fn action_registry_covers_40_actions_and_derives_target_verbs() {
     assert_eq!(
         target_ids,
         &[
+            "target.configure",
             "target.build",
             "target.test",
             "target.pack",
             "target.run",
             "target.clean",
+            "target.install",
+            "target.deploy",
         ]
     );
     for def in crate::tui_action::TARGET_VERBS {
@@ -6196,18 +6237,23 @@ fn action_registry_covers_40_actions_and_derives_target_verbs() {
     assert_eq!(focus.title, "Focus Files");
     assert_eq!(focus.shortcut, None);
     assert_eq!(focus.footer_label, "Files");
-    assert_eq!(actions.len(), 40);
+    assert_eq!(actions.len(), 45);
     let expected_ids = [
+        "target.configure",
         "target.build",
         "target.test",
         "target.pack",
         "target.run",
         "target.clean",
+        "target.install",
+        "target.deploy",
         "task.run",
         "deps.install",
         "deps.verify",
+        "staging.clean",
         "env.activate",
         "env.reset",
+        "parallel.settings",
         "execution.cancel",
         "view.refresh",
         "view.filter",
@@ -6391,12 +6437,13 @@ fn action_registry_covers_40_actions_and_derives_target_verbs() {
     let (tx, rx) = mpsc::sync_channel::<UiEvent>(4);
     let _ = tx;
     app.running = Some(RunningJob {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:alpha".into(),
         node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
         rx: Some(rx),
         cancel: CancelState::default(),
         retry_signal: None,
+        task_finished_event: false,
         handle: None,
     });
     for id in [
@@ -6450,14 +6497,14 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     assert_eq!(app.input_mode(), InputMode::Palette);
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (40/40)"), "{text}");
+    assert!(text.contains("Actions (45/45)"), "{text}");
     assert!(text.contains("Build target"), "{text}");
     assert!(text.contains("[b]"), "{text}");
     assert!(!text.contains("No matching actions"));
     type_text(&mut app, &flags, "refresh");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (1/40)"), "{text}");
+    assert!(text.contains("Actions (1/45)"), "{text}");
     assert!(text.contains("Refresh workspace"), "{text}");
     let _ = handle_key(
         &mut app,
@@ -6474,7 +6521,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     let text = buffer_text(&terminal);
     assert!(text.contains("Run task"), "{text}");
     assert!(text.contains("(disabled: select a task)"), "{text}");
-    assert!(text.contains("Actions (1/40)"), "{text}");
+    assert!(text.contains("Actions (1/45)"), "{text}");
     let _ = handle_key(
         &mut app,
         key_event(KeyCode::Enter, KeyModifiers::NONE),
@@ -6496,7 +6543,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     type_text(&mut app, &flags, "zzzz");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (0/40)"), "{text}");
+    assert!(text.contains("Actions (0/45)"), "{text}");
     assert!(text.contains("No matching actions"), "{text}");
     let before_status = app.status.clone();
     let _ = handle_key(
@@ -6530,7 +6577,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     type_text(&mut app, &flags, "F5");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (1/40)"), "{text}");
+    assert!(text.contains("Actions (1/45)"), "{text}");
     assert!(text.contains("Refresh workspace"), "{text}");
     let _ = handle_key(
         &mut app,
@@ -6570,7 +6617,7 @@ fn palette_clean_requires_confirmation_and_no_quit() {
     );
     assert!(!app.palette_open);
     let job = app.running.as_ref().expect("clean started after confirm");
-    assert_eq!(job.verb, "clean");
+    assert_eq!(job.verb.as_str(), "clean");
     assert_eq!(job.selector, "target:alpha");
     drain_running(&mut app);
 
@@ -6639,7 +6686,7 @@ fn palette_confirm_cancels_on_selection_change() {
 
     let mut app = open_clean_confirm(&flags);
     app.on_resize();
-    assert!(!matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
+    assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
 
     let mut app = open_clean_confirm(&flags);
     app.refresh_from_queries(
@@ -6804,7 +6851,7 @@ fn palette_refresh_closes_before_dispatch() {
     );
     assert!(!exec_app.palette_open);
     let job = exec_app.running.as_ref().expect("build dispatched");
-    assert_eq!(job.verb, "build");
+    assert_eq!(job.verb.as_str(), "build");
     assert_eq!(job.selector, "target:alpha");
     drain_running(&mut exec_app);
 }
@@ -6868,7 +6915,7 @@ fn palette_click_executes_only_filtered_scrolled_rows() {
     );
     assert!(!app.palette_open);
     let job = app.running.as_ref().expect("test action executed");
-    assert_eq!(job.verb, "test");
+    assert_eq!(job.verb.as_str(), "test");
     assert_eq!(job.selector, "target:alpha");
     drain_running(&mut app);
 
@@ -6877,9 +6924,15 @@ fn palette_click_executes_only_filtered_scrolled_rows() {
     let mut app = sample_app();
     app.open_palette();
     let _ = draw_at(&mut app, 100, 12);
-    app.palette_selected = 12;
+    let filtered = palette_visible_indices(&app, &app.palette_query);
+    let filter_index = filtered
+        .iter()
+        .position(|index| all_actions()[*index].id == "view.filter")
+        .unwrap();
+    app.palette_selected = filter_index;
     app.ensure_palette_selected_visible();
     let scroll = app.palette_scroll;
+    assert!(scroll > 0);
     let _ = draw_at(&mut app, 100, 12);
     let geom = app.palette_popup.unwrap();
     let filtered = palette_visible_indices(&app, &app.palette_query);
@@ -6960,7 +7013,7 @@ fn palette_click_same_clean_row_confirms() {
         .running
         .as_ref()
         .expect("clean executed on confirm click");
-    assert_eq!(job.verb, "clean");
+    assert_eq!(job.verb.as_str(), "clean");
     assert_eq!(job.selector, "target:alpha");
     drain_running(&mut app);
 }
@@ -6974,7 +7027,7 @@ fn modal_prompts_sanitize_control_and_bidi_input() {
     let text = buffer_text(&terminal);
     assert!(!text.contains('\x1b'), "raw ESC in filter prompt:\n{text}");
     assert!(!text.contains('\u{202e}'), "raw bidi in filter prompt");
-    assert!(text.contains("\\x1b[31m"), "{text}");
+    assert!(text.contains("x1b[31m"), "{text}");
     assert!(text.contains("\\u{202E}"), "{text}");
 
     app.open_palette();
@@ -6983,7 +7036,7 @@ fn modal_prompts_sanitize_control_and_bidi_input() {
     let text = buffer_text(&terminal);
     assert!(!text.contains('\x1b'), "raw ESC in palette:\n{text}");
     assert!(!text.contains('\u{202e}'), "raw bidi in palette");
-    assert!(text.contains("\\x1b[31m"), "{text}");
+    assert!(text.contains("x1b[31m"), "{text}");
     assert!(text.contains("\\u{202E}"), "{text}");
 
     app.close_palette();
@@ -7108,20 +7161,23 @@ fn event_writer_splits_lines_and_flushes_partial_on_drop() {
         writer.flush().unwrap();
         match rx.try_recv().unwrap() {
             UiEvent::Line(line) => assert_eq!(line, "one"),
+            UiEvent::Event(_) => panic!("unexpected event"),
             UiEvent::Done { .. } => panic!("unexpected done"),
         }
         match rx.try_recv().unwrap() {
             UiEvent::Line(line) => assert_eq!(line, "two"),
+            UiEvent::Event(_) => panic!("unexpected event"),
             UiEvent::Done { .. } => panic!("unexpected done"),
         }
         assert!(rx.try_recv().is_err(), "partial line sent before drop");
     }
     match rx.try_recv().unwrap() {
         UiEvent::Line(line) => assert_eq!(line, "part"),
+        UiEvent::Event(_) => panic!("unexpected event"),
         UiEvent::Done { .. } => panic!("unexpected done"),
     }
     tx.send(UiEvent::Done {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:alpha".into(),
         code: 0,
     })
@@ -7131,7 +7187,7 @@ fn event_writer_splits_lines_and_flushes_partial_on_drop() {
             assert_eq!(verb, "build");
             assert_eq!(code, 0);
         }
-        UiEvent::Line(_) => panic!("expected done"),
+        UiEvent::Line(_) | UiEvent::Event(_) => panic!("expected done"),
     }
     assert!(rx.try_recv().is_err());
 }
@@ -7151,6 +7207,7 @@ fn event_writer_applies_bounded_channel_backpressure() {
     });
     match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
         UiEvent::Line(line) => assert_eq!(line, "line-0"),
+        UiEvent::Event(_) => panic!("unexpected event"),
         UiEvent::Done { .. } => panic!("unexpected done"),
     }
     std::thread::sleep(Duration::from_millis(30));
@@ -7161,6 +7218,7 @@ fn event_writer_applies_bounded_channel_backpressure() {
     for expected in 1..10 {
         match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
             UiEvent::Line(line) => assert_eq!(line, format!("line-{expected}")),
+            UiEvent::Event(_) => panic!("unexpected event"),
             UiEvent::Done { .. } => panic!("unexpected done"),
         }
     }
@@ -7198,7 +7256,7 @@ fn drain_caps_per_tick_and_flushes_lines_before_done() {
         tx.send(UiEvent::Line(format!("line-{i}"))).unwrap();
     }
     tx.send(UiEvent::Done {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:alpha".into(),
         code: 0,
     })
@@ -7207,12 +7265,13 @@ fn drain_caps_per_tick_and_flushes_lines_before_done() {
     let alpha = NodeKey::new(NodeKind::Target, "alpha");
     app.states.insert(alpha.clone(), NodeState::Running);
     app.running = Some(RunningJob {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:alpha".into(),
         node_key: Some(alpha.clone()),
         rx: Some(rx),
         cancel: CancelState::default(),
         retry_signal: None,
+        task_finished_event: false,
         handle: None,
     });
     assert_eq!(service_running(&mut app, 0), None);
@@ -7221,10 +7280,17 @@ fn drain_caps_per_tick_and_flushes_lines_before_done() {
     assert_eq!(app.states.get(&alpha), Some(&NodeState::Running));
     assert_eq!(service_running(&mut app, 0), None);
     assert!(app.running.is_none());
-    assert_eq!(app.logs.len(), 301);
+    assert_eq!(app.logs.len(), 300);
     assert_eq!(app.states.get(&alpha), Some(&NodeState::Ok));
     assert_eq!(app.status, "build target:alpha exited 0");
-    assert_eq!(&app.logs.entries.back().unwrap().text, &app.status);
+    assert_eq!(&app.logs.entries.back().unwrap().text, "- line-299");
+    assert!(
+        !app.logs
+            .entries
+            .iter()
+            .any(|entry| entry.text == format!("- {}", app.status)),
+        "UI final status must not duplicate into logs"
+    );
 }
 
 #[test]
@@ -7234,17 +7300,18 @@ fn service_running_exits_on_pending_quit_after_done() {
     let mut app = sample_app();
     let alpha = NodeKey::new(NodeKind::Target, "alpha");
     app.running = Some(RunningJob {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:alpha".into(),
         node_key: Some(alpha.clone()),
         rx: Some(rx),
         cancel: CancelState::default(),
         retry_signal: None,
+        task_finished_event: false,
         handle: None,
     });
     app.request_cancel(0, true);
     tx.send(UiEvent::Done {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:alpha".into(),
         code: 1,
     })
@@ -7280,7 +7347,7 @@ fn config_app() -> App {
     for key in targets {
         app.capabilities.insert(
             key,
-            TargetCapability::Known(
+            TargetCapability::known(
                 ["build", "test", "pack", "clean", "run"]
                     .into_iter()
                     .map(str::to_string)
@@ -7493,6 +7560,11 @@ fn target_details_show_resolved_bindings_and_active_env_marker() {
             env: Some("dev".into()),
             exec: Some("host".into()),
             deps: Some("dv".into()),
+            action_prereqs: HashMap::new(),
+            disabled_actions: HashMap::new(),
+            install_prefix: None,
+            install_mode: None,
+            destructive_reset: false,
         }),
     );
     app.set_selection(Selection::Node(alpha.clone()), &Flags::default());
@@ -7534,6 +7606,11 @@ fn target_details_mark_effective_default_platform_and_bindings() {
             env: Some("dev".into()),
             exec: Some("host".into()),
             deps: Some("dv".into()),
+            action_prereqs: HashMap::new(),
+            disabled_actions: HashMap::new(),
+            install_prefix: None,
+            install_mode: None,
+            destructive_reset: false,
         }),
     );
     app.set_selection(Selection::Node(alpha), &Flags::default());
@@ -8300,8 +8377,8 @@ fn ide_unsaved_guard_covers_q_ctrl_c_esc_selection_refresh_ancestor_rename_delet
     assert!(matches!(
         app.confirm,
         Some(ConfirmKind::Unsaved {
-            pending: PendingAction::ExecutionStart("build")
-        })
+            pending: PendingAction::ExecutionStart(ref verb)
+        }) if verb == "build"
     ));
     app.confirm_cancel();
     assert!(!app.guard_edit(PendingAction::Quit));
@@ -9048,7 +9125,7 @@ fn ide_complete_normal_workspace_files_main_logs_edit_keymaps() {
     );
     let _ = handle_key(&mut app, key(KeyCode::Char('b')), &flags, 0);
     let job = app.running.as_ref().expect("build started");
-    assert_eq!(job.verb, "build");
+    assert_eq!(job.verb.as_str(), "build");
     drain_running(&mut app);
 }
 
@@ -9922,20 +9999,23 @@ fn ide_details_action_bar_mouse_keyboard_clean_and_compact() {
     app.focus_pane(PaneId::Main);
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    for token in ["[Build b]", "[Test t]", "[Pack p]", "[Run r]", "[Clean c]"] {
+    for token in ["[C]", "[b]", "[t]", "[p]", "[r]", "[c]", "[i]", "[D]"] {
         assert!(text.contains(token), "missing {token:?} in:\n{text}");
     }
     assert_eq!(
         app.detail_action_hits
             .iter()
-            .map(|hit| hit.action_id)
+            .map(|hit| hit.action_id.clone())
             .collect::<Vec<_>>(),
         vec![
+            "target.configure",
             "target.build",
             "target.test",
             "target.pack",
             "target.run",
             "target.clean",
+            "target.install",
+            "target.deploy",
         ]
     );
     let main_inner = app.last_layout.as_ref().unwrap().inner_pane(PaneId::Main);
@@ -9953,8 +10033,10 @@ fn ide_details_action_bar_mouse_keyboard_clean_and_compact() {
     let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
     assert_eq!(app.details_action_focus, None);
     assert_eq!(app.focus, PaneId::Main);
-    let _ = handle_key(&mut app, key(KeyCode::Left), &flags, 0);
-    assert_eq!(app.details_action_focus, Some(4));
+    for _ in 0..6 {
+        let _ = handle_key(&mut app, key(KeyCode::Right), &flags, 0);
+    }
+    assert_eq!(app.details_action_focus, Some(5));
     let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
     assert!(matches!(app.confirm, Some(ConfirmKind::Clean { .. })));
     assert!(app.running.is_none());
@@ -9968,10 +10050,11 @@ fn ide_details_action_bar_mouse_keyboard_clean_and_compact() {
 
     app.focus_pane(PaneId::Main);
     let _ = draw_at(&mut app, 100, 30);
-    let build = *app
+    let build = app
         .detail_action_hits
         .iter()
         .find(|hit| hit.action_id == "target.build")
+        .cloned()
         .expect("build button");
     handle_mouse_at(
         &mut app,
@@ -9984,12 +10067,12 @@ fn ide_details_action_bar_mouse_keyboard_clean_and_compact() {
         0,
     );
     assert_eq!(app.focus, PaneId::Main);
-    assert_eq!(app.details_action_focus, Some(0));
+    assert_eq!(app.details_action_focus, Some(1));
     let job = app
         .running
         .as_ref()
         .expect("build started from mouse button");
-    assert_eq!(job.verb, "build");
+    assert_eq!(job.verb.as_str(), "build");
     assert_eq!(job.selector, "target:alpha");
     drain_running(&mut app);
 
@@ -9997,14 +10080,14 @@ fn ide_details_action_bar_mouse_keyboard_clean_and_compact() {
     let (_flags, mut compact) = ide_flags_app("ide-details-actions-compact", &[("a.txt", "x")]);
     compact.focus_pane(PaneId::Main);
     let text = buffer_text(&draw_at(&mut compact, 70, 20));
-    for token in ["[b]", "[t]", "[p]", "[r]", "[c]"] {
+    for token in ["[C]", "[b]", "[t]", "[p]", "[r]", "[c]", "[i]", "[D]"] {
         assert!(
             text.contains(token),
             "missing compact {token:?} in:\n{text}"
         );
     }
     assert!(!text.contains("[Build b]"), "{text}");
-    assert_eq!(compact.detail_action_hits.len(), 5);
+    assert_eq!(compact.detail_action_hits.len(), 8);
 }
 
 #[test]
@@ -10018,19 +10101,19 @@ fn ide_details_action_bar_selection_matrix_running_disabled_and_cancel() {
     app.focus_pane(PaneId::Main);
     let text = buffer_text(&draw_at(&mut app, 100, 30));
     assert!(text.contains("[Run r]"), "{text}");
-    assert!(!text.contains("[Build b]"), "{text}");
+    assert!(!text.contains("[b]"), "{text}");
     assert_eq!(app.detail_action_hits.len(), 1);
     assert_eq!(app.detail_action_hits[0].action_id, "task.run");
 
     app.set_selection(Selection::Section(NodeKind::Target), &flags);
     let text = buffer_text(&draw_at(&mut app, 100, 30));
-    assert!(!text.contains("[Build b]"), "{text}");
+    assert!(!text.contains("[b]"), "{text}");
     assert!(app.detail_action_hits.is_empty());
 
     app.set_selection(Selection::Node(NodeKey::new(NodeKind::Env, "dev")), &flags);
     let text = buffer_text(&draw_at(&mut app, 100, 30));
     assert!(text.contains("selector: env:dev"), "{text}");
-    assert!(!text.contains("[Build b]"), "{text}");
+    assert!(!text.contains("[b]"), "{text}");
     assert_eq!(app.detail_action_hits.len(), 1);
     assert_eq!(app.detail_action_hits[0].action_id, "env.activate");
 
@@ -10043,29 +10126,30 @@ fn ide_details_action_bar_selection_matrix_running_disabled_and_cancel() {
     let (tx, rx) = mpsc::sync_channel::<UiEvent>(4);
     let _ = tx;
     running.running = Some(RunningJob {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:alpha".into(),
         node_key: Some(NodeKey::new(NodeKind::Target, "alpha")),
         rx: Some(rx),
         cancel: CancelState::default(),
         retry_signal: None,
+        task_finished_event: false,
         handle: None,
     });
     let text = buffer_text(&draw_at(&mut running, 100, 30));
-    assert!(text.contains("[Cancel x]"), "{text}");
-    for token in ["[Build b]", "[Test t]", "[Pack p]", "[Run r]", "[Clean c]"] {
+    assert!(text.contains("[x]"), "{text}");
+    for token in ["[C]", "[b]", "[t]", "[p]", "[r]", "[c]", "[i]", "[D]"] {
         assert!(text.contains(token), "missing {token:?} in:\n{text}");
     }
-    assert_eq!(running.detail_action_hits.len(), 6);
+    assert_eq!(running.detail_action_hits.len(), 9);
     let _ = handle_key(&mut running, key(KeyCode::Right), &flags, 0);
     assert_eq!(running.details_action_focus, Some(0));
     assert_eq!(running.status, "action disabled: execution already running");
     let _ = handle_key(&mut running, key(KeyCode::Enter), &flags, 0);
     assert!(running.running.is_some());
-    for _ in 0..5 {
+    for _ in 0..8 {
         let _ = handle_key(&mut running, key(KeyCode::Right), &flags, 0);
     }
-    assert_eq!(running.details_action_focus, Some(5));
+    assert_eq!(running.details_action_focus, Some(8));
     let _ = handle_key(&mut running, key(KeyCode::Enter), &flags, 0);
     assert_eq!(running.status, "cancelling build target:alpha");
     running.running = None;
@@ -10137,53 +10221,58 @@ fn ide_target_actions_group_tree_selection_capability_and_mouse() {
     let action_ids: Vec<&str> = rows
         .iter()
         .filter_map(|row| match row {
-            Row::Action { target, action_id } if target == &alpha => Some(*action_id),
+            Row::Action { target, action_id } if target == &alpha => Some(action_id.as_str()),
             _ => None,
         })
         .collect();
     assert_eq!(
         action_ids,
         vec![
+            "target.configure",
             "target.build",
             "target.test",
             "target.pack",
             "target.run",
             "target.clean",
+            "target.install",
+            "target.deploy",
         ]
     );
     let text = buffer_text(&draw_at(&mut app, 100, 30));
     for token in [
+        "Configure C",
         "Build b",
-        "Test t (disabled)",
-        "Pack p (disabled)",
-        "Run r (disabled)",
-        "Clean c (disabled)",
+        "Test t (disabled",
+        "Pack p (disabled",
+        "Run r (disabled",
+        "Clean c (disabled",
+        "Install i (disabled",
+        "Deploy D (disabled",
     ] {
         assert!(text.contains(token), "missing {token:?}:\n{text}");
     }
 
     // Selecting disabled Test keeps parent target Details and highlights
     // the matching action-bar button; Enter/direct key report the reason.
-    let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
-    let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+    for _ in 0..3 {
+        let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+    }
     assert_eq!(
         app.selection,
         Selection::TargetAction {
             target: alpha.clone(),
-            action_id: "target.test",
+            action_id: "target.test".to_string(),
         }
     );
-    assert_eq!(
-        app.status,
-        "action disabled: adapter does not support verb `test`"
-    );
+    assert_eq!(app.status, "");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
     assert!(text.contains("selector: target:alpha"), "{text}");
-    let test_hit = *app
+    let test_hit = app
         .detail_action_hits
         .iter()
         .find(|hit| hit.action_id == "target.test")
+        .cloned()
         .expect("test action bar button");
     let cell = terminal
         .backend()
@@ -10206,12 +10295,12 @@ fn ide_target_actions_group_tree_selection_capability_and_mouse() {
         app.selection,
         Selection::TargetAction {
             target: alpha.clone(),
-            action_id: "target.build",
+            action_id: "target.build".to_string(),
         }
     );
     let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
     let job = app.running.as_ref().expect("build started from action row");
-    assert_eq!(job.verb, "build");
+    assert_eq!(job.verb.as_str(), "build");
     assert_eq!(job.selector, "target:alpha");
     drain_running(&mut app);
 
@@ -10256,7 +10345,7 @@ fn ide_target_actions_group_tree_selection_capability_and_mouse() {
     app.set_selection(
         Selection::TargetAction {
             target: beta.clone(),
-            action_id: "target.clean",
+            action_id: "target.clean".to_string(),
         },
         &flags,
     );
@@ -10292,14 +10381,14 @@ fn ide_target_actions_group_tree_selection_capability_and_mouse() {
         app.selection,
         Selection::TargetAction {
             target: beta.clone(),
-            action_id: "target.test",
+            action_id: "target.test".to_string(),
         }
     );
     let job = app
         .running
         .as_ref()
         .expect("test started from action click");
-    assert_eq!(job.verb, "test");
+    assert_eq!(job.verb.as_str(), "test");
     assert_eq!(job.selector, "target:beta");
     drain_running(&mut app);
 }
@@ -10325,7 +10414,7 @@ fn ide_logs_action_bar_mouse_keyboard_clear_follow_wrap_top_bottom_and_compact()
     assert_eq!(
         app.log_action_hits
             .iter()
-            .map(|hit| hit.action_id)
+            .map(|hit| hit.action_id.clone())
             .collect::<Vec<_>>(),
         vec![
             "logs.clear",
@@ -10342,10 +10431,11 @@ fn ide_logs_action_bar_mouse_keyboard_clear_follow_wrap_top_bottom_and_compact()
         .all(|hit| hit.rect.y == logs_inner.y && hit.rect.height == 1));
 
     // Mouse clear resets the in-memory view and follow state.
-    let clear = *app
+    let clear = app
         .log_action_hits
         .iter()
         .find(|hit| hit.action_id == "logs.clear")
+        .cloned()
         .expect("clear button");
     handle_mouse_at(
         &mut app,
@@ -10363,10 +10453,11 @@ fn ide_logs_action_bar_mouse_keyboard_clear_follow_wrap_top_bottom_and_compact()
     assert!(app.log_anchor.is_none());
     assert_eq!(app.focus, PaneId::Logs);
     let _ = draw_at(&mut app, 100, 30);
-    let clear = *app
+    let clear = app
         .log_action_hits
         .iter()
         .find(|hit| hit.action_id == "logs.clear")
+        .cloned()
         .expect("clear button");
     handle_mouse_at(
         &mut app,
@@ -10629,13 +10720,16 @@ fn footer_status_tokens_100x30_60x18_40x10_compact_and_palette_order_disabled_re
         .map(|i| all_actions()[i].id)
         .collect();
     assert_eq!(
-        &ids[..5],
+        &ids[..8],
         &[
+            "target.configure",
             "target.build",
             "target.test",
             "target.pack",
             "target.run",
-            "target.clean"
+            "target.clean",
+            "target.install",
+            "target.deploy"
         ]
     );
     assert!(all_actions().iter().all(|action| {
@@ -10842,6 +10936,11 @@ fn ide_deps_details_show_toolchain_source_tool_and_hint() {
             env: Some("dev".into()),
             exec: Some("host".into()),
             deps: Some("dv".into()),
+            action_prereqs: HashMap::new(),
+            disabled_actions: HashMap::new(),
+            install_prefix: None,
+            install_mode: None,
+            destructive_reset: false,
         }),
     );
     let target_lines = detail_lines_for_node(&alpha, app.details.get(&alpha), &app.model);
@@ -10886,12 +10985,13 @@ fn ide_deps_install_verify_actions_dispatch_and_gate() {
 
     let (tx, rx) = mpsc::sync_channel::<UiEvent>(1);
     app.running = Some(RunningJob {
-        verb: "deps-install",
+        verb: "deps-install".to_string(),
         selector: "dv".into(),
         node_key: Some(deps.clone()),
         rx: Some(rx),
         cancel: CancelState::default(),
         retry_signal: None,
+        task_finished_event: false,
         handle: None,
     });
     assert_eq!(
@@ -10939,7 +11039,7 @@ fn ide_env_actions_link_session_override_and_reset() {
     assert_eq!(effective.toolchain.as_deref(), Some("alt"));
     let args = crate::tui_exec::child_args(
         &crate::tui_exec::TuiExecRequest {
-            verb: "build",
+            verb: "build".to_string(),
             selector: "target:alpha".into(),
         },
         &effective,
@@ -10965,12 +11065,13 @@ fn ide_env_actions_link_session_override_and_reset() {
         .any(|line| line == "session override: alt"));
     let (tx, rx) = mpsc::sync_channel::<UiEvent>(1);
     app.running = Some(RunningJob {
-        verb: "build",
+        verb: "build".to_string(),
         selector: "target:alpha".into(),
         node_key: None,
         rx: Some(rx),
         cancel: CancelState::default(),
         retry_signal: None,
+        task_finished_event: false,
         handle: None,
     });
     assert_eq!(
@@ -10991,4 +11092,2274 @@ fn ide_env_actions_link_session_override_and_reset() {
     let effective = app.effective_flags(&flags);
     assert!(effective.env.is_none());
     assert!(effective.toolchain.is_none());
+}
+
+#[test]
+fn target_new_verbs_custom_actions_and_shortcut_context_matrix() {
+    let flags = Flags::default();
+    let mut app = sample_app();
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    app.capabilities.insert(
+        alpha.clone(),
+        TargetCapability::known(
+            [
+                "configure",
+                "build",
+                "test",
+                "pack",
+                "run",
+                "clean",
+                "install",
+                "deploy",
+                "custom",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        ),
+    );
+    app.disabled = None;
+    app.selection = Selection::Node(alpha.clone());
+
+    for verb in ["configure", "install", "deploy"] {
+        let plan = app
+            .exec_plan_for_selection(verb)
+            .unwrap_or_else(|reason| panic!("{verb}: {reason}"));
+        assert_eq!(plan.verb, verb);
+        assert_eq!(plan.selector, "target:alpha");
+    }
+    let custom_plan = app.exec_plan_for_selection("custom").expect("custom plan");
+    assert_eq!(custom_plan.verb, "custom");
+
+    // Direct keys work for Configure/Install/Deploy including ActionGroup/TargetAction rows.
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('C'))),
+        Some("target.configure")
+    );
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('i'))),
+        Some("target.install")
+    );
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('D'))),
+        Some("target.deploy")
+    );
+    app.selection = Selection::TargetAction {
+        target: alpha.clone(),
+        action_id: "target.build".to_string(),
+    };
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('i'))),
+        Some("target.install")
+    );
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('D'))),
+        Some("target.deploy")
+    );
+    app.selection = Selection::ActionGroup {
+        target: alpha.clone(),
+    };
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('D'))),
+        Some("target.deploy")
+    );
+
+    // `a` is context-aware: Files focus owns Show all even when Env is selected.
+    app.selection = Selection::Node(alpha.clone());
+    app.focus = PaneId::Files;
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('a'))),
+        Some("files.toggle_show_all")
+    );
+    app.selection = Selection::Node(NodeKey::new(NodeKind::Env, "dev"));
+    app.focus = PaneId::Files;
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('a'))),
+        Some("files.toggle_show_all")
+    );
+    app.focus = PaneId::Workspace;
+    assert_eq!(
+        direct_action_id(&app, key(KeyCode::Char('a'))),
+        Some("env.activate")
+    );
+
+    // Bound custom action appears in Actions rows and the Details action bar.
+    app.selection = Selection::Node(alpha.clone());
+    app.expanded.insert(alpha.clone(), true);
+    app.actions_expanded.insert(alpha.clone(), true);
+    let rows = app.flatten_rows();
+    assert!(rows.iter().any(|row| matches!(
+        row,
+        Row::Action { target, action_id } if target == &alpha && action_id == "target.custom"
+    )));
+    let details = details_action_ids(&app);
+    assert!(
+        details.iter().any(|id| id == "target.custom"),
+        "{details:?}"
+    );
+    assert_eq!(
+        app.palette_action_enabled("target.custom"),
+        Ok(()),
+        "custom action should be enabled when capability reports it"
+    );
+
+    // Deploy confirmation is created by dispatch and survives resize.
+    app.selection = Selection::Node(alpha.clone());
+    let _ = app.dispatch_action("target.deploy", &flags, 0);
+    assert!(matches!(app.confirm, Some(ConfirmKind::Deploy { .. })));
+    app.on_resize();
+    assert!(matches!(app.confirm, Some(ConfirmKind::Deploy { .. })));
+    app.confirm_cancel();
+
+    // Disabled action rows reflect dry-run/running state.
+    app.disabled = Some("dry-run");
+    app.selection = Selection::Node(alpha.clone());
+    app.expanded.insert(alpha.clone(), true);
+    app.actions_expanded.insert(alpha.clone(), true);
+    let text = buffer_text(&draw_at(&mut app, 120, 40));
+    assert!(text.contains("(disabled: dry-run)"), "{text}");
+
+    // Help text lists all eight verbs and both confirm-gated actions.
+    let help = help_content().join("\n");
+    assert!(help.contains("Configure/Build/Test/Pack/Run/Clean/Install/Deploy"));
+    assert!(help.contains("clean and deploy require confirmation"));
+}
+
+#[test]
+fn custom_action_selection_and_row_do_not_mutate_status() {
+    let mut app = sample_app();
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    app.capabilities.insert(
+        alpha.clone(),
+        TargetCapability::known(vec!["build".to_string(), "custom".to_string()]),
+    );
+    app.status = "kept".to_string();
+    app.set_selection(
+        Selection::TargetAction {
+            target: alpha,
+            action_id: "target.test".to_string(),
+        },
+        &Flags::default(),
+    );
+    assert_eq!(app.status, "kept");
+}
+
+fn all_target_verbs_app() -> App {
+    let mut app = sample_app();
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    app.capabilities.insert(
+        alpha.clone(),
+        TargetCapability::known(
+            [
+                "configure",
+                "build",
+                "test",
+                "pack",
+                "run",
+                "clean",
+                "install",
+                "deploy",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        ),
+    );
+    app.disabled = None;
+    app.expanded.insert(alpha.clone(), true);
+    app.actions_expanded.insert(alpha, true);
+    app
+}
+
+fn structured_event(value: Value) -> Value {
+    serde_json::json!(value)
+}
+
+#[test]
+fn action_state_transition_matrix_and_event_correlation() {
+    let mut app = all_target_verbs_app();
+    // Queued -> Running -> Ok with duration.
+    app.mark_action_ref(
+        "target:alpha#configure",
+        Some("configure"),
+        ActionState::Queued,
+        None,
+    );
+    assert_eq!(
+        app.action_states.get("target:alpha#configure"),
+        Some(&ActionState::Queued)
+    );
+    assert_eq!(
+        app.target_last_action
+            .get(&NodeKey::new(NodeKind::Target, "alpha"))
+            .map(|last| last.state),
+        Some(ActionState::Queued)
+    );
+    app.apply_structured_event(&structured_event(serde_json::json!({
+        "type": "taskStarted",
+        "taskId": "alpha",
+        "kind": "native",
+        "ref": "target:alpha#configure",
+        "verb": "configure"
+    })));
+    assert_eq!(
+        app.action_states.get("target:alpha#configure"),
+        Some(&ActionState::Running)
+    );
+    app.apply_structured_event(&structured_event(serde_json::json!({
+        "type": "taskLog",
+        "taskId": "alpha",
+        "ref": "target:alpha#configure",
+        "verb": "configure",
+        "stream": "stdout",
+        "text": "hello"
+    })));
+    app.apply_structured_event(&structured_event(serde_json::json!({
+        "type": "taskDiagnostic",
+        "taskId": "alpha",
+        "ref": "target:alpha#configure",
+        "verb": "configure",
+        "diagnostic": {"code": "X", "severity": "warning", "message": "w"}
+    })));
+    app.apply_structured_event(&structured_event(serde_json::json!({
+        "type": "taskArtifact",
+        "taskId": "alpha",
+        "ref": "target:alpha#configure",
+        "verb": "configure",
+        "artifact": {"id": "artifact:alpha/x", "kind": "file", "classification": "core-computed"}
+    })));
+    let summary = app
+        .action_events
+        .get("target:alpha#configure")
+        .expect("event summary");
+    assert_eq!(summary.logs, 1);
+    assert_eq!(summary.diagnostics, 1);
+    assert_eq!(summary.artifacts, 1);
+    app.apply_structured_event(&structured_event(serde_json::json!({
+        "type": "taskFinished",
+        "taskId": "alpha",
+        "ref": "target:alpha#configure",
+        "verb": "configure",
+        "status": "success",
+        "durationMs": 12
+    })));
+    assert_eq!(
+        app.action_states.get("target:alpha#configure"),
+        Some(&ActionState::Ok)
+    );
+    assert_eq!(
+        app.action_durations.get("target:alpha#configure"),
+        Some(&12)
+    );
+
+    // Every terminal status maps distinctly, isolated by canonical ref.
+    for (verb, status, expected) in [
+        ("build", "success", ActionState::Ok),
+        ("test", "failed", ActionState::Failed),
+        ("pack", "skipped", ActionState::Skipped),
+        ("run", "cancelled", ActionState::Cancelled),
+        ("install", "timed_out", ActionState::TimedOut),
+    ] {
+        let ref_ = format!("target:alpha#{verb}");
+        app.apply_structured_event(&structured_event(serde_json::json!({
+            "type": "taskStarted",
+            "taskId": "alpha",
+            "ref": ref_,
+            "verb": verb
+        })));
+        app.apply_structured_event(&structured_event(serde_json::json!({
+            "type": "taskFinished",
+            "taskId": "alpha",
+            "ref": ref_,
+            "verb": verb,
+            "status": status,
+            "durationMs": 7
+        })));
+        assert_eq!(
+            app.action_states.get(&ref_),
+            Some(&expected),
+            "{verb} -> {expected:?}"
+        );
+    }
+    assert_eq!(
+        app.action_states.get("target:alpha#configure"),
+        Some(&ActionState::Ok),
+        "events must not collide across actions"
+    );
+}
+
+#[test]
+fn action_and_target_rendering_badges_details_and_selection_stability() {
+    let mut app = all_target_verbs_app();
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    app.apply_structured_event(&structured_event(serde_json::json!({
+        "type": "taskStarted",
+        "taskId": "alpha",
+        "ref": "target:alpha#configure",
+        "verb": "configure"
+    })));
+    app.apply_structured_event(&structured_event(serde_json::json!({
+        "type": "taskFinished",
+        "taskId": "alpha",
+        "ref": "target:alpha#configure",
+        "verb": "configure",
+        "status": "success",
+        "durationMs": 21
+    })));
+    app.selection = Selection::Node(alpha.clone());
+    let text = buffer_text(&draw_at(&mut app, 120, 40));
+    assert!(text.contains("[ok configure]"), "{text}");
+    assert!(text.contains("Configure C [ok 21ms]"), "{text}");
+    let details = details_action_ids(&app);
+    assert!(details.iter().any(|id| id == "target.configure"));
+    app.set_selection(
+        Selection::TargetAction {
+            target: alpha.clone(),
+            action_id: "target.configure".to_string(),
+        },
+        &Flags::default(),
+    );
+    let lines = app.detail_lines();
+    assert!(
+        lines.contains(&"action configure: ok (21ms)".to_string()),
+        "{lines:?}"
+    );
+
+    // Selection movement and status text must not overwrite action state/status.
+    app.status = "custom status".to_string();
+    app.set_selection(Selection::Node(alpha.clone()), &Flags::default());
+    let _ = handle_key(&mut app, key(KeyCode::Char('j')), &Flags::default(), 0);
+    let _ = handle_key(&mut app, key(KeyCode::Char('k')), &Flags::default(), 0);
+    assert_eq!(app.status, "custom status");
+    assert_eq!(
+        app.action_states.get("target:alpha#configure"),
+        Some(&ActionState::Ok)
+    );
+
+    // Running summary replaces the previous completed badge.
+    app.apply_structured_event(&structured_event(serde_json::json!({
+        "type": "taskStarted",
+        "taskId": "alpha",
+        "ref": "target:alpha#build",
+        "verb": "build"
+    })));
+    assert_eq!(
+        app.target_last_action.get(&alpha).map(|last| last.state),
+        Some(ActionState::Running)
+    );
+    let text = buffer_text(&draw_at(&mut app, 120, 40));
+    assert!(text.contains("[running build]"), "{text}");
+    // Narrow pane still renders deterministic wrapped/truncated output.
+    let narrow = buffer_text(&draw_at(&mut app, 44, 18));
+    assert!(!narrow.is_empty());
+}
+
+#[test]
+fn prerequisite_rerun_env_switch_refresh_and_exit_invalidation() {
+    let mut app = all_target_verbs_app();
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    app.details.insert(
+        alpha.clone(),
+        Ok(DescribeInfo {
+            selector: "target:alpha".into(),
+            kind: "target".into(),
+            id: "alpha".into(),
+            adapter: Some("cmake".into()),
+            verbs: None,
+            needs: Some(Vec::new()),
+            platforms: Vec::new(),
+            platform_set: None,
+            defaulted: HashSet::new(),
+            env: None,
+            exec: None,
+            deps: None,
+            action_prereqs: HashMap::from([
+                ("build".to_string(), vec!["configure".to_string()]),
+                ("test".to_string(), vec!["build".to_string()]),
+                ("pack".to_string(), vec!["build".to_string()]),
+                ("run".to_string(), vec!["build".to_string()]),
+                ("install".to_string(), vec!["pack".to_string()]),
+                ("deploy".to_string(), vec!["pack".to_string()]),
+            ]),
+            disabled_actions: HashMap::new(),
+            install_prefix: None,
+            install_mode: None,
+            destructive_reset: false,
+        }),
+    );
+    for verb in [
+        "configure",
+        "build",
+        "test",
+        "pack",
+        "run",
+        "install",
+        "deploy",
+    ] {
+        app.mark_action_ref(
+            &format!("target:alpha#{verb}"),
+            Some(verb),
+            ActionState::Ok,
+            Some(3),
+        );
+    }
+    app.apply_structured_event(&structured_event(serde_json::json!({
+        "type": "taskStarted",
+        "taskId": "alpha",
+        "ref": "target:alpha#configure",
+        "verb": "configure"
+    })));
+    assert_eq!(
+        app.action_states.get("target:alpha#configure"),
+        Some(&ActionState::Running)
+    );
+    for verb in ["build", "test", "pack", "run", "install", "deploy"] {
+        assert_eq!(
+            app.action_states.get(&format!("target:alpha#{verb}")),
+            Some(&ActionState::Stale),
+            "{verb} should be stale after configure rerun"
+        );
+    }
+    assert_eq!(app.action_states.get("target:alpha#clean"), None);
+    app.apply_structured_event(&structured_event(serde_json::json!({
+        "type": "taskFinished",
+        "taskId": "alpha",
+        "ref": "target:alpha#configure",
+        "verb": "configure",
+        "status": "success",
+        "durationMs": 5
+    })));
+    assert_eq!(
+        app.action_states.get("target:alpha#configure"),
+        Some(&ActionState::Ok)
+    );
+    assert_eq!(
+        app.action_states.get("target:alpha#build"),
+        Some(&ActionState::Stale)
+    );
+
+    // Env/session override switch invalidates all cached action states.
+    app.mark_action_ref(
+        "target:alpha#configure",
+        Some("configure"),
+        ActionState::Ok,
+        Some(9),
+    );
+    app.activate_env_id("alt");
+    assert_eq!(
+        app.action_states.get("target:alpha#configure"),
+        Some(&ActionState::Stale)
+    );
+    assert_eq!(
+        app.target_last_action.get(&alpha).map(|last| last.state),
+        Some(ActionState::Stale)
+    );
+
+    // Config refresh marks prior states stale.
+    app.mark_action_ref(
+        "target:alpha#configure",
+        Some("configure"),
+        ActionState::Ok,
+        Some(4),
+    );
+    let list = serde_json::json!({"targets": ["alpha", "beta"], "tasks": [], "envs": [], "deps": [], "exec": []});
+    app.refresh_from_queries(Ok(list), Ok(sample_graph()), &Flags::default());
+    assert_eq!(
+        app.action_states.get("target:alpha#configure"),
+        Some(&ActionState::Stale)
+    );
+
+    // A fresh app (restart/exit) has no transient action state.
+    let fresh = all_target_verbs_app();
+    assert!(fresh.action_states.is_empty());
+    assert!(fresh.target_last_action.is_empty());
+}
+
+#[test]
+fn completed_action_row_keeps_selection_highlight() {
+    let mut app = all_target_verbs_app();
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    app.details.insert(
+        alpha.clone(),
+        Ok(DescribeInfo {
+            selector: "target:alpha".into(),
+            kind: "target".into(),
+            id: "alpha".into(),
+            adapter: Some("cmake".into()),
+            verbs: None,
+            needs: Some(Vec::new()),
+            platforms: Vec::new(),
+            platform_set: None,
+            defaulted: HashSet::new(),
+            env: None,
+            exec: None,
+            deps: None,
+            action_prereqs: HashMap::new(),
+            disabled_actions: HashMap::new(),
+            install_prefix: None,
+            install_mode: None,
+            destructive_reset: false,
+        }),
+    );
+    let flags = Flags::default();
+    app.selection = Selection::Node(alpha.clone());
+    // Navigate onto the Action row using the same keyboard path users use.
+    let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+    assert_eq!(
+        app.selection,
+        Selection::ActionGroup {
+            target: alpha.clone()
+        }
+    );
+    let _ = handle_key(&mut app, key(KeyCode::Char('j')), &flags, 0);
+    let expected_selection = Selection::TargetAction {
+        target: alpha.clone(),
+        action_id: "target.configure".to_string(),
+    };
+    assert_eq!(app.selection, expected_selection);
+
+    // Every non-idle action state must keep the selected row's reverse+bold highlight.
+    for state in [
+        ActionState::Queued,
+        ActionState::Running,
+        ActionState::Ok,
+        ActionState::Failed,
+        ActionState::Skipped,
+        ActionState::Cancelled,
+        ActionState::TimedOut,
+        ActionState::Stale,
+    ] {
+        let duration = if state == ActionState::Ok {
+            Some(23)
+        } else {
+            None
+        };
+        app.mark_action_ref("target:alpha#configure", Some("configure"), state, duration);
+        assert_eq!(
+            app.selection, expected_selection,
+            "state transitions must not move selection"
+        );
+        let terminal = draw_at(&mut app, 120, 40);
+        let buffer = terminal.backend().buffer();
+        let mut found = false;
+        for y in 0..buffer.area.height {
+            let text: String = (0..buffer.area.width)
+                .filter_map(|x| buffer.cell((x, y)).map(|cell| cell.symbol()))
+                .collect();
+            if !text.contains("Configure C ") {
+                continue;
+            }
+            found = true;
+            let highlighted = (0..buffer.area.width).any(|x| {
+                buffer
+                    .cell((x, y))
+                    .map(|cell| {
+                        cell.modifier.contains(Modifier::REVERSED)
+                            && cell.modifier.contains(Modifier::BOLD)
+                    })
+                    .unwrap_or(false)
+            });
+            assert!(
+                highlighted,
+                "selected action row in state {} lost highlight: {text}",
+                state.label()
+            );
+        }
+        assert!(
+            found,
+            "expected Configure action row for state {}",
+            state.label()
+        );
+    }
+
+    // Also verify no-color terminals preserve the selection modifiers.
+    app.color = false;
+    let terminal = draw_at(&mut app, 120, 40);
+    let buffer = terminal.backend().buffer();
+    let has_selected = (0..buffer.area.height).any(|y| {
+        let text: String = (0..buffer.area.width)
+            .filter_map(|x| buffer.cell((x, y)).map(|cell| cell.symbol()))
+            .collect();
+        text.contains("Configure C ")
+            && (0..buffer.area.width).any(|x| {
+                buffer
+                    .cell((x, y))
+                    .map(|cell| cell.modifier.contains(Modifier::REVERSED))
+                    .unwrap_or(false)
+            })
+    });
+    assert!(has_selected, "no-color selected action row lost highlight");
+
+    // The row remains logically enabled and executable after completion.
+    app.mark_action_ref(
+        "target:alpha#configure",
+        Some("configure"),
+        ActionState::Ok,
+        Some(23),
+    );
+    assert_eq!(app.palette_action_enabled("target.configure"), Ok(()));
+    let plan = app
+        .exec_plan_for_selection("configure")
+        .expect("completed action must remain executable");
+    assert_eq!(plan.verb, "configure");
+    assert_eq!(plan.selector, "target:alpha");
+}
+
+#[test]
+fn install_prefix_capability_disabled_reason_shared_by_surfaces() {
+    let mut app = all_target_verbs_app();
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    let reason = crate::tui_action::INSTALL_PREFIX_REQUIRED_REASON.to_string();
+    app.capabilities.insert(
+        alpha.clone(),
+        TargetCapability::Known {
+            verbs: [
+                "configure",
+                "build",
+                "test",
+                "pack",
+                "run",
+                "clean",
+                "deploy",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+            disabled: std::collections::BTreeMap::from([("install".to_string(), reason.clone())]),
+        },
+    );
+    let flags = Flags::default();
+    app.focus = PaneId::Workspace;
+    app.expanded.insert(alpha.clone(), true);
+    app.actions_expanded.insert(alpha.clone(), true);
+    app.selection = Selection::Node(alpha.clone());
+
+    assert_eq!(
+        app.palette_action_enabled("target.install"),
+        Err(reason.clone())
+    );
+    assert_eq!(app.exec_plan_for_selection("install").unwrap_err(), reason);
+    let text = buffer_text(&draw_at(&mut app, 120, 40));
+    assert!(text.contains("Install i (disabled:"), "{text}");
+    let _ = handle_key(&mut app, key(KeyCode::Char('i')), &flags, 0);
+    assert!(app.running.is_none());
+    assert_eq!(app.status, format!("action disabled: {reason}"));
+
+    // Describe parsing removes a supported-but-disabled verb and keeps its reason.
+    let info = DescribeInfo::from_value(
+        &serde_json::json!({
+            "selector": "target:alpha",
+            "kind": "target",
+            "id": "alpha",
+            "adapter": "cmake",
+            "verbs": ["build", "install"],
+            "actions": [
+                {"id": "build", "enabled": true, "reason": null, "prerequisites": ["configure"]},
+                {"id": "install", "enabled": false, "reason": reason, "prerequisites": ["pack"]}
+            ]
+        }),
+        "target:alpha",
+    );
+    assert_eq!(info.verbs, Some(vec!["build".to_string()]));
+    assert_eq!(info.disabled_actions.get("install"), Some(&reason));
+}
+
+#[test]
+fn prerequisite_failure_skipped_state_survives_done_fallback() {
+    let mut app = all_target_verbs_app();
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    let (tx, rx) = mpsc::sync_channel::<UiEvent>(16);
+    let event = |value: Value| UiEvent::Event(structured_event(value));
+    tx.send(event(serde_json::json!({
+        "type": "taskStarted",
+        "taskId": "alpha",
+        "ref": "target:alpha#pack",
+        "verb": "pack"
+    })))
+    .unwrap();
+    tx.send(event(serde_json::json!({
+        "type": "taskFinished",
+        "taskId": "alpha",
+        "ref": "target:alpha#pack",
+        "verb": "pack",
+        "status": "failed",
+        "durationMs": 3
+    })))
+    .unwrap();
+    tx.send(event(serde_json::json!({
+        "type": "taskStarted",
+        "taskId": "alpha",
+        "ref": "target:alpha#install",
+        "verb": "install"
+    })))
+    .unwrap();
+    tx.send(event(serde_json::json!({
+        "type": "taskFinished",
+        "taskId": "alpha",
+        "ref": "target:alpha#install",
+        "verb": "install",
+        "status": "skipped",
+        "durationMs": 0
+    })))
+    .unwrap();
+    tx.send(UiEvent::Done {
+        verb: "install".to_string(),
+        selector: "target:alpha".into(),
+        code: 1,
+    })
+    .unwrap();
+    app.running = Some(RunningJob {
+        verb: "install".to_string(),
+        selector: "target:alpha".into(),
+        node_key: Some(alpha.clone()),
+        rx: Some(rx),
+        cancel: CancelState::default(),
+        retry_signal: None,
+        handle: None,
+        task_finished_event: false,
+    });
+    assert_eq!(service_running(&mut app, 0), None);
+    assert!(app.running.is_none());
+    assert_eq!(
+        app.action_states.get("target:alpha#install"),
+        Some(&ActionState::Skipped),
+        "job Done fallback must not turn a structured skipped action into failed"
+    );
+    assert_eq!(
+        app.action_states.get("target:alpha#pack"),
+        Some(&ActionState::Failed)
+    );
+    assert_eq!(app.states.get(&alpha), Some(&NodeState::Failed));
+
+    // A pre-task failure (no structured task event) still falls back to failed.
+    let (tx, rx) = mpsc::sync_channel::<UiEvent>(4);
+    tx.send(UiEvent::Done {
+        verb: "install".to_string(),
+        selector: "target:alpha".into(),
+        code: 1,
+    })
+    .unwrap();
+    app.running = Some(RunningJob {
+        verb: "install".to_string(),
+        selector: "target:alpha".into(),
+        node_key: Some(alpha.clone()),
+        rx: Some(rx),
+        cancel: CancelState::default(),
+        retry_signal: None,
+        handle: None,
+        task_finished_event: false,
+    });
+    assert_eq!(service_running(&mut app, 0), None);
+    assert_eq!(
+        app.action_states.get("target:alpha#install"),
+        Some(&ActionState::Failed)
+    );
+}
+
+fn push_event(app: &mut App, event: Value) {
+    for record in project_event(&event) {
+        app.logs.push_record(record);
+    }
+}
+
+fn workspace_dir(flags: &Flags) -> std::path::PathBuf {
+    std::path::PathBuf::from(flags.manifest.as_ref().expect("manifest"))
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+fn links_app(tag: &str) -> (Flags, std::path::PathBuf, App) {
+    let flags = workspace_flags(tag, "");
+    let dir = workspace_dir(&flags);
+    let mut app = App::from_queries(
+        &flags,
+        &list_json(&["alpha", "beta"], &[]),
+        Ok(sample_graph()),
+    );
+    app.orca_file_link_guard = false;
+    (flags, dir, app)
+}
+
+fn write_nested(path: &std::path::Path, text: &str) {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(path, text).unwrap();
+}
+
+#[test]
+fn warning_diagnostic_renders_yellow_and_error_red() {
+    let mut app = sample_app();
+    app.color = true;
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"t","diagnostic":{"code":"W1","severity":"warning","message":"warn-msg"}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"t","diagnostic":{"code":"E1","severity":"error","message":"err-msg"}}),
+    );
+    let terminal = draw_at(&mut app, 140, 40);
+    let text = buffer_text(&terminal);
+    assert!(text.contains("diagnostic warning t W1: warn-msg"), "{text}");
+    assert!(text.contains("diagnostic error t E1: err-msg"), "{text}");
+    let warning = row_styles(&terminal, "diagnostic warning");
+    assert!(warning.iter().any(|(fg, _)| *fg == Color::Yellow));
+    assert!(!warning.iter().any(|(fg, _)| *fg == Color::Red));
+    let error = row_styles(&terminal, "diagnostic error");
+    assert!(error.iter().any(|(fg, _)| *fg == Color::Red));
+
+    app.color = false;
+    let terminal = draw_at(&mut app, 140, 40);
+    assert!(all_cells_no_fg(&terminal));
+    let text = buffer_text(&terminal);
+    assert!(text.contains("diagnostic warning t W1: warn-msg"));
+    assert!(text.contains("diagnostic error t E1: err-msg"));
+    let error = row_styles(&terminal, "diagnostic error");
+    assert!(error
+        .iter()
+        .any(|(_, modifier)| modifier.contains(Modifier::BOLD)));
+    let warning = row_styles(&terminal, "diagnostic warning");
+    assert!(!warning
+        .iter()
+        .any(|(_, modifier)| modifier.contains(Modifier::BOLD)));
+}
+
+#[test]
+fn run_finished_release_guard_warnings_stay_warning_not_error() {
+    let mut app = sample_app();
+    app.color = true;
+    let diagnostic = |code: &str| serde_json::json!({"code": code, "severity": "warning", "message": format!("warning {code}")});
+    push_event(
+        &mut app,
+        serde_json::json!({
+            "type":"runFinished","timestamp":"2026-12-27T12:27:15Z",
+            "status":"success_with_skips","exitCode":0,
+            "counts":{"tasks":1,"succeeded":1},
+            "runDir":".polyorch/runs/r","provenancePath":".polyorch/runs/r/provenance.json",
+            "diagnostics":[
+                diagnostic("POLYORCH_RELEASE_UNTRACKED_FILE"),
+                diagnostic("POLYORCH_RELEASE_DIRTY_WORKTREE"),
+                diagnostic("POLYORCH_RELEASE_NO_GIT")
+            ]
+        }),
+    );
+    let terminal = draw_at(&mut app, 160, 40);
+    for code in [
+        "POLYORCH_RELEASE_UNTRACKED_FILE",
+        "POLYORCH_RELEASE_DIRTY_WORKTREE",
+        "POLYORCH_RELEASE_NO_GIT",
+    ] {
+        let styles = row_styles(&terminal, code);
+        assert!(
+            styles.iter().any(|(fg, _)| *fg == Color::Yellow),
+            "{code} not yellow"
+        );
+        assert!(
+            !styles.iter().any(|(fg, _)| *fg == Color::Red),
+            "{code} rendered red"
+        );
+        assert!(buffer_text(&terminal).contains("diagnostic warning"));
+    }
+    let run_styles = row_styles(&terminal, "run success_with_skips");
+    assert!(run_styles.iter().any(|(fg, _)| *fg == Color::Green));
+
+    let dir = std::env::temp_dir().join(format!(
+        "polyorch-release-nogit-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let warnings = polyorch_core::release::ReleaseGuard::new(&dir)
+        .check_start()
+        .unwrap();
+    let no_git = warnings
+        .iter()
+        .find(|diag| diag.code == "POLYORCH_RELEASE_NO_GIT")
+        .expect("non-git workspace must warn NO_GIT");
+    assert_eq!(no_git.severity, polyorch_core::Severity::Warning);
+    let diagnostics = warnings
+        .iter()
+        .map(|diag| serde_json::to_value(diag).unwrap())
+        .collect::<Vec<_>>();
+    let mut real = sample_app();
+    real.color = true;
+    push_event(
+        &mut real,
+        serde_json::json!({
+            "type":"runFinished","timestamp":"2026-12-27T12:27:15Z",
+            "status":"success","exitCode":0,"counts":{"tasks":1},
+            "runDir":".polyorch/runs/r","provenancePath":".polyorch/runs/r/provenance.json",
+            "diagnostics": diagnostics
+        }),
+    );
+    let terminal = draw_at(&mut real, 160, 40);
+    let styles = row_styles(&terminal, "POLYORCH_RELEASE_NO_GIT");
+    assert!(styles.iter().any(|(fg, _)| *fg == Color::Yellow));
+    assert!(!styles.iter().any(|(fg, _)| *fg == Color::Red));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn task_log_stderr_stream_and_success_substring_style() {
+    let mut app = sample_app();
+    app.color = true;
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskLog","timestamp":"2026-12-27T12:27:15Z","taskId":"t","stream":"stdout","text":"build success failed error"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskLog","timestamp":"2026-12-27T12:27:15Z","taskId":"t","stream":"stderr","text":"warning stream success failed"}),
+    );
+    let terminal = draw_at(&mut app, 140, 40);
+    let text = buffer_text(&terminal);
+    assert!(
+        text.contains("log t stdout: build success failed error"),
+        "{text}"
+    );
+    assert!(
+        text.contains("log t stderr: warning stream success failed"),
+        "{text}"
+    );
+    let stdout = row_styles(&terminal, "log t stdout");
+    assert!(stdout
+        .iter()
+        .all(|(fg, _)| !matches!(fg, Color::Yellow | Color::Red | Color::Green)));
+    let stderr = row_styles(&terminal, "log t stderr");
+    assert!(stderr.iter().any(|(fg, _)| *fg == Color::Yellow));
+    assert!(!stderr.iter().any(|(fg, _)| *fg == Color::Red));
+    assert!(!stderr.iter().any(|(fg, _)| *fg == Color::Green));
+}
+
+#[test]
+fn no_color_keeps_textual_severity_and_no_ansi() {
+    let mut app = sample_app();
+    app.color = false;
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"t","diagnostic":{"code":"W1","severity":"warning","message":"warn\u{1b}]8;;https://x\u{7}"}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"t","diagnostic":{"code":"E1","severity":"error","message":"err"}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskLog","timestamp":"2026-12-27T12:27:15Z","taskId":"t","stream":"stderr","text":"stderr-msg"}),
+    );
+    app.logs.push_ui(
+        LogSeverity::Warning,
+        LogStream::None,
+        "warning ui status".to_string(),
+    );
+    let terminal = draw_at(&mut app, 140, 40);
+    assert!(all_cells_no_fg(&terminal), "no-color emitted fg colors");
+    let text = buffer_text(&terminal);
+    assert!(text.contains("diagnostic warning t W1: warn"), "{text}");
+    assert!(text.contains("\\x1b]8;;https://x\\x07"), "{text}");
+    assert!(!text.contains('\x1b'));
+    assert!(text.contains("diagnostic error t E1: err"), "{text}");
+    assert!(text.contains("log t stderr: stderr-msg"), "{text}");
+    assert!(text.contains("warning ui status"), "{text}");
+    let error = row_styles(&terminal, "diagnostic error");
+    assert!(error
+        .iter()
+        .any(|(_, modifier)| modifier.contains(Modifier::BOLD)));
+    assert!(!app
+        .logs
+        .all_links()
+        .iter()
+        .any(|link| link.label.contains("https://x")));
+}
+
+#[test]
+fn ui_status_lines_use_explicit_records() {
+    let mut app = sample_app();
+    app.logs.push_ui(
+        LogSeverity::Warning,
+        LogStream::None,
+        "warning status line".to_string(),
+    );
+    app.logs.push_ui(
+        LogSeverity::Error,
+        LogStream::None,
+        "error status line".to_string(),
+    );
+    app.logs.push_ui(
+        LogSeverity::Info,
+        LogStream::None,
+        "failed success plain child words".to_string(),
+    );
+    assert_eq!(app.logs.entries[0].text, "- warning status line");
+    assert_eq!(app.logs.entries[0].tone, LogTone::Warning);
+    assert_eq!(app.logs.entries[1].text, "- error status line");
+    assert_eq!(app.logs.entries[1].tone, LogTone::Error);
+    assert_eq!(
+        app.logs.entries[2].text,
+        "- failed success plain child words"
+    );
+    assert_eq!(app.logs.entries[2].tone, LogTone::Normal);
+    assert!(app
+        .logs
+        .entries
+        .iter()
+        .all(|entry| entry.text.starts_with("- ")));
+    app.color = true;
+    let terminal = draw_at(&mut app, 140, 40);
+    let plain = row_styles(&terminal, "failed success plain child words");
+    assert!(plain.iter().all(|(fg, _)| *fg == Color::Reset));
+}
+
+#[test]
+fn timestamp_prefix_renders_utc_full_date() {
+    let mut app = sample_app();
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"runStarted","timestamp":"2026-12-27T12:27:15Z","command":"build","mode":"default","platform":"linux-x64","runId":"r1"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"runStarted","command":"build","mode":"default","platform":"linux-x64","runId":"r2"}),
+    );
+    app.logs.push_ui(
+        LogSeverity::Info,
+        LogStream::None,
+        "status line".to_string(),
+    );
+    let terminal = draw_at(&mut app, 140, 40);
+    let text = buffer_text(&terminal);
+    assert!(
+        text.contains("2026-12-27T12:27:15Z run start command=build"),
+        "{text}"
+    );
+    assert!(text.contains("- run start command=build"), "{text}");
+    assert!(text.contains("- status line"), "{text}");
+}
+
+#[test]
+fn log_links_mouse_and_keyboard_jump_ref_artifact_log_and_provenance() {
+    let (flags, dir, mut app) = links_app("links-jump");
+    write_nested(&dir.join("dist/lib.a"), "artifact-canary");
+    write_nested(
+        &dir.join(".polyorch/runs/r/logs/t.stdout.log"),
+        "log-canary",
+    );
+    write_nested(&dir.join(".polyorch/runs/r/provenance.json"), "prov-canary");
+    write_nested(&dir.join(".polyorch/runs/r/events.ndjson"), "{}\n");
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":"t","kind":"native","ref":"target:alpha","verb":"build"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskArtifact","timestamp":"2026-12-27T12:27:15Z","taskId":"t","artifact":{"id":"artifact:alpha/lib","kind":"file","classification":"core-computed","locator":"dist/lib.a"}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskFinished","timestamp":"2026-12-27T12:27:15Z","taskId":"t","status":"success","exitCode":0,"durationMs":1,"logPaths":[".polyorch/runs/r/logs/t.stdout.log"]}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"runFinished","timestamp":"2026-12-27T12:27:15Z","status":"success","exitCode":0,"counts":{"tasks":1},"runDir":".polyorch/runs/r","provenancePath":".polyorch/runs/r/provenance.json","diagnostics":[]}),
+    );
+    let kinds: Vec<LogLinkKind> = app.logs.all_links().iter().map(|l| l.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            LogLinkKind::Ref,
+            LogLinkKind::Artifact,
+            LogLinkKind::Log,
+            LogLinkKind::Run,
+            LogLinkKind::Provenance
+        ]
+    );
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 160, 45);
+    assert!(
+        !app.log_link_hits.is_empty(),
+        "no clickable link hit regions"
+    );
+
+    // Keyboard: ref selects Workspace target/action.
+    for _ in 0..10 {
+        if app.focused_log_link().map(|l| l.kind) == Some(LogLinkKind::Ref) {
+            break;
+        }
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+    }
+    assert_eq!(app.focused_log_link().unwrap().kind, LogLinkKind::Ref);
+    let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+    assert_eq!(app.focus, PaneId::Workspace);
+    match &app.selection {
+        Selection::TargetAction { target, action_id } => {
+            assert_eq!(target, &NodeKey::new(NodeKind::Target, "alpha"));
+            assert_eq!(action_id, "target.build");
+        }
+        other => panic!("expected target action selection, got {other:?}"),
+    }
+
+    // Keyboard: artifact preview in read-only Main.
+    app.focus_pane(PaneId::Logs);
+    app.log_link_focus = None;
+    for _ in 0..10 {
+        if app.focused_log_link().map(|l| l.kind) == Some(LogLinkKind::Artifact) {
+            break;
+        }
+        let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+    }
+    assert_eq!(app.focused_log_link().unwrap().kind, LogLinkKind::Artifact);
+    let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+    assert_eq!(app.focus, PaneId::Main);
+    assert_eq!(app.main_view, MainView::File("dist/lib.a".into()));
+    let text = buffer_text(&draw_at(&mut app, 160, 45));
+    assert!(text.contains("artifact-canary"), "{text}");
+    assert!(app.edit.is_none(), "preview must be read-only");
+
+    // Mouse: log link opens read-only preview.
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 160, 45);
+    let log_hit = app
+        .log_link_hits
+        .iter()
+        .find(|hit| hit.link.kind == LogLinkKind::Log)
+        .cloned()
+        .expect("log link hit");
+    handle_mouse_at(
+        &mut app,
+        mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            log_hit.rect.x + log_hit.rect.width.saturating_sub(1),
+            log_hit.rect.y,
+        ),
+        &flags,
+        0,
+    );
+    assert_eq!(app.focus, PaneId::Main);
+    assert_eq!(
+        app.main_view,
+        MainView::File(".polyorch/runs/r/logs/t.stdout.log".into())
+    );
+    let text = buffer_text(&draw_at(&mut app, 160, 45));
+    assert!(text.contains("log-canary"), "{text}");
+
+    // Mouse: run directory preview and provenance preview.
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 160, 45);
+    let run_hit = app
+        .log_link_hits
+        .iter()
+        .find(|hit| hit.link.kind == LogLinkKind::Run)
+        .cloned()
+        .expect("run link hit");
+    handle_mouse_at(
+        &mut app,
+        mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            run_hit.rect.x + run_hit.rect.width.saturating_sub(1),
+            run_hit.rect.y,
+        ),
+        &flags,
+        0,
+    );
+    assert_eq!(app.main_view, MainView::File(".polyorch/runs/r".into()));
+    let text = buffer_text(&draw_at(&mut app, 160, 45));
+    assert!(text.contains("events.ndjson"), "{text}");
+
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 160, 45);
+    let prov_hit = app
+        .log_link_hits
+        .iter()
+        .find(|hit| hit.link.kind == LogLinkKind::Provenance)
+        .cloned()
+        .expect("provenance link hit");
+    handle_mouse_at(
+        &mut app,
+        mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            prov_hit.rect.x + prov_hit.rect.width.saturating_sub(1),
+            prov_hit.rect.y,
+        ),
+        &flags,
+        0,
+    );
+    let text = buffer_text(&draw_at(&mut app, 160, 45));
+    assert!(text.contains("prov-canary"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn log_link_code_jump_opens_readonly_preview_and_respects_edit_gate() {
+    let (flags, dir, mut app) = links_app("links-code");
+    let mut source = String::new();
+    for i in 1..=30 {
+        if i == 20 {
+            source.push_str("int line-20-canary = 1;\n");
+        } else {
+            source.push_str(&format!("int line-{i} = {i};\n"));
+        }
+    }
+    write_nested(&dir.join("src/main.cpp"), &source);
+    push_event(
+        &mut app,
+        serde_json::json!({
+            "type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"t",
+            "diagnostic":{"code":"POLYORCH_ADAPTER_CARGO_BUILD_FAILED","severity":"error","message":"compile failed",
+            "detail":{"location":{"path":"src/main.cpp","line":20,"column":5,"endLine":20,"endColumn":9}}}
+        }),
+    );
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 100, 30);
+    let hit = app
+        .log_link_hits
+        .iter()
+        .find(|hit| hit.link.kind == LogLinkKind::Code)
+        .cloned()
+        .expect("code link hit");
+    assert!(hit.link.label.contains("src/main.cpp:20:5"));
+    app.log_link_focus = None;
+    let _ = handle_key(&mut app, key(KeyCode::Char('n')), &flags, 0);
+    assert_eq!(app.focused_log_link().unwrap().kind, LogLinkKind::Code);
+    let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+    assert_eq!(app.focus, PaneId::Main);
+    assert_eq!(app.main_view, MainView::File("src/main.cpp".into()));
+    assert!(app.edit.is_none());
+    let width = app.main_viewport().width.max(1) as usize;
+    let expected_row = code_link_scroll_row(
+        &app.cached_preview("src/main.cpp").unwrap().lines,
+        width,
+        app.main_wrap,
+        20,
+        5,
+    );
+    let total = main_preview_rows(&mut app, width).len();
+    let viewport = app.main_viewport().height.max(1) as usize;
+    assert_eq!(
+        app.main_scroll,
+        expected_row.min(total.saturating_sub(viewport))
+    );
+    let terminal = draw_at(&mut app, 100, 30);
+    let text = buffer_text(&terminal);
+    assert!(text.contains("line-20-canary"), "{text}");
+
+    // Edit stays gated off: 'e' refuses and never opens an edit session.
+    let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+    assert!(app.edit.is_none());
+    assert!(
+        app.status.contains("editing is off (Ctrl-E)"),
+        "{}",
+        app.status
+    );
+    // Ctrl-E explicitly enables editing, then 'e' may edit the previewed file.
+    let ctrl_e = KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL);
+    let _ = handle_key(&mut app, ctrl_e, &flags, 0);
+    assert!(app.edit_enabled);
+    let _ = handle_key(&mut app, key(KeyCode::Char('e')), &flags, 0);
+    assert!(app.edit.is_some(), "edit session must open after Ctrl-E");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn log_link_hit_regions_survive_wrap_scroll_and_resize() {
+    let (flags, dir, mut app) = links_app("links-wrap");
+    write_nested(
+        &dir.join("dist/a-very-long-artifact-path-for-wrap-testing/lib.a"),
+        "wrapped-artifact-canary",
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskArtifact","timestamp":"2026-12-27T12:27:15Z","taskId":"t","artifact":{"id":"artifact:alpha/lib","kind":"file","classification":"core-computed","locator":"dist/a-very-long-artifact-path-for-wrap-testing/lib.a"}}),
+    );
+    for i in 0..80 {
+        app.logs.push_ui(
+            LogSeverity::Info,
+            LogStream::None,
+            format!("filler line {i}"),
+        );
+    }
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 100, 30);
+    assert!(
+        app.log_link_hits.is_empty(),
+        "scrolled past link should have no visible hits"
+    );
+    let _ = handle_key(&mut app, key(KeyCode::Char('g')), &flags, 0);
+    let terminal = draw_at(&mut app, 100, 30);
+    assert!(
+        !app.log_link_hits.is_empty(),
+        "link row should be visible at top"
+    );
+    let layout = app.last_layout.clone().unwrap();
+    let content = logs_content_inner(layout.inner_pane(PaneId::Logs));
+    let check_bounds = |hits: &[LogLinkHit], content: Rect| {
+        assert!(!hits.is_empty());
+        for hit in hits {
+            assert!(hit.rect.x >= content.x, "{hit:?} outside {content:?}");
+            assert!(hit.rect.y >= content.y, "{hit:?} outside {content:?}");
+            assert!(
+                hit.rect.x + hit.rect.width <= content.x + content.width,
+                "{hit:?} outside {content:?}"
+            );
+            assert!(
+                hit.rect.y < content.y + content.height,
+                "{hit:?} outside {content:?}"
+            );
+        }
+    };
+    check_bounds(&app.log_link_hits, content);
+    let _ = buffer_text(&terminal);
+
+    // Narrower resize rewraps the link across rows; hits stay in bounds and clickable.
+    let terminal = draw_at(&mut app, 80, 24);
+    let layout = app.last_layout.clone().unwrap();
+    let content = logs_content_inner(layout.inner_pane(PaneId::Logs));
+    check_bounds(&app.log_link_hits, content);
+    assert!(
+        app.log_link_hits
+            .iter()
+            .all(|hit| point_in(hit.rect, hit.rect.x, hit.rect.y)),
+        "invalid hit rect"
+    );
+    let hit = app.log_link_hits[0].clone();
+    handle_mouse_at(
+        &mut app,
+        mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            hit.rect.x,
+            hit.rect.y,
+        ),
+        &flags,
+        0,
+    );
+    assert_eq!(
+        app.main_view,
+        MainView::File("dist/a-very-long-artifact-path-for-wrap-testing/lib.a".into())
+    );
+    let text = buffer_text(&terminal);
+    assert!(
+        text.contains("wrapped-artifact") || text.contains("artifact"),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn log_links_reject_escape_control_and_osc_payloads() {
+    let (_flags, dir, mut app) = links_app("links-escape");
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskLog","timestamp":"2026-12-27T12:27:15Z","taskId":"t","stream":"stdout","text":"\u{1b}]8;;file:///etc/passwd\u{7}click\u{1b}]8;;\u{7}"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskArtifact","timestamp":"2026-12-27T12:27:15Z","taskId":"t","artifact":{"id":"artifact:alpha/lib","kind":"file","classification":"core-computed","locator":"../escape"}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"t","diagnostic":{"code":"C","severity":"error","message":"bad","detail":{"location":{"path":"../outside.c","line":1,"column":1}}}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"t","diagnostic":{"code":"C","severity":"error","message":"bad","detail":{"location":{"path":"/etc/passwd","line":1,"column":1}}}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"t","diagnostic":{"code":"C","severity":"error","message":"bad","detail":{"location":{"path":"src/\u{1b}]8;;https://x\u{7}.c","line":1,"column":1}}}}),
+    );
+    assert!(
+        app.logs.all_links().is_empty(),
+        "{:?}",
+        app.logs.all_links()
+    );
+    app.focus_pane(PaneId::Logs);
+    let terminal = draw_at(&mut app, 100, 30);
+    let text = buffer_text(&terminal);
+    assert!(!text.contains('\x1b'), "raw ESC leaked into screen");
+    assert!(text.contains("\\x1b]8;;file:///etc/passwd"), "{text}");
+    assert!(app.log_link_hits.is_empty());
+    assert_eq!(app.main_view, MainView::Details);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn log_link_activation_rejects_missing_symlink_and_outside_file() {
+    let (flags, dir, mut app) = links_app("links-reject");
+    let outside_dir = dir.parent().unwrap().join(format!(
+        "outside-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&outside_dir).unwrap();
+    write_nested(&outside_dir.join("secret.txt"), "outside-secret-canary");
+    std::os::unix::fs::symlink(outside_dir.join("secret.txt"), dir.join("link-outside.txt"))
+        .unwrap();
+    write_nested(&dir.join("real.txt"), "real-canary");
+    for rel in ["missing.txt", "link-outside.txt"] {
+        push_event(
+            &mut app,
+            serde_json::json!({"type":"taskArtifact","timestamp":"2026-12-27T12:27:15Z","taskId":"t","artifact":{"id":"artifact:alpha/lib","kind":"file","classification":"core-computed","locator":rel}}),
+        );
+    }
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 140, 40);
+    for (rel, expected) in [
+        ("missing.txt", "link rejected"),
+        ("link-outside.txt", "link rejected"),
+    ] {
+        let hit = app
+            .log_link_hits
+            .iter()
+            .find(|hit| matches!(&hit.link.target, LogLinkTarget::Artifact { rel: r } if r == rel))
+            .cloned()
+            .unwrap_or_else(|| panic!("missing hit for {rel}"));
+        app.activate_log_link(&hit.link, &flags, 0);
+        assert!(app.status.contains(expected), "{}", app.status);
+        assert_eq!(app.main_view, MainView::Details);
+        assert!(!app.logs.all_links().is_empty());
+    }
+    let text = buffer_text(&draw_at(&mut app, 140, 40));
+    assert!(!text.contains("outside-secret-canary"), "{text}");
+    assert!(app.edit.is_none());
+    // A real file still opens.
+    write_nested(&dir.join("real.txt"), "real-canary");
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskArtifact","timestamp":"2026-12-27T12:27:15Z","taskId":"t","artifact":{"id":"artifact:alpha/real","kind":"file","classification":"core-computed","locator":"real.txt"}}),
+    );
+    let _ = draw_at(&mut app, 140, 40);
+    let hit = app
+        .log_link_hits
+        .iter()
+        .find(
+            |hit| matches!(&hit.link.target, LogLinkTarget::Artifact { rel } if rel == "real.txt"),
+        )
+        .cloned()
+        .expect("real file hit");
+    app.activate_log_link(&hit.link, &flags, 0);
+    assert_eq!(app.main_view, MainView::File("real.txt".into()));
+    let text = buffer_text(&draw_at(&mut app, 140, 40));
+    assert!(text.contains("real-canary"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&outside_dir);
+}
+
+#[test]
+fn log_links_follow_redacted_sanitized_text() {
+    let (flags, dir, mut app) = links_app("links-redacted");
+    write_nested(&dir.join("src/main.cpp"), "int x = 1;\nint y = 2;\n");
+    push_event(
+        &mut app,
+        serde_json::json!({
+            "type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"t",
+            "diagnostic":{"code":"C","severity":"warning","message":"token <redacted:TOKEN> \u{1b}[31m noisy","detail":{"location":{"path":"src/main.cpp","line":2,"column":5}}}
+        }),
+    );
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 160, 45);
+    let hit = app
+        .log_link_hits
+        .iter()
+        .find(|hit| hit.link.kind == LogLinkKind::Code)
+        .cloned()
+        .expect("code hit after sanitized text");
+    assert!(!app.logs.entries[0].text.contains('\x1b'));
+    assert!(app.logs.entries[0].text.contains("<redacted:TOKEN>"));
+    assert!(app.logs.entries[0].text.contains("\\x1b[31m"));
+    let terminal = draw_at(&mut app, 160, 45);
+    let layout = app.last_layout.clone().unwrap();
+    let content = logs_content_inner(layout.inner_pane(PaneId::Logs));
+    assert!(hit.rect.x >= content.x && hit.rect.y >= content.y);
+    assert!(
+        hit.rect.x + hit.rect.width <= content.x + content.width,
+        "link hit shifted after sanitization: {hit:?} vs {content:?}"
+    );
+    let row = buffer_text(&terminal);
+    assert!(row.contains("src/main.cpp:2:5"), "{row}");
+    handle_mouse_at(
+        &mut app,
+        mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            hit.rect.x,
+            hit.rect.y,
+        ),
+        &flags,
+        0,
+    );
+    assert_eq!(app.main_view, MainView::File("src/main.cpp".into()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn log_link_keyboard_help_and_footer_documented() {
+    let help = help_content();
+    assert!(
+        help.iter()
+            .any(|line| line.contains("Log links: n/p next/previous link")
+                && line.contains("Ctrl-E")),
+        "help missing link keys"
+    );
+    let mut app = sample_app();
+    app.focus_pane(PaneId::Logs);
+    let terminal = draw_at(&mut app, 200, 40);
+    let footer = row_text(&terminal, 39);
+    assert!(footer.contains("n/p links"), "{footer:?}");
+    app.open_help();
+    let rows = help_wrapped_rows(240);
+    let link_row = rows
+        .iter()
+        .position(|row| row.contains("Log links:"))
+        .expect("help row for log links");
+    app.help_scroll = link_row.saturating_sub(1);
+    let terminal = draw_at(&mut app, 240, 40);
+    let text = buffer_text(&terminal);
+    assert!(text.contains("Log links:"), "{text}");
+    assert!(text.contains("n/p next/previous link"), "{text}");
+}
+
+#[test]
+fn cargo_compiler_span_maps_to_failure_diagnostic_detail_location() {
+    let (_flags, _dir, mut app) = links_app("links-cargo-location");
+    push_event(
+        &mut app,
+        serde_json::json!({
+            "type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"t",
+            "diagnostic":{"code":"POLYORCH_ADAPTER_CARGO_BUILD_FAILED","severity":"error","message":"cargo build failed",
+            "detail":{"location":{"path":"src/lib.rs","line":7,"column":3}}}
+        }),
+    );
+    let rec = project_event(&serde_json::json!({
+        "type":"taskLog","timestamp":"2026-12-27T12:27:15Z","taskId":"t","stream":"stdout",
+        "text":"warning: unused variable\n  --> src/lib.rs:7:3\n"
+    }));
+    assert_eq!(rec.len(), 2);
+    assert!(rec[1].plain_text().contains("--> src/lib.rs:7:3"));
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 140, 40);
+    assert!(app
+        .log_link_hits
+        .iter()
+        .any(|h| h.link.kind == LogLinkKind::Code));
+}
+
+#[test]
+fn task_blocks_indent_output_artifacts_diagnostics_and_close() {
+    let mut app = sample_app();
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":"cpp","kind":"native","ref":"target:cpp#build","verb":"build"}),
+    );
+    assert!(app.logs.open_blocks.contains_key("cpp"));
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskLog","timestamp":"2026-12-27T12:27:15Z","taskId":"cpp","stream":"stdout","ref":"target:cpp#build","verb":"build","text":"hello"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskArtifact","timestamp":"2026-12-27T12:27:15Z","taskId":"cpp","ref":"target:cpp#build","verb":"build","artifact":{"id":"artifact:cpp/out","kind":"file","classification":"core-computed","locator":"dist/out"}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"cpp","ref":"target:cpp#build","verb":"build","diagnostic":{"code":"D","severity":"warning","message":"msg"}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskFinished","timestamp":"2026-12-27T12:27:15Z","taskId":"cpp","ref":"target:cpp#build","verb":"build","status":"success","exitCode":0,"durationMs":1,"logPaths":[".polyorch/runs/r/logs/cpp-build.stdout.log"]}),
+    );
+    assert!(app.logs.open_blocks.is_empty());
+    let terminal = draw_at(&mut app, 170, 40);
+    let text = buffer_text(&terminal);
+    for expected in [
+        "2026-12-27T12:27:15Z ┌ task cpp#build start kind=native",
+        "2026-12-27T12:27:15Z │ log cpp stdout: hello",
+        "2026-12-27T12:27:15Z ├─ artifact cpp#build artifact:cpp/out",
+        "2026-12-27T12:27:15Z ├─ diagnostic warning cpp#build D: msg",
+        "2026-12-27T12:27:15Z └ task cpp#build success exit=0 duration=1  ↗ stdout",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?} in:\n{text}");
+    }
+    assert_eq!(text.matches("↗ stdout").count(), 1, "{text}");
+    assert!(!text.contains("  ↗ ref"), "{text}");
+    assert!(!text.contains("ref=target:cpp#build"), "{text}");
+}
+
+#[test]
+fn task_blocks_parallel_keyed_by_task_id() {
+    let mut app = sample_app();
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":"a","kind":"native","ref":"target:a#build","verb":"build"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":"b","kind":"native","ref":"target:b#build","verb":"build"}),
+    );
+    assert!(app.logs.open_blocks.contains_key("a") && app.logs.open_blocks.contains_key("b"));
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskLog","timestamp":"2026-12-27T12:27:15Z","taskId":"a","stream":"stdout","text":"from-a"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskLog","timestamp":"2026-12-27T12:27:15Z","taskId":"b","stream":"stderr","text":"from-b"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskFinished","timestamp":"2026-12-27T12:27:15Z","taskId":"a","ref":"target:a#build","verb":"build","status":"success","exitCode":0,"durationMs":1}),
+    );
+    assert!(app.logs.open_blocks.contains_key("b") && !app.logs.open_blocks.contains_key("a"));
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskLog","timestamp":"2026-12-27T12:27:15Z","taskId":"b","stream":"stdout","text":"still-open-b"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskFinished","timestamp":"2026-12-27T12:27:15Z","taskId":"b","ref":"target:b#build","verb":"build","status":"success","exitCode":0,"durationMs":1}),
+    );
+    assert!(app.logs.open_blocks.is_empty());
+    let texts: Vec<String> = app.logs.entries.iter().map(|e| e.text.clone()).collect();
+    assert_eq!(
+        texts,
+        vec![
+            "2026-12-27T12:27:15Z ┌ task a#build start kind=native",
+            "2026-12-27T12:27:15Z ┌ task b#build start kind=native",
+            "2026-12-27T12:27:15Z │ log a stdout: from-a",
+            "2026-12-27T12:27:15Z │ log b stderr: from-b",
+            "2026-12-27T12:27:15Z └ task a#build success exit=0 duration=1",
+            "2026-12-27T12:27:15Z │ log b stdout: still-open-b",
+            "2026-12-27T12:27:15Z └ task b#build success exit=0 duration=1",
+        ]
+    );
+}
+
+#[test]
+fn task_block_wrap_hit_regions_survive_scroll_resize_and_eviction() {
+    let (flags, dir, mut app) = links_app("blocks-wrap");
+    let rel = "dist/a-very-long-artifact-path-for-block-wrap/lib.a";
+    write_nested(&dir.join(rel), "block-artifact-canary");
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":"t","kind":"native","ref":"target:alpha#build","verb":"build"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskArtifact","timestamp":"2026-12-27T12:27:15Z","taskId":"t","artifact":{"id":"artifact:alpha/lib","kind":"file","classification":"core-computed","locator":rel}}),
+    );
+    for i in 0..80 {
+        app.logs
+            .push_ui(LogSeverity::Info, LogStream::None, format!("filler {i}"));
+    }
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 100, 30);
+    assert!(
+        app.log_link_hits.is_empty(),
+        "scrolled past link has no hits"
+    );
+    let _ = handle_key(&mut app, key(KeyCode::Char('g')), &flags, 0);
+    let terminal = draw_at(&mut app, 100, 30);
+    assert!(!app.log_link_hits.is_empty());
+    let layout = app.last_layout.clone().unwrap();
+    let content = logs_content_inner(layout.inner_pane(PaneId::Logs));
+    for hit in &app.log_link_hits {
+        assert!(hit.rect.x >= content.x && hit.rect.y >= content.y);
+        assert!(hit.rect.x + hit.rect.width <= content.x + content.width);
+        assert!(hit.rect.y < content.y + content.height);
+    }
+    let text = buffer_text(&terminal);
+    assert!(text.contains("├─ artifact"), "{text}");
+    let resized = draw_at(&mut app, 80, 24);
+    for hit in &app.log_link_hits {
+        assert!(hit.rect.width > 0 && hit.rect.height == 1);
+    }
+    let hit = app
+        .log_link_hits
+        .iter()
+        .find(|hit| hit.link.kind == LogLinkKind::Artifact)
+        .cloned()
+        .expect("artifact block hit");
+    handle_mouse_at(
+        &mut app,
+        mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            hit.rect.x,
+            hit.rect.y,
+        ),
+        &flags,
+        0,
+    );
+    assert_eq!(app.main_view, MainView::File(rel.into()));
+    let _ = buffer_text(&resized);
+    for i in 0..(MAX_LOG_LINES + 20) {
+        app.logs
+            .push_ui(LogSeverity::Info, LogStream::None, format!("evict-{i}"));
+    }
+    assert!(app.logs.len() <= MAX_LOG_LINES);
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 100, 30);
+    assert!(
+        app.log_link_hits.is_empty(),
+        "evicted link entries must not leave stale hit regions"
+    );
+    assert!(app.logs.open_blocks.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn task_block_state_bounded_after_eviction() {
+    let mut buffer = LogBuffer::default();
+    for i in 0..(MAX_LOG_LINES / 2 + 40) {
+        let started = project_event(&serde_json::json!({
+            "type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":format!("t{i}"),"kind":"native","ref":format!("target:t{i}#build"),"verb":"build"
+        }));
+        let finished = project_event(&serde_json::json!({
+            "type":"taskFinished","timestamp":"2026-12-27T12:27:15Z","taskId":format!("t{i}"),"kind":"native","ref":format!("target:t{i}#build"),"verb":"build","status":"success","exitCode":0,"durationMs":1
+        }));
+        for record in started {
+            buffer.push_record(record);
+        }
+        for record in finished {
+            buffer.push_record(record);
+        }
+    }
+    assert!(buffer.open_blocks.is_empty());
+    assert!(buffer.entries.len() <= MAX_LOG_LINES);
+    let started = project_event(&serde_json::json!({
+        "type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":"lone","kind":"native","ref":"target:lone#build","verb":"build"
+    }));
+    for record in started {
+        buffer.push_record(record);
+    }
+    assert!(buffer.open_blocks.contains_key("lone"));
+    for i in 0..(MAX_LOG_LINES + 10) {
+        buffer.push(format!("evict-{i}"));
+    }
+    assert!(
+        buffer.open_blocks.is_empty(),
+        "open block state must be pruned once its entries are evicted"
+    );
+    let started = project_event(&serde_json::json!({
+        "type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":"clear","kind":"native","ref":"target:clear#build","verb":"build"
+    }));
+    for record in started {
+        buffer.push_record(record);
+    }
+    buffer.clear();
+    assert!(buffer.open_blocks.is_empty());
+}
+
+#[test]
+fn task_block_no_color_tokens_and_release_warning_visible() {
+    let mut app = sample_app();
+    app.color = false;
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":"t","kind":"native","ref":"target:alpha#build","verb":"build"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskLog","timestamp":"2026-12-27T12:27:15Z","taskId":"t","stream":"stderr","text":"stderr-msg"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskFinished","timestamp":"2026-12-27T12:27:15Z","taskId":"t","ref":"target:alpha#build","verb":"build","status":"success","exitCode":0,"durationMs":1}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"runFinished","timestamp":"2026-12-27T12:27:15Z","status":"success","exitCode":0,"counts":{"tasks":1},"runDir":".polyorch/runs/r","provenancePath":".polyorch/runs/r/provenance.json","diagnostics":[{"code":"POLYORCH_RELEASE_NO_GIT","severity":"warning","message":"no git"}]}),
+    );
+    let terminal = draw_at(&mut app, 170, 40);
+    assert!(all_cells_no_fg(&terminal), "no-color emitted fg colors");
+    let text = buffer_text(&terminal);
+    for expected in [
+        "┌ task alpha#build start",
+        "│ log t stderr: stderr-msg",
+        "└ task alpha#build success",
+        "diagnostic warning POLYORCH_RELEASE_NO_GIT: no git",
+        "runDir",
+        "provenance",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?} in:\n{text}");
+    }
+    assert!(!text.contains('\x1b'));
+}
+
+#[test]
+fn ui_final_status_not_duplicated_in_logs() {
+    let (tx, rx) = mpsc::sync_channel::<UiEvent>(8);
+    tx.send(UiEvent::Event(serde_json::json!({
+        "type":"runFinished","timestamp":"2026-12-27T12:27:15Z","status":"success","exitCode":0,
+        "counts":{"tasks":1},"runDir":".polyorch/runs/r","provenancePath":".polyorch/runs/r/provenance.json","diagnostics":[]
+    })))
+    .unwrap();
+    tx.send(UiEvent::Done {
+        verb: "build".to_string(),
+        selector: "target:alpha".into(),
+        code: 0,
+    })
+    .unwrap();
+    let mut app = sample_app();
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    app.running = Some(RunningJob {
+        verb: "build".to_string(),
+        selector: "target:alpha".into(),
+        node_key: Some(alpha),
+        rx: Some(rx),
+        cancel: CancelState::default(),
+        retry_signal: None,
+        task_finished_event: false,
+        handle: None,
+    });
+    assert_eq!(service_running(&mut app, 0), None);
+    assert_eq!(app.status, "build target:alpha exited 0");
+    let logs: String = app
+        .logs
+        .entries
+        .iter()
+        .map(|entry| entry.text.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(logs.contains("run success exitCode=0 tasks=1"), "{logs}");
+    assert!(!logs.contains("build target:alpha exited 0"), "{logs}");
+    let terminal = draw_at(&mut app, 160, 40);
+    let screen = buffer_text(&terminal);
+    assert!(screen.contains("build target:alpha exited 0"), "{screen}");
+}
+
+#[test]
+fn no_color_inline_links_keep_tokens() {
+    let (_flags, dir, mut app) = links_app("no-color-inline-links");
+    write_nested(&dir.join("dist/out"), "canary");
+    write_nested(&dir.join("src/main.cpp"), "int x;\n");
+    app.color = false;
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":"cpp","kind":"native","ref":"target:cpp#build","verb":"build"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskArtifact","timestamp":"2026-12-27T12:27:15Z","taskId":"cpp","artifact":{"id":"artifact:cpp/out","kind":"file","classification":"core-computed","locator":"dist/out"}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"cpp","diagnostic":{"code":"D","severity":"error","message":"m","detail":{"location":{"path":"src/main.cpp","line":1,"column":1}}}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskFinished","timestamp":"2026-12-27T12:27:15Z","taskId":"cpp","status":"success","exitCode":0,"durationMs":1,"logPaths":[".polyorch/runs/r/logs/cpp.stdout.log"]}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"runFinished","timestamp":"2026-12-27T12:27:15Z","status":"success","exitCode":0,"counts":{"tasks":1},"runDir":".polyorch/runs/r","provenancePath":".polyorch/runs/r/provenance.json","diagnostics":[]}),
+    );
+    let terminal = draw_at(&mut app, 170, 40);
+    assert!(all_cells_no_fg(&terminal));
+    let text = buffer_text(&terminal);
+    for token in [
+        "cpp#build",
+        "artifact:cpp/out",
+        "src/main.cpp:1:1",
+        "↗ stdout",
+        "runDir",
+        "provenance",
+    ] {
+        assert!(text.contains(token), "missing {token:?} in:\n{text}");
+    }
+    assert!(!text.contains('\x1b'));
+    assert!(!app.log_link_hits.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn inline_links_security_reject_missing_symlink_outside() {
+    let (flags, dir, mut app) = links_app("inline-security");
+    let outside_dir = dir.parent().unwrap().join(format!(
+        "inline-outside-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&outside_dir).unwrap();
+    write_nested(&outside_dir.join("secret.txt"), "outside-secret");
+    std::os::unix::fs::symlink(outside_dir.join("secret.txt"), dir.join("link-outside.txt"))
+        .unwrap();
+    for rel in ["missing.txt", "link-outside.txt"] {
+        push_event(
+            &mut app,
+            serde_json::json!({"type":"taskArtifact","timestamp":"2026-12-27T12:27:15Z","taskId":"t","artifact":{"id":"artifact:t/out","kind":"file","classification":"core-computed","locator":rel}}),
+        );
+    }
+    app.focus_pane(PaneId::Logs);
+    let _ = draw_at(&mut app, 140, 40);
+    for rel in ["missing.txt", "link-outside.txt"] {
+        let hit = app
+            .log_link_hits
+            .iter()
+            .find(|hit| matches!(&hit.link.target, LogLinkTarget::Artifact { rel: r } if r == rel))
+            .cloned()
+            .unwrap_or_else(|| panic!("missing hit for {rel}"));
+        app.activate_log_link(&hit.link, &flags, 0);
+        assert!(app.status.contains("link rejected"), "{}", app.status);
+        assert_eq!(app.main_view, MainView::Details);
+        assert!(app.edit.is_none());
+        assert!(app.logs.all_links().len() == 2);
+    }
+    let text = buffer_text(&draw_at(&mut app, 140, 40));
+    assert!(!text.contains("outside-secret"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&outside_dir);
+}
+
+#[test]
+fn inline_links_after_redaction_sanitization_and_long_path_wrap() {
+    let (flags, dir, mut app) = links_app("inline-redacted-wrap");
+    let rel = "dist/a-very-long-artifact-path-for-inline-wrap/lib.a";
+    write_nested(&dir.join(rel), "wrapped-inline-canary");
+    write_nested(&dir.join("src/main.cpp"), "int a;\nint b;\n");
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":"t","kind":"native","ref":"target:alpha#build","verb":"build"}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskArtifact","timestamp":"2026-12-27T12:27:15Z","taskId":"t","artifact":{"id":"artifact:alpha/lib","kind":"file","classification":"core-computed","locator":rel}}),
+    );
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskDiagnostic","timestamp":"2026-12-27T12:27:15Z","taskId":"t","diagnostic":{"code":"D","severity":"warning","message":"token <redacted:TOKEN> \u{1b}[31m noisy","detail":{"location":{"path":"src/main.cpp","line":2,"column":1}}}}),
+    );
+    app.focus_pane(PaneId::Logs);
+    let terminal = draw_at(&mut app, 90, 30);
+    let layout = app.last_layout.clone().unwrap();
+    let content = logs_content_inner(layout.inner_pane(PaneId::Logs));
+    let hits = app.log_link_hits.clone();
+    assert!(hits
+        .iter()
+        .any(|hit| hit.link.kind == LogLinkKind::Artifact));
+    assert!(hits.iter().any(|hit| hit.link.kind == LogLinkKind::Code));
+    for hit in &hits {
+        assert!(hit.rect.x >= content.x && hit.rect.y >= content.y);
+        assert!(hit.rect.x + hit.rect.width <= content.x + content.width);
+        assert!(hit.rect.width <= hit.link.label.len().max(1) as u16 + 2);
+    }
+    let text = buffer_text(&terminal);
+    assert!(text.contains("<redacted:TOKEN>"), "{text}");
+    assert!(text.contains("x1b[31m"), "{text}");
+    assert!(!text.contains('\x1b'));
+    let code_hit = hits
+        .iter()
+        .find(|hit| hit.link.kind == LogLinkKind::Code)
+        .unwrap()
+        .clone();
+    handle_mouse_at(
+        &mut app,
+        mouse_event(
+            MouseEventKind::Down(MouseButton::Left),
+            code_hit.rect.x,
+            code_hit.rect.y,
+        ),
+        &flags,
+        0,
+    );
+    assert_eq!(app.main_view, MainView::File("src/main.cpp".into()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn live_tasklog_high_volume_channel_backpressure_never_drops_lifecycle_or_logs() {
+    let (tx, rx) = mpsc::sync_channel::<UiEvent>(2000);
+    let ts = "2026-12-27T12:27:15Z";
+    tx.send(UiEvent::Event(serde_json::json!({
+        "type":"taskStarted","timestamp":ts,"taskId":"hv","kind":"native",
+        "ref":"target:alpha#build","verb":"build"
+    })))
+    .unwrap();
+    for i in 0..1200 {
+        tx.send(UiEvent::Event(serde_json::json!({
+            "type":"taskLog","timestamp":ts,"taskId":"hv","stream":"stdout",
+            "text":format!("hv-line-{i}\\n")
+        })))
+        .unwrap();
+    }
+    tx.send(UiEvent::Event(serde_json::json!({
+        "type":"taskFinished","timestamp":ts,"taskId":"hv","ref":"target:alpha#build",
+        "verb":"build","status":"success","exitCode":0,"durationMs":1
+    })))
+    .unwrap();
+    tx.send(UiEvent::Event(serde_json::json!({
+        "type":"runFinished","timestamp":ts,"status":"success","exitCode":0,
+        "counts":{"tasks":1},"runDir":".polyorch/runs/r",
+        "provenancePath":".polyorch/runs/r/provenance.json","diagnostics":[
+            {"code":"POLYORCH_RELEASE_NO_GIT","severity":"warning","message":"no git"}
+        ]
+    })))
+    .unwrap();
+    tx.send(UiEvent::Done {
+        verb: "build".to_string(),
+        selector: "target:alpha".into(),
+        code: 0,
+    })
+    .unwrap();
+    let mut app = sample_app();
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    app.running = Some(RunningJob {
+        verb: "build".to_string(),
+        selector: "target:alpha".into(),
+        node_key: Some(alpha),
+        rx: Some(rx),
+        cancel: CancelState::default(),
+        retry_signal: None,
+        task_finished_event: false,
+        handle: None,
+    });
+    let mut ticks = 0;
+    while app.running.is_some() {
+        assert_eq!(service_running(&mut app, 0), None);
+        ticks += 1;
+        assert!(ticks < 100, "channel did not drain");
+    }
+    assert!(ticks > 1, "test did not exercise multiple drain ticks");
+    let texts: Vec<String> = app.logs.entries.iter().map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("┌ task alpha#build start")));
+    assert!(texts
+        .iter()
+        .any(|t| t.contains("└ task alpha#build success")));
+    assert!(texts
+        .iter()
+        .any(|t| t.contains("run success exitCode=0 tasks=1")));
+    assert!(texts.iter().any(|t| t.contains("POLYORCH_RELEASE_NO_GIT")));
+    for i in 0..1200 {
+        assert!(
+            texts.iter().any(|t| t.contains(&format!("hv-line-{i}"))),
+            "missing live log line {i}"
+        );
+    }
+    assert!(app.logs.open_blocks.is_empty());
+}
+
+#[test]
+fn live_tasklog_buffered_boundary_and_eviction_preserve_follow() {
+    let mut app = sample_app();
+    app.log_follow = true;
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskStarted","timestamp":"2026-12-27T12:27:15Z","taskId":"hv","kind":"native","ref":"target:alpha#build","verb":"build"}),
+    );
+    for i in 0..(MAX_LOG_LINES + 100) {
+        push_event(
+            &mut app,
+            serde_json::json!({"type":"taskLog","timestamp":"2026-12-27T12:27:15Z","taskId":"hv","stream":"stdout","text":format!("evict-line-{i}\\n")}),
+        );
+    }
+    assert!(app.logs.len() <= MAX_LOG_LINES);
+    assert_eq!(app.logs.open_blocks.len(), 1);
+    let last = app.logs.entries.back().unwrap().text.clone();
+    assert!(last.contains(&format!("evict-line-{}", MAX_LOG_LINES + 99)));
+    let terminal = draw_at(&mut app, 160, 40);
+    let text = buffer_text(&terminal);
+    assert!(text.contains(&format!("evict-line-{}", MAX_LOG_LINES + 99)));
+    push_event(
+        &mut app,
+        serde_json::json!({"type":"taskFinished","timestamp":"2026-12-27T12:27:15Z","taskId":"hv","ref":"target:alpha#build","verb":"build","status":"success","exitCode":0,"durationMs":1}),
+    );
+    assert!(app.logs.open_blocks.is_empty());
+    let finished = app.logs.entries.back().unwrap().text.clone();
+    assert!(
+        finished.contains("└ task alpha#build success"),
+        "{finished}"
+    );
+    assert!(finished.contains("duration=1"));
+}
+
+#[test]
+fn staging_cleanup_action_modal_defaults_to_cancel_on_enter() {
+    let mut app = all_target_verbs_app();
+    assert!(crate::tui_action::action_def("staging.clean").is_some());
+    assert_eq!(app.palette_action_enabled("staging.clean"), Ok(()));
+    app.confirm = Some(ConfirmKind::CleanStaging {
+        entries: vec!["bindings".into(), "cpp-util".into()],
+    });
+    let prompt = modal_prompt(&app).unwrap();
+    assert!(
+        prompt.contains("bindings") && prompt.contains("cpp-util"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("Enter/N/Esc cancel"), "{prompt}");
+    let flags = Flags::default();
+    let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+    assert!(
+        app.confirm.is_none(),
+        "Enter must cancel clean-staging modal"
+    );
+    assert!(app.status.contains("cancelled"), "{}", app.status);
+}
+
+#[test]
+fn describe_install_metadata_renders_in_tui_details() {
+    let info = DescribeInfo::from_value(
+        &serde_json::json!({
+            "selector": "target:python_binding",
+            "kind": "target",
+            "id": "python_binding",
+            "adapter": "python",
+            "needs": [],
+            "actions": [
+                {
+                    "id": "install",
+                    "actionId": "target.install",
+                    "enabled": true,
+                    "reason": null,
+                    "prerequisites": ["pack"],
+                    "prefix": "dist/install/bindings/python_binding",
+                    "installMode": "custom",
+                    "destructiveReset": true
+                }
+            ]
+        }),
+        "target:python_binding",
+    );
+    assert_eq!(
+        info.install_prefix.as_deref(),
+        Some("dist/install/bindings/python_binding")
+    );
+    assert_eq!(info.install_mode.as_deref(), Some("custom"));
+    assert!(info.destructive_reset);
+    let mut app = all_target_verbs_app();
+    let key = NodeKey::new(NodeKind::Target, "python_binding");
+    app.details.insert(key.clone(), Ok(info));
+    let lines = detail_lines_for_node(&key, app.details.get(&key), &app.model);
+    assert!(
+        lines.contains(&"install prefix: dist/install/bindings/python_binding".to_string()),
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("install mode: custom")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn parallel_status_and_details_render() {
+    let flags = workspace_flags("parallel-status", "");
+    let app = App::from_queries(
+        &flags,
+        &list_json(&["alpha", "beta"], &[]),
+        Ok(sample_graph()),
+    );
+    assert!(
+        app.parallel_status.starts_with("parallel:"),
+        "{}",
+        app.parallel_status
+    );
+    let lines = app.detail_lines();
+    assert!(
+        lines.iter().any(|line| line.starts_with("parallel:")),
+        "{lines:?}"
+    );
+    let mut app = app;
+    let terminal = draw_at(&mut app, 100, 30);
+    let text = buffer_text(&terminal);
+    assert!(text.contains("P:") || text.contains("parallel:"), "{text}");
+    let mut app = all_target_verbs_app();
+    let terminal = draw_at(&mut app, 40, 20);
+    let text = buffer_text(&terminal);
+    assert!(text.contains("P:") || text.contains("parallel:"), "{text}");
+}
+
+#[test]
+fn parallel_settings_modal_cancel_reset_errors_and_worker_args() {
+    let flags = workspace_flags("parallel-modal", "");
+    let manifest = flags.manifest.clone().unwrap();
+    let before = std::fs::read(&manifest).unwrap();
+    let mut app = App::from_queries(
+        &flags,
+        &list_json(&["alpha", "beta"], &[]),
+        Ok(sample_graph()),
+    );
+    app.disabled = None;
+    let _ = app.dispatch_action("parallel.settings", &flags, 0);
+    assert!(app.parallel_modal);
+    assert!(modal_prompt(&app).unwrap().contains("parallel settings"));
+
+    // Esc cancels without changing override or config bytes.
+    let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+    assert!(!app.parallel_modal);
+    assert!(app.parallel_override.is_none());
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
+
+    // Invalid value stays in modal with an error.
+    let _ = app.dispatch_action("parallel.settings", &flags, 0);
+    type_text(&mut app, &flags, "x");
+    let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+    assert!(app.parallel_modal, "invalid input closed modal");
+    assert!(app.modal_error.is_some());
+    let _ = handle_key(&mut app, key(KeyCode::Esc), &flags, 0);
+
+    // Valid session override: jobs=4, workers=2; worker args carry the flags.
+    let _ = app.dispatch_action("parallel.settings", &flags, 0);
+    let ctrl_u = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    let _ = handle_key(&mut app, ctrl_u, &flags, 0);
+    type_text(&mut app, &flags, "4");
+    let _ = handle_key(
+        &mut app,
+        key_event(KeyCode::Tab, KeyModifiers::NONE),
+        &flags,
+        0,
+    );
+    let _ = handle_key(&mut app, ctrl_u, &flags, 0);
+    type_text(&mut app, &flags, "2");
+    let _ = handle_key(&mut app, key(KeyCode::Enter), &flags, 0);
+    assert!(!app.parallel_modal, "valid input did not close modal");
+    assert_eq!(
+        app.parallel_override,
+        Some((
+            polyorch_config::ParallelSetting::Fixed(4),
+            polyorch_config::ParallelSetting::Fixed(2)
+        ))
+    );
+    assert!(
+        app.parallel_status.contains("4 jobs / 2 workers"),
+        "{}",
+        app.parallel_status
+    );
+    assert!(
+        app.parallel_status.contains("session"),
+        "{}",
+        app.parallel_status
+    );
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
+    let effective = app.effective_flags(&flags);
+    assert_eq!(
+        effective.jobs,
+        Some(polyorch_config::ParallelSetting::Fixed(4))
+    );
+    assert_eq!(
+        effective.workers,
+        Some(polyorch_config::ParallelSetting::Fixed(2))
+    );
+    let request = crate::tui_exec::TuiExecRequest {
+        verb: "build".into(),
+        selector: "target:alpha".into(),
+    };
+    let args = crate::tui_exec::child_args(&request, &effective).unwrap();
+    assert!(args.windows(2).any(|w| w == ["--jobs", "4"]), "{args:?}");
+    assert!(args.windows(2).any(|w| w == ["--workers", "2"]), "{args:?}");
+
+    // Session override resets to inherited via Ctrl-R; config stays untouched.
+    let _ = app.dispatch_action("parallel.settings", &flags, 0);
+    let ctrl_r = KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    let _ = handle_key(&mut app, ctrl_r, &flags, 0);
+    assert!(app.parallel_override.is_none());
+    assert!(!app.parallel_modal);
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
 }

@@ -14,14 +14,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use polyorch_core::digest::digest_bytes;
-use polyorch_core::scheduler::{run_command, RunCommandSpec};
+use polyorch_core::scheduler::{run_command_streaming, RunCommandSpec};
 
 use crate::{
     absolute_workspace_root, command_env, mode_env_keys, redact_secrets, resolve_program,
     resolve_workspace_rel, validate_workspace_rel, workspace_relative_path, AdapterArtifact,
-    AdapterError, AdapterGraph, AdapterPlan, BuildAdapter, CapabilityCard, CommandSpec,
-    ContributionKind, Diagnostic, Face, GraphNode, ProbeReport, RunContext, RunOutcome, Verb,
-    BUILTIN_CONTRACT,
+    AdapterError, AdapterGraph, AdapterPlan, AdapterStreamCallback, BuildAdapter, CapabilityCard,
+    CommandSpec, ContributionKind, Diagnostic, Face, GraphNode, ProbeReport, RunContext,
+    RunOutcome, Verb, BUILTIN_CONTRACT,
 };
 
 const PROBE_CODE: &str = "POLYORCH_ADAPTER_NATIVE_PROBE_FAILED";
@@ -30,6 +30,7 @@ const LOCK_CODE: &str = "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID";
 const CAPABILITY_CODE: &str = "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE";
 const SELECTOR_CODE: &str = "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID";
 const LOCATOR_CODE: &str = "POLYORCH_ADAPTER_ARTIFACT_LOCATOR_INVALID";
+const PACK_DEST_NONEMPTY_CODE: &str = "POLYORCH_ADAPTER_PACK_DEST_NONEMPTY";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageKind {
@@ -264,6 +265,52 @@ impl LanguageAdapter {
         self.kind.default_program().into()
     }
 
+    fn validate_pack_destination(&self, ctx: &RunContext) -> Result<(), AdapterError> {
+        let Some(out) = ctx.action_out_dir.as_deref() else {
+            return Ok(());
+        };
+        let workspace_root = absolute_workspace_root(&ctx.workspace_root);
+        let normalized = validate_workspace_rel(out, "out_dir")
+            .map_err(|err| AdapterError::new(PACK_DEST_NONEMPTY_CODE, err.diagnostic.message))?;
+        if normalized == "." {
+            return Err(AdapterError::new(
+                PACK_DEST_NONEMPTY_CODE,
+                "pack destination must not be the workspace root",
+            )
+            .with_target(self.target.clone()));
+        }
+        polyorch_core::state_fs::check_no_symlink(&workspace_root, &normalized)
+            .map_err(|err| AdapterError::new(PACK_DEST_NONEMPTY_CODE, err.diagnostic.message))?;
+        let abs = workspace_root.join(&normalized);
+        match fs::symlink_metadata(&abs) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => Err(AdapterError::new(
+                PACK_DEST_NONEMPTY_CODE,
+                format!("pack destination `{normalized}` is not a regular directory"),
+            )
+            .with_target(self.target.clone())),
+            Ok(_) => {
+                let nonempty = fs::read_dir(&abs)
+                    .map(|mut entries| entries.next().is_some())
+                    .unwrap_or(false);
+                if nonempty {
+                    Err(AdapterError::new(
+                        PACK_DEST_NONEMPTY_CODE,
+                        format!("pack destination `{normalized}` already exists and is not empty"),
+                    )
+                    .with_target(self.target.clone()))
+                } else {
+                    Ok(())
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(AdapterError::new(
+                PACK_DEST_NONEMPTY_CODE,
+                format!("cannot inspect pack destination `{normalized}`: {error}"),
+            )
+            .with_target(self.target.clone())),
+        }
+    }
+
     fn build_root_rel(&self, ctx: &RunContext) -> Result<String, AdapterError> {
         let workspace_root = absolute_workspace_root(&ctx.workspace_root);
         let build_root = if ctx.build_root.is_absolute() {
@@ -413,6 +460,9 @@ impl LanguageAdapter {
             )
             .with_target(self.target.clone()));
         }
+        if verb == Verb::Pack && ctx.action_out_dir.is_some() {
+            self.validate_pack_destination(ctx)?;
+        }
         let cwd_rel = manifest_dir(&self.manifest);
         let build_root = self.build_root_rel(ctx)?;
         let program = self.program(ctx, &cwd_rel);
@@ -481,7 +531,10 @@ impl LanguageAdapter {
                         "clean removes the adapter-owned Python build directory",
                     ));
                 }
-                let dist = relative_between(&cwd_rel, &format!("{build_root}/dist"));
+                let dist = match &ctx.action_out_dir {
+                    Some(out) => relative_between(&cwd_rel, out),
+                    None => relative_between(&cwd_rel, &format!("{build_root}/dist")),
+                };
                 let venv = relative_between(&cwd_rel, &format!("{build_root}/venv"));
                 python_env.insert("UV_PROJECT_ENVIRONMENT".to_string(), venv);
                 python_env.insert("PYTHONDONTWRITEBYTECODE".to_string(), "1".to_string());
@@ -530,6 +583,7 @@ impl LanguageAdapter {
                         args.push(script.clone());
                     }
                     Verb::Clean => unreachable!(),
+                    Verb::Configure | Verb::Install | Verb::Deploy => unreachable!(),
                 }
                 if !matches!(verb, Verb::Test | Verb::Run) {
                     if frozen {
@@ -588,13 +642,17 @@ impl LanguageAdapter {
                             Verb::Pack => {
                                 args.push("pack".into());
                                 args.push("--pack-destination".into());
-                                args.push(relative_between(&cwd_rel, &build_root));
+                                args.push(match &ctx.action_out_dir {
+                                    Some(out) => relative_between(&cwd_rel, out),
+                                    None => relative_between(&cwd_rel, &build_root),
+                                });
                             }
                             Verb::Run => {
                                 args.push("run".into());
                                 args.push("start".into());
                             }
                             Verb::Clean => unreachable!(),
+                            Verb::Configure | Verb::Install | Verb::Deploy => unreachable!(),
                         }
                     }
                     "npm" => {
@@ -608,10 +666,14 @@ impl LanguageAdapter {
                             Verb::Pack => {
                                 args.push("pack".into());
                                 args.push("--pack-destination".into());
-                                args.push(relative_between(&cwd_rel, &build_root));
+                                args.push(match &ctx.action_out_dir {
+                                    Some(out) => relative_between(&cwd_rel, out),
+                                    None => relative_between(&cwd_rel, &build_root),
+                                });
                             }
                             Verb::Run => args.extend(["run".into(), "start".into()]),
                             Verb::Clean => unreachable!(),
+                            Verb::Configure | Verb::Install | Verb::Deploy => unreachable!(),
                         }
                     }
                     "yarn" => {
@@ -630,8 +692,11 @@ impl LanguageAdapter {
                                         .as_deref()
                                         .unwrap_or(parsed.name.as_str()),
                                 )?;
-                                let archive = format!("{build_root}/{stem}.tgz");
-                                let out = relative_between(&cwd_rel, &archive);
+                                let archive_rel = match &ctx.action_out_dir {
+                                    Some(out) => format!("{out}/{stem}.tgz"),
+                                    None => format!("{build_root}/{stem}.tgz"),
+                                };
+                                let out = relative_between(&cwd_rel, &archive_rel);
                                 if parsed.node_lock_format.as_deref() == Some("berry") {
                                     args.push("--out".into());
                                 } else {
@@ -641,6 +706,7 @@ impl LanguageAdapter {
                             }
                             Verb::Run => args.extend(["run".into(), "start".into()]),
                             Verb::Clean => unreachable!(),
+                            Verb::Configure | Verb::Install | Verb::Deploy => unreachable!(),
                         }
                     }
                     other => {
@@ -705,7 +771,10 @@ impl LanguageAdapter {
                             "-c".into(),
                             profile.into(),
                             "--output".into(),
-                            relative_between(&cwd_rel, &format!("{build_root}/pack")),
+                            match &ctx.action_out_dir {
+                                Some(out) => relative_between(&cwd_rel, out),
+                                None => relative_between(&cwd_rel, &format!("{build_root}/pack")),
+                            },
                             "--artifacts-path".into(),
                             artifacts_path,
                         ]);
@@ -714,6 +783,7 @@ impl LanguageAdapter {
                         }
                     }
                     Verb::Clean | Verb::Run => unreachable!(),
+                    Verb::Configure | Verb::Install | Verb::Deploy => unreachable!(),
                 }
                 if let Some(tfm) = &self.selector.native_target {
                     args.push("-f".into());
@@ -735,6 +805,7 @@ impl LanguageAdapter {
                     Verb::Pack => "assemble",
                     Verb::Clean => "clean",
                     Verb::Run => unreachable!(),
+                    Verb::Configure | Verb::Install | Verb::Deploy => unreachable!(),
                 };
                 let _ = task_suffix;
                 let task = match &self.selector.package {
@@ -792,6 +863,7 @@ impl LanguageAdapter {
                     Verb::Clean => args.push("clean".into()),
                     Verb::Run => args.push("run".into()),
                     Verb::Pack => unreachable!(),
+                    Verb::Configure | Verb::Install | Verb::Deploy => unreachable!(),
                 }
                 if locked && verb != Verb::Clean {
                     args.push("--no-pub".into());
@@ -818,6 +890,7 @@ impl LanguageAdapter {
                     Verb::Test => vec!["test".to_string()],
                     Verb::Run => vec!["run".to_string()],
                     Verb::Pack | Verb::Clean => unreachable!(),
+                    Verb::Configure | Verb::Install | Verb::Deploy => unreachable!(),
                 };
                 args.extend([
                     "-c".into(),
@@ -842,6 +915,7 @@ impl LanguageAdapter {
                         }
                     }
                     Verb::Test | Verb::Pack | Verb::Clean => {}
+                    Verb::Configure | Verb::Install | Verb::Deploy => unreachable!(),
                 }
                 CommandSpec {
                     program,
@@ -922,15 +996,22 @@ impl LanguageAdapter {
         &self,
         ctx: &RunContext,
         action: &PlanAction,
+        on_chunk: &mut AdapterStreamCallback<'_>,
     ) -> Result<NativeOutcome, AdapterError> {
         match action {
             PlanAction::RemoveDir { path, note } => {
                 let root = absolute_workspace_root(&ctx.workspace_root);
                 let target = resolve_workspace_rel(&root, path, "build directory", LOCATOR_CODE)?;
-                if target.exists() {
-                    fs::remove_dir_all(&target).map_err(|error| {
-                        AdapterError::new(RUN_CODE, format!("failed to clean `{path}`: {error}"))
-                            .with_target(self.target.clone())
+                if fs::symlink_metadata(&target).is_ok() {
+                    polyorch_core::state_fs::remove_dir_all(&root, path).map_err(|error| {
+                        AdapterError::new(
+                            RUN_CODE,
+                            format!(
+                                "refusing/failed to clean `{path}`: {}",
+                                error.diagnostic.message
+                            ),
+                        )
+                        .with_target(self.target.clone())
                     })?;
                 }
                 Ok(NativeOutcome {
@@ -941,16 +1022,16 @@ impl LanguageAdapter {
                     logs: note.clone(),
                 })
             }
-            PlanAction::Command { spec, .. } => self.execute_spec(ctx, spec),
+            PlanAction::Command { spec, .. } => self.execute_spec_stream(ctx, spec, on_chunk),
             PlanAction::Sequence { commands, .. } => {
                 let mut combined_stdout = String::new();
                 let mut combined_stderr = String::new();
                 let mut combined_logs = String::new();
                 let mut exit_code = Some(0);
                 for spec in commands {
-                    let outcome = self.execute_spec(ctx, spec)?;
-                    append_with_newline(&mut combined_stdout, &outcome.stdout);
-                    append_with_newline(&mut combined_stderr, &outcome.stderr);
+                    let outcome = self.execute_spec_stream(ctx, spec, on_chunk)?;
+                    combined_stdout.push_str(&outcome.stdout);
+                    combined_stderr.push_str(&outcome.stderr);
                     append_with_newline(&mut combined_logs, &outcome.logs);
                     exit_code = outcome.exit_code;
                     if !outcome.success {
@@ -974,10 +1055,11 @@ impl LanguageAdapter {
         }
     }
 
-    fn execute_spec(
+    fn execute_spec_stream(
         &self,
         ctx: &RunContext,
         spec: &CommandSpec,
+        on_chunk: &mut AdapterStreamCallback<'_>,
     ) -> Result<NativeOutcome, AdapterError> {
         let root = absolute_workspace_root(&ctx.workspace_root);
         let cwd = resolve_workspace_rel(&root, &spec.cwd, "cwd", "POLYORCH_CONFIG_INVALID_PATH")?;
@@ -998,7 +1080,10 @@ impl LanguageAdapter {
             kill_grace: polyorch_core::scheduler::DEFAULT_KILL_GRACE,
             output_limit: polyorch_core::scheduler::DEFAULT_OUTPUT_LIMIT,
         };
-        let outcome = run_command(&run_spec, ctx.cancel.as_deref()).map_err(|error| {
+        let outcome = run_command_streaming(&run_spec, ctx.cancel.as_deref(), |stream, chunk| {
+            on_chunk(stream, chunk)
+        })
+        .map_err(|error| {
             AdapterError::new(
                 RUN_CODE,
                 format!(
@@ -1121,119 +1206,19 @@ struct NativeOutcome {
     logs: String,
 }
 
-impl BuildAdapter for LanguageAdapter {
-    fn adapter(&self) -> &str {
-        self.kind.id()
-    }
-
-    fn target(&self) -> &str {
-        &self.target
-    }
-
-    fn capability(&self) -> CapabilityCard {
-        CapabilityCard {
-            face: Face::Adapter,
-            verbs: self.kind.verbs(),
-            readonly_probe: true,
-            probe_requires_configure: false,
-            supports_job_hint: false,
-            supports_cancel: true,
-            supports_events: false,
-            contribution_kinds: vec![
-                ContributionKind::EnvDelta,
-                ContributionKind::ToolchainFile,
-                ContributionKind::Prefix,
-            ],
-            declares_outputs: false,
-            network_required: true,
-            protocol_contract: BUILTIN_CONTRACT.into(),
-            owns_dependencies: self.kind.owns_dependencies(),
+impl LanguageAdapter {
+    fn run_with_stream(
+        &self,
+        ctx: &RunContext,
+        verb: Verb,
+        on_chunk: &mut AdapterStreamCallback<'_>,
+    ) -> Result<RunOutcome, AdapterError> {
+        let (parsed, _) = self.inspect(ctx, true)?;
+        let mut action = self.action(ctx, &parsed, verb)?;
+        if verb == Verb::Run && !ctx.args.is_empty() {
+            append_run_args(&mut action, &ctx.args);
         }
-    }
-
-    fn probe_readonly(&self, ctx: &RunContext) -> Result<ProbeReport, AdapterError> {
-        let (parsed, identity) = self.inspect(ctx, true)?;
-        let artifacts = self
-            .last_artifacts
-            .lock()
-            .map(|cached| cached.clone())
-            .unwrap_or_default();
-        Ok(ProbeReport {
-            target: self.target.clone(),
-            adapter: self.kind.id().into(),
-            manifest: self.manifest.clone(),
-            requires_configure: false,
-            selector: selector_json(&self.selector),
-            native_identity: Some(identity),
-            default_members: parsed.members,
-            artifacts,
-            diagnostics: Vec::new(),
-            file_api_query: None,
-        })
-    }
-
-    fn probe_configure(&self, ctx: &RunContext) -> Result<ProbeReport, AdapterError> {
-        self.probe_readonly(ctx)
-    }
-
-    fn graph(&self, ctx: &RunContext) -> Result<AdapterGraph, AdapterError> {
-        let (parsed, _) = self.inspect(ctx, true)?;
-        let verbs = self.kind.verbs();
-        let nodes = parsed
-            .members
-            .into_iter()
-            .map(|name| GraphNode {
-                id: name.clone(),
-                name,
-                kind: self.kind.id().into(),
-                verbs: verbs.clone(),
-            })
-            .collect();
-        Ok(AdapterGraph {
-            target: self.target.clone(),
-            nodes,
-            artifacts: Vec::new(),
-            requires_configure: false,
-        })
-    }
-
-    fn plan(&self, ctx: &RunContext, verb: Verb) -> Result<AdapterPlan, AdapterError> {
-        let (parsed, _) = self.inspect(ctx, true)?;
-        let action = self.action(ctx, &parsed, verb)?;
-        let mut notes = Vec::new();
-        if !parsed.members.is_empty() {
-            notes.push(format!("members: {}", parsed.members.join(", ")));
-        }
-        let (commands, outputs, extra_notes) = match &action {
-            PlanAction::Command {
-                spec,
-                outputs,
-                notes,
-            } => (vec![spec.clone()], outputs.clone(), notes.clone()),
-            PlanAction::Sequence {
-                commands,
-                outputs,
-                notes,
-            } => (commands.clone(), outputs.clone(), notes.clone()),
-            PlanAction::RemoveDir { note, .. } => (Vec::new(), Vec::new(), vec![note.clone()]),
-        };
-        notes.extend(extra_notes);
-        Ok(AdapterPlan {
-            target: self.target.clone(),
-            verb,
-            commands,
-            default_members: parsed.members,
-            notes,
-            outputs,
-            requires_configure: false,
-            diagnostics: Vec::new(),
-        })
-    }
-
-    fn run(&self, ctx: &RunContext, verb: Verb) -> Result<RunOutcome, AdapterError> {
-        let (parsed, _) = self.inspect(ctx, true)?;
-        let action = self.action(ctx, &parsed, verb)?;
-        let native = self.execute_action(ctx, &action)?;
+        let native = self.execute_action(ctx, &action, on_chunk)?;
         let redactor = &ctx.secrets;
         let logs = redact_secrets(&native.logs, redactor);
         let mut diagnostics = Vec::new();
@@ -1290,6 +1275,133 @@ impl BuildAdapter for LanguageAdapter {
             artifacts,
             outputs: Vec::new(),
         })
+    }
+}
+
+impl BuildAdapter for LanguageAdapter {
+    fn adapter(&self) -> &str {
+        self.kind.id()
+    }
+
+    fn target(&self) -> &str {
+        &self.target
+    }
+
+    fn capability(&self) -> CapabilityCard {
+        CapabilityCard {
+            face: Face::Adapter,
+            verbs: self.kind.verbs(),
+            readonly_probe: true,
+            probe_requires_configure: false,
+            supports_job_hint: false,
+            supports_cancel: true,
+            supports_events: false,
+            contribution_kinds: vec![
+                ContributionKind::EnvDelta,
+                ContributionKind::ToolchainFile,
+                ContributionKind::Prefix,
+            ],
+            declares_outputs: false,
+            network_required: true,
+            protocol_contract: BUILTIN_CONTRACT.into(),
+            owns_dependencies: self.kind.owns_dependencies(),
+            prerequisites: Default::default(),
+        }
+    }
+
+    fn probe_readonly(&self, ctx: &RunContext) -> Result<ProbeReport, AdapterError> {
+        let (parsed, identity) = self.inspect(ctx, true)?;
+        let artifacts = self
+            .last_artifacts
+            .lock()
+            .map(|cached| cached.clone())
+            .unwrap_or_default();
+        Ok(ProbeReport {
+            target: self.target.clone(),
+            adapter: self.kind.id().into(),
+            manifest: self.manifest.clone(),
+            requires_configure: false,
+            selector: selector_json(&self.selector),
+            native_identity: Some(identity),
+            default_members: parsed.members,
+            artifacts,
+            diagnostics: Vec::new(),
+            file_api_query: None,
+        })
+    }
+
+    fn probe_configure(&self, ctx: &RunContext) -> Result<ProbeReport, AdapterError> {
+        self.probe_readonly(ctx)
+    }
+
+    fn graph(&self, ctx: &RunContext) -> Result<AdapterGraph, AdapterError> {
+        let (parsed, _) = self.inspect(ctx, true)?;
+        let verbs = self.kind.verbs();
+        let nodes = parsed
+            .members
+            .into_iter()
+            .map(|name| GraphNode {
+                id: name.clone(),
+                name,
+                kind: self.kind.id().into(),
+                verbs: verbs.clone(),
+            })
+            .collect();
+        Ok(AdapterGraph {
+            target: self.target.clone(),
+            nodes,
+            artifacts: Vec::new(),
+            requires_configure: false,
+        })
+    }
+
+    fn plan(&self, ctx: &RunContext, verb: Verb) -> Result<AdapterPlan, AdapterError> {
+        let (parsed, _) = self.inspect(ctx, true)?;
+        let mut action = self.action(ctx, &parsed, verb)?;
+        if verb == Verb::Run && !ctx.args.is_empty() {
+            append_run_args(&mut action, &ctx.args);
+        }
+        let mut notes = Vec::new();
+        if !parsed.members.is_empty() {
+            notes.push(format!("members: {}", parsed.members.join(", ")));
+        }
+        let (commands, outputs, extra_notes) = match &action {
+            PlanAction::Command {
+                spec,
+                outputs,
+                notes,
+            } => (vec![spec.clone()], outputs.clone(), notes.clone()),
+            PlanAction::Sequence {
+                commands,
+                outputs,
+                notes,
+            } => (commands.clone(), outputs.clone(), notes.clone()),
+            PlanAction::RemoveDir { note, .. } => (Vec::new(), Vec::new(), vec![note.clone()]),
+        };
+        notes.extend(extra_notes);
+        Ok(AdapterPlan {
+            target: self.target.clone(),
+            verb,
+            commands,
+            default_members: parsed.members,
+            notes,
+            outputs,
+            requires_configure: false,
+            diagnostics: Vec::new(),
+        })
+    }
+
+    fn run(&self, ctx: &RunContext, verb: Verb) -> Result<RunOutcome, AdapterError> {
+        self.run_with_stream(ctx, verb, &mut |_, _| {})
+    }
+
+    fn run_streaming(
+        &self,
+        ctx: &RunContext,
+        verb: Verb,
+        on_chunk: &mut AdapterStreamCallback<'_>,
+    ) -> Result<RunOutcome, AdapterError> {
+        self.run_with_stream(ctx, verb, on_chunk)
     }
 
     fn artifacts(&self, _ctx: &RunContext) -> Result<Vec<AdapterArtifact>, AdapterError> {
@@ -2334,6 +2446,18 @@ fn sibling_rel(manifest: &str, file: &str) -> Option<String> {
     }
 }
 
+fn append_run_args(action: &mut PlanAction, args: &[String]) {
+    match action {
+        PlanAction::Command { spec, .. } => spec.args.extend(args.iter().cloned()),
+        PlanAction::Sequence { commands, .. } => {
+            if let Some(spec) = commands.last_mut() {
+                spec.args.extend(args.iter().cloned());
+            }
+        }
+        PlanAction::RemoveDir { .. } => {}
+    }
+}
+
 fn relative_between(from_dir: &str, to: &str) -> String {
     let from: Vec<&str> = if from_dir == "." {
         Vec::new()
@@ -2431,13 +2555,7 @@ fn yaml_scalar(text: &str, key: &str) -> Option<String> {
 }
 
 fn verb_name(verb: Verb) -> &'static str {
-    match verb {
-        Verb::Build => "build",
-        Verb::Test => "test",
-        Verb::Pack => "pack",
-        Verb::Clean => "clean",
-        Verb::Run => "run",
-    }
+    verb.as_str()
 }
 
 #[cfg(test)]

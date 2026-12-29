@@ -260,6 +260,35 @@ impl FileTree {
         if is_protected_path(rel) {
             // Protected dirs are viewable, so only path validation is needed here.
         }
+        if let Ok(stat) = self.root.stat_strict(rel) {
+            if stat.is_dir() {
+                let listing = self
+                    .root
+                    .read_dir_strict(rel, FILE_ENTRY_LIMIT)
+                    .map_err(|err| err.to_string())?;
+                let lines = listing
+                    .entries
+                    .iter()
+                    .map(|entry| {
+                        let kind = match entry.kind {
+                            FileKind::Dir => "dir",
+                            FileKind::File => "file",
+                            FileKind::Symlink => "symlink",
+                            FileKind::Other => "other",
+                        };
+                        format!("{kind} {}", entry.name)
+                    })
+                    .collect::<Vec<_>>();
+                return Ok(FilePreview {
+                    rel: rel.to_string(),
+                    bytes: 0,
+                    lines,
+                    binary: false,
+                    truncated: listing.truncated,
+                    invalid_utf8: false,
+                });
+            }
+        }
         let bounded = self
             .root
             .read_file_bounded(rel, FILE_PREVIEW_LIMIT_BYTES)

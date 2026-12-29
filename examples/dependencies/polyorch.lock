@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": {
+    "polyorch": "0.1.0",
+    "adapters": [
+      "cmake"
+    ]
+  },
+  "inputDigests": {
+    "config": "sha256:9f82dc80c7534fa692a882dae75ec86e40d5d8c700939a70db303fb63652c50a",
+    "scripts": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "nativeIdentities": {
+      "cmake": "sha256:c31bf2c5d31e2d4be01860765d0d10aa2c90ebabb45354d254a44550e3860655"
+    },
+    "nativeLocks": {
+      "conan-profile": "sha256:86868e3954aca90a98ea8cca55e7be809b598c5e3ed1b43048d307c9dc7c99a0",
+      "conan.lock": "sha256:cf38ff0bcc9d6b41a549475f096934c39b00d50a399299fb0fa94f87d4035995",
+      "conan/CMakeLists.txt": "sha256:6e6bdb12d74d505b4c152e97adfc861c49092454b7f5ca9cae3cafda000a3d25",
+      "conan/CMakePresets.json": "sha256:17e2870f8e5642fb9053f6d6d27e83037ee4eb5b5d9243176366561ef98ea6e0",
+      "conanfile.py": "sha256:5a1f05fcda075d1ec2cd8024a6685d31e48806646f9fe2d7d51343cfa91486d2",
+      "vcpkg.json": "sha256:dff9b7a337848867b2dc031b4fb126ec73ef520845788a02c361ee5a23491a7d",
+      "vcpkg/CMakeLists.txt": "sha256:498ddb07c1c1d0266cd7d5b527318b168acdd66ba406fbe4297a9e7ff3dd8ed7",
+      "vcpkg/CMakePresets.json": "sha256:f82c9c609249bfef2670263c3634c1d9159a62ed1577882aad85798b240bce2b"
+    }
+  },
+  "platforms": {
+    "linux-x64": {
+      "targetGraphDigest": "sha256:c21fa2aa17c9dd27e88a6fef76a7954bac379977161953b887bf98800b57d00f",
+      "targets": [
+        "conan_smoke",
+        "vcpkg_smoke"
+      ],
+      "adapters": [
+        {
+          "id": "cmake",
+          "contract": "builtin-1"
+        }
+      ],
+      "providers": {
+        "env": [
+          {
+            "id": "pixi",
+            "protocol": "builtin-1",
+            "lockPath": "pixi.lock",
+            "lockDigest": "sha256:dd9b4f578e6602b4030241a9782d6a34a819f9f48c2ed1d94b4dd1406041b4f0",
+            "locked": true
+          },
+          {
+            "id": "system",
+            "protocol": "builtin-1",
+            "locked": false
+          }
+        ],
+        "deps": [
+          {
+            "id": "fmt",
+            "protocol": "builtin-1",
+            "lockPath": "vcpkg.json",
+            "lockDigest": "sha256:dff9b7a337848867b2dc031b4fb126ec73ef520845788a02c361ee5a23491a7d",
+            "locked": true
+          },
+          {
+            "id": "zlib",
+            "protocol": "builtin-1",
+            "lockPath": "conan.lock",
+            "lockDigest": "sha256:cf38ff0bcc9d6b41a549475f096934c39b00d50a399299fb0fa94f87d4035995",
+            "locked": true
+          }
+        ],
+        "exec": [
+          {
+            "id": "host",
+            "protocol": "builtin-1",
+            "locked": true
+          }
+        ]
+      },
+      "tools": [
+        {
+          "name": "quickjs",
+          "version": "2026-06-04",
+          "source": "host"
+        }
+      ],
+      "environment": {
+        "scriptEngine": {
+          "name": "quickjs",
+          "version": "2026-06-04",
+          "snapshot": "sha256:b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a"
+        },
+        "snapshotDigest": "sha256:b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a",
+        "locked": false
+      },
+      "artifactPlan": []
+    }
+  }
+}

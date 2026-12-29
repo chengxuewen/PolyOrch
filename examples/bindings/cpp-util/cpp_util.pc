@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/../..
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: cpp_util
+Description: PolyOrch bindings example C++ utility library
+Version: 0.1.0
+Libs: -L${libdir} -lcpp_util
+Cflags: -I${includedir}

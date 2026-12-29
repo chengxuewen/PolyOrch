@@ -26,13 +26,13 @@ use unicode_width::UnicodeWidthChar;
 
 use crate::tui::{render_error, sanitize_terminal_text};
 use crate::tui_action::{
-    action_def, all_actions, target_action_ids, target_action_verb, target_unsupported_verb_reason,
+    action_def, action_verb, all_actions, target_action_ids, target_unsupported_verb_reason,
     ActionDef, TargetCapability,
 };
 use crate::tui_edit::EditSession;
 use crate::tui_exec::{
-    abort_active_child, cancel_running_child, run_with_mode, signal_active_child, StreamSignalMode,
-    TuiExecRequest,
+    abort_active_child, cancel_running_child, run_with_mode_observer_options, signal_active_child,
+    StreamSignalMode, TuiExecRequest,
 };
 use crate::tui_files::{is_protected_path, FilePreview, FileRow, FileRowKind, FileTree};
 use crate::tui_layout::{
@@ -44,6 +44,10 @@ use crate::tui_terminal::{
     TERMINATE_REQUESTED,
 };
 use crate::{query_data, Flags};
+use polyorch_core::event_log::{
+    project_event, timestamp_token, LogKind, LogLink, LogLinkTarget, LogRecord, LogSegment,
+    LogSeverity, LogStream, LogTone,
+};
 use polyorch_core::fs::WriteOutcome;
 
 pub(crate) fn color_enabled(flag_no_color: bool, no_color_val: Option<&OsStr>) -> bool {
@@ -124,6 +128,72 @@ impl NodeState {
             NodeState::Failed => " [failed]",
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActionState {
+    Idle,
+    Queued,
+    Running,
+    Ok,
+    Failed,
+    Skipped,
+    Cancelled,
+    TimedOut,
+    Stale,
+}
+
+impl ActionState {
+    fn label(self) -> &'static str {
+        match self {
+            ActionState::Idle => "idle",
+            ActionState::Queued => "queued",
+            ActionState::Running => "running",
+            ActionState::Ok => "ok",
+            ActionState::Failed => "failed",
+            ActionState::Skipped => "skipped",
+            ActionState::Cancelled => "cancelled",
+            ActionState::TimedOut => "timed_out",
+            ActionState::Stale => "stale",
+        }
+    }
+
+    fn from_task_status(status: &str) -> Option<Self> {
+        match status {
+            "success" => Some(ActionState::Ok),
+            "failed" => Some(ActionState::Failed),
+            "skipped" => Some(ActionState::Skipped),
+            "cancelled" => Some(ActionState::Cancelled),
+            "timed_out" => Some(ActionState::TimedOut),
+            _ => None,
+        }
+    }
+}
+
+fn action_state_style(state: ActionState, color: bool) -> Style {
+    match state {
+        ActionState::Running | ActionState::Queued => {
+            set_fg(Style::default(), color, Color::Yellow)
+        }
+        ActionState::Ok => set_fg(Style::default(), color, Color::Green),
+        ActionState::Failed | ActionState::TimedOut => set_fg(Style::default(), color, Color::Red),
+        ActionState::Stale => set_fg(Style::default(), color, Color::Magenta),
+        ActionState::Skipped | ActionState::Cancelled | ActionState::Idle => Style::default(),
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct ActionEventSummary {
+    logs: usize,
+    diagnostics: usize,
+    artifacts: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LastActionSummary {
+    verb: String,
+    state: ActionState,
+    duration_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -449,6 +519,11 @@ struct DescribeInfo {
     env: Option<String>,
     exec: Option<String>,
     deps: Option<String>,
+    action_prereqs: HashMap<String, Vec<String>>,
+    disabled_actions: HashMap<String, String>,
+    install_prefix: Option<String>,
+    install_mode: Option<String>,
+    destructive_reset: bool,
 }
 
 impl DescribeInfo {
@@ -464,6 +539,55 @@ impl DescribeInfo {
                 .map(str::to_string)
                 .collect::<Vec<_>>()
         });
+        let raw_verbs = data.get("verbs").and_then(Value::as_array).map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        });
+        let mut verbs = raw_verbs.clone();
+        let mut disabled_actions = HashMap::new();
+        let mut install_prefix = None;
+        let mut install_mode = None;
+        let mut destructive_reset = false;
+        if let Some(actions) = data.get("actions").and_then(Value::as_array) {
+            let list = verbs.get_or_insert_with(Vec::new);
+            for action in actions {
+                let Some(id) = action.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                if id == "install" {
+                    install_prefix = action
+                        .get("prefix")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    install_mode = action
+                        .get("installMode")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    destructive_reset = action
+                        .get("destructiveReset")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                }
+                if action.get("enabled").and_then(Value::as_bool) == Some(true) {
+                    if !list.iter().any(|existing| existing == id) {
+                        list.push(id.to_string());
+                    }
+                } else if let Some(reason) = action.get("reason").and_then(Value::as_str) {
+                    if raw_verbs
+                        .as_ref()
+                        .is_some_and(|raw| raw.iter().any(|verb| verb == id))
+                    {
+                        disabled_actions.insert(id.to_string(), reason.to_string());
+                    }
+                }
+            }
+        }
+        if let Some(list) = &mut verbs {
+            list.retain(|verb| !disabled_actions.contains_key(verb));
+        }
         Self {
             selector: data
                 .get("selector")
@@ -481,13 +605,7 @@ impl DescribeInfo {
                 .map(str::to_string)
                 .unwrap_or_else(|| "-".to_string()),
             adapter,
-            verbs: data.get("verbs").and_then(Value::as_array).map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            }),
+            verbs,
             needs,
             platforms: string_list(data, "platforms"),
             platform_set: data
@@ -508,6 +626,33 @@ impl DescribeInfo {
             env: data.get("env").and_then(Value::as_str).map(str::to_string),
             exec: data.get("exec").and_then(Value::as_str).map(str::to_string),
             deps: data.get("deps").and_then(Value::as_str).map(str::to_string),
+            action_prereqs: data
+                .get("actions")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|action| {
+                            let id = action.get("id").and_then(Value::as_str)?;
+                            let prereqs = action
+                                .get("prerequisites")
+                                .and_then(Value::as_array)
+                                .map(|list| {
+                                    list.iter()
+                                        .filter_map(Value::as_str)
+                                        .map(str::to_string)
+                                        .collect::<Vec<_>>()
+                                })
+                                .unwrap_or_default();
+                            Some((id.to_string(), prereqs))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            disabled_actions,
+            install_prefix,
+            install_mode,
+            destructive_reset,
         }
     }
 
@@ -803,6 +948,17 @@ fn detail_lines_for_node(
                 ),
                 deps_toolchain_detail(model, info.deps.as_deref()),
             ];
+            if let Some(prefix) = &info.install_prefix {
+                lines.push(format!("install prefix: {}", sanitize_or_dash(prefix)));
+            }
+            if let Some(mode) = &info.install_mode {
+                let reset = if info.destructive_reset {
+                    "destructive leaf reset; no ledger/rollback"
+                } else {
+                    "managed ledger/transaction"
+                };
+                lines.push(format!("install mode: {mode} ({reset})"));
+            }
             lines.extend(tool_detail_lines(key, model));
             lines
         }
@@ -934,51 +1090,6 @@ fn wrap_line_display(text: &str, width: usize, wrap: bool) -> Vec<String> {
     rows
 }
 
-fn wrap_line_row_count(text: &str, width: usize, wrap: bool) -> usize {
-    if !wrap {
-        return 1;
-    }
-    if text.is_empty() {
-        return 1;
-    }
-    for_each_wrapped_row(text, width, true, |_, _, _| true)
-}
-
-fn render_wrapped_slice(
-    text: &str,
-    width: usize,
-    wrap: bool,
-    start_row: usize,
-    limit: usize,
-) -> Vec<String> {
-    if limit == 0 {
-        return Vec::new();
-    }
-    if !wrap {
-        return if start_row == 0 {
-            vec![render_wrapped_row(text)]
-        } else {
-            Vec::new()
-        };
-    }
-    if text.is_empty() {
-        return if start_row == 0 {
-            vec![String::new()]
-        } else {
-            Vec::new()
-        };
-    }
-    let end_row = start_row.saturating_add(limit);
-    let mut rows = Vec::new();
-    for_each_wrapped_row(text, width, true, |row_index, start, end| {
-        if row_index >= start_row && row_index < end_row {
-            rows.push(render_wrapped_row(&text[start..end]));
-        }
-        row_index + 1 < end_row
-    });
-    rows
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct LogAnchor {
     line_id: u64,
@@ -988,8 +1099,15 @@ struct LogAnchor {
 #[derive(Clone, Debug)]
 struct LogEntry {
     id: u64,
+    segments: Vec<LogSegment>,
+    #[allow(dead_code)]
     text: String,
+    #[allow(dead_code)]
     kind: LogKind,
+    tone: LogTone,
+    stream: LogStream,
+    #[allow(dead_code)]
+    task_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -998,7 +1116,15 @@ struct LogRow {
     line_id: u64,
     row_in_line: usize,
     text: String,
-    kind: LogKind,
+    tone: LogTone,
+    stream: LogStream,
+    spans: Vec<LogSegment>,
+}
+
+#[derive(Clone, Debug)]
+struct LogLinkHit {
+    rect: Rect,
+    link: LogLink,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1010,6 +1136,142 @@ struct LogLayout {
     total_rows: usize,
 }
 
+fn segments_text(segments: &[LogSegment]) -> String {
+    segments.iter().map(|seg| seg.text.as_str()).collect()
+}
+
+fn append_segment_char(row: &mut Vec<LogSegment>, link: Option<&LogLink>, ch: char) {
+    let ch = if ch == '\t' { ' ' } else { ch };
+    if let Some(last) = row.last_mut() {
+        if last.link == link.cloned() {
+            last.text.push(ch);
+            return;
+        }
+    }
+    row.push(LogSegment {
+        text: ch.to_string(),
+        link: link.cloned(),
+    });
+}
+
+fn finish_segment_row(
+    row: Vec<LogSegment>,
+    emit: &mut impl FnMut(usize, Vec<LogSegment>, String) -> bool,
+    row_index: usize,
+) -> bool {
+    let text = segments_text(&row);
+    emit(row_index, row, text)
+}
+
+fn for_each_wrapped_segment_row(
+    segments: &[LogSegment],
+    width: usize,
+    wrap: bool,
+    mut emit: impl FnMut(usize, Vec<LogSegment>, String) -> bool,
+) -> usize {
+    let total_text: usize = segments.iter().map(|seg| seg.text.len()).sum();
+    if !wrap {
+        let row: Vec<LogSegment> = segments
+            .iter()
+            .map(|seg| LogSegment {
+                text: seg
+                    .text
+                    .chars()
+                    .map(|ch| if ch == '\t' { ' ' } else { ch })
+                    .collect(),
+                link: seg.link.clone(),
+            })
+            .collect();
+        emit(0, row, segments_text(segments));
+        return 1;
+    }
+    if total_text == 0 {
+        emit(0, Vec::new(), String::new());
+        return 1;
+    }
+    let width = width.max(1);
+    let mut row_index = 0usize;
+    let mut started = false;
+    let mut current: Vec<LogSegment> = Vec::new();
+    let mut chunk_width = 0usize;
+    for segment in segments {
+        for ch in segment.text.chars() {
+            let glyph_width = char_display_width(ch);
+            if glyph_width == 0 {
+                if !started {
+                    started = true;
+                    chunk_width = 0;
+                }
+                append_segment_char(&mut current, segment.link.as_ref(), ch);
+                continue;
+            }
+            if glyph_width > width {
+                if started {
+                    if !finish_segment_row(std::mem::take(&mut current), &mut emit, row_index) {
+                        return row_index + 1;
+                    }
+                    row_index += 1;
+                    started = false;
+                    chunk_width = 0;
+                }
+                let mut row = Vec::new();
+                append_segment_char(&mut row, segment.link.as_ref(), ch);
+                if !finish_segment_row(row, &mut emit, row_index) {
+                    return row_index + 1;
+                }
+                row_index += 1;
+                continue;
+            }
+            if started && chunk_width > 0 && chunk_width + glyph_width > width {
+                if !finish_segment_row(std::mem::take(&mut current), &mut emit, row_index) {
+                    return row_index + 1;
+                }
+                row_index += 1;
+                started = false;
+                chunk_width = 0;
+            }
+            if !started {
+                started = true;
+                chunk_width = 0;
+            }
+            append_segment_char(&mut current, segment.link.as_ref(), ch);
+            chunk_width += glyph_width;
+        }
+    }
+    if started {
+        if !finish_segment_row(current, &mut emit, row_index) {
+            return row_index + 1;
+        }
+        row_index += 1;
+    }
+    row_index.max(1)
+}
+
+fn wrap_segment_row_count(segments: &[LogSegment], width: usize, wrap: bool) -> usize {
+    for_each_wrapped_segment_row(segments, width, wrap, |_, _, _| true)
+}
+
+fn render_wrapped_segment_slices(
+    segments: &[LogSegment],
+    width: usize,
+    wrap: bool,
+    start_row: usize,
+    limit: usize,
+) -> Vec<(Vec<LogSegment>, String)> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let end_row = start_row.saturating_add(limit);
+    let mut rows = Vec::new();
+    for_each_wrapped_segment_row(segments, width, wrap, |row_index, row, text| {
+        if row_index >= start_row && row_index < end_row {
+            rows.push((row, text));
+        }
+        row_index + 1 < end_row
+    });
+    rows
+}
+
 #[derive(Debug, Default)]
 struct LogBuffer {
     entries: VecDeque<LogEntry>,
@@ -1017,28 +1279,57 @@ struct LogBuffer {
     next_id: u64,
     layout: LogLayout,
     wrap_counter: usize,
+    open_blocks: HashMap<String, usize>,
 }
 
 impl LogBuffer {
-    fn push(&mut self, line: String) {
+    fn push_segments(
+        &mut self,
+        segments: Vec<LogSegment>,
+        kind: LogKind,
+        tone: LogTone,
+        stream: LogStream,
+        task_id: Option<String>,
+    ) {
+        if let Some(task_id) = &task_id {
+            if let Some(count) = self.open_blocks.get_mut(task_id) {
+                *count += 1;
+            }
+        }
         self.next_id += 1;
         let id = self.next_id;
-        let kind = classify_log_kind(&line);
-        self.bytes = self.bytes.saturating_add(line.len());
+        let text = segments_text(&segments);
+        self.bytes = self.bytes.saturating_add(text.len());
         if self.layout.width > 0 {
-            let count = wrap_line_row_count(&line, self.layout.width, self.layout.wrap);
+            let count = wrap_segment_row_count(&segments, self.layout.width, self.layout.wrap);
             self.layout.line_rows.push_back(count);
             self.layout.total_rows += count;
         }
         self.entries.push_back(LogEntry {
             id,
-            text: line,
+            segments,
+            text,
             kind,
+            tone,
+            stream,
+            task_id,
         });
         while self.entries.len() > MAX_LOG_LINES || self.bytes > MAX_LOG_BYTES {
             let Some(removed) = self.entries.pop_front() else {
                 break;
             };
+            if let Some(task_id) = &removed.task_id {
+                let remove = match self.open_blocks.get_mut(task_id) {
+                    Some(count) => {
+                        *count = count.saturating_sub(1);
+                        *count == 0
+                    }
+                    None => false,
+                };
+                if remove {
+                    self.open_blocks.remove(task_id);
+                }
+            }
             self.bytes = self.bytes.saturating_sub(removed.text.len());
             if self.layout.width > 0 {
                 if let Some(count) = self.layout.line_rows.pop_front() {
@@ -1048,12 +1339,88 @@ impl LogBuffer {
         }
     }
 
+    fn push_entry(&mut self, text: String, kind: LogKind, tone: LogTone, stream: LogStream) {
+        self.push_segments(vec![LogSegment::plain(text)], kind, tone, stream, None);
+    }
+
+    #[cfg(test)]
+    fn push(&mut self, line: String) {
+        self.push_entry(line, LogKind::Raw, LogTone::Normal, LogStream::None);
+    }
+
+    fn push_record(&mut self, record: LogRecord) {
+        let prefix = match record.kind {
+            LogKind::TaskStarted => {
+                if let Some(task_id) = &record.task_id {
+                    self.open_blocks.insert(task_id.clone(), 0);
+                }
+                "┌ "
+            }
+            LogKind::TaskLog => "│ ",
+            LogKind::TaskArtifact | LogKind::TaskDiagnostic => "├─ ",
+            LogKind::TaskFinished => {
+                if let Some(task_id) = &record.task_id {
+                    self.open_blocks.remove(task_id);
+                }
+                "└ "
+            }
+            LogKind::RunStarted | LogKind::RunFinished | LogKind::Raw => "",
+        };
+        let mut segments = Vec::with_capacity(record.segments.len() + 1);
+        segments.push(LogSegment::plain(format!(
+            "{} {}",
+            timestamp_token(record.timestamp.as_deref()),
+            prefix
+        )));
+        segments.extend(record.segments);
+        self.push_segments(
+            segments,
+            record.kind,
+            record.tone,
+            record.stream,
+            record.task_id,
+        );
+    }
+
+    fn push_ui_record(&mut self, record: LogRecord) {
+        self.push_record(record);
+    }
+
+    fn ui_record(severity: LogSeverity, stream: LogStream, text: String) -> LogRecord {
+        let mut record = LogRecord {
+            kind: LogKind::Raw,
+            severity,
+            tone: severity.tone(),
+            stream,
+            timestamp: None,
+            task_id: None,
+            ref_: None,
+            verb: None,
+            code: None,
+            segments: vec![LogSegment::plain(text)],
+        };
+        if stream == LogStream::Stderr && record.tone == LogTone::Normal {
+            record.tone = LogTone::Warning;
+        }
+        record
+    }
+
+    fn push_ui(&mut self, severity: LogSeverity, stream: LogStream, text: String) {
+        let record = Self::ui_record(severity, stream, text);
+        self.push_ui_record(record);
+    }
+
+    fn push_preformatted(&mut self, line: String) {
+        self.push_entry(line, LogKind::Raw, LogTone::Normal, LogStream::None);
+    }
+
     fn len(&self) -> usize {
         self.entries.len()
     }
 
     fn clear(&mut self) {
         self.entries.clear();
+        self.open_blocks.clear();
         self.bytes = 0;
         self.layout.line_rows.clear();
         self.layout.total_rows = 0;
@@ -1063,6 +1430,18 @@ impl LogBuffer {
 
     fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    fn all_links(&self) -> Vec<LogLink> {
+        let mut links = Vec::new();
+        for entry in &self.entries {
+            for segment in &entry.segments {
+                if let Some(link) = &segment.link {
+                    links.push(link.clone());
+                }
+            }
+        }
+        links
     }
 
     fn ensure_layout(&mut self, width: usize, wrap: bool) {
@@ -1078,7 +1457,7 @@ impl LogBuffer {
         self.layout.line_rows.clear();
         self.layout.total_rows = 0;
         for entry in &self.entries {
-            let count = wrap_line_row_count(&entry.text, width, wrap);
+            let count = wrap_segment_row_count(&entry.segments, width, wrap);
             self.layout.line_rows.push_back(count);
             self.layout.total_rows += count;
         }
@@ -1142,19 +1521,21 @@ impl LogBuffer {
             let local_start = skip;
             skip = 0;
             let take = height.saturating_sub(rows.len()).min(count - local_start);
-            let texts = render_wrapped_slice(
-                &entry.text,
+            let slices = render_wrapped_segment_slices(
+                &entry.segments,
                 self.layout.width,
                 self.layout.wrap,
                 local_start,
                 take,
             );
-            for (offset, text) in texts.into_iter().enumerate() {
+            for (offset, (spans, text)) in slices.into_iter().enumerate() {
                 rows.push(LogRow {
                     line_id: entry.id,
                     row_in_line: local_start + offset,
                     text,
-                    kind: entry.kind,
+                    tone: entry.tone,
+                    stream: entry.stream,
+                    spans,
                 });
                 if rows.len() >= height {
                     return rows;
@@ -1170,8 +1551,9 @@ const MAX_DRAIN_PER_TICK: usize = 256;
 
 enum UiEvent {
     Line(String),
+    Event(Value),
     Done {
-        verb: &'static str,
+        verb: String,
         selector: String,
         code: i32,
     },
@@ -1314,36 +1696,6 @@ enum StatusKind {
     Info,
     Success,
     Error,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LogKind {
-    Error,
-    Stderr,
-    Success,
-    Log,
-    Default,
-}
-
-fn classify_log_kind(text: &str) -> LogKind {
-    if text.starts_with("error ")
-        || text.starts_with("diagnostic ")
-        || text.contains(" failed ")
-        || text.contains("failed exit=")
-    {
-        LogKind::Error
-    } else if text.starts_with("stderr:") {
-        LogKind::Stderr
-    } else if text.contains("run success")
-        || text.contains(" success ")
-        || text.contains(" exited 0")
-    {
-        LogKind::Success
-    } else if text.starts_with("log ") {
-        LogKind::Log
-    } else {
-        LogKind::Default
-    }
 }
 
 fn char_display_width(ch: char) -> usize {
@@ -1648,9 +2000,9 @@ fn status_style(kind: StatusKind, color: bool) -> Style {
     }
 }
 
-fn log_style(kind: LogKind, color: bool) -> Style {
-    match kind {
-        LogKind::Error => {
+fn log_style(tone: LogTone, color: bool) -> Style {
+    match tone {
+        LogTone::Error => {
             let style = set_fg(Style::default(), color, Color::Red);
             if color {
                 style
@@ -1658,8 +2010,8 @@ fn log_style(kind: LogKind, color: bool) -> Style {
                 style.add_modifier(Modifier::BOLD)
             }
         }
-        LogKind::Stderr => set_fg(Style::default(), color, Color::Yellow),
-        LogKind::Success => {
+        LogTone::Warning => set_fg(Style::default(), color, Color::Yellow),
+        LogTone::Success => {
             let style = set_fg(Style::default(), color, Color::Green);
             if color {
                 style
@@ -1667,7 +2019,7 @@ fn log_style(kind: LogKind, color: bool) -> Style {
                 style.add_modifier(Modifier::BOLD)
             }
         }
-        LogKind::Log | LogKind::Default => Style::default(),
+        LogTone::Normal => Style::default(),
     }
 }
 
@@ -1681,13 +2033,14 @@ fn state_style(state: NodeState, color: bool) -> Style {
 }
 
 struct RunningJob {
-    verb: &'static str,
+    verb: String,
     selector: String,
     node_key: Option<NodeKey>,
     rx: Option<Receiver<UiEvent>>,
     cancel: CancelState,
     retry_signal: Option<i32>,
     handle: Option<JoinHandle<()>>,
+    task_finished_event: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1719,7 +2072,7 @@ enum Row {
     },
     Action {
         target: NodeKey,
-        action_id: &'static str,
+        action_id: String,
     },
     ReferenceGroup {
         from: NodeKey,
@@ -1756,7 +2109,7 @@ enum Selection {
     },
     TargetAction {
         target: NodeKey,
-        action_id: &'static str,
+        action_id: String,
     },
     Reference {
         from: NodeKey,
@@ -1791,7 +2144,7 @@ fn selection_for_row(row: &Row) -> Option<Selection> {
         }),
         Row::Action { target, action_id } => Some(Selection::TargetAction {
             target: target.clone(),
-            action_id,
+            action_id: action_id.clone(),
         }),
         Row::Reference {
             from, group, raw, ..
@@ -1802,6 +2155,50 @@ fn selection_for_row(row: &Row) -> Option<Selection> {
         }),
         _ => None,
     }
+}
+
+fn selection_key_from_selector(selector: &str, model: &WorkspaceModel) -> Option<NodeKey> {
+    let (prefix, id) = selector.split_once(':')?;
+    let kind = match prefix {
+        "target" => NodeKind::Target,
+        "task" => NodeKind::Task,
+        "env" => NodeKind::Env,
+        "deps" => NodeKind::Deps,
+        "exec" => NodeKind::Exec,
+        _ => return None,
+    };
+    let key = NodeKey::new(kind, id);
+    model.nodes.contains_key(&key).then_some(key)
+}
+
+fn code_link_scroll_row(
+    lines: &[String],
+    width: usize,
+    wrap: bool,
+    line: u32,
+    column: u32,
+) -> usize {
+    let width = width.max(1);
+    let target = line.saturating_sub(1) as usize;
+    let mut row = 0usize;
+    for (index, text) in lines.iter().enumerate() {
+        if index > target {
+            break;
+        }
+        let sanitized = sanitize_terminal_text(text);
+        if index < target {
+            row += wrap_line_display(&sanitized, width, wrap).len();
+        } else {
+            if !wrap {
+                break;
+            }
+            let take = column.saturating_sub(1) as usize;
+            let prefix: String = sanitized.chars().take(take).collect();
+            let col_width = display_width(&prefix);
+            row += col_width / width;
+        }
+    }
+    row
 }
 
 fn section_heading(kind: NodeKind, total: usize, visible: usize, filtered: bool) -> String {
@@ -1854,20 +2251,38 @@ enum PendingAction {
     SelectWorkspaceNode(Selection),
     ExecuteTargetAction {
         selection: Selection,
-        action_id: &'static str,
+        action_id: String,
     },
     SelectFile(String),
     Refresh,
     FileOp(FileOpKind),
-    ExecutionStart(&'static str),
+    ExecutionStart(String),
     CloseEditByToggleOff,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ConfirmKind {
-    Delete { rel: String, recursive: bool },
-    Unsaved { pending: PendingAction },
-    Clean { target: Selection },
+    Delete {
+        rel: String,
+        recursive: bool,
+    },
+    Unsaved {
+        pending: PendingAction,
+    },
+    Clean {
+        target: Selection,
+    },
+    Deploy {
+        target: Selection,
+    },
+    InstallOverwrite {
+        target: Selection,
+        prefix: String,
+        summary: String,
+    },
+    CleanStaging {
+        entries: Vec<String>,
+    },
 }
 
 const ORCA_LINK_GUARD_MARKERS: [&str; 6] = [
@@ -2040,6 +2455,19 @@ fn palette_context_priority(app: &App, action_id: &str) -> u8 {
                     1
                 }
             }
+            Selection::Node(key) if key.kind == NodeKind::Env => {
+                if action_id == "env.activate" {
+                    0
+                } else if action_id == "env.reset" {
+                    1
+                } else if action_id.starts_with("target.") || action_id == "task.run" {
+                    2
+                } else if matches!(action_id, "view.refresh" | "view.filter" | "help.show") {
+                    1
+                } else {
+                    2
+                }
+            }
             Selection::ActionGroup { .. } | Selection::TargetAction { .. } => {
                 if action_id.starts_with("target.") {
                     0
@@ -2092,14 +2520,38 @@ fn selection_selector(selection: &Selection) -> String {
 }
 
 fn palette_prompt(app: &App) -> String {
-    if let Some(ConfirmKind::Clean { target }) = &app.confirm {
-        format!(
-            "Clean {}? Y/Enter confirm, N/Esc cancel",
-            sanitize_terminal_text(&selection_selector(target))
-        )
-    } else {
-        format!("> {}_", sanitize_terminal_text(&app.palette_query))
+    if let Some(confirm) = &app.confirm {
+        match confirm {
+            ConfirmKind::Clean { target } | ConfirmKind::Deploy { target } => {
+                let label = if matches!(confirm, ConfirmKind::Deploy { .. }) {
+                    "Deploy"
+                } else {
+                    "Clean"
+                };
+                return format!(
+                    "{label} {}? Y/Enter confirm, N/Esc cancel",
+                    sanitize_terminal_text(&selection_selector(target))
+                );
+            }
+            ConfirmKind::InstallOverwrite {
+                prefix, summary, ..
+            } => {
+                return format!(
+                    "Replace install prefix {} ({})? Y/Enter confirm, N/Esc cancel",
+                    sanitize_terminal_text(prefix),
+                    sanitize_terminal_text(summary)
+                );
+            }
+            ConfirmKind::CleanStaging { entries } => {
+                return format!(
+                    "Clean stale staging entries ({})? y/Y confirm, Enter/N/Esc cancel",
+                    sanitize_terminal_text(&entries.join(", "))
+                );
+            }
+            _ => {}
+        }
     }
+    format!("> {}_", sanitize_terminal_text(&app.palette_query))
 }
 
 fn palette_row_index(geom: &PopupGeom, scroll: usize, column: u16, row: u16) -> Option<usize> {
@@ -2131,10 +2583,10 @@ struct PaneHit {
     control: PaneControl,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct DetailActionHit {
     rect: Rect,
-    action_id: &'static str,
+    action_id: String,
     index: usize,
 }
 
@@ -2144,9 +2596,23 @@ struct App {
     session_override: Option<String>,
     startup_env: Option<String>,
     startup_toolchain: Option<String>,
+    parallel_override: Option<(
+        polyorch_config::ParallelSetting,
+        polyorch_config::ParallelSetting,
+    )>,
+    parallel_status: String,
+    parallel_compact: String,
+    parallel_modal: bool,
+    parallel_jobs_input: String,
+    parallel_workers_input: String,
+    parallel_field: usize,
     selection: Selection,
     focus: PaneId,
     states: HashMap<NodeKey, NodeState>,
+    action_states: HashMap<String, ActionState>,
+    action_durations: HashMap<String, u64>,
+    action_events: HashMap<String, ActionEventSummary>,
+    target_last_action: HashMap<NodeKey, LastActionSummary>,
     capabilities: HashMap<NodeKey, TargetCapability>,
     details: HashMap<NodeKey, Result<DescribeInfo, String>>,
     expanded: HashMap<NodeKey, bool>,
@@ -2217,6 +2683,8 @@ struct App {
     details_action_focus: Option<usize>,
     log_action_hits: Vec<DetailActionHit>,
     log_action_focus: Option<usize>,
+    log_link_hits: Vec<LogLinkHit>,
+    log_link_focus: Option<usize>,
     files_last_click: Option<(String, u64)>,
     orca_file_link_guard: bool,
 }
@@ -2240,7 +2708,7 @@ impl App {
         for key in targets {
             app.capabilities.insert(
                 key,
-                TargetCapability::Known(
+                TargetCapability::known(
                     ["build", "test", "pack", "clean", "run"]
                         .into_iter()
                         .map(str::to_string)
@@ -2273,9 +2741,20 @@ impl App {
             session_override: None,
             startup_env: flags.env.clone(),
             startup_toolchain: flags.toolchain.clone(),
+            parallel_override: None,
+            parallel_status: parallel_status_text(flags, None),
+            parallel_compact: parallel_compact_text(flags, None),
+            parallel_modal: false,
+            parallel_jobs_input: "auto".to_string(),
+            parallel_workers_input: "auto".to_string(),
+            parallel_field: 0,
             selection,
             focus: PaneId::Workspace,
             states: HashMap::new(),
+            action_states: HashMap::new(),
+            action_durations: HashMap::new(),
+            action_events: HashMap::new(),
+            target_last_action: HashMap::new(),
             capabilities: HashMap::new(),
             details: HashMap::new(),
             expanded: HashMap::new(),
@@ -2352,6 +2831,8 @@ impl App {
             details_action_focus: None,
             log_action_hits: Vec::new(),
             log_action_focus: None,
+            log_link_hits: Vec::new(),
+            log_link_focus: None,
             files_last_click: None,
             orca_file_link_guard: orca_file_link_guard_from_env(),
         };
@@ -2379,6 +2860,10 @@ impl App {
             effective.env = Some(id.clone());
             effective.toolchain = Some(id.clone());
         }
+        if let Some((jobs, workers)) = self.parallel_override {
+            effective.jobs = Some(jobs);
+            effective.workers = Some(workers);
+        }
         effective
     }
 
@@ -2392,7 +2877,11 @@ impl App {
     fn activate_env_id(&mut self, id: &str) {
         let default = self.startup_env.as_deref() == Some(id)
             && self.startup_toolchain.as_deref() == Some(id);
+        let previous = self.session_override.clone();
         self.session_override = if default { None } else { Some(id.to_string()) };
+        if previous != self.session_override {
+            self.invalidate_all_actions();
+        }
     }
 
     fn reset_env_id(&mut self, _flags: &Flags) -> KeyOutcome {
@@ -2401,6 +2890,7 @@ impl App {
             return KeyOutcome::Continue;
         }
         self.session_override = None;
+        self.invalidate_all_actions();
         KeyOutcome::Continue
     }
 
@@ -2426,7 +2916,7 @@ impl App {
                     key.kind == NodeKind::Target
                         && !matches!(
                             self.capabilities.get(&key),
-                            Some(TargetCapability::Known(_))
+                            Some(TargetCapability::Known { .. })
                         )
                 }
                 Some(Err(_)) | None => true,
@@ -2473,14 +2963,15 @@ impl App {
 
     fn append_error_line(&mut self, line: String) {
         let line = sanitize_terminal_text(&line);
-        self.logs.push(line.clone());
+        self.logs
+            .push_ui(LogSeverity::Error, LogStream::None, line.clone());
         self.set_status_error(line);
     }
 
     fn input_mode(&self) -> InputMode {
         if self.confirm.is_some() {
             InputMode::Confirm
-        } else if self.file_prompt.is_some() {
+        } else if self.parallel_modal || self.file_prompt.is_some() {
             InputMode::Prompt
         } else if self.edit.is_some() {
             InputMode::Edit
@@ -2564,6 +3055,88 @@ impl App {
         self.cancel_drag();
     }
 
+    fn open_parallel_modal(&mut self, flags: &Flags) {
+        self.close_palette();
+        self.modal_error = None;
+        if let Some((jobs, workers)) = self.parallel_override {
+            self.parallel_jobs_input = parallel_setting_arg(jobs);
+            self.parallel_workers_input = parallel_setting_arg(workers);
+        } else if let Some((jobs, workers)) = requested_from_flags(flags) {
+            self.parallel_jobs_input = parallel_setting_arg(jobs);
+            self.parallel_workers_input = parallel_setting_arg(workers);
+        } else {
+            self.parallel_jobs_input = "auto".to_string();
+            self.parallel_workers_input = "auto".to_string();
+        }
+        self.parallel_field = 0;
+        self.parallel_modal = true;
+    }
+
+    fn close_parallel_modal(&mut self) {
+        self.parallel_modal = false;
+        self.modal_error = None;
+        self.cancel_drag();
+    }
+
+    fn apply_parallel_modal(&mut self, flags: &Flags) {
+        let jobs =
+            match crate::parallel_policy::parse_cli_setting("jobs", &self.parallel_jobs_input) {
+                Ok(value) => value,
+                Err(error) => {
+                    self.set_modal_error(error.diagnostic.message);
+                    return;
+                }
+            };
+        let workers = match crate::parallel_policy::parse_cli_setting(
+            "workers",
+            &self.parallel_workers_input,
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                self.set_modal_error(error.diagnostic.message);
+                return;
+            }
+        };
+        let requested = crate::parallel_policy::RequestedParallel {
+            jobs,
+            workers,
+            jobs_source: "session",
+            workers_source: "session",
+        };
+        if let Err(error) = crate::parallel_policy::resolve_effective(&requested) {
+            self.set_modal_error(error.diagnostic.message);
+            return;
+        }
+        let inherited = requested_from_flags(flags);
+        self.parallel_override = if inherited == Some((jobs, workers)) {
+            None
+        } else {
+            Some((jobs, workers))
+        };
+        self.parallel_modal = false;
+        self.modal_error = None;
+        self.refresh_parallel_status(flags);
+        self.set_status_success(format!(
+            "parallel settings applied to this session: {} jobs, {} workers",
+            setting_json_display(jobs),
+            setting_json_display(workers)
+        ));
+    }
+
+    fn reset_parallel_override(&mut self, flags: &Flags) {
+        self.parallel_override = None;
+        self.parallel_modal = false;
+        self.modal_error = None;
+        self.refresh_parallel_status(flags);
+        self.set_status_success("parallel settings reset to inherited defaults");
+    }
+
+    fn refresh_parallel_status(&mut self, flags: &Flags) {
+        self.parallel_status = parallel_status_text(flags, self.parallel_override);
+        self.parallel_compact = parallel_compact_text(flags, self.parallel_override);
+        self.invalidate_all_actions();
+    }
+
     fn activate_footer_action(&mut self, action: FooterAction, flags: &Flags, now_ms: u64) {
         match action {
             FooterAction::Palette => self.open_palette(),
@@ -2601,35 +3174,41 @@ impl App {
 
     fn palette_action_enabled(&self, action_id: &str) -> Result<(), String> {
         let running = self.running.is_some();
+        if action_verb(action_id).is_some() {
+            if let Some(reason) = self.disabled {
+                return Err(reason.to_string());
+            }
+            if running {
+                return Err("execution already running".to_string());
+            }
+            let selection = execution_context(self).map_err(str::to_string)?;
+            if let Some(target) = selection_parent_target(&selection) {
+                let verb = action_verb(action_id)
+                    .ok_or_else(|| "adapter does not support this verb".to_string())?;
+                return self.target_verb_enabled(target, verb);
+            }
+            return match &selection {
+                Selection::Node(key) if key.kind == NodeKind::Task => {
+                    Err("task supports run only (r)".to_string())
+                }
+                Selection::Node(key) if key.kind.is_config() => {
+                    Err("read-only config node selected".to_string())
+                }
+                Selection::Section(_) => Err("no target selected".to_string()),
+                Selection::Reference { .. } => {
+                    Err("reference row not executable (Enter jumps)".to_string())
+                }
+                _ => Err("no target selected".to_string()),
+            };
+        }
         match action_id {
-            "target.build" | "target.test" | "target.pack" | "target.run" | "target.clean" => {
+            "staging.clean" => {
                 if let Some(reason) = self.disabled {
                     Err(reason.to_string())
                 } else if running {
                     Err("execution already running".to_string())
                 } else {
-                    let selection = execution_context(self).map_err(str::to_string)?;
-                    match &selection {
-                        Selection::Node(key) => match key.kind {
-                            NodeKind::Target => {
-                                let verb = target_action_verb(action_id).ok_or_else(|| {
-                                    "adapter does not support this verb".to_string()
-                                })?;
-                                self.target_verb_enabled(key, verb).map_err(str::to_string)
-                            }
-                            NodeKind::Task => Err("task supports run only (r)".to_string()),
-                            NodeKind::Env | NodeKind::Deps | NodeKind::Exec => {
-                                Err("read-only config node selected".to_string())
-                            }
-                        },
-                        Selection::Section(_) => Err("no target selected".to_string()),
-                        Selection::ActionGroup { .. } | Selection::TargetAction { .. } => {
-                            Err("no target selected".to_string())
-                        }
-                        Selection::Reference { .. } => {
-                            Err("reference row not executable (Enter jumps)".to_string())
-                        }
-                    }
+                    Ok(())
                 }
             }
             "task.run" => {
@@ -2679,6 +3258,13 @@ impl App {
                     Ok(())
                 } else {
                     Err("select an environment binding".to_string())
+                }
+            }
+            "parallel.settings" => {
+                if running {
+                    Err("execution already running".to_string())
+                } else {
+                    Ok(())
                 }
             }
             "execution.cancel" => {
@@ -2812,13 +3398,29 @@ impl App {
     }
 
     fn clear_palette_confirm(&mut self) {
-        if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
+        if matches!(
+            self.confirm,
+            Some(
+                ConfirmKind::Clean { .. }
+                    | ConfirmKind::Deploy { .. }
+                    | ConfirmKind::InstallOverwrite { .. }
+                    | ConfirmKind::CleanStaging { .. }
+            )
+        ) {
             self.confirm = None;
         }
     }
 
     fn palette_move(&mut self, delta: isize) {
-        if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
+        if matches!(
+            self.confirm,
+            Some(
+                ConfirmKind::Clean { .. }
+                    | ConfirmKind::Deploy { .. }
+                    | ConfirmKind::InstallOverwrite { .. }
+                    | ConfirmKind::CleanStaging { .. }
+            )
+        ) {
             self.clear_palette_confirm();
         }
         let filtered = palette_visible_indices(self, &self.palette_query);
@@ -2838,23 +3440,51 @@ impl App {
         self.clear_palette_confirm();
     }
 
-    fn dispatch_action(
-        &mut self,
-        action_id: &'static str,
-        flags: &Flags,
-        now_ms: u64,
-    ) -> KeyOutcome {
+    fn dispatch_action(&mut self, action_id: &str, flags: &Flags, now_ms: u64) -> KeyOutcome {
         if let Err(reason) = self.palette_action_enabled(action_id) {
             self.set_status_error(format!("action disabled: {reason}"));
             return KeyOutcome::Continue;
         }
         self.close_palette();
-        if action_id == "target.clean" {
+        if action_id == "parallel.settings" {
+            self.open_parallel_modal(flags);
+            return KeyOutcome::Continue;
+        }
+        if action_id == "staging.clean" {
+            match crate::load_config(flags) {
+                Ok((root, _manifest, cfg)) => match crate::staging_cleanup::plan(&root, &cfg) {
+                    Ok(plan) if plan.legacy.is_empty() => {
+                        self.set_status_info("no legacy staging entries to clean");
+                    }
+                    Ok(plan) => {
+                        self.modal_error = None;
+                        self.clear_confirm_hits();
+                        self.confirm = Some(ConfirmKind::CleanStaging {
+                            entries: plan.legacy,
+                        });
+                    }
+                    Err(error) => self.set_status_error(format!(
+                        "staging cleanup refused: {}",
+                        error.diagnostic.message
+                    )),
+                },
+                Err(error) => self.set_status_error(format!(
+                    "staging cleanup failed: {}",
+                    error.diagnostic.message
+                )),
+            }
+            return KeyOutcome::Continue;
+        }
+        if action_id == "target.clean" || action_id == "target.deploy" {
             if let Some(key) = selection_parent_target(&self.selection) {
                 let target = Selection::Node(key.clone());
                 self.modal_error = None;
                 self.clear_confirm_hits();
-                self.confirm = Some(ConfirmKind::Clean { target });
+                self.confirm = Some(if action_id == "target.clean" {
+                    ConfirmKind::Clean { target }
+                } else {
+                    ConfirmKind::Deploy { target }
+                });
             }
             return KeyOutcome::Continue;
         }
@@ -2862,7 +3492,7 @@ impl App {
         KeyOutcome::Continue
     }
 
-    fn execute_action(&mut self, action_id: &'static str, flags: &Flags, now_ms: u64) {
+    fn execute_action(&mut self, action_id: &str, flags: &Flags, now_ms: u64) {
         match action_id {
             "target.build" => {
                 let _ = self.request_execution("build", flags, now_ms);
@@ -2878,6 +3508,15 @@ impl App {
             }
             "target.clean" => {
                 let _ = self.request_execution("clean", flags, now_ms);
+            }
+            "target.configure" => {
+                let _ = self.request_execution("configure", flags, now_ms);
+            }
+            "target.install" => {
+                let _ = self.request_execution("install", flags, now_ms);
+            }
+            "target.deploy" => {
+                let _ = self.request_execution("deploy", flags, now_ms);
             }
             "deps.install" | "deps.verify" => {
                 let _ = self.request_deps_action(action_id, flags);
@@ -3007,7 +3646,11 @@ impl App {
                 self.ensure_selection_visible_layout();
             }
             "help.show" => self.open_help(),
-            _ => {}
+            other => {
+                if let Some(verb) = action_verb(other) {
+                    let _ = self.request_execution(verb, flags, now_ms);
+                }
+            }
         }
     }
 
@@ -3092,20 +3735,282 @@ impl App {
         *self.actions_expanded.get(key).unwrap_or(&false)
     }
 
-    fn target_verb_enabled(&self, key: &NodeKey, verb: &str) -> Result<(), &'static str> {
+    fn action_ref_for(target: &NodeKey, verb: &str) -> String {
+        format!("{}#{}", target.selector(), verb)
+    }
+
+    fn parse_target_action_ref(ref_: &str) -> Option<(NodeKey, String)> {
+        let rest = ref_.strip_prefix("target:")?;
+        let (target, verb) = rest.split_once('#')?;
+        if target.is_empty() || verb.is_empty() {
+            return None;
+        }
+        Some((
+            NodeKey::new(NodeKind::Target, target.to_string()),
+            verb.to_string(),
+        ))
+    }
+
+    fn action_state_for_action(&self, target: &NodeKey, action_id: &str) -> ActionState {
+        let Some(verb) = action_verb(action_id) else {
+            return ActionState::Idle;
+        };
+        let key = Self::action_ref_for(target, verb);
+        self.action_states
+            .get(&key)
+            .copied()
+            .unwrap_or(ActionState::Idle)
+    }
+
+    fn action_duration_for_action(&self, target: &NodeKey, action_id: &str) -> Option<u64> {
+        let verb = action_verb(action_id)?;
+        let key = Self::action_ref_for(target, verb);
+        self.action_durations.get(&key).copied()
+    }
+
+    fn mark_action_ref(
+        &mut self,
+        ref_: &str,
+        verb: Option<&str>,
+        state: ActionState,
+        duration_ms: Option<u64>,
+    ) {
+        let Some(target_parsed) = Self::parse_target_action_ref(ref_) else {
+            if let Some(verb) = verb {
+                let key = format!("{ref_}#{verb}");
+                self.action_states.insert(key, state);
+            }
+            return;
+        };
+        let (target, parsed_verb) = target_parsed;
+        let verb = verb.map(str::to_string).unwrap_or(parsed_verb);
+        let key = Self::action_ref_for(&target, &verb);
+        self.action_states.insert(key.clone(), state);
+        if let Some(duration) = duration_ms {
+            self.action_durations.insert(key, duration);
+        } else if state == ActionState::Stale {
+            self.action_durations.remove(&key);
+        }
+        self.target_last_action.insert(
+            target.clone(),
+            LastActionSummary {
+                verb: verb.clone(),
+                state,
+                duration_ms,
+            },
+        );
+        let node_state = match state {
+            ActionState::Running | ActionState::Queued => Some(NodeState::Running),
+            ActionState::Ok => Some(NodeState::Ok),
+            ActionState::Failed
+            | ActionState::TimedOut
+            | ActionState::Skipped
+            | ActionState::Cancelled => Some(NodeState::Failed),
+            _ => None,
+        };
+        if let Some(node_state) = node_state {
+            self.states.insert(target, node_state);
+        }
+    }
+
+    fn apply_structured_event(&mut self, event: &Value) {
+        let typ = event.get("type").and_then(Value::as_str).unwrap_or("");
+        let ref_ = event.get("ref").and_then(Value::as_str).unwrap_or("");
+        let verb = event.get("verb").and_then(Value::as_str);
+        match typ {
+            "taskStarted" => {
+                if let Some((target, verb_text)) = Self::parse_target_action_ref(ref_) {
+                    let effective_verb = verb.unwrap_or(&verb_text).to_string();
+                    self.invalidate_dependents_for(&target, &effective_verb);
+                    self.action_events
+                        .entry(Self::action_ref_for(&target, &effective_verb))
+                        .or_default();
+                    self.mark_action_ref(ref_, Some(&effective_verb), ActionState::Running, None);
+                } else if !ref_.is_empty() {
+                    self.mark_action_ref(ref_, verb, ActionState::Running, None);
+                }
+            }
+            "taskFinished" => {
+                let state = event
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .and_then(ActionState::from_task_status)
+                    .unwrap_or(ActionState::Failed);
+                let duration = event.get("durationMs").and_then(Value::as_u64);
+                if !ref_.is_empty() {
+                    self.mark_action_ref(ref_, verb, state, duration);
+                }
+            }
+            "taskLog" | "taskDiagnostic" | "taskArtifact" => {
+                let mut key = ref_.to_string();
+                if !key.is_empty() {
+                    if !self.action_states.contains_key(&key) {
+                        if let Some(verb_text) = verb {
+                            key = format!("{ref_}#{verb_text}");
+                        }
+                    }
+                    let summary = self.action_events.entry(key).or_default();
+                    match typ {
+                        "taskLog" => summary.logs += 1,
+                        "taskDiagnostic" => summary.diagnostics += 1,
+                        "taskArtifact" => summary.artifacts += 1,
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn invalidate_dependents_for(&mut self, target: &NodeKey, prerequisite_verb: &str) {
+        let mut queue = self.action_dependents(target, prerequisite_verb);
+        let mut seen = HashSet::new();
+        while let Some(verb) = queue.pop() {
+            if !seen.insert(verb.clone()) {
+                continue;
+            }
+            let key = Self::action_ref_for(target, &verb);
+            if let Some(state) = self.action_states.get(&key).copied() {
+                if state != ActionState::Idle {
+                    self.action_states.insert(key.clone(), ActionState::Stale);
+                    self.action_durations.remove(&key);
+                }
+            }
+            for next in self.action_dependents(target, &verb) {
+                queue.push(next);
+            }
+            if let Some(last) = self.target_last_action.get_mut(target) {
+                if last.verb == verb {
+                    last.state = ActionState::Stale;
+                }
+            }
+        }
+    }
+
+    fn action_dependents(&self, target: &NodeKey, prerequisite_verb: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(Ok(info)) = self.details.get(target) {
+            for (verb, prereqs) in &info.action_prereqs {
+                if prereqs.iter().any(|dep| dep == prerequisite_verb) {
+                    out.push(verb.clone());
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    fn invalidate_all_actions(&mut self) {
+        let keys: Vec<String> = self.action_states.keys().cloned().collect();
+        for key in keys {
+            if let Some(state) = self.action_states.get_mut(&key) {
+                if *state != ActionState::Running && *state != ActionState::Queued {
+                    *state = ActionState::Stale;
+                }
+            }
+            if !self
+                .action_states
+                .get(&key)
+                .copied()
+                .unwrap_or(ActionState::Idle)
+                .eq(&ActionState::Running)
+            {
+                self.action_durations.remove(&key);
+            }
+        }
+        for last in self.target_last_action.values_mut() {
+            if last.state != ActionState::Running {
+                last.state = ActionState::Stale;
+                last.duration_ms = None;
+            }
+        }
+    }
+
+    fn action_detail_lines(&self) -> Vec<String> {
+        let target = match &self.selection {
+            Selection::Node(key) if key.kind == NodeKind::Target => Some(key.clone()),
+            Selection::ActionGroup { target } | Selection::TargetAction { target, .. } => {
+                Some(target.clone())
+            }
+            _ => None,
+        };
+        let Some(target) = target else {
+            return Vec::new();
+        };
+        let selected_action = match &self.selection {
+            Selection::TargetAction { action_id, .. } => Some(action_id.clone()),
+            _ => None,
+        };
+        let mut lines = Vec::new();
+        for action_id in self.target_action_ids_for(&target) {
+            let Some(verb) = action_verb(&action_id).map(str::to_string) else {
+                continue;
+            };
+            let state = self.action_state_for_action(&target, &action_id);
+            let selected = selected_action.as_deref() == Some(action_id.as_str());
+            if state == ActionState::Idle && !selected {
+                continue;
+            }
+            let duration = self.action_duration_for_action(&target, &action_id);
+            let line = match duration {
+                Some(ms) => format!("action {verb}: {} ({ms}ms)", state.label()),
+                None => format!("action {verb}: {}", state.label()),
+            };
+            lines.push(line);
+        }
+        lines
+    }
+
+    fn target_action_ids_for(&self, key: &NodeKey) -> Vec<String> {
+        let mut ids: Vec<String> = target_action_ids()
+            .iter()
+            .map(|id| (*id).to_string())
+            .collect();
+        if let Some(TargetCapability::Known { verbs: list, .. }) = self.capabilities.get(key) {
+            let mut custom: Vec<&String> = list
+                .iter()
+                .filter(|item| !polyorch_config::action_meta::is_standard_verb(item))
+                .collect();
+            custom.sort();
+            custom.dedup();
+            for verb in custom {
+                let id = format!("target.{verb}");
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        ids
+    }
+
+    fn target_action_disabled_reason(&self, key: &NodeKey, action_id: &str) -> Option<String> {
+        let verb = action_verb(action_id)?;
+        if let Some(reason) = self.disabled {
+            return Some(reason.to_string());
+        }
+        if self.running.is_some() {
+            return Some("execution already running".to_string());
+        }
+        self.target_verb_enabled(key, verb).err()
+    }
+
+    fn target_verb_enabled(&self, key: &NodeKey, verb: &str) -> Result<(), String> {
         if key.kind != NodeKind::Target {
             return Ok(());
         }
         match self.capabilities.get(key) {
-            Some(TargetCapability::Known(verbs)) => {
-                if verbs.iter().any(|supported| supported == verb) {
+            Some(TargetCapability::Known { verbs, disabled }) => {
+                if let Some(reason) = disabled.get(verb) {
+                    Err(reason.clone())
+                } else if verbs.iter().any(|supported| supported == verb) {
                     Ok(())
                 } else {
-                    Err(target_unsupported_verb_reason(verb))
+                    Err(target_unsupported_verb_reason(verb).to_string())
                 }
             }
             Some(TargetCapability::Unknown) | None => {
-                Err("target capability unknown (describe unavailable)")
+                Err("target capability unknown (describe unavailable)".to_string())
             }
         }
     }
@@ -3176,7 +4081,7 @@ impl App {
                         target: key.clone(),
                     });
                     if self.actions_group_expanded(&key) {
-                        for action_id in target_action_ids() {
+                        for action_id in self.target_action_ids_for(&key) {
                             rows.push(Row::Action {
                                 target: key.clone(),
                                 action_id,
@@ -3305,7 +4210,14 @@ impl App {
                 let info = DescribeInfo::from_value(&data, &selector);
                 if key.kind == NodeKind::Target {
                     let capability = match &info.verbs {
-                        Some(verbs) => TargetCapability::Known(verbs.clone()),
+                        Some(verbs) => TargetCapability::Known {
+                            verbs: verbs.clone(),
+                            disabled: info
+                                .disabled_actions
+                                .iter()
+                                .map(|(verb, reason)| (verb.clone(), reason.clone()))
+                                .collect(),
+                        },
                         None => TargetCapability::Unknown,
                     };
                     self.capabilities.insert(key.clone(), capability);
@@ -3314,7 +4226,8 @@ impl App {
             }
             Err(error) => {
                 let line = render_error("describe", &error);
-                self.logs.push(line.clone());
+                self.logs
+                    .push_ui(LogSeverity::Error, LogStream::None, line.clone());
                 self.details.insert(key.clone(), Err(line));
                 if key.kind == NodeKind::Target {
                     self.capabilities
@@ -3327,7 +4240,15 @@ impl App {
     fn set_selection(&mut self, selection: Selection, flags: &Flags) {
         self.selection = selection;
         self.clear_palette_confirm();
-        if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
+        if matches!(
+            self.confirm,
+            Some(
+                ConfirmKind::Clean { .. }
+                    | ConfirmKind::Deploy { .. }
+                    | ConfirmKind::InstallOverwrite { .. }
+                    | ConfirmKind::CleanStaging { .. }
+            )
+        ) {
             self.confirm = None;
         }
         self.detail_scroll = 0;
@@ -3335,13 +4256,6 @@ impl App {
         self.details_action_focus = None;
         self.cancel_drag();
         self.retry_selected_capability(flags);
-        if let Selection::TargetAction { target, action_id } = &self.selection {
-            if let Some(verb) = target_action_verb(action_id) {
-                if let Err(reason) = self.target_verb_enabled(target, verb) {
-                    self.set_status_error(format!("action disabled: {reason}"));
-                }
-            }
-        }
     }
 
     fn select_row_index(&mut self, rows: &[Row], index: usize, flags: &Flags) {
@@ -3450,6 +4364,7 @@ impl App {
                 ]
             }
         };
+        lines.extend(self.action_detail_lines());
         if let Some(id) = &self.session_override {
             if !matches!(
                 self.selection,
@@ -3458,6 +4373,7 @@ impl App {
                 lines.push(format!("session override: {id}"));
             }
         }
+        lines.push(self.parallel_status.clone());
         lines
     }
 
@@ -3507,7 +4423,10 @@ impl App {
                 self.cancel_drag();
             }
             Selection::TargetAction { target, action_id } => {
-                let selection = Selection::TargetAction { target, action_id };
+                let selection = Selection::TargetAction {
+                    target,
+                    action_id: action_id.clone(),
+                };
                 self.activate_target_action(selection, action_id, flags, now_ms);
             }
             Selection::Reference { raw, .. } => {
@@ -3538,7 +4457,7 @@ impl App {
     fn activate_target_action(
         &mut self,
         selection: Selection,
-        action_id: &'static str,
+        action_id: String,
         flags: &Flags,
         now_ms: u64,
     ) {
@@ -3558,9 +4477,7 @@ impl App {
     fn on_resize(&mut self) {
         self.cancel_drag();
         self.files_last_click = None;
-        if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
-            self.confirm = None;
-        }
+        self.clear_confirm_hits();
     }
 
     fn outline_viewport_h(&self) -> usize {
@@ -3699,8 +4616,151 @@ impl App {
         self.cancel_drag();
         self.logs.clear();
         self.log_anchor = None;
+        self.log_link_focus = None;
+        self.log_link_hits.clear();
         self.log_follow = true;
         self.set_status_info("logs cleared");
+    }
+
+    fn move_log_link_focus(&mut self, delta: isize) {
+        if self.focus != PaneId::Logs || self.edit.is_some() {
+            return;
+        }
+        let links = self.logs.all_links();
+        if links.is_empty() {
+            self.log_link_focus = None;
+            self.set_status_info("no log links");
+            return;
+        }
+        let current = self.log_link_focus.unwrap_or(usize::MAX);
+        let next = if current == usize::MAX {
+            if delta < 0 {
+                links.len() - 1
+            } else {
+                0
+            }
+        } else {
+            let step = delta.rem_euclid(links.len() as isize) as usize;
+            (current.min(links.len() - 1) + step) % links.len()
+        };
+        self.log_link_focus = Some(next);
+        self.log_action_focus = None;
+        self.set_status_info(format!(
+            "link {}/{}: {}",
+            next + 1,
+            links.len(),
+            sanitize_terminal_text(&links[next].label)
+        ));
+    }
+
+    fn focused_log_link(&self) -> Option<LogLink> {
+        let links = self.logs.all_links();
+        let index = self.log_link_focus?;
+        links.get(index).cloned()
+    }
+
+    fn activate_focused_log_link(&mut self, flags: &Flags, now_ms: u64) -> bool {
+        let Some(link) = self.focused_log_link() else {
+            return false;
+        };
+        self.activate_log_link(&link, flags, now_ms);
+        true
+    }
+
+    fn activate_log_link(&mut self, link: &LogLink, flags: &Flags, now_ms: u64) {
+        match &link.target {
+            LogLinkTarget::Ref { selector, verb } => {
+                let base = selector.split('#').next().unwrap_or(selector);
+                let Some(key) = selection_key_from_selector(base, &self.model) else {
+                    self.set_status_error(format!(
+                        "link rejected: unknown ref {}",
+                        sanitize_terminal_text(selector)
+                    ));
+                    return;
+                };
+                let action_id = verb.as_deref().map(|verb| format!("target.{verb}"));
+                let selection = if let Some(action_id) = action_id {
+                    if key.kind == NodeKind::Target
+                        && self
+                            .target_action_ids_for(&key)
+                            .iter()
+                            .any(|id| id == &action_id)
+                    {
+                        self.expanded.insert(key.clone(), true);
+                        self.actions_expanded.insert(key.clone(), true);
+                        Selection::TargetAction {
+                            target: key,
+                            action_id,
+                        }
+                    } else {
+                        Selection::Node(key)
+                    }
+                } else {
+                    Selection::Node(key)
+                };
+                if self.edit_dirty() {
+                    self.set_status_error("link blocked: unsaved edits");
+                    return;
+                }
+                self.close_edit_session();
+                self.set_selection(selection, flags);
+                self.focus_pane(PaneId::Workspace);
+                self.set_status_info(format!("link ref {}", sanitize_terminal_text(selector)));
+            }
+            LogLinkTarget::Artifact { rel }
+            | LogLinkTarget::Log { rel }
+            | LogLinkTarget::Run { rel }
+            | LogLinkTarget::Provenance { rel } => {
+                self.open_log_link_preview(rel, None, flags, now_ms);
+            }
+            LogLinkTarget::Code { path, line, column } => {
+                self.open_log_link_preview(path, Some((*line, *column)), flags, now_ms);
+            }
+        }
+    }
+
+    fn open_log_link_preview(
+        &mut self,
+        rel: &str,
+        location: Option<(u32, u32)>,
+        _flags: &Flags,
+        _now_ms: u64,
+    ) {
+        let Some(rel) = polyorch_core::event_log::validate_workspace_rel_path(rel) else {
+            self.set_status_error("link rejected: invalid workspace path");
+            return;
+        };
+        if self.edit_dirty() {
+            self.set_status_error("link blocked: unsaved edits");
+            return;
+        }
+        self.close_edit_session();
+        self.invalidate_preview();
+        let preview = match self.cached_preview(&rel) {
+            Ok(preview) => preview,
+            Err(error) => {
+                self.set_status_error(format!("link rejected: {}", sanitize_terminal_text(&error)));
+                return;
+            }
+        };
+        self.main_view = MainView::File(rel.clone());
+        self.main_scroll = 0;
+        self.focus_pane(PaneId::Main);
+        if let Some((line, column)) = location {
+            let width = self.main_viewport().width.max(1) as usize;
+            let row = code_link_scroll_row(&preview.lines, width, self.main_wrap, line, column);
+            let total = main_preview_rows(self, width).len();
+            let viewport = self.main_viewport().height.max(1) as usize;
+            self.main_scroll = row.min(total.saturating_sub(viewport));
+            self.set_status_info(format!(
+                "code link {}:{}:{}",
+                sanitize_terminal_text(&rel),
+                line,
+                column
+            ));
+        } else {
+            self.set_status_info(format!("preview {}", sanitize_terminal_text(&rel)));
+        }
     }
 
     fn move_log_action_focus(&mut self, delta: isize) {
@@ -3714,6 +4774,7 @@ impl App {
             Some(index) => (index as isize + delta).clamp(0, ids.len() as isize - 1) as usize,
         };
         self.log_action_focus = Some(next);
+        self.log_link_focus = None;
         if let Err(reason) = self.palette_action_enabled(ids[next]) {
             self.set_status_error(format!("action disabled: {reason}"));
         } else if self.status.starts_with("action disabled:") {
@@ -3763,7 +4824,7 @@ impl App {
             Some(index) => (index as isize + delta).clamp(0, ids.len() as isize - 1) as usize,
         };
         self.details_action_focus = Some(next);
-        if let Err(reason) = self.palette_action_enabled(ids[next]) {
+        if let Err(reason) = self.palette_action_enabled(&ids[next]) {
             self.set_status_error(format!("action disabled: {reason}"));
         } else if self.status.starts_with("action disabled:") {
             self.status.clear();
@@ -3794,14 +4855,14 @@ impl App {
 
     fn activate_details_action_at(&mut self, index: usize, flags: &Flags, now_ms: u64) {
         let ids = details_action_ids(self);
-        let Some(action_id) = ids.get(index).copied() else {
+        let Some(action_id) = ids.get(index).cloned() else {
             return;
         };
         self.details_action_focus = Some(index);
-        self.dispatch_details_action(action_id, flags, now_ms);
+        self.dispatch_details_action(&action_id, flags, now_ms);
     }
 
-    fn dispatch_details_action(&mut self, action_id: &'static str, flags: &Flags, now_ms: u64) {
+    fn dispatch_details_action(&mut self, action_id: &str, flags: &Flags, now_ms: u64) {
         let _ = self.dispatch_action(action_id, flags, now_ms);
     }
 
@@ -3821,52 +4882,51 @@ impl App {
     fn exec_plan_for_selection_value(
         &self,
         selection: &Selection,
-        mut verb: &'static str,
-    ) -> Result<ExecPlan, &'static str> {
+        verb: &str,
+    ) -> Result<ExecPlan, String> {
         let selection = normalize_selection_for_execution(selection);
         match &selection {
             Selection::Node(key) => match key.kind {
                 NodeKind::Task if verb == "run" => Ok(ExecPlan {
-                    verb,
+                    verb: verb.to_string(),
                     selector: key.selector(),
                     node: key.clone(),
                 }),
-                NodeKind::Task => Err("task supports run only (r)"),
+                NodeKind::Task => Err("task supports run only (r)".to_string()),
                 NodeKind::Env | NodeKind::Deps | NodeKind::Exec => {
-                    Err("read-only config node selected")
+                    Err("read-only config node selected".to_string())
                 }
                 NodeKind::Target => {
-                    if !matches!(verb, "build" | "test" | "pack" | "run" | "clean") {
-                        verb = "run";
-                    }
                     self.target_verb_enabled(key, verb)?;
                     Ok(ExecPlan {
-                        verb,
+                        verb: verb.to_string(),
                         selector: key.selector(),
                         node: key.clone(),
                     })
                 }
             },
             Selection::ActionGroup { .. } | Selection::TargetAction { .. } => {
-                Err("no target selected")
+                Err("no target selected".to_string())
             }
-            Selection::Reference { .. } => Err("reference row not executable (Enter jumps)"),
+            Selection::Reference { .. } => {
+                Err("reference row not executable (Enter jumps)".to_string())
+            }
             Selection::Section(_) => {
                 if verb == "run" {
-                    Err("no target or task selected")
+                    Err("no target or task selected".to_string())
                 } else {
-                    Err("no target selected")
+                    Err("no target selected".to_string())
                 }
             }
         }
     }
 
     #[cfg(test)]
-    fn exec_plan_for_selection(&self, verb: &'static str) -> Result<ExecPlan, &'static str> {
+    fn exec_plan_for_selection(&self, verb: &str) -> Result<ExecPlan, String> {
         self.exec_plan_for_selection_value(&self.selection, verb)
     }
 
-    fn start_execution(&mut self, verb: &'static str, flags: &Flags) {
+    fn start_execution(&mut self, verb: &str, flags: &Flags) {
         if let Some(reason) = self.disabled {
             self.set_status_error(format!("action disabled: {reason}"));
             return;
@@ -3875,7 +4935,7 @@ impl App {
             self.set_status_error("execution already running");
             return;
         }
-        if !self.guard_edit(PendingAction::ExecutionStart(verb)) {
+        if !self.guard_edit(PendingAction::ExecutionStart(verb.to_string())) {
             return;
         }
         let selection = match execution_context(self) {
@@ -3905,21 +4965,32 @@ impl App {
             selector,
             node,
         } = plan;
+        let queued_ref = format!("{selector}#{verb}");
+        self.mark_action_ref(&queued_ref, Some(&verb), ActionState::Queued, None);
         let flags_clone = self.effective_flags(flags);
         let worker_selector = selector.clone();
+        let worker_verb = verb.clone();
         let (tx, rx) = mpsc::sync_channel::<UiEvent>(UI_CHANNEL_BOUND);
         let handle = std::thread::spawn(move || {
             let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
                 let request = TuiExecRequest {
-                    verb,
+                    verb: worker_verb.clone(),
                     selector: worker_selector.clone(),
                 };
                 let mut writer = EventWriter::new(tx.clone());
-                let code = run_with_mode(
+                let event_tx = tx.clone();
+                let mut observer = |value: &Value| {
+                    // Bounded channel backpressure: never drop lifecycle or
+                    // diagnostic events, and keep taskLog delivery lossless.
+                    let _ = event_tx.send(UiEvent::Event(value.clone()));
+                };
+                let code = run_with_mode_observer_options(
                     &flags_clone,
                     &request,
                     &mut writer,
                     StreamSignalMode::External,
+                    &mut observer,
+                    true,
                 );
                 drop(writer);
                 code
@@ -3929,14 +5000,14 @@ impl App {
                 Err(_) => {
                     let line = format!(
                         "error {}: worker panic; child group aborted",
-                        sanitize_terminal_text(verb)
+                        sanitize_terminal_text(&worker_verb)
                     );
                     let _ = tx.send(UiEvent::Line(line));
                     1
                 }
             };
             let _ = tx.send(UiEvent::Done {
-                verb,
+                verb: worker_verb,
                 selector: worker_selector,
                 code,
             });
@@ -3951,6 +5022,7 @@ impl App {
             cancel: CancelState::default(),
             retry_signal: None,
             handle: Some(handle),
+            task_finished_event: false,
         });
     }
 
@@ -3986,6 +5058,7 @@ impl App {
             .retain(|key, _| new_model.nodes.contains_key(key));
         self.model = new_model;
         self.details.clear();
+        self.invalidate_all_actions();
         self.hydrate_capabilities(flags);
         let rows = self.flatten_rows();
         if self.selected_row_index(&rows).is_none() {
@@ -4604,7 +5677,7 @@ impl App {
                 self.close_edit_session();
                 self.set_selection(selection, flags);
                 self.focus_pane(PaneId::Workspace);
-                let _ = self.dispatch_action(action_id, flags, now_ms);
+                let _ = self.dispatch_action(&action_id, flags, now_ms);
                 KeyOutcome::Continue
             }
             PendingAction::SelectFile(rel) => {
@@ -4626,7 +5699,7 @@ impl App {
                 KeyOutcome::Continue
             }
             PendingAction::ExecutionStart(verb) => {
-                self.start_execution(verb, flags);
+                self.start_execution(&verb, flags);
                 KeyOutcome::Continue
             }
             PendingAction::CloseEditByToggleOff => {
@@ -4937,12 +6010,12 @@ impl App {
         }
     }
 
-    fn full_screen_context(&self, verb: &'static str) -> Result<ExecPlan, &'static str> {
-        let selection = execution_context(self)?;
+    fn full_screen_context(&self, verb: &str) -> Result<ExecPlan, String> {
+        let selection = execution_context(self).map_err(str::to_string)?;
         self.exec_plan_for_selection_value(&selection, verb)
     }
 
-    fn request_execution(&mut self, verb: &'static str, flags: &Flags, now_ms: u64) -> KeyOutcome {
+    fn request_execution(&mut self, verb: &str, flags: &Flags, now_ms: u64) -> KeyOutcome {
         if let Some(reason) = self.disabled {
             self.set_status_error(format!("action disabled: {reason}"));
             return KeyOutcome::Continue;
@@ -4951,8 +6024,37 @@ impl App {
             self.set_status_error("execution already running");
             return KeyOutcome::Continue;
         }
-        if !self.guard_edit(PendingAction::ExecutionStart(verb)) {
+        if !self.guard_edit(PendingAction::ExecutionStart(verb.to_string())) {
             return KeyOutcome::Continue;
+        }
+        let effective = self.effective_flags(flags);
+        if verb == "install" && !effective.replace {
+            match self.full_screen_context(verb) {
+                Ok(plan) => {
+                    match crate::run::preflight_install_for_target(&effective, &plan.selector) {
+                        Ok(Some(report)) if report.needs_replace() => {
+                            self.modal_error = None;
+                            self.clear_confirm_hits();
+                            self.palette_open = false;
+                            self.confirm = Some(ConfirmKind::InstallOverwrite {
+                                target: Selection::Node(plan.node.clone()),
+                                prefix: report.prefix.clone(),
+                                summary: report.summary(),
+                            });
+                            return KeyOutcome::Continue;
+                        }
+                        Ok(_) => {}
+                        Err(reason) => {
+                            self.set_status_error(format!("install preflight failed: {reason}"));
+                            return KeyOutcome::Continue;
+                        }
+                    }
+                }
+                Err(status) => {
+                    self.set_status_error(status);
+                    return KeyOutcome::Continue;
+                }
+            }
         }
         let _ = now_ms;
         match self.full_screen_context(verb) {
@@ -4962,7 +6064,7 @@ impl App {
         KeyOutcome::Continue
     }
 
-    fn request_deps_action(&mut self, action_id: &'static str, flags: &Flags) -> KeyOutcome {
+    fn request_deps_action(&mut self, action_id: &str, flags: &Flags) -> KeyOutcome {
         if let Some(reason) = self.disabled {
             self.set_status_error(format!("action disabled: {reason}"));
             return KeyOutcome::Continue;
@@ -4991,11 +6093,11 @@ impl App {
         } else {
             "deps-install"
         };
-        if !self.guard_edit(PendingAction::ExecutionStart(verb)) {
+        if !self.guard_edit(PendingAction::ExecutionStart(verb.to_string())) {
             return KeyOutcome::Continue;
         }
         let plan = ExecPlan {
-            verb,
+            verb: verb.to_string(),
             selector: key.id.clone(),
             node: key,
         };
@@ -5004,13 +6106,25 @@ impl App {
     }
 
     fn confirm_cancel(&mut self) {
-        if matches!(self.confirm, Some(ConfirmKind::Clean { .. })) {
+        let install_overwrite = matches!(self.confirm, Some(ConfirmKind::InstallOverwrite { .. }));
+        if matches!(
+            self.confirm,
+            Some(
+                ConfirmKind::Clean { .. }
+                    | ConfirmKind::Deploy { .. }
+                    | ConfirmKind::CleanStaging { .. }
+            )
+        ) || install_overwrite
+        {
             self.palette_open = false;
         }
         self.confirm = None;
         self.modal_error = None;
         self.clear_confirm_hits();
         self.cancel_drag();
+        if install_overwrite {
+            self.set_status_info("install replacement cancelled; destination unchanged");
+        }
     }
 
     fn confirm_accept(&mut self, flags: &Flags, now_ms: u64) -> KeyOutcome {
@@ -5048,6 +6162,86 @@ impl App {
                     } else {
                         self.set_status_error("clean confirmation invalidated");
                     }
+                }
+                KeyOutcome::Continue
+            }
+            ConfirmKind::Deploy { target } => {
+                let current = selection_parent_target(&self.selection)
+                    .map(|key| Selection::Node(key.clone()))
+                    .unwrap_or(Selection::Section(NodeKind::Target));
+                if target == current && self.palette_action_enabled("target.deploy").is_ok() {
+                    self.confirm = None;
+                    self.modal_error = None;
+                    self.clear_confirm_hits();
+                    self.palette_open = false;
+                    self.execute_action("target.deploy", flags, now_ms);
+                } else {
+                    self.confirm = None;
+                    self.modal_error = None;
+                    self.clear_confirm_hits();
+                    self.palette_open = false;
+                    if let Err(reason) = self.palette_action_enabled("target.deploy") {
+                        self.set_status_error(format!("action disabled: {reason}"));
+                    } else {
+                        self.set_status_error("deploy confirmation invalidated");
+                    }
+                }
+                KeyOutcome::Continue
+            }
+            ConfirmKind::InstallOverwrite { target, .. } => {
+                let current = selection_parent_target(&self.selection)
+                    .map(|key| Selection::Node(key.clone()))
+                    .unwrap_or(Selection::Section(NodeKind::Target));
+                if target == current && self.palette_action_enabled("target.install").is_ok() {
+                    self.confirm = None;
+                    self.modal_error = None;
+                    self.clear_confirm_hits();
+                    self.palette_open = false;
+                    let mut replaced_flags = flags.clone();
+                    replaced_flags.replace = true;
+                    let _ = self.request_execution("install", &replaced_flags, now_ms);
+                } else {
+                    self.confirm = None;
+                    self.modal_error = None;
+                    self.clear_confirm_hits();
+                    self.palette_open = false;
+                    if let Err(reason) = self.palette_action_enabled("target.install") {
+                        self.set_status_error(format!("action disabled: {reason}"));
+                    } else {
+                        self.set_status_error("install confirmation invalidated");
+                    }
+                }
+                KeyOutcome::Continue
+            }
+            ConfirmKind::CleanStaging { .. } => {
+                self.confirm = None;
+                self.modal_error = None;
+                self.clear_confirm_hits();
+                self.palette_open = false;
+                match crate::load_config(flags) {
+                    Ok((root, _manifest, cfg)) => match crate::staging_cleanup::plan(&root, &cfg) {
+                        Ok(plan) if plan.legacy.is_empty() => {
+                            self.set_status_info("no legacy staging entries to clean");
+                        }
+                        Ok(plan) => match crate::staging_cleanup::execute(&plan) {
+                            Ok(deleted) => self.set_status_success(format!(
+                                "removed {} legacy staging entries",
+                                deleted.len()
+                            )),
+                            Err(error) => self.set_status_error(format!(
+                                "staging cleanup failed: {}",
+                                error.diagnostic.message
+                            )),
+                        },
+                        Err(error) => self.set_status_error(format!(
+                            "staging cleanup refused: {}",
+                            error.diagnostic.message
+                        )),
+                    },
+                    Err(error) => self.set_status_error(format!(
+                        "staging cleanup failed: {}",
+                        error.diagnostic.message
+                    )),
                 }
                 KeyOutcome::Continue
             }
@@ -5216,7 +6410,7 @@ fn execution_context(app: &App) -> Result<Selection, &'static str> {
 
 #[derive(Debug, PartialEq, Eq)]
 struct ExecPlan {
-    verb: &'static str,
+    verb: String,
     selector: String,
     node: NodeKey,
 }
@@ -5227,15 +6421,16 @@ fn help_content() -> Vec<&'static str> {
         "Layout: IDE at width >= 100 and body >= 18; otherwise Compact/Stacked/Single fallback with four focusable views Workspace, Files (full body), Main, Logs; footer Files/Back toggles full-body Files",
         "Panes: Workspace and Files sidebar; Main Details/preview/edit; Logs below Main",
         "Layout: z toggles pane zoom; h folds/expands focused tool pane; click title buttons or collapsed stubs; rail restores hidden sidebar",
-        "Workspace: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand/run or jump; Left/Right collapse/expand; target Actions group lists Build/Test/Pack/Run/Clean (unsupported disabled with reason); / filter",
+        "Workspace: j/k/Up/Down select; PgUp/PgDn/Home/End; Enter/Space expand/run or jump; Left/Right collapse/expand; target Actions group lists Configure/Build/Test/Pack/Run/Clean/Install/Deploy plus bound custom actions (unsupported disabled with reason); / filter",
         "Files: j/k select; Enter/Space or double-click file previews in Main; Right/Left or click toggles dirs; n new file; N new folder; F2 rename; Delete delete; e edit; a Show all; / filter; default-visible dot directories (protected dirs stay read-only)",
         "Main: j/k/PgUp/PgDn/Home/End scroll; w wrap; e edit previewed file; Details action bar Left/Right focus action buttons, Enter run, Esc leave focus; Esc back to last navigator; / filter workspace",
         "Logs: j/k/PgUp/PgDn/Home/End scroll; f follow; w wrap; Clear l; g/G top/bottom; Logs action bar Left/Right focus action buttons, Enter run; x cancel running execution",
+        "Log links: n/p next/previous link; Enter or click activates; ref selects Workspace target/action, artifact/log/run/provenance/code opens read-only Main preview (code scrolls to line:column); editing still needs Ctrl-E; links are workspace-relative and safe-fs validated",
         "Edit: type text; Enter newline; Tab spaces; arrows/Home/End/PgUp/PgDn; Ctrl-S save; Ctrl-Z undo; Ctrl-Y redo; Esc exit with unsaved guard",
         "Edit gate: Ctrl-E toggles editing (default off); --dry-run/--frozen lock editing off; writes refused while off; [ro] marks protected/read-only files; save statuses report saved <rel> with durability best-effort/unconfirmed variants",
         "Hidden directories such as .pixi/.polyorch/.git are default-visible dot directories (protected dirs stay read-only); Show all reveals hidden dotfiles",
-        "Execution: b/t/p/r/c from Workspace or Main Details; Details action bar buttons mirror target build/test/pack/run/clean, task run, and dependency install/verify (i/v on Dependencies); task supports run only (r); x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z suspend outside Edit",
-        "Action Palette: Ctrl-P or : opens; type to filter; Up/Down select; Enter run; Esc close; clean requires confirmation",
+        "Execution: C/b/t/p/r/c/i/D target actions from Workspace or Main Details; Details action bar mirrors all actions with disabled reasons; task supports run only (r); x/Ctrl-C cancel; q quits (reaps child); Ctrl-Z suspend outside Edit",
+        "Action Palette: Ctrl-P or : opens; type to filter; Up/Down select; Enter run; Esc close; clean and deploy require confirmation",
         "Help: ? toggles; Esc closes; j/k/PgUp/PgDn/Home/End scroll",
         "Mouse: click visible panes/rows/Details action buttons/footer; wheel hovered pane; scrollbar drag/track; confirm buttons; --no-mouse keyboard-only fallback",
         "Copy/paste: mouse capture intercepts terminal selection; use --no-mouse or terminal bypass modifier such as Shift/Option for copy-paste/clipboard selection",
@@ -5453,6 +6648,85 @@ fn edit_render_lines(
     lines
 }
 
+fn parallel_setting_arg(setting: polyorch_config::ParallelSetting) -> String {
+    match setting {
+        polyorch_config::ParallelSetting::Auto => "auto".to_string(),
+        polyorch_config::ParallelSetting::Fixed(n) => n.to_string(),
+    }
+}
+
+fn setting_json_display(setting: polyorch_config::ParallelSetting) -> String {
+    parallel_setting_arg(setting)
+}
+
+fn requested_from_flags(
+    flags: &Flags,
+) -> Option<(
+    polyorch_config::ParallelSetting,
+    polyorch_config::ParallelSetting,
+)> {
+    let (_, _, config) = crate::load_config(flags).ok()?;
+    let requested =
+        crate::parallel_policy::resolve_requested(&config, flags.jobs, flags.workers).ok()?;
+    Some((requested.jobs, requested.workers))
+}
+
+fn resolved_status_text(
+    flags: &Flags,
+    override_setting: Option<(
+        polyorch_config::ParallelSetting,
+        polyorch_config::ParallelSetting,
+    )>,
+) -> (String, String) {
+    let requested = if let Some((jobs, workers)) = override_setting {
+        Some(crate::parallel_policy::RequestedParallel {
+            jobs,
+            workers,
+            jobs_source: "session",
+            workers_source: "session",
+        })
+    } else {
+        crate::load_config(flags).ok().and_then(|(_, _, config)| {
+            crate::parallel_policy::resolve_requested(&config, flags.jobs, flags.workers).ok()
+        })
+    };
+    let Some(requested) = requested else {
+        return ("parallel: auto".to_string(), "P:auto".to_string());
+    };
+    let resolved = crate::parallel_policy::resolve_effective(&requested);
+    match resolved {
+        Ok(resolved) => {
+            let short = format!(
+                "{}/{} {}",
+                resolved.jobs, resolved.workers, resolved.jobs_source
+            );
+            let full = crate::parallel_policy::summary_line(&resolved);
+            (full, short)
+        }
+        Err(_) => ("parallel: invalid".to_string(), "P:invalid".to_string()),
+    }
+}
+
+fn parallel_status_text(
+    flags: &Flags,
+    override_setting: Option<(
+        polyorch_config::ParallelSetting,
+        polyorch_config::ParallelSetting,
+    )>,
+) -> String {
+    resolved_status_text(flags, override_setting).0
+}
+
+fn parallel_compact_text(
+    flags: &Flags,
+    override_setting: Option<(
+        polyorch_config::ParallelSetting,
+        polyorch_config::ParallelSetting,
+    )>,
+) -> String {
+    format!("P:{}", resolved_status_text(flags, override_setting).1)
+}
+
 fn modal_prompt(app: &App) -> Option<String> {
     if let Some(confirm) = &app.confirm {
         match confirm {
@@ -5475,7 +6749,28 @@ fn modal_prompt(app: &App) -> Option<String> {
                 "Clean {}? Y/Enter confirm, N/Esc cancel",
                 sanitize_terminal_text(&selection_selector(target))
             )),
+            ConfirmKind::Deploy { target } => Some(format!(
+                "Deploy {}? Y/Enter confirm, N/Esc cancel",
+                sanitize_terminal_text(&selection_selector(target))
+            )),
+            ConfirmKind::InstallOverwrite {
+                prefix, summary, ..
+            } => Some(format!(
+                "Replace install prefix {} ({})? Y/Enter confirm, N/Esc cancel",
+                sanitize_terminal_text(prefix),
+                sanitize_terminal_text(summary)
+            )),
+            ConfirmKind::CleanStaging { entries } => Some(format!(
+                "Clean stale staging entries ({})? y/Y confirm, Enter/N/Esc cancel",
+                sanitize_terminal_text(&entries.join(", "))
+            )),
         }
+    } else if app.parallel_modal {
+        Some(format!(
+            "parallel settings: jobs[{}] workers[{}]  (Tab switch, Enter apply, Ctrl-R reset, Esc cancel)",
+            sanitize_terminal_text(&app.parallel_jobs_input),
+            sanitize_terminal_text(&app.parallel_workers_input)
+        ))
     } else if let Some(prompt) = &app.file_prompt {
         match prompt {
             FilePrompt::NewFile { parent } => Some(format!(
@@ -5707,12 +7002,17 @@ fn footer_token_plan(
                 hints.push(footer_action_hint("view.filter"));
                 hints
             } else {
-                vec![
-                    footer_action_hint("target.build"),
-                    footer_action_hint("target.test"),
-                    footer_action_hint(run_action),
-                    footer_action_hint("view.filter"),
-                ]
+                let mut hints: Vec<FooterHint> = Vec::new();
+                for action_id in ["target.build", "target.test"] {
+                    if app.palette_action_enabled(action_id).is_ok() {
+                        hints.push(footer_action_hint(action_id));
+                    }
+                }
+                if app.palette_action_enabled(run_action).is_ok() {
+                    hints.push(footer_action_hint(run_action));
+                }
+                hints.push(footer_action_hint("view.filter"));
+                hints
             }
         }
         PaneId::Files => vec![
@@ -5734,6 +7034,7 @@ fn footer_token_plan(
         ],
         PaneId::Logs => vec![
             FooterHint::plain("Scroll j/k"),
+            FooterHint::plain("n/p links"),
             footer_action_hint("logs.toggle_follow"),
             footer_action_hint("logs.toggle_wrap"),
             footer_action_hint("execution.cancel"),
@@ -5782,7 +7083,24 @@ fn outline_lines(app: &App) -> Vec<Line<'static>> {
                     "  "
                 };
                 let state = app.states.get(key).copied().unwrap_or(NodeState::Idle);
-                let style = state_style(state, app.color).patch(base);
+                let (state_text, style) = if key.kind == NodeKind::Target {
+                    if let Some(last) = app.target_last_action.get(key) {
+                        (
+                            format!(" [{} {}]", last.state.label(), last.verb),
+                            action_state_style(last.state, app.color).patch(base),
+                        )
+                    } else {
+                        (
+                            state.label().to_string(),
+                            state_style(state, app.color).patch(base),
+                        )
+                    }
+                } else {
+                    (
+                        state.label().to_string(),
+                        state_style(state, app.color).patch(base),
+                    )
+                };
                 let active_marker = if key.kind == NodeKind::Env
                     && app.model.active_env_ids.iter().any(|id| id == &key.id)
                 {
@@ -5800,7 +7118,7 @@ fn outline_lines(app: &App) -> Vec<Line<'static>> {
                         ),
                         base,
                     ),
-                    Span::styled(state.label(), style),
+                    Span::styled(state_text, style),
                 ]));
             }
             Row::ActionGroup { target } => {
@@ -5820,17 +7138,36 @@ fn outline_lines(app: &App) -> Vec<Line<'static>> {
                         }
                         None => action.footer_label.to_string(),
                     },
-                    None => action_id.to_string(),
+                    None => action_id
+                        .strip_prefix("target.")
+                        .unwrap_or(action_id)
+                        .to_string(),
                 };
-                let enabled = target_action_verb(action_id)
-                    .map(|verb| app.target_verb_enabled(target, verb).is_ok())
-                    .unwrap_or(false);
-                let suffix = if enabled { "" } else { " (disabled)" };
-                let mut style = base;
+                let disabled_reason = app.target_action_disabled_reason(target, action_id);
+                let enabled = disabled_reason.is_none();
+                let suffix = match disabled_reason {
+                    Some(reason) => format!(" (disabled: {reason})"),
+                    None => String::new(),
+                };
+                let action_state = app.action_state_for_action(target, action_id);
+                let duration = app.action_duration_for_action(target, action_id);
+                let badge = if action_state == ActionState::Idle {
+                    String::new()
+                } else {
+                    match duration {
+                        Some(ms) => format!(" [{} {ms}ms]", action_state.label()),
+                        None => format!(" [{}]", action_state.label()),
+                    }
+                };
+                let mut style = if action_state != ActionState::Idle {
+                    action_state_style(action_state, app.color).patch(base)
+                } else {
+                    base
+                };
                 if !enabled {
                     style = style.add_modifier(Modifier::DIM);
                 }
-                lines.push(Line::styled(format!("      {label}{suffix}"), style));
+                lines.push(Line::styled(format!("      {label}{badge}{suffix}"), style));
             }
             Row::ReferenceGroup { group, .. } => {
                 lines.push(Line::styled(format!("    {}", group.title()), base));
@@ -5871,32 +7208,32 @@ fn details_rows_for_inner(app: &App, inner: Rect) -> (Vec<String>, u16) {
     }
 }
 
-fn details_action_ids(app: &App) -> Vec<&'static str> {
+fn details_action_ids(app: &App) -> Vec<String> {
     let mut ids = Vec::new();
     match &app.selection {
         Selection::Node(key) if key.kind == NodeKind::Target => {
-            ids.extend(target_action_ids().iter().copied());
+            ids.extend(app.target_action_ids_for(key));
         }
         Selection::ActionGroup { target } | Selection::TargetAction { target, .. }
             if target.kind == NodeKind::Target =>
         {
-            ids.extend(target_action_ids().iter().copied());
+            ids.extend(app.target_action_ids_for(target));
         }
-        Selection::Node(key) if key.kind == NodeKind::Task => ids.push("task.run"),
+        Selection::Node(key) if key.kind == NodeKind::Task => ids.push("task.run".to_string()),
         Selection::Node(key) if key.kind == NodeKind::Deps => {
-            ids.push("deps.install");
-            ids.push("deps.verify");
+            ids.push("deps.install".to_string());
+            ids.push("deps.verify".to_string());
         }
         Selection::Node(key) if key.kind == NodeKind::Env => {
-            ids.push("env.activate");
+            ids.push("env.activate".to_string());
             if app.session_override.is_some() {
-                ids.push("env.reset");
+                ids.push("env.reset".to_string());
             }
         }
         _ => {}
     }
     if app.running.is_some() {
-        ids.push("execution.cancel");
+        ids.push("execution.cancel".to_string());
     }
     ids
 }
@@ -5923,16 +7260,58 @@ fn logs_content_inner(inner: Rect) -> Rect {
     )
 }
 
-fn details_action_bar_height(app: &App, inner_height: u16) -> u16 {
-    if inner_height > 0 && !details_action_ids(app).is_empty() {
-        1
-    } else {
-        0
+fn action_bar_row_count(ids: &[String], width: u16) -> u16 {
+    if ids.is_empty() || width == 0 {
+        return 0;
     }
+    let actions: Vec<String> = ids
+        .iter()
+        .filter_map(|id| action_button_label(id).map(|(_, _)| id.clone()))
+        .collect();
+    if actions.is_empty() {
+        return 0;
+    }
+    let full_width = actions
+        .iter()
+        .filter_map(|id| action_button_label(id).map(|(full, _)| full))
+        .map(|label| display_width(&label))
+        .sum::<usize>()
+        + actions.len().saturating_sub(1);
+    if full_width <= width as usize {
+        return 1;
+    }
+    let mut rows = 1u16;
+    let mut used = 0usize;
+    let width = width as usize;
+    for id in &actions {
+        let label_width = action_button_label(id)
+            .map(|(_, compact)| display_width(&compact))
+            .unwrap_or(0);
+        let needed = if used == 0 {
+            label_width
+        } else {
+            used + 1 + label_width
+        };
+        if needed > width && used > 0 {
+            rows = rows.saturating_add(1);
+            used = label_width;
+        } else {
+            used = needed;
+        }
+    }
+    rows
+}
+
+fn details_action_bar_height(app: &App, inner_width: u16, inner_height: u16) -> u16 {
+    if inner_height == 0 {
+        return 0;
+    }
+    let rows = action_bar_row_count(&details_action_ids(app), inner_width);
+    rows.min(inner_height)
 }
 
 fn details_content_inner(app: &App, inner: Rect) -> Rect {
-    let bar_height = details_action_bar_height(app, inner.height);
+    let bar_height = details_action_bar_height(app, inner.width, inner.height);
     Rect::new(
         inner.x,
         inner.y + bar_height,
@@ -5950,7 +7329,7 @@ fn details_geometry(app: &App, inner: Rect) -> (usize, usize) {
 #[derive(Clone, Debug)]
 struct DetailActionButton {
     index: usize,
-    action: ActionDef,
+    action_id: String,
     label: String,
     rect: Rect,
     enabled: bool,
@@ -5970,22 +7349,33 @@ fn detail_action_button_label(action: ActionDef, compact: bool) -> String {
     }
 }
 
-fn action_bar_buttons(app: &App, ids: &[&'static str], inner: Rect) -> Vec<DetailActionButton> {
+fn action_button_label(action_id: &str) -> Option<(String, String)> {
+    if let Some(action) = action_def(action_id) {
+        return Some((
+            detail_action_button_label(action, false),
+            detail_action_button_label(action, true),
+        ));
+    }
+    let key = action_id.strip_prefix("target.")?;
+    Some((format!("[{key}]"), format!("[{key}]")))
+}
+
+fn action_bar_buttons(app: &App, ids: &[String], inner: Rect) -> Vec<DetailActionButton> {
     if ids.is_empty() || inner.width == 0 || inner.height == 0 {
         return Vec::new();
     }
-    let actions: Vec<(usize, ActionDef)> = ids
+    let actions: Vec<(usize, String, (String, String))> = ids
         .iter()
         .enumerate()
-        .filter_map(|(index, id)| action_def(id).map(|action| (index, action)))
+        .filter_map(|(index, id)| action_button_label(id).map(|labels| (index, id.clone(), labels)))
         .collect();
     let full: Vec<String> = actions
         .iter()
-        .map(|(_, action)| detail_action_button_label(*action, false))
+        .map(|(_, _, labels)| labels.0.clone())
         .collect();
     let compact: Vec<String> = actions
         .iter()
-        .map(|(_, action)| detail_action_button_label(*action, true))
+        .map(|(_, _, labels)| labels.1.clone())
         .collect();
     let width = inner.width as usize;
     let full_width =
@@ -5993,24 +7383,31 @@ fn action_bar_buttons(app: &App, ids: &[&'static str], inner: Rect) -> Vec<Detai
     let labels = if full_width <= width { full } else { compact };
     let mut buttons = Vec::new();
     let mut x = inner.x;
+    let mut y = inner.y;
     let right = inner.x.saturating_add(inner.width);
-    for ((index, action), label) in actions.into_iter().zip(labels) {
+    let bottom = inner.y.saturating_add(inner.height);
+    for ((index, action_id, _), label) in actions.into_iter().zip(labels) {
         let label_width = display_width(&label) as u16;
+        if x > inner.x && x.saturating_add(label_width) > right {
+            x = inner.x;
+            y = y.saturating_add(1);
+        }
+        if y >= bottom {
+            break;
+        }
         let visible_width = right.saturating_sub(x).min(label_width);
         if visible_width == 0 {
             break;
         }
+        let enabled = app.palette_action_enabled(&action_id).is_ok();
         buttons.push(DetailActionButton {
             index,
-            action,
+            action_id,
             label,
-            rect: Rect::new(x, inner.y, visible_width, 1),
-            enabled: app.palette_action_enabled(action.id).is_ok(),
+            rect: Rect::new(x, y, visible_width, 1),
+            enabled,
         });
         x = x.saturating_add(label_width).saturating_add(1);
-        if x >= right {
-            break;
-        }
     }
     buttons
 }
@@ -6039,14 +7436,18 @@ fn render_action_bar_buttons(
         );
         hits.push(DetailActionHit {
             rect: button.rect,
-            action_id: button.action.id,
+            action_id: button.action_id.clone(),
             index: button.index,
         });
     }
 }
 
 fn logs_action_buttons(app: &App, inner: Rect) -> Vec<DetailActionButton> {
-    action_bar_buttons(app, logs_action_ids(), inner)
+    let ids: Vec<String> = logs_action_ids()
+        .iter()
+        .map(|id| (*id).to_string())
+        .collect();
+    action_bar_buttons(app, &ids, inner)
 }
 
 fn pane_scroll_content_inner(app: &App, layout: &LayoutAreas, pane: PaneId) -> Rect {
@@ -6098,7 +7499,12 @@ fn prepare_log_view(app: &mut App, inner: Rect) -> (usize, usize, usize, Option<
     (app.log_layout_width, viewport, top, geom)
 }
 
-fn event_lines(app: &App, rows: Vec<LogRow>, inner_h: usize) -> Vec<Line<'static>> {
+fn event_lines(
+    app: &mut App,
+    rows: Vec<LogRow>,
+    inner_h: usize,
+    content_inner: Rect,
+) -> Vec<Line<'static>> {
     if app.logs.is_empty() {
         if inner_h == 0 {
             return Vec::new();
@@ -6109,9 +7515,51 @@ fn event_lines(app: &App, rows: Vec<LogRow>, inner_h: usize) -> Vec<Line<'static
         }
         return lines;
     }
-    rows.into_iter()
-        .map(|row| Line::styled(row.text, log_style(row.kind, app.color)))
-        .collect()
+    let focused = app.focused_log_link();
+    let mut lines = Vec::with_capacity(rows.len());
+    for (row_index, row) in rows.into_iter().enumerate() {
+        let base = log_style(row.tone, app.color);
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        let mut col = 0usize;
+        for segment in &row.spans {
+            let width = display_width(&segment.text);
+            let style = match &segment.link {
+                Some(link) => {
+                    if focused.as_ref().is_some_and(|focused| {
+                        focused.target == link.target && focused.label == link.label
+                    }) {
+                        base.add_modifier(
+                            Modifier::REVERSED | Modifier::BOLD | Modifier::UNDERLINED,
+                        )
+                    } else {
+                        base.add_modifier(Modifier::UNDERLINED)
+                    }
+                }
+                None => base,
+            };
+            if let Some(link) = &segment.link {
+                if width > 0 && col < content_inner.width as usize {
+                    let available = content_inner.width as usize - col;
+                    let hit_width = width.min(available) as u16;
+                    if (row_index as u16) < content_inner.height && hit_width > 0 {
+                        app.log_link_hits.push(LogLinkHit {
+                            rect: Rect::new(
+                                content_inner.x + col as u16,
+                                content_inner.y + row_index as u16,
+                                hit_width,
+                                1,
+                            ),
+                            link: link.clone(),
+                        });
+                    }
+                }
+            }
+            spans.push(Span::styled(segment.text.clone(), style));
+            col += width;
+        }
+        lines.push(Line::from(spans));
+    }
+    lines
 }
 
 fn clamp_outline_scroll(app: &mut App, rows: &[Row], inner_h: usize) {
@@ -6527,9 +7975,9 @@ fn outline_click(
     if let Row::Action { target, action_id } = &row_data {
         let selection = Selection::TargetAction {
             target: target.clone(),
-            action_id,
+            action_id: action_id.clone(),
         };
-        app.activate_target_action(selection, action_id, flags, now_ms);
+        app.activate_target_action(selection, action_id.clone(), flags, now_ms);
         app.ensure_selection_visible_layout();
         return;
     }
@@ -6584,7 +8032,10 @@ fn outline_click(
             app.set_selection(Selection::ActionGroup { target }, flags);
         }
         Row::Action { target, action_id } => {
-            let selection = Selection::TargetAction { target, action_id };
+            let selection = Selection::TargetAction {
+                target,
+                action_id: action_id.clone(),
+            };
             app.activate_target_action(selection, action_id, flags, now_ms);
         }
         Row::Reference { raw, .. } => {
@@ -6836,7 +8287,7 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             .footer_hits
             .iter()
             .find(|hit| point_in(hit.rect, column, row))
-            .copied()
+            .cloned()
         {
             let had_edit_dirty = app.edit_dirty();
             app.cancel_drag();
@@ -6857,7 +8308,7 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             .pane_hits
             .iter()
             .find(|hit| point_in(hit.rect, column, row))
-            .copied()
+            .cloned()
         {
             app.activate_pane_hit(hit);
             return;
@@ -6868,7 +8319,7 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             .detail_action_hits
             .iter()
             .find(|hit| point_in(hit.rect, column, row))
-            .copied()
+            .cloned()
         {
             app.cancel_drag();
             app.focus_pane(PaneId::Main);
@@ -6881,11 +8332,24 @@ fn handle_mouse_at(app: &mut App, mouse: MouseEvent, flags: &Flags, now_ms: u64)
             .log_action_hits
             .iter()
             .find(|hit| point_in(hit.rect, column, row))
-            .copied()
+            .cloned()
         {
             app.cancel_drag();
             app.focus_pane(PaneId::Logs);
             app.activate_log_action_at(hit.index, flags, now_ms);
+            return;
+        }
+    }
+    if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+        if let Some(hit) = app
+            .log_link_hits
+            .iter()
+            .find(|hit| point_in(hit.rect, column, row))
+            .cloned()
+        {
+            app.cancel_drag();
+            app.focus_pane(PaneId::Logs);
+            app.activate_log_link(&hit.link, flags, now_ms);
             return;
         }
     }
@@ -7159,6 +8623,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
     app.pane_hits.clear();
     app.detail_action_hits.clear();
     app.log_action_hits.clear();
+    app.log_link_hits.clear();
     let Some(mut layout) = layout_areas(area, app.focus, app.panel) else {
         return;
     };
@@ -7195,7 +8660,11 @@ fn draw(frame: &mut Frame, app: &mut App) {
                 app.task_count(),
                 app.env_count()
             )),
-            Line::from(app.execution_status()),
+            Line::from(format!(
+                "{}  {}",
+                app.execution_status(),
+                app.parallel_compact
+            )),
         ],
     };
     frame.render_widget(Paragraph::new(header_lines), layout.header);
@@ -7290,7 +8759,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
             let action_focus = app.details_action_focus.or_else(|| match &app.selection {
                 Selection::TargetAction { action_id, .. } => buttons
                     .iter()
-                    .find(|button| button.action.id == *action_id)
+                    .find(|button| button.action_id == *action_id)
                     .map(|button| button.index),
                 _ => None,
             });
@@ -7346,7 +8815,7 @@ fn draw(frame: &mut Frame, app: &mut App) {
             if content_inner.width > 0 && content_inner.height > 0 {
                 let (_width, viewport, top, geom) = prepare_log_view(app, content_inner);
                 let rows = app.logs.visible_rows(top, viewport);
-                let lines = event_lines(app, rows, viewport);
+                let lines = event_lines(app, rows, viewport, content_inner);
                 frame.render_widget(Paragraph::new(lines), content_inner);
                 if let Some(geom) = geom {
                     render_scrollbar(frame, &geom, app.color);
@@ -7480,7 +8949,14 @@ fn draw(frame: &mut Frame, app: &mut App) {
             app.ensure_palette_selected_visible();
             let viewport = (geom.inner.height as usize).saturating_sub(1);
             let actions = all_actions();
-            let title = if matches!(app.confirm, Some(ConfirmKind::Clean { .. })) {
+            let title = if matches!(
+                app.confirm,
+                Some(
+                    ConfirmKind::Clean { .. }
+                        | ConfirmKind::Deploy { .. }
+                        | ConfirmKind::InstallOverwrite { .. }
+                )
+            ) {
                 "Actions (confirm)".to_string()
             } else {
                 format!("Actions ({}/{})", filtered.len(), actions.len())
@@ -7843,8 +9319,14 @@ fn handle_confirm_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) 
         return KeyOutcome::Continue;
     }
     let unsaved = matches!(app.confirm, Some(ConfirmKind::Unsaved { .. }));
+    let clean_staging = matches!(app.confirm, Some(ConfirmKind::CleanStaging { .. }));
     match key.code {
         KeyCode::Char('y') | KeyCode::Char('Y') if !unsaved => app.confirm_accept(flags, now_ms),
+        KeyCode::Enter if clean_staging => {
+            app.confirm_cancel();
+            app.set_status_info("staging cleanup cancelled; nothing deleted");
+            KeyOutcome::Continue
+        }
         KeyCode::Enter if !unsaved => app.confirm_accept(flags, now_ms),
         KeyCode::Char('y') | KeyCode::Char('Y') if unsaved => KeyOutcome::Continue,
         KeyCode::Enter if unsaved => app.confirm_unsaved_save(flags, now_ms),
@@ -7866,9 +9348,58 @@ fn handle_confirm_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) 
     }
 }
 
-fn handle_prompt_key(app: &mut App, key: KeyEvent) {
+fn handle_prompt_key(app: &mut App, key: KeyEvent, flags: &Flags) {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
+    if app.parallel_modal {
+        if ctrl && !alt && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R')) {
+            app.reset_parallel_override(flags);
+            return;
+        }
+        if ctrl && !alt && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
+            if app.parallel_field == 0 {
+                app.parallel_jobs_input.clear();
+            } else {
+                app.parallel_workers_input.clear();
+            }
+            app.modal_error = None;
+            return;
+        }
+        if ctrl || alt {
+            return;
+        }
+        match key.code {
+            KeyCode::Tab
+            | KeyCode::BackTab
+            | KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Up
+            | KeyCode::Down => {
+                app.parallel_field = 1 - app.parallel_field;
+                app.modal_error = None;
+            }
+            KeyCode::Char(ch) if !ch.is_control() => {
+                if app.parallel_field == 0 {
+                    app.parallel_jobs_input.push(ch);
+                } else {
+                    app.parallel_workers_input.push(ch);
+                }
+                app.modal_error = None;
+            }
+            KeyCode::Backspace => {
+                if app.parallel_field == 0 {
+                    app.parallel_jobs_input.pop();
+                } else {
+                    app.parallel_workers_input.pop();
+                }
+                app.modal_error = None;
+            }
+            KeyCode::Enter => app.apply_parallel_modal(flags),
+            KeyCode::Esc => app.close_parallel_modal(),
+            _ => {}
+        }
+        return;
+    }
     if ctrl || alt {
         if ctrl && !alt && matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
             app.prompt_input.clear();
@@ -8029,15 +9560,25 @@ fn direct_action_id(app: &App, key: KeyEvent) -> Option<&'static str> {
         return None;
     }
     match key.code {
+        KeyCode::Char('C') => Some("target.configure"),
         KeyCode::Char('b') => Some("target.build"),
         KeyCode::Char('t') => Some("target.test"),
-        KeyCode::Char('p') => Some("target.pack"),
+        KeyCode::Char('p') if app.focus != PaneId::Logs => Some("target.pack"),
         KeyCode::Char('c') => Some("target.clean"),
+        KeyCode::Char('i') if selection_parent_target(&app.selection).is_some() => {
+            Some("target.install")
+        }
+        KeyCode::Char('D') if selection_parent_target(&app.selection).is_some() => {
+            Some("target.deploy")
+        }
         KeyCode::Char('r') => Some(match &app.selection {
             Selection::Node(key) if key.kind == NodeKind::Task => "task.run",
             _ => "target.run",
         }),
-        KeyCode::Char('a') if matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Env) => {
+        KeyCode::Char('a')
+            if app.focus != PaneId::Files
+                && matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Env) =>
+        {
             Some("env.activate")
         }
         KeyCode::Char('d')
@@ -8052,6 +9593,7 @@ fn direct_action_id(app: &App, key: KeyEvent) -> Option<&'static str> {
         KeyCode::Char('v') if matches!(&app.selection, Selection::Node(key) if key.kind == NodeKind::Deps) => {
             Some("deps.verify")
         }
+        KeyCode::Char('S') => Some("staging.clean"),
         KeyCode::Char('x') => Some("execution.cancel"),
         KeyCode::Char('?') => Some("help.show"),
         KeyCode::Char('z') => Some("view.toggle_zoom"),
@@ -8116,10 +9658,14 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
                 return KeyOutcome::Continue;
             }
             InputMode::Prompt => {
-                app.file_prompt = None;
-                app.prompt_input.clear();
-                app.modal_error = None;
-                app.cancel_drag();
+                if app.parallel_modal {
+                    app.close_parallel_modal();
+                } else {
+                    app.file_prompt = None;
+                    app.prompt_input.clear();
+                    app.modal_error = None;
+                    app.cancel_drag();
+                }
                 return KeyOutcome::Continue;
             }
             InputMode::Edit => {
@@ -8157,7 +9703,7 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
     match mode {
         InputMode::Confirm => return handle_confirm_key(app, key, flags, now_ms),
         InputMode::Prompt => {
-            handle_prompt_key(app, key);
+            handle_prompt_key(app, key, flags);
             return KeyOutcome::Continue;
         }
         InputMode::Edit => return handle_edit_key(app, key, flags, now_ms),
@@ -8213,6 +9759,10 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
         return app.dispatch_action(action_id, flags, now_ms);
     }
     if key.code == KeyCode::Esc {
+        if app.focus == PaneId::Logs && app.log_link_focus.is_some() {
+            app.log_link_focus = None;
+            return KeyOutcome::Continue;
+        }
         if app.focus == PaneId::Logs && app.log_action_focus.is_some() {
             app.log_action_focus = None;
             return KeyOutcome::Continue;
@@ -8352,30 +9902,72 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
             KeyCode::End => app.log_end(),
             KeyCode::Left => app.move_log_action_focus(-1),
             KeyCode::Right => app.move_log_action_focus(1),
-            KeyCode::Enter => app.activate_focused_log_action(flags, now_ms),
+            KeyCode::Char('n') => app.move_log_link_focus(1),
+            KeyCode::Char('p') => app.move_log_link_focus(-1),
+            KeyCode::Enter => {
+                if app.log_action_focus.is_some() {
+                    app.activate_focused_log_action(flags, now_ms);
+                } else if app.log_link_focus.is_some() {
+                    let _ = app.activate_focused_log_link(flags, now_ms);
+                } else {
+                    app.activate_focused_log_action(flags, now_ms);
+                }
+            }
             _ => {}
         },
     }
     KeyOutcome::Continue
 }
 
+fn log_stream_ui_line(app: &mut App, line: String) {
+    if line.starts_with("- event: ") {
+        app.logs.push_preformatted(line);
+    } else if line.starts_with("error ") {
+        app.logs.push_ui(LogSeverity::Error, LogStream::None, line);
+    } else if line.starts_with("warning ") {
+        app.logs
+            .push_ui(LogSeverity::Warning, LogStream::None, line);
+    } else if line.starts_with("stderr: ") {
+        app.logs.push_ui(LogSeverity::Info, LogStream::Stderr, line);
+    } else if let Some(rest) = line.strip_prefix("- ") {
+        app.logs
+            .push_ui(LogSeverity::Info, LogStream::None, rest.to_string());
+    } else {
+        app.logs.push_ui(LogSeverity::Info, LogStream::None, line);
+    }
+}
+
 fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
     let mut job = app.running.take()?;
-    let mut done: Option<(&'static str, String, i32)> = None;
+    let mut task_finished_event = job.task_finished_event;
+    let done_ref = format!("{}#{}", job.selector, job.verb);
+    let mut done: Option<(String, String, i32)> = None;
     for _ in 0..MAX_DRAIN_PER_TICK {
         let Some(rx) = job.rx.as_ref() else {
-            app.logs.push(format!(
-                "error {}: execution channel disconnected",
-                job.verb
-            ));
-            done = Some((job.verb, job.selector.clone(), 1));
+            app.logs.push_ui(
+                LogSeverity::Error,
+                LogStream::None,
+                format!("error {}: execution channel disconnected", job.verb),
+            );
+            done = Some((job.verb.clone(), job.selector.clone(), 1));
             break;
         };
         match rx.try_recv() {
             Ok(UiEvent::Line(line)) => {
-                let panic_line = line.starts_with("task ") && line.contains(" start ");
-                app.logs.push(line);
-                if panic_line
+                log_stream_ui_line(app, line);
+            }
+            Ok(UiEvent::Event(event)) => {
+                let event_type = event.get("type").and_then(Value::as_str).unwrap_or("");
+                if event_type == "taskFinished"
+                    && event.get("ref").and_then(Value::as_str) == Some(done_ref.as_str())
+                {
+                    task_finished_event = true;
+                }
+                for record in project_event(&event) {
+                    app.logs.push_record(record);
+                }
+                app.apply_structured_event(&event);
+                if event_type == "taskStarted"
                     && debug_hook_enabled("POLYORCH_TUI_TEST_PANIC")
                     && std::env::var("POLYORCH_TUI_TEST_PANIC").ok().as_deref()
                         == Some("after-child-start")
@@ -8394,15 +9986,17 @@ fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
             }
             Err(TryRecvError::Empty) => break,
             Err(TryRecvError::Disconnected) => {
-                app.logs.push(format!(
-                    "error {}: execution channel disconnected",
-                    job.verb
-                ));
-                done = Some((job.verb, job.selector.clone(), 1));
+                app.logs.push_ui(
+                    LogSeverity::Error,
+                    LogStream::None,
+                    format!("error {}: execution channel disconnected", job.verb),
+                );
+                done = Some((job.verb.clone(), job.selector.clone(), 1));
                 break;
             }
         }
     }
+    job.task_finished_event = task_finished_event;
     match job.cancel.poll(now_ms) {
         CancelAction::Signal(signal) => {
             let delivered = if signal == SIG_INT {
@@ -8419,8 +10013,15 @@ fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
             if let Some(handle) = job.handle.take() {
                 let _ = handle.join();
             }
-            app.set_status_error(format!("force killing {} {}", job.verb, job.selector));
-            return Some(1);
+            let cancelled_ref = format!("{}#{}", job.selector, job.verb);
+            app.mark_action_ref(
+                &cancelled_ref,
+                Some(&job.verb),
+                ActionState::Cancelled,
+                None,
+            );
+            app.set_status_error(format!("force killed {} {}", job.verb, job.selector));
+            return None;
         }
         CancelAction::None => {}
     }
@@ -8438,18 +10039,30 @@ fn service_running(app: &mut App, now_ms: u64) -> Option<i32> {
         if let Some(handle) = job.handle.take() {
             let _ = handle.join();
         }
-        if let Some(key) = job.node_key.clone() {
-            app.states.insert(
-                key,
+        if !task_finished_event {
+            if let Some(key) = job.node_key.clone() {
+                app.states.insert(
+                    key,
+                    if code == 0 {
+                        NodeState::Ok
+                    } else {
+                        NodeState::Failed
+                    },
+                );
+            }
+            let done_ref = format!("{selector}#{verb}");
+            app.mark_action_ref(
+                &done_ref,
+                Some(&verb),
                 if code == 0 {
-                    NodeState::Ok
+                    ActionState::Ok
                 } else {
-                    NodeState::Failed
+                    ActionState::Failed
                 },
+                None,
             );
         }
         let status = format!("{verb} {selector} exited {code}");
-        app.logs.push(status.clone());
         app.set_status(
             status,
             if code == 0 {
@@ -8606,7 +10219,7 @@ fn event_loop(
                 .logs
                 .entries
                 .iter()
-                .any(|entry| entry.text.starts_with("task ") && entry.text.contains(" start "));
+                .any(|entry| entry.kind == LogKind::TaskStarted);
             if started {
                 child_started_ms = Some(now_ms);
             }
@@ -8626,13 +10239,17 @@ fn event_loop(
             }
         }
         let mut timer_due = false;
+        let status_is_timer_slot = app.status.is_empty() || app.status.starts_with("running ");
         if let Some(job) = app.running.as_ref() {
-            if !job.cancel.pending() && now_ms.saturating_sub(last_running_tick) >= 250 {
+            if !job.cancel.pending()
+                && now_ms.saturating_sub(last_running_tick) >= 250
+                && status_is_timer_slot
+            {
                 last_running_tick = now_ms;
                 let elapsed_s = run_started_ms
                     .map(|started| now_ms.saturating_sub(started) / 1000)
                     .unwrap_or(0);
-                let verb = job.verb;
+                let verb = job.verb.clone();
                 let selector = job.selector.clone();
                 app.set_status_info(format!("running {verb} {selector} ({elapsed_s}s)"));
                 timer_due = true;

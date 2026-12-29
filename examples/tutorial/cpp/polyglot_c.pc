@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/../..
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: polyglot_c
+Description: PolyOrch tutorial C library
+Version: 1.0.0
+Libs: -L${libdir} -lpolyglot_c
+Cflags: -I${includedir}

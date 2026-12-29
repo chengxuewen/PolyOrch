@@ -708,3 +708,142 @@ fn runner_ignores_ambient_env_spec() {
     assert_eq!(run_runner_from_env(), None);
     std::env::remove_var("POLYORCH_SCRIPT_RUNNER_SPEC");
 }
+
+#[test]
+fn process_capability_denied_unless_permitted() {
+    let ws = TempWs::new("process-denied");
+    ws.write(
+        "main.js",
+        "polyorch.process.run({ program: '/bin/echo', args: ['ok'] });\n",
+    );
+    let spec = ws.spec("main.js", None);
+    let err = run_script(&spec).expect_err("process must be denied by default");
+    assert_eq!(err.code, CODE_PROCESS_FORBIDDEN);
+}
+
+#[test]
+fn process_capability_argv_no_shell_clean_env_and_redaction() {
+    let ws = TempWs::new("process-ok");
+    let marker = "POLYORCH_PROCESS_AMBIENT_SHOULD_NOT_LEAK";
+    std::env::set_var(marker, "ambient-value");
+    ws.write(
+        "main.js",
+        "const r = polyorch.process.run({ program: '/usr/bin/env', args: [], secrets: ['TOKEN'], env: { 'ARGS_LITERAL': 'x; echo injected' } });\n\
+         polyorch.log(JSON.stringify(r));\n",
+    );
+    let mut spec = ws.spec("main.js", None);
+    spec.permissions = vec!["process".into()];
+    spec.secret_names = vec!["TOKEN".into()];
+    spec.env.insert("TOKEN".into(), "topsecret-value".into());
+    let res = run_script(&spec).expect("permitted process should run");
+    let joined = res.logs.join("\n");
+    assert!(joined.contains("ARGS_LITERAL=x; echo injected"), "{joined}");
+    assert!(joined.contains("<redacted:TOKEN>"), "{joined}");
+    assert!(!joined.contains("topsecret-value"), "{joined}");
+    assert!(!joined.contains(marker), "{joined}");
+    std::env::remove_var(marker);
+}
+
+#[test]
+fn process_capability_timeout_kills_child() {
+    let ws = TempWs::new("process-timeout");
+    ws.write(
+        "main.js",
+        "polyorch.process.run({ program: '/bin/sleep', args: ['5'], timeoutMs: 100 });\n",
+    );
+    let mut spec = ws.spec("main.js", None);
+    spec.permissions = vec!["process".into()];
+    let started = std::time::Instant::now();
+    let err = run_script(&spec).expect_err("process should time out");
+    assert_eq!(
+        err.code, CODE_PROCESS_TIMEOUT,
+        "{}: {}",
+        err.code, err.message
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn process_capability_cwd_escape_rejected() {
+    let ws = TempWs::new("process-cwd-escape");
+    ws.write(
+        "main.js",
+        "polyorch.process.run({ program: '/bin/echo', args: ['x'], cwd: '../outside' });\n",
+    );
+    let mut spec = ws.spec("main.js", None);
+    spec.permissions = vec!["process".into()];
+    let err = run_script(&spec).expect_err("cwd escape must fail");
+    assert!(
+        err.code == CODE_FS_ESCAPE || err.code == CODE_PROCESS_FAILED,
+        "{}",
+        err.code
+    );
+}
+
+#[test]
+fn process_pass_env_requires_action_allowlist_and_redacts_values() {
+    let ws = TempWs::new("process-pass-env");
+    let ambient = "POLYORCH_PROCESS_ALLOWLIST_AMBIENT";
+    let allowed = "POLYORCH_PROCESS_ALLOWLIST_SHOULD_PASS";
+    std::env::set_var(ambient, "ambient-leak-value");
+    std::env::set_var(allowed, "ambient-override-value");
+    ws.write(
+        "reject.js",
+        &format!(
+            "polyorch.process.run({{ program: '/usr/bin/env', args: [], passEnv: ['{ambient}'] }});\n"
+        ),
+    );
+    let mut spec = ws.spec("reject.js", None);
+    spec.permissions = vec!["process".into()];
+    let err = run_script(&spec).expect_err("non-allowlisted passEnv must fail");
+    assert_eq!(err.code, CODE_PROCESS_FORBIDDEN, "{}", err.message);
+    assert!(err.message.contains("allowlist"), "{}", err.message);
+    assert!(!err.message.contains("ambient-leak-value"));
+
+    ws.write(
+        "allow.js",
+        &format!(
+            "const r = polyorch.process.run({{ program: '/usr/bin/env', args: [], passEnv: ['{allowed}'] }});\n\
+             polyorch.log('OUT:' + r.stdout);\n"
+        ),
+    );
+    let mut spec = ws.spec("allow.js", None);
+    spec.permissions = vec!["process".into()];
+    spec.pass_env_names = vec![allowed.into()];
+    spec.env.insert(allowed.into(), "pass-secret-value".into());
+    let res = run_script(&spec).expect("allowlisted passEnv should work");
+    let joined = res.logs.join("\n");
+    assert!(
+        joined.contains("<redacted:ALLOWED") || joined.contains("<redacted:"),
+        "{joined}"
+    );
+    assert!(
+        joined.contains(&format!("<redacted:{allowed}>")),
+        "{joined}"
+    );
+    assert!(!joined.contains("pass-secret-value"), "{joined}");
+    assert!(!joined.contains("ambient-override-value"), "{joined}");
+    assert!(!joined.contains("ambient-leak-value"), "{joined}");
+    std::env::remove_var(ambient);
+    std::env::remove_var(allowed);
+}
+
+#[test]
+fn process_timeout_is_clamped_to_action_limit() {
+    let ws = TempWs::new("process-timeout-clamp");
+    ws.write(
+        "main.js",
+        "polyorch.process.run({ program: '/bin/sleep', args: ['5'], timeoutMs: 60000 });\n",
+    );
+    let mut spec = ws.spec("main.js", None);
+    spec.permissions = vec!["process".into()];
+    spec.limits.time_ms = 120;
+    let started = std::time::Instant::now();
+    let err = run_script(&spec).expect_err("process should time out at action limit");
+    assert_eq!(
+        err.code, CODE_PROCESS_TIMEOUT,
+        "{}: {}",
+        err.code, err.message
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+}

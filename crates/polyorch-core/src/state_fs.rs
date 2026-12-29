@@ -25,6 +25,7 @@ fn map_error(rel: &str, error: PolyError) -> PolyError {
     let message = format!("local state path `{rel}`: {}", error.diagnostic.message);
     let lower = message.to_ascii_lowercase();
     if lower.contains("symlink")
+        || lower.contains("symbolic link")
         || lower.contains("escape")
         || lower.contains("not a directory")
         || lower.contains("unsafe")
@@ -332,6 +333,7 @@ pub fn rename(workspace_root: &Path, from: &str, to: &str) -> Result<()> {
     let from = normalize_rel(from)?;
     let to = normalize_rel(to)?;
     check_no_symlink(workspace_root, &from)?;
+    check_no_symlink(workspace_root, &to)?;
     let fs_root = FsRoot::open(workspace_root).map_err(|e| map_error(&from, e))?;
     if let Ok(stat) = fs_root.stat_strict(&from) {
         if stat.kind == FileKind::Symlink {
@@ -344,6 +346,138 @@ pub fn rename(workspace_root: &Path, from: &str, to: &str) -> Result<()> {
     fs_root
         .rename(&from, &to, true)
         .map_err(|e| map_error(&from, e))
+}
+
+/// Create a workspace directory chain without following symlink components.
+pub fn ensure_dir(workspace_root: &Path, rel: &str) -> Result<()> {
+    let normalized = normalize_rel(rel)?;
+    let fs_root = FsRoot::open(workspace_root).map_err(|e| map_error(&normalized, e))?;
+    fs_root
+        .ensure_dir_all_strict(&normalized, 0o755)
+        .map_err(|e| map_error(&normalized, e))
+}
+
+/// Remove an existing empty directory under the workspace without following
+/// any symlink component. Missing paths are a no-op; non-empty or non-directory
+/// entries are rejected.
+pub fn remove_empty_dir(workspace_root: &Path, rel: &str) -> Result<()> {
+    let normalized = normalize_rel(rel)?;
+    check_no_symlink(workspace_root, &normalized)?;
+    let fs_root = FsRoot::open(workspace_root).map_err(|e| map_error(&normalized, e))?;
+    match fs_root.stat_strict(&normalized) {
+        Ok(stat) => {
+            if stat.kind == FileKind::Symlink {
+                return Err(unsafe_path(
+                    &normalized,
+                    format!("refusing to remove symlink `{normalized}`"),
+                ));
+            }
+            if stat.kind != FileKind::Dir {
+                return Err(unsafe_path(
+                    &normalized,
+                    format!("path `{normalized}` is not a directory"),
+                ));
+            }
+            let listing = fs_root
+                .read_dir_strict(&normalized, 1)
+                .map_err(|e| map_error(&normalized, e))?;
+            if !listing.entries.is_empty() {
+                return Err(unsafe_path(
+                    &normalized,
+                    format!("directory `{normalized}` is not empty"),
+                ));
+            }
+            fs_root
+                .remove_strict(&normalized)
+                .map_err(|e| map_error(&normalized, e))
+        }
+        Err(error)
+            if error
+                .diagnostic
+                .message
+                .to_ascii_lowercase()
+                .contains("no such file") =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(map_error(&normalized, error)),
+    }
+}
+
+/// Copy a regular file between confined workspace-relative paths.
+pub fn copy_file(workspace_root: &Path, from: &str, to: &str) -> Result<()> {
+    let from = normalize_rel(from)?;
+    let to = normalize_rel(to)?;
+    let fs_root = FsRoot::open(workspace_root).map_err(|e| map_error(&from, e))?;
+    fs_root
+        .copy_file_strict(&from, &to)
+        .map_err(|e| map_error(&from, e))
+}
+
+/// Copy a directory tree to a fresh/empty confined destination.
+pub fn copy_tree(workspace_root: &Path, from: &str, to: &str, reject_symlinks: bool) -> Result<()> {
+    copy_tree_excluding_top(workspace_root, from, to, reject_symlinks, &[])
+}
+
+/// Copy a directory tree to a fresh/empty confined destination, skipping named
+/// top-level entries.
+pub fn copy_tree_excluding_top(
+    workspace_root: &Path,
+    from: &str,
+    to: &str,
+    reject_symlinks: bool,
+    skip_top_level: &[&str],
+) -> Result<()> {
+    let from = normalize_rel(from)?;
+    let to = normalize_rel(to)?;
+    let fs_root = FsRoot::open(workspace_root).map_err(|e| map_error(&from, e))?;
+    fs_root
+        .copy_tree_strict_excluding_top(&from, &to, reject_symlinks, skip_top_level)
+        .map_err(|e| map_error(&from, e))
+}
+
+/// Create a confined relative symlink under the workspace.
+/// Atomically write a regular file under a confined workspace path, creating
+/// parent directories without following symlinks.
+pub fn write_file(workspace_root: &Path, rel: &str, data: &[u8]) -> Result<()> {
+    let normalized = normalize_rel(rel)?;
+    let comps = validate_rel_path(&normalized)?;
+    let parent_rel = if comps.len() > 1 {
+        comps[..comps.len() - 1].join("/")
+    } else {
+        String::new()
+    };
+    if !parent_rel.is_empty() {
+        ensure_dir(workspace_root, &parent_rel)?;
+    }
+    check_no_symlink(workspace_root, &normalized)?;
+    let fs_root = FsRoot::open(workspace_root).map_err(|e| map_error(&normalized, e))?;
+    if let Ok(stat) = fs_root.stat_strict(&normalized) {
+        if stat.kind == FileKind::Symlink {
+            return Err(unsafe_path(
+                &normalized,
+                format!("refusing to write over symlink `{normalized}`"),
+            ));
+        }
+        if !stat.is_file() {
+            return Err(unsafe_path(
+                &normalized,
+                format!("path `{normalized}` is not a regular file"),
+            ));
+        }
+    }
+    fs_root
+        .write_file_exact_mode(&normalized, data, 0o644)
+        .map_err(|e| map_error(&normalized, e))?;
+    Ok(())
+}
+
+pub fn create_symlink(workspace_root: &Path, rel: &str, target: &[u8]) -> Result<()> {
+    let rel = normalize_rel(rel)?;
+    let fs_root = FsRoot::open(workspace_root).map_err(|e| map_error(&rel, e))?;
+    fs_root
+        .create_symlink_strict(&rel, target)
+        .map_err(|e| map_error(&rel, e))
 }
 
 #[cfg(test)]
@@ -375,6 +509,82 @@ mod tests {
         assert_eq!(err.code(), UNSAFE_PATH_CODE);
         assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
         assert!(!outside.join("local-state.json").exists());
+        fs::remove_dir_all(&ws).ok();
+        fs::remove_dir_all(&outside).ok();
+    }
+
+    #[test]
+    fn safe_helpers_reject_parent_and_leaf_symlinks_and_escapes() {
+        let ws = temp_ws("safe-helpers");
+        let outside = temp_ws("safe-helpers-outside");
+        fs::create_dir_all(outside.join("victim")).unwrap();
+        fs::write(outside.join("victim/keep.txt"), b"keep").unwrap();
+        fs::write(ws.join("input.txt"), b"payload").unwrap();
+        // Parent component is a symlink pointing outside the workspace.
+        std::os::unix::fs::symlink(&outside, ws.join(".polyorch")).unwrap();
+        let err = remove_dir_all(&ws, ".polyorch/victim").unwrap_err();
+        assert_eq!(err.code(), UNSAFE_PATH_CODE);
+        assert_eq!(fs::read(outside.join("victim/keep.txt")).unwrap(), b"keep");
+        let err = ensure_dir(&ws, ".polyorch/new-dir").unwrap_err();
+        assert_eq!(err.code(), UNSAFE_PATH_CODE);
+        assert!(!outside.join("new-dir").exists());
+        let err = copy_file(&ws, "input.txt", ".polyorch/copy.txt").unwrap_err();
+        assert_eq!(err.code(), UNSAFE_PATH_CODE);
+        assert!(!outside.join("copy.txt").exists());
+        fs::remove_file(ws.join(".polyorch")).unwrap();
+
+        // Leaf symlink destination is rejected even when the parent is real.
+        fs::create_dir_all(ws.join("real")).unwrap();
+        std::os::unix::fs::symlink(outside.join("victim"), ws.join("real/link")).unwrap();
+        let err = remove_empty_dir(&ws, "real/link").unwrap_err();
+        assert_eq!(err.code(), UNSAFE_PATH_CODE);
+        let err = copy_file(&ws, "real/link", "real/link/out.txt").unwrap_err();
+        assert_eq!(err.code(), UNSAFE_PATH_CODE);
+        let err = copy_file(&ws, "input.txt", "real/link").unwrap_err();
+        assert_eq!(err.code(), UNSAFE_PATH_CODE);
+        assert!(!outside.join("victim/out.txt").exists());
+
+        // Escape components are rejected before touching the filesystem.
+        let err = ensure_dir(&ws, "../escape").unwrap_err();
+        assert_eq!(err.code(), UNSAFE_PATH_CODE);
+        let err = copy_tree(&ws, "real", "../escape-out", true).unwrap_err();
+        assert_eq!(err.code(), UNSAFE_PATH_CODE);
+        let err = create_symlink(&ws, "real/abs", b"/etc/passwd").unwrap_err();
+        assert_eq!(err.code(), UNSAFE_PATH_CODE);
+        let err = create_symlink(&ws, "real/up", b"../../escape").unwrap_err();
+        assert_eq!(err.code(), UNSAFE_PATH_CODE);
+        fs::remove_dir_all(&ws).ok();
+        fs::remove_dir_all(&outside).ok();
+    }
+
+    #[test]
+    fn safe_copy_tree_and_rename_stay_confined() {
+        let ws = temp_ws("safe-copy");
+        fs::create_dir_all(ws.join("src/sub")).unwrap();
+        fs::write(ws.join("src/sub/file.txt"), b"payload").unwrap();
+        std::os::unix::fs::symlink("sub/file.txt", ws.join("src/link")).unwrap();
+        copy_tree(&ws, "src", "dst", true).unwrap_err();
+        copy_tree(&ws, "src", "dst", false).unwrap();
+        assert_eq!(fs::read(ws.join("dst/sub/file.txt")).unwrap(), b"payload");
+        assert!(fs::symlink_metadata(ws.join("dst/link"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        // Existing non-empty destination is rejected.
+        assert!(copy_tree(&ws, "src", "dst", false).is_err());
+        // Top-level exclusions skip named entries only at the tree root.
+        copy_tree_excluding_top(&ws, "src", "dst-skip", false, &["sub"]).unwrap();
+        assert!(!ws.join("dst-skip/sub").exists());
+        assert!(fs::symlink_metadata(ws.join("dst-skip/link"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        // Rename rejects a symlinked destination parent.
+        let outside = temp_ws("safe-copy-outside");
+        std::os::unix::fs::symlink(&outside, ws.join("linked")).unwrap();
+        assert!(rename(&ws, "dst", "linked/moved").is_err());
+        assert!(!outside.join("moved").exists());
+        assert!(ws.join("dst").exists());
         fs::remove_dir_all(&ws).ok();
         fs::remove_dir_all(&outside).ok();
     }

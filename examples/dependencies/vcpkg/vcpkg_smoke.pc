@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/../..
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: vcpkg_smoke
+Description: PolyOrch vcpkg example library
+Version: 1.0.0
+Libs: -L${libdir} -lvcpkg_smoke
+Cflags: -I${includedir}

@@ -1,0 +1,20 @@
+{
+  "name": "polyglot-web-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "server.mjs",
+    "scripts",
+    "src",
+    "public",
+    "test",
+    "tsconfig.json"
+  ],
+  "scripts": {
+    "build": "node scripts/build-web.mjs",
+    "test": "node scripts/build-web.mjs && node test/web.test.mjs && node test/ui.test.mjs",
+    "clean": "echo clean",
+    "start": "node scripts/build-web.mjs && node server.mjs"
+  }
+}

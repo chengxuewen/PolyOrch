@@ -235,6 +235,301 @@ def scan(root):
                     bad.append("examples/tutorial pnpm-lock.yaml missing workspace importers")
             except (OSError, ValueError) as exc:
                 bad.append("examples/tutorial node manifest/lock error: %s" % exc)
+    # Bindings example workspace: schema, manifests/locks, needs, web surface.
+    bindings = root / "examples/bindings"
+    bindings_toml = bindings / "polyorch.toml"
+    if not bindings_toml.is_file():
+        bad.append("examples/bindings/polyorch.toml missing")
+    else:
+        try:
+            bcfg = doc.parse_toml(bindings_toml.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            bad.append("examples/bindings/polyorch.toml parse error: %s" % exc)
+        else:
+            for e in vs.validate(bcfg, schema):
+                bad.append("examples/bindings/polyorch.toml: " + e)
+            benv = bcfg.get("env", {}).get("dev", {})
+            if benv.get("provider") != "pixi":
+                bad.append("examples/bindings env.dev must use pixi provider")
+            for key in ("manifest", "lockfile"):
+                rel = benv.get(key)
+                if not isinstance(rel, str) or not rel or not (bindings / rel).is_file():
+                    bad.append("examples/bindings env.dev.%s missing" % key)
+            try:
+                bpixi = doc.parse_toml((bindings / benv.get("manifest", "pixi.toml")).read_text(encoding="utf-8"))
+                if bpixi.get("workspace", {}).get("name") != bcfg.get("workspace", {}).get("name"):
+                    bad.append("examples/bindings pixi workspace name mismatch")
+            except (OSError, ValueError) as exc:
+                bad.append("examples/bindings pixi.toml parse error: %s" % exc)
+            btargets = bcfg.get("targets", {})
+            expected_targets = {
+                "cpp_util", "rust_core", "c_binding", "cpp_binding",
+                "python_binding", "csharp_binding", "node_binding", "web_ui",
+            }
+            if set(btargets) != expected_targets:
+                bad.append("examples/bindings target set mismatch: %s" % sorted(btargets))
+            expected_adapters = {
+                "cpp_util": "cmake", "rust_core": "cargo", "c_binding": "cmake",
+                "cpp_binding": "cmake", "python_binding": "python",
+                "csharp_binding": "dotnet", "node_binding": "node", "web_ui": "node",
+            }
+            for tid, adapter in expected_adapters.items():
+                if btargets.get(tid, {}).get("adapter") != adapter:
+                    bad.append("examples/bindings target %s adapter mismatch" % tid)
+            if btargets.get("cpp_util", {}).get("native_target") != "cpp_util_demo":
+                bad.append("examples/bindings cpp_util native_target mismatch")
+            for tid, need in (
+                ("rust_core", "target:cpp_util#pack"),
+                ("c_binding", "target:rust_core#build"),
+                ("cpp_binding", "target:rust_core#build"),
+                ("python_binding", "target:rust_core#build"),
+                ("csharp_binding", "target:rust_core#build"),
+                ("node_binding", "target:rust_core#build"),
+                ("web_ui", "target:node_binding#build"),
+            ):
+                if need not in btargets.get(tid, {}).get("needs", []):
+                    bad.append("examples/bindings target %s missing need %s" % (tid, need))
+            bactions = bcfg.get("actions", {})
+            expected_custom_actions = {
+                "install_rust_core": "dist/install/bindings/rust_core",
+                "install_python_binding": "dist/install/bindings/python_binding",
+                "install_csharp_binding": "dist/install/bindings/csharp_binding",
+                "install_node_binding": "dist/install/bindings/node_binding",
+                "install_web_ui": "dist/install/bindings/web_ui",
+            }
+            if set(bactions) != set(expected_custom_actions):
+                bad.append("examples/bindings custom actions mismatch: %s" % sorted(bactions))
+            for aid, slot in expected_custom_actions.items():
+                act = bactions.get(aid, {})
+                if act.get("runtime") != "js":
+                    bad.append("examples/bindings action %s runtime must be js" % aid)
+                if act.get("script") != "packaging/install_member.js":
+                    bad.append("examples/bindings action %s script mismatch" % aid)
+                if act.get("outputs") != [slot]:
+                    bad.append("examples/bindings action %s outputs must be [%s]" % (aid, slot))
+                if act.get("args"):
+                    bad.append("examples/bindings action %s must not set declaration args" % aid)
+                if "kind" in act:
+                    bad.append("examples/bindings action %s must not set task kind" % aid)
+            cmake_install = {
+                "cpp_util": "dist/install/bindings/cpp_util",
+                "c_binding": "dist/install/bindings/c_binding",
+                "cpp_binding": "dist/install/bindings/cpp_binding",
+            }
+            for tid, slot in cmake_install.items():
+                binding = btargets.get(tid, {}).get("actions", {}).get("install", {})
+                if binding.get("prefix") != slot:
+                    bad.append("examples/bindings target %s install prefix must be %s" % (tid, slot))
+                if binding.get("action") is not None:
+                    bad.append("examples/bindings target %s install must use native CMake install" % tid)
+            custom_bindings = {
+                "rust_core": ("install_rust_core", ["build", "pack"]),
+                "python_binding": ("install_python_binding", ["pack"]),
+                "csharp_binding": ("install_csharp_binding", ["pack"]),
+                "node_binding": ("install_node_binding", ["build", "pack"]),
+                "web_ui": ("install_web_ui", ["build", "pack"]),
+            }
+            for tid, (aid, requires) in custom_bindings.items():
+                slot = "dist/install/bindings/" + tid
+                binding = btargets.get(tid, {}).get("actions", {}).get("install", {})
+                if binding.get("action") != aid:
+                    bad.append("examples/bindings target %s install action mismatch" % tid)
+                if binding.get("args") != [tid]:
+                    bad.append("examples/bindings target %s install args must be [%s]" % (tid, tid))
+                if binding.get("prefix") != slot:
+                    bad.append("examples/bindings target %s install prefix must be %s" % (tid, slot))
+                if binding.get("requires") != requires:
+                    bad.append("examples/bindings target %s install requires must be %s" % (tid, requires))
+                for req in binding.get("requires", []):
+                    if req.startswith("target:") or "#" in req:
+                        bad.append("examples/bindings target %s install requires must be same-target verbs" % tid)
+            btasks = bcfg.get("tasks", {})
+            expected_tasks = {
+                "install_native",
+                "install_native_web",
+                "install_python_csharp",
+                "install_all",
+            }
+            if set(btasks) != expected_tasks:
+                bad.append("examples/bindings task set mismatch: %s" % sorted(set(btasks) ^ expected_tasks))
+            task_expectations = {
+                "install_native": {
+                    "target:cpp_util#install",
+                    "target:c_binding#install",
+                    "target:cpp_binding#install",
+                },
+                "install_native_web": {
+                    "target:cpp_util#install",
+                    "target:c_binding#install",
+                    "target:cpp_binding#install",
+                    "target:node_binding#install",
+                    "target:web_ui#install",
+                },
+                "install_python_csharp": {
+                    "target:python_binding#install",
+                    "target:csharp_binding#install",
+                },
+                "install_all": {
+                    "target:%s#install" % tid for tid in expected_targets
+                },
+            }
+            for tid, needs in task_expectations.items():
+                task = btasks.get(tid, {})
+                if task.get("kind") != "group":
+                    bad.append("examples/bindings task %s must be a group task" % tid)
+                actual = set(task.get("needs", []))
+                if actual != needs:
+                    bad.append("examples/bindings task %s needs mismatch: %s" % (tid, sorted(actual ^ needs)))
+            for tid, task in btasks.items():
+                if task.get("kind") != "group":
+                    bad.append("examples/bindings task %s must be a thin group task" % tid)
+                for need in task.get("needs", []):
+                    if not isinstance(need, str) or not need.startswith("target:") or not need.endswith("#install"):
+                        bad.append("examples/bindings task %s need is not a target install action: %s" % (tid, need))
+            required_bindings = (
+                "LICENSE", "pixi.lock", "polyorch.lock",
+                "cpp-util/CMakeLists.txt", "cpp-util/CMakePresets.json",
+                "cpp-util/cpp_util.pc", "cpp-util/LICENSE",
+                "cpp-util/include/cpp_util/cpp_util.hpp",
+                "cpp-util/include/cpp_util/cpp_util_c.h",
+                "cpp-util/src/cpp_util.cpp", "cpp-util/src/cpp_util_c.cpp",
+                "cpp-util/src/cpp_util_demo.cpp",
+                "rust-core/Cargo.toml", "rust-core/Cargo.lock", "rust-core/build.rs",
+                "rust-core/LICENSE", "rust-core/include/polyglot_core.h",
+                "rust-core/src/lib.rs", "rust-core/src/main.rs",
+                "bindings/c/CMakeLists.txt", "bindings/c/CMakePresets.json",
+                "bindings/c/polyglot_c.pc", "bindings/c/example.c",
+                "bindings/cpp/CMakeLists.txt", "bindings/cpp/CMakePresets.json",
+                "bindings/cpp/polyglot_cpp.pc", "bindings/cpp/include/polyglot_core.hpp",
+                "bindings/cpp/example.cpp",
+                "bindings/python/pyproject.toml", "bindings/python/uv.lock",
+                "bindings/python/src/polyglot_core/__init__.py",
+                "bindings/python/src/polyglot_core/_native.py",
+                "bindings/python/src/polyglot_core/cli.py",
+                "bindings/python/examples/example.py",
+                "bindings/python/tests/test_binding.py",
+                "bindings/csharp/PolyglotCSharp.csproj",
+                "bindings/csharp/packages.lock.json", "bindings/csharp/PolyglotCore.cs",
+                "bindings/csharp/Program.cs",
+                "bindings/node/package.json", "bindings/node/pnpm-lock.yaml",
+                "bindings/node/native/addon.c", "bindings/node/scripts/build-native.mjs",
+                "bindings/node/src/index.mjs", "bindings/node/types/index.d.ts",
+                "bindings/node/examples/example.mjs", "bindings/node/examples/example.ts",
+                "bindings/node/tests/binding.test.mjs",
+                "web/package.json", "web/pnpm-lock.yaml", "web/server.mjs",
+                "web/scripts/build-web.mjs", "web/src/app.ts",
+                "web/public/index.html", "web/public/app.css",
+                "web/test/web.test.mjs", "web/test/ui.test.mjs", "web/tsconfig.json",
+                "packaging/polyglot_core.pc",
+                "packaging/polyglot_bindingsConfig.cmake",
+                "packaging/install_member.js",
+                "packaging/elf_rpath.py",
+                "packaging/build_release.py",
+                "bindings/c/polyglot_c_bindingConfig.cmake.in",
+                "bindings/cpp/polyglot_cpp_bindingConfig.cmake.in",
+            )
+            for rel in required_bindings:
+                if not (bindings / rel).is_file():
+                    bad.append("examples/bindings missing %s" % rel)
+            try:
+                cargo_toml = doc.parse_toml((bindings / "rust-core/Cargo.toml").read_text(encoding="utf-8"))
+                cargo_name = cargo_toml.get("package", {}).get("name")
+                if cargo_name != btargets.get("rust_core", {}).get("package"):
+                    bad.append("examples/bindings Cargo package name mismatch")
+                cargo_lock = (bindings / "rust-core/Cargo.lock").read_text(encoding="utf-8", errors="ignore")
+                if 'name = "%s"' % cargo_name not in cargo_lock:
+                    bad.append("examples/bindings Cargo.lock missing package")
+            except (OSError, ValueError) as exc:
+                bad.append("examples/bindings cargo manifest/lock error: %s" % exc)
+            try:
+                pyproject = doc.parse_toml((bindings / "bindings/python/pyproject.toml").read_text(encoding="utf-8"))
+                py_name = pyproject.get("project", {}).get("name")
+                if py_name != btargets.get("python_binding", {}).get("package"):
+                    bad.append("examples/bindings python package mismatch")
+                uv_lock = (bindings / "bindings/python/uv.lock").read_text(encoding="utf-8", errors="ignore")
+                if 'name = "%s"' % py_name not in uv_lock:
+                    bad.append("examples/bindings uv.lock missing package")
+            except (OSError, ValueError) as exc:
+                bad.append("examples/bindings python manifest/lock error: %s" % exc)
+            try:
+                csproj = (bindings / "bindings/csharp/PolyglotCSharp.csproj").read_text(encoding="utf-8", errors="ignore")
+                if "<AssemblyName>PolyglotCSharp</AssemblyName>" not in csproj:
+                    bad.append("examples/bindings C# AssemblyName missing")
+                cs_lock = json.loads((bindings / "bindings/csharp/packages.lock.json").read_text(encoding="utf-8"))
+                if "version" not in cs_lock or "net8.0" not in cs_lock.get("dependencies", {}):
+                    bad.append("examples/bindings C# packages.lock.json invalid structure")
+            except (OSError, ValueError) as exc:
+                bad.append("examples/bindings csharp lock error: %s" % exc)
+            try:
+                node_pkg = json.loads((bindings / "bindings/node/package.json").read_text(encoding="utf-8"))
+                if node_pkg.get("name") != btargets.get("node_binding", {}).get("package"):
+                    bad.append("examples/bindings node package mismatch")
+                for rel in ("bindings/node/pnpm-lock.yaml", "web/pnpm-lock.yaml"):
+                    lock_text = (bindings / rel).read_text(encoding="utf-8", errors="ignore")
+                    if "lockfileVersion" not in lock_text or "importers:" not in lock_text:
+                        bad.append("examples/bindings %s missing lockfile structure" % rel)
+                web_pkg = json.loads((bindings / "web/package.json").read_text(encoding="utf-8"))
+                if web_pkg.get("name") != btargets.get("web_ui", {}).get("package"):
+                    bad.append("examples/bindings web package mismatch")
+                if web_pkg.get("type") != "module":
+                    bad.append("examples/bindings web package must be module-typed")
+                scripts = web_pkg.get("scripts", {})
+                for script in ("build", "test", "start"):
+                    if not isinstance(scripts.get(script), str) or not scripts.get(script):
+                        bad.append("examples/bindings web script missing: %s" % script)
+            except (OSError, ValueError) as exc:
+                bad.append("examples/bindings node/web manifest error: %s" % exc)
+            if (bindings / "packaging/members.json").exists():
+                bad.append("examples/bindings packaging/members.json must be removed (ruling 4A)")
+            script_text = (bindings / "packaging/install_member.js").read_text(encoding="utf-8", errors="ignore")
+            if "POLYORCH_INSTALL_PREFIX" not in script_text:
+                bad.append("examples/bindings install_member.js must read POLYORCH_INSTALL_PREFIX")
+            if "POLYGLOT_INSTALL_PREFIX" in script_text:
+                bad.append("examples/bindings install_member.js uses wrong prefix env name")
+            for forbidden in ("linux-x64", "0.1.0", "cargo/debug"):
+                if forbidden in script_text:
+                    bad.append("examples/bindings install_member.js hardcodes %s" % forbidden)
+            if "metadata/members.json" in script_text:
+                bad.append("examples/bindings install_member.js still copies metadata/members.json")
+            import subprocess
+            rel_self = subprocess.run(
+                [sys.executable, str(bindings / "packaging/build_release.py"), "--self-test"],
+                capture_output=True, text=True,
+            )
+            if rel_self.returncode != 0:
+                bad.append("examples/bindings release builder self-test failed: %s" % (rel_self.stderr or rel_self.stdout).strip()[-200:])
+            if "POLYORCH_CPP_UTIL_SDK" not in (bindings / "rust-core/build.rs").read_text(encoding="utf-8", errors="ignore"):
+                bad.append("examples/bindings rust-core/build.rs missing POLYORCH_CPP_UTIL_SDK override")
+            for rel, needles in (
+                ("bindings/c/CMakeLists.txt", ["polyglot_c_bindingConfig.cmake", "polyglot_c_bindingConfigVersion.cmake", "elf_rpath.py", "polyglot_bindingsConfig.cmake"]),
+                ("bindings/cpp/CMakeLists.txt", ["polyglot_cpp_bindingConfig.cmake", "polyglot_cpp_bindingConfigVersion.cmake", "elf_rpath.py", "polyglot_bindingsConfig.cmake"]),
+                ("cpp-util/CMakeLists.txt", ["cpp_utilConfigVersion.cmake", "cpp-util.LICENSE"]),
+            ):
+                text = (bindings / rel).read_text(encoding="utf-8", errors="ignore")
+                for needle in needles:
+                    if needle not in text:
+                        bad.append("examples/bindings %s missing %s" % (rel, needle))
+                if "members.json" in text:
+                    bad.append("examples/bindings %s still installs members.json" % rel)
+            for rel, expected_name, needs_core in (
+                ("bindings/c/polyglot_c.pc", "polyglot_c", True),
+                ("bindings/cpp/polyglot_cpp.pc", "polyglot_cpp", True),
+                ("cpp-util/cpp_util.pc", "cpp_util", False),
+                ("packaging/polyglot_core.pc", "polyglot_core", False),
+            ):
+                text = (bindings / rel).read_text(encoding="utf-8", errors="ignore")
+                if ("Name: %s" % expected_name) not in text.splitlines():
+                    bad.append("examples/bindings %s Name field mismatch" % rel)
+                if needs_core and ("Requires: polyglot_core" not in text.splitlines()):
+                    bad.append("examples/bindings %s missing Requires: polyglot_core" % rel)
+            for rel in (
+                "polyorch.lock", "pixi.lock", "rust-core/Cargo.lock",
+                "bindings/python/uv.lock", "bindings/csharp/packages.lock.json",
+                "bindings/node/pnpm-lock.yaml", "web/pnpm-lock.yaml",
+            ):
+                text = (bindings / rel).read_text(encoding="utf-8", errors="ignore")
+                if re.search(r"(?:^|[^A-Za-z0-9_])(?:/home/|/Users/|[A-Za-z]:\\)", text):
+                    bad.append("examples/bindings lock contains host absolute path: %s" % rel)
     # negative config corpus: expected reverse + exact schema errors
     neg_root = root / "tests/negative/config"
     try:
@@ -384,12 +679,19 @@ def self_test():
                     "tests/fixtures/bench", "tools/bench", "tests/fixtures/metrics",
                     "tools/metrics", "scripts/ci/validate-schemas.py",
                     "scripts/ci/check-doc-examples.py", "polyorch.toml", "pixi.toml",
-                    "pixi.lock", "Cargo.toml", "examples/tutorial"):
+                    "pixi.lock", "Cargo.toml", "examples/tutorial",
+                    "examples/bindings"):
             src = ROOT / rel
             dst = t / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             if src.is_dir():
-                shutil.copytree(src, dst)
+                ignore = (
+                    shutil.ignore_patterns(
+                        ".polyorch", ".pixi", "node_modules", "dist", "__pycache__")
+                    if rel.startswith("examples/")
+                    else None
+                )
+                shutil.copytree(src, dst, ignore=ignore)
             else:
                 shutil.copy2(src, dst)
         if scan(t):
@@ -544,6 +846,85 @@ def self_test():
             p.write_text(orig.replace('name = "polyglot-python-example"', 'name = "other"'))
             return lambda: p.write_text(orig)
         mutations.append(("tutorial python lock package missing", mut_tutorial_python_lock))
+        def mut_bindings_package():
+            p = t / "examples/bindings/polyorch.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('package = "polyglot_core"', 'package = "other"', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings target package mismatch", mut_bindings_package))
+        def mut_bindings_header():
+            p = t / "examples/bindings/rust-core/include/polyglot_core.h"
+            orig = p.read_text()
+            p.unlink()
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings missing ABI header", mut_bindings_header))
+        def mut_bindings_web_script():
+            p = t / "examples/bindings/web/package.json"
+            orig = p.read_text()
+            d = json.loads(orig)
+            d["scripts"].pop("test", None)
+            p.write_text(json.dumps(d))
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings missing web test script", mut_bindings_web_script))
+        def mut_bindings_lock_path():
+            p = t / "examples/bindings/polyorch.lock"
+            orig = p.read_text()
+            p.write_text(orig + "\n# /home/example/leak\n")
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings lock host absolute path", mut_bindings_lock_path))
+        def mut_bindings_action_output():
+            p = t / "examples/bindings/polyorch.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('outputs = ["dist/install/bindings/python_binding"]', 'outputs = ["dist/install/other"]', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings custom action output outside target slot", mut_bindings_action_output))
+        def mut_bindings_action_args():
+            p = t / "examples/bindings/polyorch.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('args = ["python_binding"]', 'args = ["cpp_util"]', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings custom action args mismatch", mut_bindings_action_args))
+        def mut_bindings_install_requires():
+            p = t / "examples/bindings/polyorch.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('requires = ["pack"]', 'requires = ["build"]', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings custom install missing pack requires", mut_bindings_install_requires))
+        def mut_bindings_cmake_prefix():
+            p = t / "examples/bindings/polyorch.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('prefix = "dist/install/bindings/cpp_util"', 'prefix = "dist/install/other/cpp_util"', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings CMake install prefix drift", mut_bindings_cmake_prefix))
+        def mut_bindings_task_need():
+            p = t / "examples/bindings/polyorch.toml"
+            orig = p.read_text()
+            p.write_text(orig.replace('needs = ["target:python_binding#install", "target:csharp_binding#install"]', 'needs = ["target:python_binding#install"]', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings subset task missing install need", mut_bindings_task_need))
+        def mut_bindings_task_map():
+            p = t / "examples/bindings/polyorch.toml"
+            orig = p.read_text()
+            p.write_text(orig + '\n[tasks.build_all]\nkind = "group"\nneeds = ["target:rust_core#build"]\n')
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings legacy wrapper task reintroduced", mut_bindings_task_map))
+        def mut_bindings_packaging_manifest():
+            p = t / "examples/bindings/packaging/members.json"
+            p.write_text("{}\n")
+            return lambda: p.unlink()
+        mutations.append(("bindings legacy members metadata reintroduced", mut_bindings_packaging_manifest))
+        def mut_bindings_installer_hardcode():
+            p = t / "examples/bindings/packaging/install_member.js"
+            orig = p.read_text()
+            p.write_text(orig.replace("const platform = taskPlatform();", 'const platform = "linux-x64";', 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings installer hardcoded platform", mut_bindings_installer_hardcode))
+        def mut_bindings_pc_name():
+            p = t / "examples/bindings/bindings/c/polyglot_c.pc"
+            orig = p.read_text()
+            p.write_text(orig.replace("Name: polyglot_c", "Name: broken_pc", 1))
+            return lambda: p.write_text(orig)
+        mutations.append(("bindings pkg-config Name drift", mut_bindings_pc_name))
         for name, fn in mutations:
             restore = fn()
             try:
@@ -552,7 +933,7 @@ def self_test():
                     return 1
             finally:
                 restore()
-        print("validate-workspace-fixtures self-test ok: planted preset/JS/bench/metrics/command/null-input/root/tutorial/expectation red")
+        print("validate-workspace-fixtures self-test ok: planted preset/JS/bench/metrics/command/null-input/root/tutorial/bindings/expectation red")
         return 0
 
 

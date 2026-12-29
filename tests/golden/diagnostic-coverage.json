@@ -9,6 +9,34 @@
     },
     {
       "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_BUNDLE_COLLISION",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_BUNDLE_COLLISION"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_BUNDLE_DEST_NONEMPTY",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_BUNDLE_DEST_NONEMPTY"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_BUNDLE_FAILED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_BUNDLE_FAILED"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_BUNDLE_MEMBER_MISSING",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_BUNDLE_MEMBER_MISSING"
+    },
+    {
+      "area": "ADAPTER",
       "code": "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE",
       "ownerTask": "T1A-6",
       "severity": "error",
@@ -51,10 +79,45 @@
     },
     {
       "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_CMAKE_NOT_CONFIGURED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_CMAKE_NOT_CONFIGURED"
+    },
+    {
+      "area": "ADAPTER",
       "code": "POLYORCH_ADAPTER_CMAKE_PACK_EMPTY",
       "ownerTask": "T1A-6",
       "severity": "error",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_CMAKE_PACK_EMPTY"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_CMAKE_SDK_INCOMPLETE",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_CMAKE_SDK_INCOMPLETE"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_INSTALL_DEST_NONEMPTY",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_INSTALL_DEST_NONEMPTY"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_INSTALL_PREFIX_REQUIRED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_INSTALL_PREFIX_REQUIRED"
     },
     {
       "area": "ADAPTER",
@@ -79,6 +142,13 @@
     },
     {
       "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_PACK_DEST_NONEMPTY",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_PACK_DEST_NONEMPTY"
+    },
+    {
+      "area": "ADAPTER",
       "code": "POLYORCH_ADAPTER_PROBE_NEEDS_CONFIGURE",
       "ownerTask": "T1A-6",
       "severity": "error",
@@ -90,6 +160,34 @@
       "ownerTask": "T1A-6",
       "severity": "error",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_PROCESS_EXEC_FAILED"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_SDK_ABSOLUTE_PATH_LEAK",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_SDK_ABSOLUTE_PATH_LEAK"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_SDK_DEPENDENCY_EXPORT_MISSING",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_SDK_DEPENDENCY_EXPORT_MISSING"
+    },
+    {
+      "area": "ADAPTER",
+      "code": "POLYORCH_ADAPTER_SDK_EXPORT_FAILED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_ADAPTER_SDK_EXPORT_FAILED"
+    },
+    {
+      "area": "CONFIG",
+      "code": "POLYORCH_CONFIG_ACTION_CYCLE",
+      "ownerTask": "T1A-1",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_CONFIG_ACTION_CYCLE"
     },
     {
       "area": "CONFIG",
@@ -373,6 +471,13 @@
     },
     {
       "area": "PLATFORM",
+      "code": "POLYORCH_PLATFORM_JOBSERVER_UNAVAILABLE",
+      "ownerTask": "T2C-1",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_PLATFORM_JOBSERVER_UNAVAILABLE"
+    },
+    {
+      "area": "PLATFORM",
       "code": "POLYORCH_PLATFORM_NON_ELF_REJECTED",
       "ownerTask": "T2C-1",
       "severity": "error",
@@ -592,14 +697,14 @@
       "area": "RELEASE",
       "code": "POLYORCH_RELEASE_DEV_OVERRIDE",
       "ownerTask": "T1A-8",
-      "severity": "error",
+      "severity": "warning",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_RELEASE_DEV_OVERRIDE"
     },
     {
       "area": "RELEASE",
       "code": "POLYORCH_RELEASE_DIRTY_WORKTREE",
       "ownerTask": "T1A-8",
-      "severity": "error",
+      "severity": "warning",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_RELEASE_DIRTY_WORKTREE"
     },
     {
@@ -627,21 +732,21 @@
       "area": "RELEASE",
       "code": "POLYORCH_RELEASE_SUBMODULE_DIRTY",
       "ownerTask": "T1A-8",
-      "severity": "error",
+      "severity": "warning",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_RELEASE_SUBMODULE_DIRTY"
     },
     {
       "area": "RELEASE",
       "code": "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED",
       "ownerTask": "T1A-8",
-      "severity": "error",
+      "severity": "warning",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_RELEASE_TRACKED_INPUT_CHANGED"
     },
     {
       "area": "RELEASE",
       "code": "POLYORCH_RELEASE_UNTRACKED_FILE",
       "ownerTask": "T1A-8",
-      "severity": "error",
+      "severity": "warning",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_RELEASE_UNTRACKED_FILE"
     },
     {
@@ -734,6 +839,27 @@
       "ownerTask": "T1A-9",
       "severity": "error",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_TASK_PASS_ENV_MISSING"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_PROCESS_FAILED",
+      "ownerTask": "T1A-9",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_TASK_PROCESS_FAILED"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_PROCESS_FORBIDDEN",
+      "ownerTask": "T1A-9",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_TASK_PROCESS_FORBIDDEN"
+    },
+    {
+      "area": "TASK",
+      "code": "POLYORCH_TASK_PROCESS_TIMEOUT",
+      "ownerTask": "T1A-9",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_TASK_PROCESS_TIMEOUT"
     },
     {
       "area": "TASK",
@@ -874,6 +1000,27 @@
       "ownerTask": "T1A-10",
       "severity": "error",
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_USAGE_MISSING_OPERAND"
+    },
+    {
+      "area": "USAGE",
+      "code": "POLYORCH_USAGE_STAGING_CLEAN_CONFIRMATION_REQUIRED",
+      "ownerTask": "T1A-10",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_USAGE_STAGING_CLEAN_CONFIRMATION_REQUIRED"
+    },
+    {
+      "area": "USAGE",
+      "code": "POLYORCH_USAGE_STAGING_CLEAN_REFUSED",
+      "ownerTask": "T1A-10",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_USAGE_STAGING_CLEAN_REFUSED"
+    },
+    {
+      "area": "USAGE",
+      "code": "POLYORCH_USAGE_STAGING_LEGACY_LAYOUT",
+      "ownerTask": "T1A-10",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_USAGE_STAGING_LEGACY_LAYOUT"
     },
     {
       "area": "USAGE",

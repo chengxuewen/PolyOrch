@@ -73,6 +73,108 @@
             "pattern": "^[a-z][a-z0-9_-]*$"
           },
           "uniqueItems": true
+        },
+        "parallel": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jobs",
+            "workers",
+            "jobsSource",
+            "workersSource",
+            "effectiveCpus",
+            "memoryGuard"
+          ],
+          "properties": {
+            "jobs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256
+            },
+            "workers": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256
+            },
+            "jobsSource": {
+              "enum": [
+                "cli",
+                "env",
+                "config",
+                "auto",
+                "session"
+              ]
+            },
+            "workersSource": {
+              "enum": [
+                "cli",
+                "env",
+                "config",
+                "auto",
+                "session"
+              ]
+            },
+            "effectiveCpus": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "memoryGuard": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "status",
+                "guardAvailable",
+                "reserveBytes",
+                "totalBytes",
+                "availableBytes"
+              ],
+              "properties": {
+                "status": {
+                  "enum": [
+                    "ok",
+                    "low",
+                    "unavailable"
+                  ]
+                },
+                "guardAvailable": {
+                  "type": "boolean"
+                },
+                "reserveBytes": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "totalBytes": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "availableBytes": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -113,7 +215,9 @@
             "copy",
             "link",
             "exec",
-            "group"
+            "group",
+            "bundle",
+            "action"
           ]
         },
         "ref": {
@@ -122,11 +226,14 @@
         },
         "verb": {
           "enum": [
+            "configure",
             "build",
             "test",
             "pack",
             "clean",
-            "run"
+            "run",
+            "install",
+            "deploy"
           ]
         }
       }
@@ -188,6 +295,22 @@
             "count",
             "bytes"
           ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verb": {
+          "enum": [
+            "configure",
+            "build",
+            "test",
+            "pack",
+            "clean",
+            "run",
+            "install",
+            "deploy"
+          ]
         }
       }
     },
@@ -223,6 +346,22 @@
         },
         "diagnostic": {
           "$ref": "#/$defs/diagnostic"
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verb": {
+          "enum": [
+            "configure",
+            "build",
+            "test",
+            "pack",
+            "clean",
+            "run",
+            "install",
+            "deploy"
+          ]
         }
       }
     },
@@ -258,6 +397,22 @@
         },
         "artifact": {
           "$ref": "#/$defs/artifact"
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verb": {
+          "enum": [
+            "configure",
+            "build",
+            "test",
+            "pack",
+            "clean",
+            "run",
+            "install",
+            "deploy"
+          ]
         }
       }
     },
@@ -320,6 +475,22 @@
             "type": "string",
             "pattern": "^artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
           }
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verb": {
+          "enum": [
+            "configure",
+            "build",
+            "test",
+            "pack",
+            "clean",
+            "run",
+            "install",
+            "deploy"
+          ]
         }
       }
     },

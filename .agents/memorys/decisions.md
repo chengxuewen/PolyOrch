@@ -1695,3 +1695,613 @@ fix the Conan omitted-profile default->locked backup bug, reconcile DESIGN/
 derived docs/evidence drift (staging wording, frozen writes, legacy cleanup,
 smoke/provenance claims), and add negative proofs for symlink/frozen-partial/
 activation-scope/transaction-recovery/legacy-collision cases.
+
+## D97: target-action audit remediation, TUI action state, and release-guard warning semantics (2026-12-27)
+
+User adjudicated the 2026-12-25 core action model (11/11), the 2026-12-27 TUI
+action-state model (4/4), and the 2026-12-27 expert-panel audit remediation (6/6)
+and authorized local implementation in `docs/plans/target-actions/PLAN.md`.
+
+1. **Action model:** one explicit action DAG with shared typed metadata,
+   `configure`/`install`/`deploy`, ownership-scoped `clean`, pack/SDK output,
+   controlled embedded JS actions, and typed `[actions.*]`/`[bundles.*]` remain
+   binding; adapter-default prerequisites come from one shared registry and
+   expanded cycles fail closed.
+2. **Path/security and deploy/permission boundaries:** core no-follow safe-fs
+   primitives confine clean/install/pack/bundle operations; deploy is an
+   explicit root action only, requires `--confirm`, and is rejected under
+   `--frozen` across plan/dry-run/bundle/TUI; JS `process.run` `passEnv` is
+   limited to the action allowlist with redacted values and clamped timeouts;
+   process manifest secrets join the effective allowlist without duplication.
+3. **TUI action state:** per-action state is keyed by canonical action node ID
+   from structured `ref`/`verb` events (`Idle/Queued/Running/Ok/Failed/Skipped/
+   Cancelled/TimedOut/Stale`); target rows show last-run action summaries such as
+   `[ok configure]`; selection movement never overwrites status; prerequisite,
+   env/toolchain/session-override, and config-refresh changes mark dependents
+   stale; force-cancel stays in TUI and marks cancelled; transient state is
+   session-memory only.
+4. **Events/pack/SDK correction:** task-scoped events carry `ref`/`verb`,
+   per-action log files do not overwrite, `pack`/`install`/dry-run share resolved
+   output options, configure failures use configure diagnostics, SDK pack
+   requires relocatable metadata and license files, and manifest records
+   provider/licenses/external honesty.
+5. **Release guard (user-approved earlier, recorded here):** dirty tracked,
+   untracked, submodule, protected-input, and default-mode dev-override states
+   emit warning diagnostics and downgrade provenance origin to `dev`/unverified
+   instead of blocking normal runs; only a clean exact-tagged commit plus lock
+   match yields `release`; locked/frozen dev overrides and digest mismatches
+   still fail hard. Start warnings are preserved on provider/pretask failures.
+6. **Evidence:** local verification and test additions are recorded in
+   `docs/governance/target-actions-evidence.md`; real vcpkg/Conan
+   export/relocated-consumer smoke remains environment-dependent and is recorded
+   as blocked/not run rather than passed.
+7. **Example/action follow-ups (5/5 user-adjudicated 2026-12-27, Phase F):**
+   tutorial `examples/tutorial/cpp` ships a complete relocatable SDK install
+   interface (public header, `install(EXPORT)` config, `.pc`, license) and real
+   pack/install tests without relaxing SDK validation; `install` is disabled
+   with a truthful reason in describe/TUI when neither `--prefix` nor config
+   `[targets.<id>.actions.install].prefix` is set, and the tutorial adds a demo
+   prefix binding; Cargo `clean` is an ownership-scoped safe-fs removal of the
+   adapter-owned target dir with no Cargo metadata/clean or provider/PATH
+   dependency; failed prerequisites emit explicit `skipped` events with
+   `ref`/`verb`/diagnostic reason for downstream nodes and TUI reduces
+   per-action state from structured events with fallback only for pre-task/start
+   failures; default Cargo `pack` reports `.crate` outputs/artifacts/provenance
+   excluding `tmp-crate` scratch while explicit `--out-dir` copies crates.
+
+
+## D98: structured log severity presentation and all-example log contract matrix (2026-12-27)
+
+User adjudicated the logging analysis and options one by one (4/4) on 2026-12-27.
+Analysis only; implementation remains pending explicit start.
+
+1. **Severity and color semantics (A):** human-readable log presentation derives
+   error/warning/success/info from event/diagnostic `severity` fields rather than
+   text substrings; error is red, warning yellow, success green, notice/info/log
+   default, and child stderr keeps its stream semantics; `--no-color` retains
+   explicit textual `warning`/`error` markers. Release-guard dirty/untracked
+   warnings stay visible as warnings and are not hidden. NDJSON, diagnostics and
+   provenance machine contracts remain unchanged.
+2. **Presentation architecture (A):** add one shared
+   `Event -> LogRecord -> text/style` presentation layer used by TUI, line mode,
+   tests and future exports; no TUI-only string patch and no third-party
+   logging/telemetry framework; `events.schema.json` stays the single machine
+   authority.
+3. **Automated log testing (A):** build a declarative example x target x
+   supported-action log contract matrix derived from example manifests,
+   `describe`, and shared action metadata; assert lifecycle/ref/verb/stream/
+   severity/logPath/no-ANSI/log-redaction invariants plus normalized golden
+   snapshots; coverage guard fails on unenrolled targets/actions; hermetic
+   fake-tool execution is the required gate and real-tool smoke is a separate
+   optional layer. No new test dependency is required.
+4. **Scope and blocked policy (A):** cover all `examples/tutorial` targets and
+   supported actions, `examples/cpp-deps` two targets (hermetic/disabled/dry-run
+   contract plus optional real smoke), and root `target:self`; new examples
+   enroll automatically. Missing tools/network/legacy state are recorded as
+   explicit `blocked` with exact reason, never passed. Release warnings remain
+   visible; no log filter/level UI in this change (deferred; future filters,
+   grouping, CI annotations and external sinks build on the shared LogRecord
+   layer in v2/v3+).
+
+Open/deferred: implementation of the presentation layer and matrix gate; log
+filter/level/grouping UI; real cpp-deps vcpkg/Conan smoke remains environment/
+network blocked; root provider actions still need manual D96 legacy-state
+handling.
+8. **Timestamp and code-location links (3/3 user-adjudicated 2026-12-27):**
+   human logs prefix full UTC RFC3339 timestamps copied from event envelopes
+   (no render-time/local-time substitution; raw fallback uses `-`); code
+   locations use existing free-form `diagnostic.detail.location` populated from
+   real adapter spans (Cargo/rustc primary span first) without changing frozen
+   event/diagnostic schemas or registry codes; TUI exposes structured `LogLink`
+   targets (`ref`/artifact/log/run/provenance/validated code location) with
+   mouse hit regions and keyboard activation, workspace-relative safe-fs
+   validation, existing read-only preview/`Ctrl-E` gates, and no untrusted
+   child ESC/OSC passthrough; OSC 8, external editor open and local-time
+   display are deferred.
+
+### D98 addendum: log presentation cleanup, task blocks, and live run output (3/3 user-adjudicated one by one, 2026-12-27)
+
+Follow-up to the D98 logging implementation after a screenshot/log-clutter
+review; user adjudicated three items one by one (3/3) on 2026-12-27:
+
+1. **Presentation + live output scope (B):** regularize human log presentation
+   by removing repeated fields and duplicate link-target labels, binding trusted
+   `LogLink` targets to inline spans (artifact/log/ref/provenance/code) rather
+   than appending duplicate paths, and stream program stdout/stderr as
+   incremental `taskLog` events through the existing `run_command_streaming`
+   seam (adapter command paths must be wired to it; `cargo`/`cmake`/`process`
+   currently capture directly) so `run`/build output appears in Logs while
+   running; machine NDJSON schema, provenance, redaction, log files, and
+   cancellation remain unchanged; raw TTY passthrough is rejected for v1.
+   Implementation is planned in two slices (presentation cleanup first, then
+   live taskLog streaming) with formal F1/F2 tasks in the plan and has not
+   started.
+2. **Task-block layout (B):** visually group each task from `taskStarted`
+   through indented `taskLog`/artifact/diagnostic rows to a `taskFinished`
+   closing summary; block markers/key by task id, preserve event order (parallel
+   safe), keep one linear log without adding filter/tab UI, avoid duplicating
+   the UI final status line, and use short inline markers such as `↗ logs(N)` /
+   `↗ ref` instead of repeating full paths.
+3. **Timestamp display (A):** keep the D98 full UTC RFC3339 timestamp on every
+   human log line (dim styling allowed), with `- ` fallback for non-event UI
+   lines; do not reopen D98 item 5.
+
+Open/deferred: follow-up presentation/layout and live-streaming implementation;
+raw TTY passthrough rejected; log filter/search/tab UI deferred to v2/v3+;
+existing D98 blocked real-smoke and root legacy-state limits remain.
+
+### D98 addendum 2: F2 streaming API, coverage boundary, and golden normalization (3/3 user-adjudicated one by one, 2026-12-27)
+
+User adjudicated three F2 implementation-design items one by one on 2026-12-27
+for the pending logging follow-up (no implementation started):
+
+1. **Adapter streaming API (B):** add an explicit `BuildAdapter` streaming
+   method (default delegates to `run` so existing `.run()` callers/tests remain
+   compatible); command adapters override it through a shared helper using
+   `run_command_streaming` with a callback; leave adapter `RunContext` unchanged
+   and add no dependency or schema change.
+2. **Streaming coverage boundary (A):** stream external command adapters used by
+   public examples (`cmake`/`cargo`/`process`/`python`/`node`/`dotnet`);
+   QuickJS script tasks and pure internal steps keep end-of-task output as an
+   explicit documented boundary; future JS streaming may reuse the same sink
+   shape if separately ruled.
+3. **Live taskLog golden normalization (A):** normalized goldens canonically
+   group each task's live `taskLog` chunks by stream (stdout before stderr,
+   preserving within-stream order) and recompute normalized rendered/link view
+   from that canonical event view; runtime assertions separately verify
+   per-stream order, no lost/duplicated chunks and stream labels; lifecycle/
+   artifact/diagnostic/run event order remains strict; cross-stream arrival
+   order is documented as non-semantic.
+
+Open/deferred: F1/F2 implementation remains pending explicit authorization;
+QuickJS/internal-step streaming deferred; existing D98 blocked real-smoke and
+root legacy-state limits remain.
+
+### D98 addendum 3: F1/F2 implementation-design adjudications (2/2 user-adjudicated one by one, 2026-12-27)
+
+Additional implementation-design points for the pending logging follow-up were
+user-adjudicated one by one on 2026-12-27 (no implementation started):
+
+1. **Inline link location model (A):** the record/projection exposes structured
+   text segments (plain vs link spans, e.g. `LogSegment`/`LogSpan`) rather than
+   tail-appended labels, single-string byte offsets, or substring lookup;
+   `format_record` joins segments for line mode, and the TUI wraps/truncates/
+   redacts spans and derives hit regions directly from link spans. No machine
+   schema change.
+2. **Streaming callback granularity (A):** the `BuildAdapter` streaming callback
+   receives raw byte chunks (`FnMut(AdapterStream, &[u8])` shape); command
+   adapters only forward chunks and still return the full `RunOutcome`.
+   `run.rs` owns per-stream line framing, UTF-8 lossy handling, streaming secret
+   redaction, bounds/truncation, flush/order rules and `taskLog` event emission;
+   adapters do not duplicate framing/truncation/redaction policy.
+
+Open/deferred: F1/F2 implementation remains pending explicit authorization;
+existing D98 blocked real-smoke/root legacy-state limits remain.
+
+### D98 addendum 4: F1/F2 follow-up implemented locally (2026-12-27)
+
+F1/F2 landed locally on branch `next` with no schema/diagnostic/provenance change
+and N41-N49 observed red then restored green:
+
+1. **F1:** `LogRecord` uses structured `LogSegment` spans; `format_record` never
+   appends duplicate link suffixes; inline compact task/action tokens, artifact
+   id-once links, short `↗ stdout`/`↗ stderr` log markers, inline `runDir`/
+   `provenance` tokens; TUI task blocks keyed by task id with bounded open-block
+   state and single footer final status; existing color/no-color/release-warning/
+   safe-fs/edit-gate contracts preserved.
+2. **F2:** explicit `BuildAdapter::run_streaming` raw-byte callback with default
+   delegation to `run`, implemented for process/cargo/cmake/python/node/dotnet;
+   `run.rs` owns per-stream `RedactionStream` chunk redaction, line reassembly,
+   64 KiB truncation marker, EOF/failure/cancel/timeout flush and exactly-once
+   emission; TUI bounded channel blocks instead of dropping lifecycle/diagnostic/
+   live taskLog events; matrix canonicalizes per-task stream order and checks
+   live/log-file equality; QuickJS/internal steps remain end-of-task.
+
+Evidence: `docs/governance/logging-contract-evidence.md` (778 workspace tests,
+N41-N49). Honest limits: real cpp-deps/root legacy smoke remain `BLOCKED`;
+parallel precomputed execution (`--jobs > 1`/`--keep-going`) emits taskLog after
+scheduled task completion rather than interleaved live; no push/release/remote
+CI claim.
+
+## D99: repeatable and overwrite install policy (2026-12-28, user-adjudicated one by one: 5/5)
+
+Follow-up design discussion after the tutorial `install target:cpp` failure
+(`POLYORCH_ADAPTER_INSTALL_DEST_NONEMPTY` on the second install). User
+adjudicated five items one by one on 2026-12-28; no implementation was started
+in this session. The decisions supersede the CMake/global "non-empty install
+destination is always rejected" behavior for PolyOrch-owned prefixes while
+preserving fail-closed handling for unowned/modified destinations.
+
+1. **Default repeat/overwrite policy (A):** a destination previously installed
+   by PolyOrch for the same target/action and still matching its ownership
+   ledger may be replaced transactionally: prepare and validate the new packed
+   tree in staging, then atomically swap/replace the prefix and remove stale
+   files owned by the previous install. A failed or interrupted install must
+   leave the old prefix intact or recoverable. Destination absent/empty still
+   installs normally. This replaces the current empty-only behavior for managed
+   prefixes.
+2. **Ownership evidence (A):** maintain a workspace-private local-state ledger
+   (under PolyOrch's local state, not in the delivery tree and not in the
+   portable lock) recording the prefix identity, target/action owner, installed
+   file list and content digests. A prefix is "owned and unchanged" only when
+   path/owner/file list/digests match; missing/extra/modified files make it
+   unowned/modified. Reuse the existing D96 private-file confinement and
+   journal/recovery patterns; keep the installed tree itself clean (no hidden
+   marker file inside `dist/install/...`).
+3. **Foreign or modified destination (A + interactive confirmation):** when
+   the destination is non-empty and unowned, modified, or mismatched, an
+   interactive human terminal may show the destination and mismatch summary
+   and ask for explicit confirmation (`y`/`yes`; default No; N/Enter/EOF/Ctrl-C
+   cancels without changes and exits non-zero). Confirmation uses the same
+   replace path as the explicit `--replace` flag. In non-interactive contexts
+   (`--json`, non-TTY, `CI`, TUI worker child) never read stdin and fail closed
+   with the existing/renamed diagnostic hinting at `--replace`; `--replace`
+   bypasses the prompt. Full-screen TUI uses the existing in-app confirmation
+   modal; the worker child cannot prompt on the terminal (implementation may
+   require a read-only preflight or confirm-then-rerun-with-`--replace` flow).
+4. **Install directory naming (A, long-term view ignoring sunk cost):** keep
+   `dist/install/<target>` as the documented workspace convention for install
+   prefixes. `dist/` holds generated deliverables and `install/` is the
+   human-readable installed tree; `--prefix` remains the CMake-aligned CLI/config
+   term. Do not use `out/` for install destinations because pack already uses
+   `out_dir`/`--out-dir` and `out/` is ambiguous/ephemeral; if future naming
+   unification is done, prefer a prefix-oriented `dist/` subdirectory, not `out`.
+5. **`clean` and installed-tree lifecycle (A):** `clean` remains build-tree
+   cleanup only and never deletes the installed prefix. Repeat/overwrite is
+   handled by the managed transaction above; removing an installed tree requires
+   explicit user action. A dedicated uninstall/removal command using the
+   ownership ledger is deferred as a future separate feature, not part of this
+   change.
+
+Sources considered during the walkthrough (checked 2026-12-28): CMake
+install/prefix/DESTDIR and install-manifest docs; Cargo `install` metadata/
+`--force`/`--no-track` and clean semantics; Meson install `--only-changed`/
+`--destdir` and separate uninstall target; pip `--force-reinstall`, `--target`
+behavior, `pip uninstall`; Python wheel `RECORD` per-file hashes; dpkg file/
+checksum lists and `--force-overwrite` off-by-default; Nix immutable store
+approach; Terraform/apt interactive approval vs automation flags.
+
+Open/deferred (historical; these questions were subsequently closed by
+addendum 1 and addendum 2): no code/plan implementation yet; follows-up work
+must define the local ledger schema and integration with D96 local-state/journal
+recovery, the exact diagnostic codes/help text (existing
+`POLYORCH_ADAPTER_INSTALL_DEST_NONEMPTY` vs new modified/foreign codes), CLI
+`--replace` parsing/help, interactive prompt implementation and exit code, TUI
+preflight/two-pass confirmation flow, docs/TUI/CLI updates, and automated
+tests/negative proofs (owned repeat/update, modified/extra detection,
+interactive yes/no/EOF/cancel, non-interactive no-hang, TUI modal, clean remains
+build-only, failure rollback/recovery). Future explicit uninstall/GC remains
+deferred; naming change to `dist/prefix` is not planned.
+
+### D99 addendum 1: scope, sequencing, dependency-example bindings, TUI confirmation, and diagnostics code (5/5 decided, 2026-12-28)
+
+Follow-up adjudications after the D99 walkthrough, user-adjudicated one by one
+on 2026-12-28 (plan merged into `docs/plans/install-lifecycle/PLAN.md`):
+
+1. **Managed install scope (A):** CMake install and bundle install share the core
+   ownership-ledger/transactional-replace lifecycle; process adapter `[install]`
+   commands and JS actions bound to install are explicitly outside managed
+   replacement (prefix env only; user command owns the destination); future
+   adapters reuse the shared helper.
+2. **Sequencing/test anchor (A):** implement install lifecycle first independent
+   of the planned `examples/dependencies` rename; lifecycle tests use tutorial
+   cpp, bundle, and temp fixtures and do not hardcode old `examples/cpp-deps`
+   names; the merged plan adds rename verification for `vcpkg_smoke` /
+   `conan_smoke` with explicit `--prefix` first/repeat install.
+3. **Dependency-example default install bindings (A):** `examples/dependencies`
+   `vcpkg_smoke` / `conan_smoke` remain default install-disabled; verify via
+   explicit `--prefix` or config binding; tutorial cpp keeps its default binding;
+   matrix counts remain 49 execution + 23 capability + 7 failure after rename.
+4. **TUI confirmation mechanism (A):** TUI performs a read-only preflight via
+   the shared engine install check before spawning the worker; when confirmation
+   is needed it uses the existing in-app modal, confirmation passes `--replace`
+   to the worker, and cancel spawns no worker/changes nothing. Worker final
+   validation still handles preflight-to-execution races; the thin frontend
+   does not duplicate ledger/ownership rules.
+5. **Diagnostics/help-code contract (B):** add one shared diagnostic code
+   (name corrected by addendum 2 to
+   `POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED`) for CMake+bundle managed
+   install destinations that are unowned/modified/need confirmation; detail
+   carries `prefix`, `reason` (`foreign`/`modified`) and mismatch summary; help
+   explains owned auto-replace, interactive confirmation, non-interactive
+   `--replace`/new `--prefix`; retain
+   `POLYORCH_ADAPTER_INSTALL_DEST_NONEMPTY` and
+   `POLYORCH_ADAPTER_BUNDLE_DEST_NONEMPTY` for non-directory/legacy/bundle-pack
+   cases; update registry/schema/samples/fixtures/goldens/docs accordingly.
+
+Plan merge: `docs/plans/dependencies-example/PLAN.md` and the D99 install
+lifecycle are merged into the single plan
+`docs/plans/install-lifecycle/PLAN.md`; old plan path retired. All follow-up
+adjudications are closed (5/5); no code has been implemented.
+
+### D99 addendum 2: F5 diagnostic code name corrected to ADAPTER domain (2026-12-28, follow-up adjudication A)
+
+A plan review found the originally proposed F5 code
+`POLYORCH_INSTALL_DEST_REPLACE_REQUIRED` uses an `INSTALL` area token that is
+not allowed by the frozen diagnostics contract: `scripts/ci/check-diagnostics.py`
+`AREA_RE`/`CODE_RE` and `schemas/diagnostics.schema.json` code pattern/registry
+area enum allow only `CONFIG`, `LOCK`, `FROZEN`, `TOOL`, `PLATFORM`, `ADAPTER`,
+`PROVIDER`, `TASK`, `PROVENANCE`, `RELEASE`, `USAGE`, `INTERNAL`, `LOCAL`.
+The existing install/bundle destination diagnostics already live in `ADAPTER`.
+
+User adjudicated **A** on 2026-12-28: keep the single shared code + structured
+`detail` (`prefix`, `reason` `foreign`/`modified`, mismatch summary) design, but
+name it `POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED`. Do not expand the
+diagnostic domain enum. Synchronize
+`schemas/diagnostics.json`, `tests/fixtures/diagnostics/sample-objects.json`,
+`tests/golden/diagnostic-coverage.json` (ADAPTER ownerTask `T1A-6`),
+`docs/governance/diagnostics-registry.md` (via
+`scripts/ci/check-diagnostics.py --write`),
+`tests/golden/schema-freeze.json` (via
+`scripts/ci/check-schema-golden.py --write`), and update the retained
+`POLYORCH_ADAPTER_INSTALL_DEST_NONEMPTY` help to its narrowed non-directory/
+legacy scope. The plan also records the review follow-ups: D96 doctor/state
+integration for the ledger path, `--replace` coexistence with existing
+`fs copy`/`fs link` passthrough, and Part B live/historical surface additions
+(`test-examples-real.sh`, `docs/derived/cli.md`, log-contract matrix/goldens,
+and four additional historical rename-note files). No code has been implemented.
+
+### D99 addendum 3: repeatable install lifecycle and dependency example consolidation implemented locally (2026-12-28)
+
+Implemented the merged plan `docs/plans/install-lifecycle/PLAN.md` locally on branch
+`next`: `polyorch-core::install` (ownership ledger under `.polyorch/state/installs/`,
+transactional staging/swap/rollback/journal recovery, tree digest/classification),
+CMake and bundle install wiring, shared
+`POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED` diagnostic (ADAPTER area; generated
+registry/samples/coverage/schema-freeze/docs synced; old non-directory code help
+narrowed), CLI `--replace` with interactive TTY default-No confirmation and
+non-interactive fail-closed/no-stdin behavior, TUI read-only preflight + existing
+confirm modal passing `--replace` to the `--json` worker on confirm and spawning no
+worker on cancel, D96 doctor/state integration, and process/JS custom-install boundary
+(env-only, out of managed scope). `clean` remains build-only; future uninstall/GC
+deferred.
+
+Part B moved/renamed `examples/cpp-deps` to `examples/dependencies` with
+`dependencies-example` names, `vcpkg_smoke`/`conan_smoke` targets, regenerated
+`polyorch.lock`, selector-capable `scripts/ci/test-deps-real.sh` (`vcpkg|conan|all`),
+updated `test-examples-real.sh`/live docs/log-contract matrix+goldens (49 execution +
+23 capability + 7 failure cells), and added the former-path note to eleven historical
+plan/evidence files.
+
+Verification: `cargo test --workspace --locked` 793 passed across 57 test binaries;
+`cargo clippy --workspace --all-targets --locked -- -D warnings` rc=0; `cargo fmt --all
+-- --check` rc=0; `bash scripts/check.sh --strict` 38/38; six `run-lane.sh` lanes PASS;
+N50-N60 planted-defect red/green observed; diagnostics/schema self-tests fresh (145
+codes). Honest limit: real `test-deps-real.sh` provider smoke is blocked on this host
+(missing `ninja`/`conan`/`vcpkg`; recorded `FAIL`, never claimed PASS), and actual
+first/repeat install for renamed `vcpkg_smoke`/`conan_smoke` targets with real providers
+was not run (default-disabled + explicit `--prefix` describe/plan verified; lifecycle
+covered by tutorial/CMake/bundle fixtures). Evidence:
+`docs/governance/install-lifecycle-evidence.md`. No push/tag/release/remote CI claim.
+
+### D99 addendum 4: dependency example defaults to pixi and all-action coverage (2026-12-28)
+
+User correction after implementation: `examples/dependencies` must default to the
+shared `pixi` environment/toolchain rather than `system`, and all its actions must be
+covered by tests. Updated `examples/dependencies/polyorch.toml` defaults (`env = "pixi"`,
+`toolchain = "pixi"`) and both dependency bindings to `toolchain = "pixi"`, retaining
+`[env.system]` for explicit `--env system --toolchain system` override, regenerated
+`polyorch.lock`, and updated the example README and `scripts/ci/test-deps-real.sh`
+(default Pixi paths locked/frozen, then explicit system override).
+
+Coverage: `example_log_matrix` covers all 16 standard-action cells (8 verbs ×
+`vcpkg_smoke`/`conan_smoke`) with default Pixi env, and the new
+`dependencies_example_all_actions_default_pixi_and_explicit_install_lifecycle` test
+verifies every standard action is present, install remains default-disabled, and
+explicit-prefix install/repeat/modified/`--replace` works with fake providers under
+default `pixi`. Workspace tests: 794 passed. Evidence updated in
+`docs/governance/install-lifecycle-evidence.md`; real vcpkg/Conan provider smoke remains
+environment-blocked (missing `ninja`/`conan`/`vcpkg` on PATH).
+
+### D99 addendum 5: dependency example real actions and relocatable SDK (2026-12-28)
+
+A real TUI run exposed `POLYORCH_ADAPTER_CMAKE_SDK_INCOMPLETE` on
+`examples/dependencies` `conan_smoke#pack`: both example CMake projects installed only
+executables, without the header/CMake export config/relocatable `.pc`/license/library
+required by the CMake SDK pack gate. After adding those rules, Conan `CMakeDeps`/
+`CMakeToolchain` metadata also failed the SDK absolute-path leak gate.
+
+Fixed in the example: both `vcpkg`/`conan` CMake projects now build a small library +
+smoke executable, install header/export config/relocatable `.pc`/license, and register a
+CTest; `conanfile.py` removes the `CMakeToolchain` `find_paths` block, drops generated
+`CMakePresets.json`, and copies the resolved `zlib` `include/`/`lib/` payload into the
+provider output prefix so exported metadata is relocatable and leak-free. `polyorch.lock`
+was regenerated. Local CMake/CTest/install checks passed for both projects (vcpkg
+with the Pixi compiler and a temporary fmt config; Conan with a temporary cache copied
+from the materialized home); full real `polyorch pack` for Conan/vcpkg remains
+environment-blocked on this host by Conan provider re-materialization needing
+`center2.conan.io` (SSL EOF) and the missing vcpkg provider bundle. The hermetic
+all-action/default-Pixi test continues to pass and guards the SDK source layout.
+Evidence updated in `docs/governance/install-lifecycle-evidence.md`.
+
+### D99 addendum 6: install/export follow-up adjudications (2026-12-28, user-adjudicated one by one 4/4)
+
+User adjudicated four follow-up decisions one by one after the D99 implementation:
+
+- **X1 (A) -- multi-target/workspace selection entry:** keep explicit static
+  `[bundles.<id>]` members as the only multi-target selection mechanism; do not
+  add CLI `--all`/multi-selector or implicit library-target discovery.
+  "All workspace libraries" is expressed by an explicit bundle.
+- **X2 (A) -- exported content scope:** export the complete set produced by the
+  target's native install rules; do not add PolyOrch component/tag filtering in
+  v1. Library-only export uses a project-level pure-library target or a future
+  separate ruling.
+- **X3 (C) -- `examples/dependencies` default posture:** add default install
+  prefixes `dist/install/vcpkg_smoke` and `dist/install/conan_smoke` for both
+  targets and add an explicit `isolated` bundle example for multi-target export;
+  bundle install still requires explicit `--prefix`. This supersedes F3's
+  default install-disabled posture and requires example README/tests/capability
+  and log matrix/golden updates. Isolated layout is required because
+  `examples/dependencies/vcpkg/LICENSE` and `conan/LICENSE` differ while both
+  install `share/licenses/LICENSE`.
+- **X4 (A) -- `dist` delivery:** keep directory-first managed install into
+  `dist/install/...`; `pack` remains staging (not an archive); v1 adds no
+  built-in tar/zip. Single-file archives use native tools/scripts (for example
+  CPack/Meson/script) or a future separate ruling.
+
+Status: **Task X3 implemented and verified locally 2026-12-28** (X1/X2/X4 remain
+design boundaries with no code change). `examples/dependencies/polyorch.toml` now has
+default `dist/install/<target>` prefixes and an explicit isolated
+`bundle:dependencies`; `polyorch.lock` was regenerated; README/docs/evidence and
+goldens updated; hermetic tests cover default prefixes, no-prefix repeat/modified/
+`--replace`, explicit prefix override, locked-clean freshness, and isolated bundle
+path/refusal/ledger/doctor behavior; N61/N62 red/green recorded. Real `pack`, default-
+prefix installs, and bundle install passed manually on existing materialized state;
+full `scripts/ci/test-deps-real.sh` was not run as one invocation. The walkthrough
+recorded community evidence (CMake/Meson/Cargo/vcpkg live-web snippets, 2026-12-28) and
+repo anchors in `docs/plans/install-lifecycle/PLAN.md` under "Install/Export Follow-up
+Adjudications".
+
+### D99 addendum 7: vcpkg SDK export metadata leak fixed and X3 verified (2026-12-28)
+
+The TUI's real `vcpkg_smoke#pack` exposed `POLYORCH_ADAPTER_SDK_ABSOLUTE_PATH_LEAK` on
+`.polyorch/build/vcpkg_smoke/release/install/deps/vcpkg/fmt/vcpkg/compiler-file-hash-cache.json`
+(and `vcpkg/manifest-info.json`): SDK export copied the vcpkg binding root including
+vcpkg's provider-local bookkeeping directory `vcpkg/`, which stores absolute compiler
+and manifest paths. Fixed by adding top-level exclusion support to
+`state_fs::copy_tree_excluding_top`, a provider export exclude helper
+(`vcpkg` -> `["vcpkg"]`), and wiring SDK dependency export to skip provider-local
+bookkeeping while keeping the consumer triplet payload (`x64-linux/...`) and the
+fail-closed absolute-path leak scan unchanged. Fake vcpkg now writes leaky metadata in
+the hermetic matrix test and asserts its exclusion; real `pack target:vcpkg_smoke` and
+`pack target:conan_smoke` both passed. Verified with workspace tests 795 passed,
+`example_log_matrix` 7 tests (51 execution + 21 capability + 7 failure cells),
+`install_lifecycle` 8 tests, N61/N62 red/green, and real default-prefix/bundle installs
+on existing materialized state; evidence updated in
+`docs/governance/install-lifecycle-evidence.md`.
+
+## D100: bindings example post-H1 dist-structure rulings implemented locally (2026-12-29, user-adjudicated one by one: 12/12)
+
+Implemented all 12 follow-up rulings for `examples/bindings/` after the
+dist-structure expert-panel review, preserving the H1/F1 baseline:
+staging stays flat `dist/install/bindings/<target>/` with stable target ids while
+`packaging/build_release.py` builds/verifies the release aggregate
+`dist/release/bindings/<platform>/<version>/`; only `cpp_util` is core-free and
+`c_binding`/`cpp_binding` carry the core runtime (custom/language/web/rust
+staging carry member artifacts only, no `metadata/members.json`, complete web
+static + `server.mjs`); C/C++ SDK CMake/ConfigVersion/pkg-config/SONAME/`$ORIGIN`
+contract; CMake-only `sdk-manifest.json`; stripped/relative-RUNPATH binaries and
+workspace-path leak scans; dedicated `clean-staging-root` command with legacy-only
+scope, unknown/symlink fail-closed, TTY `[y/N]` default-No, TUI `staging.clean`
+modal default-cancel, `--dry-run`, `--clear-stale-dist`, locked/frozen refusal,
+and ordinary install legacy preflight (`POLYORCH_USAGE_STAGING_LEGACY_LAYOUT`);
+additive read-only describe/TUI install metadata (`prefix`, `installMode`,
+`destructiveReset`); per-ecosystem self-contained release packages (Python
+platform wheel + sdist, C# nupkg with RID native, Node prebuild package, Rust
+crate with `POLYORCH_CPP_UTIL_SDK`, Web static/server/bridge, SDK prefixes) plus
+manifest/checksums/licenses/SBOM. Optional monolithic archive was not produced.
+
+Verification: `cargo test --workspace --locked` 804 passed across 59 binaries;
+`cargo clippy --workspace --all-targets --locked -- -D warnings` rc=0;
+`bash scripts/ci/test-examples-real.sh bindings` 136 PASS / 0 FAIL / 0 BLOCKED;
+`bash scripts/check.sh --strict` 38/38; diagnostics 148 codes; fixture and
+release-builder self-tests pass; N84-N109 planted-defect red/green recorded.
+Evidence: `docs/governance/bindings-example-evidence.md`; plan
+`docs/plans/bindings-example/PLAN.md`. No commit/push/tag/release/remote CI claim.
+
+## D101: parallel build resource model adjudications (2026-12-29, user-adjudicated one by one: 4/4)
+
+User-adjudicated the proposed two-layer parallel build model one item at a time,
+one at a time from the discussion of catkin/colcon/CMake/Ninja/Cargo/Bazel/Nx
+practice:
+
+1. **Default budget (A):** default parallel budget is `auto = max(1, floor(effective_cpus * 2 / 3))`
+   (effective CPUs respect affinity/cgroup quota where available); explicit
+   overrides remain allowed. Current default `--jobs 1` is superseded for the
+   future parallel implementation.
+2. **CLI semantics (A):** redefine `--jobs <N|auto>` as the whole-run total CPU
+   job-slot budget and add `--workers <N|auto>` as the max concurrently active
+   outer target/task wrappers (default `auto` = effective `jobs`, bounded by
+   `jobs`). Workers do not consume leaf jobserver tokens; native tools share a
+   FIFO jobserver, and non-cooperative adapters fall back conservatively
+   (exclusive/fixed reservation). This is a pre-v0.1.0 semantic correction.
+3. **Configuration and lock (A):** add typed `[parallel]` (`jobs`, `workers`;
+   `"auto"` or bounded integers) to `polyorch.toml`, but exclude execution
+   policy from the resolution config digest so changing parallelism does not
+   stale `polyorch.lock`; CLI/env overrides remain higher priority. Keep the
+   single project manifest.
+4. **Memory depth (A):** v1 ships CPU 2/3 budget plus a lightweight memory
+   admission guard before launching new outer work (reserve roughly 1/3 total
+   memory or configured floor; inspect host available memory best-effort, no
+   memory values in lock). Defer Linux cgroup v2 hard memory limits and
+   per-action CPU/RAM resource weights/ledger to a later phase.
+
+Open follow-ups before implementation: write the implementation plan with exact
+memory guard reserve/OS probes, fixed per-target/action `jobs` override (deferred
+until measured demand), and cgroup v2/resource-ledger scope. No code implemented
+for this model yet; no commit/push/release claim.
+
+### D101 addendum 1: parallel CLI/config/TUI follow-up adjudications (2026-12-29, user-adjudicated one by one: 4/4)
+
+Follow-up walkthrough on the operational surface for D101; all four rulings
+chosen **A**:
+
+1. **Config/env surface:** `[parallel]` starts with only `jobs` and `workers`
+   (`"auto"` or bounded integers); add environment overrides
+   `POLYORCH_JOBS`/`POLYORCH_WORKERS`; precedence CLI > env > `[parallel]` >
+   `auto`. Memory reserve remains an internal safe default and per-target
+   `jobs` overrides stay deferred until measured demand.
+2. **CLI display:** `plan`/`--dry-run --json` show deterministic parallel
+   policy/source only; host-resolved effective jobs/workers, effective CPU
+   count, memory reserve/guard state and source appear in human pre-run
+   summary, `runStarted`/provenance and TUI. Host values never enter
+   `planDigest` or lock. Invalid values and `workers > jobs` fail before run
+   with exit 2 diagnostics, no silent fallback.
+3. **TUI display:** a compact always-visible parallel status (responsive on
+   narrow terminals), a Details explanation block (source, budget, CPU,
+   memory reserve/guard, target exclusivity), and runtime-visible active
+   workers/limit plus memory-wait reason. Reuse the same resolved data as CLI;
+   do not display unmeasured leaf token counts.
+4. **TUI control:** Action Palette entry `Parallel settings` (found via Ctrl-P
+   search; no new single-letter shortcut to avoid collisions) opens a
+   session-only modal for jobs/workers with resolved preview, validation
+   errors, reset-to-inherited and Esc cancel. Applies only to subsequent
+   runs in the current TUI session with source `session`; never writes
+   `polyorch.toml`. TUI worker passes the session override as CLI
+   `--jobs/--workers` arguments.
+
+Open items: implementation not started; exact plan/event/provenance field
+names, memory reserve default constant and per-platform available-memory
+probes, per-target/action fixed `jobs` override, and cgroup v2/action resource
+ledger remain to be specified before coding. No commit/push/release claim.
+
+### D101 addendum 2: Pre-T4 memory guard defaults (2026-12-29, user-adjudicated 1/1)
+
+User selected **A**: v1 memory admission reserve is
+`max(512 MiB, floor(total_memory / 3))`; Linux reads `/proc/meminfo`
+`MemTotal`/`MemAvailable`; if the Linux probe is unavailable or on
+macOS/Windows, runtime reports `memoryGuard=unavailable` and runs CPU-only
+without claiming memory protection. Memory observations never enter lock or
+`planDigest`. This closes the Pre-T4 decision gate in
+`docs/plans/parallel-build/PLAN.md`; cgroup v2 hard limits and per-action
+resource weights/ledger remain deferred. No code implemented; no
+commit/push/release claim.
+
+### D101 addendum 3: parallel model implementation and real-tool rulings (2026-12-29)
+
+Implemented the parallel resource model locally per D101: typed `[parallel]`
+config excluded from resolution digest, `--jobs`/`--workers` + env precedence,
+auto 2/3 effective CPU, separate outer worker/leaf jobserver accounting,
+CMake/Cargo eligibility allowlist, FIFO fail-closed diagnostic
+`POLYORCH_PLATFORM_JOBSERVER_UNAVAILABLE`, memory admission guard
+(Linux `MemAvailable`, `max(512 MiB, total/3)`, unavailable elsewhere),
+runtime `parallel` observations in `runStarted`/provenance/TUI, session-only
+TUI `Parallel settings`, real tool smoke script + pinned Pixi tool fixture +
+integration self-test + nightly job registration check, docs/tests/evidence.
+
+Real-tool implementation rulings:
+1. **Implicit jobserver slots:** GNU Make 4.4/Ninja 1.13 build tools each run
+   one implicit job slot outside FIFO tokens. Seed FIFO tokens =
+   `jobs - workers` when `jobs > workers`; `jobs == workers > 1` concurrent
+   targets use fixed per-target level 1 (sequential single-node uses fixed
+   `jobs`); `jobs=1` sequential fixed 1. Real smoke 11/11 PASS locally with
+   Make 4.4.1/Ninja 1.13.2/CMake 4.5.1/Cargo 1.100.1; first run exposed the
+   oversubscription red before this ruling (N115/N116/N124).
+2. **Exec task contract:** preserved existing conflict-aware parallel task
+   contract for declared-output `exec` tasks and pass jobserver env; child
+   processes inside exec commands are not individually tokenized (honest v1
+   limit).
+3. **Remaining limits:** adapter-side runtime tool-version probe/fallback diagnostic
+   and full independent N110-N127 mutation campaign remain open; subset
+   (N110/N113/N114/N119/N127 + real N115/N116/N124) observed red/green.
+   Evidence `docs/governance/parallel-build-evidence.md`. No commit/push/release.

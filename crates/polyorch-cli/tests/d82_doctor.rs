@@ -798,7 +798,15 @@ fn describe_target_reports_supported_verbs() {
     assert_eq!(code, 0, "{described}");
     assert_eq!(
         described["data"]["verbs"],
-        serde_json::json!(["build", "test", "pack", "clean", "run"])
+        serde_json::json!([
+            "configure",
+            "build",
+            "test",
+            "pack",
+            "clean",
+            "run",
+            "install"
+        ])
     );
 }
 

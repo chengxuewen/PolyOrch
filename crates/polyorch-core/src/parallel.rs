@@ -377,11 +377,12 @@ where
     T: Send + 'static,
     F: Fn(&ScheduledNode) -> Result<T, String> + Send + Sync + 'static,
 {
-    run_parallel_inner(nodes, jobs, keep_going, cancel, None, execute)
+    run_parallel_inner(nodes, jobs, jobs, keep_going, cancel, execute)
 }
 
 /// Run parallel nodes with a GNU Make FIFO jobserver server already created at
-/// `jobserver_path`; workers acquire/return one token per executed node.
+/// `jobserver_path`. Outer wrappers are bounded by `workers` and do not consume
+/// leaf jobserver tokens; child native tools share the FIFO token pool.
 pub fn run_parallel_with_jobserver<T, F>(
     nodes: &[ScheduledNode],
     jobs: u32,
@@ -394,22 +395,42 @@ where
     T: Send + 'static,
     F: Fn(&ScheduledNode) -> Result<T, String> + Send + Sync + 'static,
 {
-    run_parallel_inner(
+    run_parallel_with_jobserver_workers(
         nodes,
+        jobs,
         jobs,
         keep_going,
         cancel,
-        Some(jobserver_path),
+        jobserver_path,
         execute,
     )
+}
+
+/// Run parallel nodes with separate total job budget (`jobs`) and outer wrapper
+/// cap (`workers`). The FIFO jobserver tokens are reserved for leaf tools.
+pub fn run_parallel_with_jobserver_workers<T, F>(
+    nodes: &[ScheduledNode],
+    jobs: u32,
+    workers: u32,
+    keep_going: bool,
+    cancel: Arc<AtomicBool>,
+    _jobserver_path: &Path,
+    execute: F,
+) -> Vec<NodeRun<T>>
+where
+    T: Send + 'static,
+    F: Fn(&ScheduledNode) -> Result<T, String> + Send + Sync + 'static,
+{
+    let _ = jobs;
+    run_parallel_inner(nodes, jobs, workers, keep_going, cancel, execute)
 }
 
 fn run_parallel_inner<T, F>(
     nodes: &[ScheduledNode],
     jobs: u32,
+    workers: u32,
     keep_going: bool,
     cancel: Arc<AtomicBool>,
-    jobserver_path: Option<&Path>,
     execute: F,
 ) -> Vec<NodeRun<T>>
 where
@@ -417,6 +438,7 @@ where
     F: Fn(&ScheduledNode) -> Result<T, String> + Send + Sync + 'static,
 {
     let jobs = jobs.clamp(1, MAX_JOBS) as usize;
+    let workers = workers.clamp(1, jobs as u32) as usize;
     let mut states = vec![NodeState::Pending; nodes.len()];
     let by_id: BTreeMap<String, usize> = nodes
         .iter()
@@ -441,10 +463,10 @@ where
     let nodes = Arc::new(nodes.to_vec());
     let by_id = Arc::new(by_id);
     let execute = Arc::new(execute);
-    let token_pool = TokenPool::new(jobs).expect("validated token pool size");
+    let token_pool = TokenPool::new(workers).expect("validated token pool size");
     let (tx, rx) = std::sync::mpsc::channel::<(usize, Result<T, String>)>();
-    let mut workers = Vec::new();
-    for _ in 0..jobs {
+    let mut worker_threads = Vec::new();
+    for _ in 0..workers {
         let state = Arc::clone(&state);
         let nodes = Arc::clone(&nodes);
         let by_id = Arc::clone(&by_id);
@@ -452,134 +474,116 @@ where
         let cancel = Arc::clone(&cancel);
         let tx = tx.clone();
         let token_pool = Arc::clone(&token_pool);
-        let jobserver_path = jobserver_path.map(Path::to_path_buf);
-        workers.push(thread::spawn(move || {
-            let mut jobserver_client = match &jobserver_path {
-                Some(path) => JobserverClient::open(path).ok(),
-                None => None,
-            };
-            loop {
-                let picked: Option<usize> = {
-                    let (lock, cv) = &*state;
-                    let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
-                    loop {
-                        if cancel.load(Ordering::SeqCst) {
-                            st.cancel = true;
+        worker_threads.push(thread::spawn(move || loop {
+            let picked: Option<usize> = {
+                let (lock, cv) = &*state;
+                let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
+                loop {
+                    if cancel.load(Ordering::SeqCst) {
+                        st.cancel = true;
+                    }
+                    let mut next_pick: Option<usize> = None;
+                    let mut progressed = false;
+                    for i in 0..nodes.len() {
+                        if st.states[i] != NodeState::Pending {
+                            continue;
                         }
-                        let mut next_pick: Option<usize> = None;
-                        let mut progressed = false;
-                        for i in 0..nodes.len() {
-                            if st.states[i] != NodeState::Pending {
-                                continue;
-                            }
-                            let mut dep_skip: Option<String> = None;
-                            let mut deps_ready = true;
-                            for dep in &nodes[i].dependencies {
-                                let Some(dep_idx) = by_id.get(dep.as_str()) else {
-                                    dep_skip = Some(format!("dependency {dep} missing"));
+                        let mut dep_skip: Option<String> = None;
+                        let mut deps_ready = true;
+                        for dep in &nodes[i].dependencies {
+                            let Some(dep_idx) = by_id.get(dep.as_str()) else {
+                                dep_skip = Some(format!("dependency {dep} missing"));
+                                break;
+                            };
+                            match &st.states[*dep_idx] {
+                                NodeState::Done => {}
+                                NodeState::Failed => {
+                                    dep_skip = Some(format!("dependency {dep} failed"));
                                     break;
-                                };
-                                match &st.states[*dep_idx] {
-                                    NodeState::Done => {}
-                                    NodeState::Failed => {
-                                        dep_skip = Some(format!("dependency {dep} failed"));
-                                        break;
-                                    }
-                                    NodeState::Skipped(reason) => {
-                                        dep_skip =
-                                            Some(format!("dependency {dep} skipped: {reason}"));
-                                        break;
-                                    }
-                                    NodeState::Pending | NodeState::Running => {
-                                        deps_ready = false;
-                                        break;
-                                    }
+                                }
+                                NodeState::Skipped(reason) => {
+                                    dep_skip = Some(format!("dependency {dep} skipped: {reason}"));
+                                    break;
+                                }
+                                NodeState::Pending | NodeState::Running => {
+                                    deps_ready = false;
+                                    break;
                                 }
                             }
-                            if let Some(reason) = dep_skip {
-                                st.states[i] = NodeState::Skipped(reason);
-                                let _ = tx.send((i, Err(String::new())));
-                                progressed = true;
-                                continue;
-                            }
-                            if !deps_ready {
-                                continue;
-                            }
-                            if st.stop || st.cancel {
-                                st.states[i] = NodeState::Skipped(if st.cancel {
-                                    "cancelled".into()
-                                } else {
-                                    "fail-fast skipped".into()
-                                });
-                                let _ = tx.send((i, Err(String::new())));
-                                progressed = true;
-                                continue;
-                            }
-                            let conflict = st
-                                .running
-                                .iter()
-                                .any(|r| conflict_reason(&nodes[i], &nodes[*r]).is_some());
-                            if !conflict {
-                                st.states[i] = NodeState::Running;
-                                st.running.insert(i);
-                                next_pick = Some(i);
-                                break;
-                            }
                         }
-                        if let Some(i) = next_pick {
-                            break Some(i);
+                        if let Some(reason) = dep_skip {
+                            st.states[i] = NodeState::Skipped(reason);
+                            let _ = tx.send((i, Err(String::new())));
+                            progressed = true;
+                            continue;
                         }
-                        if progressed {
-                            cv.notify_all();
+                        if !deps_ready {
+                            continue;
                         }
-                        let all_terminal = st.states.iter().all(|s| {
-                            matches!(
-                                s,
-                                NodeState::Done | NodeState::Failed | NodeState::Skipped(_)
-                            )
-                        });
-                        if all_terminal {
-                            break None;
+                        if st.stop || st.cancel {
+                            st.states[i] = NodeState::Skipped(if st.cancel {
+                                "cancelled".into()
+                            } else {
+                                "fail-fast skipped".into()
+                            });
+                            let _ = tx.send((i, Err(String::new())));
+                            progressed = true;
+                            continue;
                         }
-                        let (guard, _) = cv
-                            .wait_timeout(st, Duration::from_millis(5))
-                            .unwrap_or_else(|e| e.into_inner());
-                        st = guard;
+                        let conflict = st
+                            .running
+                            .iter()
+                            .any(|r| conflict_reason(&nodes[i], &nodes[*r]).is_some());
+                        if !conflict {
+                            st.states[i] = NodeState::Running;
+                            st.running.insert(i);
+                            next_pick = Some(i);
+                            break;
+                        }
                     }
-                };
-                let Some(i) = picked else {
-                    break;
-                };
-                let _token_guard = token_pool.acquire();
-                let jobserver_token = jobserver_client
-                    .as_mut()
-                    .and_then(|client| client.acquire(Some(&cancel), Duration::from_secs(30)));
-                let result = if jobserver_path.is_some() && jobserver_token.is_none() {
-                    Err("cancelled".to_string())
+                    if let Some(i) = next_pick {
+                        break Some(i);
+                    }
+                    if progressed {
+                        cv.notify_all();
+                    }
+                    let all_terminal = st.states.iter().all(|s| {
+                        matches!(
+                            s,
+                            NodeState::Done | NodeState::Failed | NodeState::Skipped(_)
+                        )
+                    });
+                    if all_terminal {
+                        break None;
+                    }
+                    let (guard, _) = cv
+                        .wait_timeout(st, Duration::from_millis(5))
+                        .unwrap_or_else(|e| e.into_inner());
+                    st = guard;
+                }
+            };
+            let Some(i) = picked else {
+                break;
+            };
+            let _token_guard = token_pool.acquire();
+            let result = execute(&nodes[i]);
+            drop(_token_guard);
+            {
+                let (lock, cv) = &*state;
+                let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
+                st.running.remove(&i);
+                st.states[i] = if result.is_ok() {
+                    NodeState::Done
                 } else {
-                    execute(&nodes[i])
+                    NodeState::Failed
                 };
-                if let (Some(client), Some(token)) = (jobserver_client.as_mut(), jobserver_token) {
-                    let _ = client.release(token);
+                if result.is_err() && !keep_going {
+                    st.stop = true;
+                    cancel.store(true, Ordering::SeqCst);
                 }
-                drop(_token_guard);
-                {
-                    let (lock, cv) = &*state;
-                    let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
-                    st.running.remove(&i);
-                    st.states[i] = if result.is_ok() {
-                        NodeState::Done
-                    } else {
-                        NodeState::Failed
-                    };
-                    if result.is_err() && !keep_going {
-                        st.stop = true;
-                        cancel.store(true, Ordering::SeqCst);
-                    }
-                    cv.notify_all();
-                }
-                let _ = tx.send((i, result));
+                cv.notify_all();
             }
+            let _ = tx.send((i, result));
         }));
     }
     drop(tx);
@@ -609,7 +613,7 @@ where
             }
         }
     }
-    for worker in workers {
+    for worker in worker_threads {
         let _ = worker.join();
     }
     let _ = failed_any;
@@ -832,7 +836,7 @@ mod tests {
     }
 
     #[test]
-    fn parallel_scheduler_acquires_and_returns_fifo_jobserver_tokens() {
+    fn workers_do_not_consume_leaf_tokens() {
         let dir = std::env::temp_dir().join(format!(
             "polyorch-sched-job-{}-{}",
             std::process::id(),
@@ -852,20 +856,68 @@ mod tests {
             Arc::new(AtomicBool::new(false)),
             &fifo,
             move |node| {
-                // Worker holds the only jobserver token while executing.
+                // The leaf tool can acquire the only token because the outer
+                // wrapper does not hold it.
                 let mut client = JobserverClient::open(&path).map_err(|e| e.to_string())?;
-                if client.try_acquire().is_some() {
-                    return Err("jobserver token was not held during execution".into());
-                }
+                let token = client
+                    .acquire(None, Duration::from_secs(1))
+                    .ok_or_else(|| "leaf token was held by outer worker".to_string())?;
+                client.release(token).map_err(|e| e.to_string())?;
                 Ok::<String, String>(node.id.clone())
             },
         );
         assert!(matches!(runs[0].outcome, NodeOutcome::Completed(_)));
-        // Token is returned after execution.
         let mut client = server.client().unwrap();
-        let token = client.try_acquire().expect("token returned to FIFO");
+        let token = client
+            .try_acquire()
+            .expect("token still available after execution");
         client.release(token).unwrap();
         drop(server);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn workers_cap_outer_wrappers_below_jobs_budget() {
+        let dir = std::env::temp_dir().join(format!(
+            "polyorch-workers-cap-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fifo = dir.join("job.fifo");
+        let _server = JobserverServer::create(&fifo, 4).unwrap();
+        let nodes: Vec<ScheduledNode> = (0..4)
+            .map(|i| ScheduledNode::new(format!("n{i}")).outputs([format!("out/{i}/")]))
+            .collect();
+        let active = Arc::new(AtomicUsize::new(0));
+        let max = Arc::new(AtomicUsize::new(0));
+        let active_c = Arc::clone(&active);
+        let max_c = Arc::clone(&max);
+        let runs = run_parallel_with_jobserver_workers(
+            &nodes,
+            4,
+            2,
+            false,
+            Arc::new(AtomicBool::new(false)),
+            &fifo,
+            move |node| {
+                let now = active_c.fetch_add(1, Ordering::SeqCst) + 1;
+                max_c.fetch_max(now, Ordering::SeqCst);
+                thread::sleep(Duration::from_millis(15));
+                active_c.fetch_sub(1, Ordering::SeqCst);
+                Ok::<String, String>(node.id.clone())
+            },
+        );
+        assert_eq!(runs.len(), 4);
+        assert!(
+            max.load(Ordering::SeqCst) <= 2,
+            "max={}",
+            max.load(Ordering::SeqCst)
+        );
+        assert!(max.load(Ordering::SeqCst) >= 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

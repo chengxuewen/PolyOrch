@@ -1,0 +1,16 @@
+@PACKAGE_INIT@
+
+if(NOT TARGET polyglot_core::polyglot_core)
+    add_library(polyglot_core::polyglot_core SHARED IMPORTED)
+    set_target_properties(polyglot_core::polyglot_core PROPERTIES
+        IMPORTED_LOCATION "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_LIBDIR@/libpolyglot_core.so"
+        INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_INCLUDEDIR@"
+    )
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/polyglot_c_bindingTargets.cmake")
+
+set_property(TARGET polyglot_c_binding::polyglot_c_binding APPEND PROPERTY
+    INTERFACE_LINK_LIBRARIES polyglot_core::polyglot_core)
+
+check_required_components(polyglot_c_binding)

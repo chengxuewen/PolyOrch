@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -12,8 +11,9 @@ use serde_json::{json, Value};
 use crate::{
     absolute_workspace_root, command_env, mode_env_keys, resolve_program, resolve_workspace_rel,
     validate_workspace_rel, workspace_relative_path, AdapterArtifact, AdapterError, AdapterGraph,
-    AdapterPlan, BuildAdapter, CapabilityCard, CommandSpec, ContributionKind, Diagnostic, Face,
-    GraphNode, Mode, NativeDiagnostic, ProbeReport, RunContext, RunOutcome, Verb, BUILTIN_CONTRACT,
+    AdapterPlan, AdapterStreamCallback, BuildAdapter, CapabilityCard, CommandSpec,
+    ContributionKind, Diagnostic, Face, GraphNode, Mode, NativeDiagnostic, NativeLocation,
+    ProbeReport, RunContext, RunOutcome, Verb, BUILTIN_CONTRACT,
 };
 
 const ADAPTER_ID: &str = "cargo";
@@ -99,6 +99,55 @@ impl CargoAdapter {
         workspace_relative_path(&workspace_root, &target_dir, LOCATOR_CODE)
     }
 
+    fn clean_outcome(&self, ctx: &RunContext) -> Result<RunOutcome, AdapterError> {
+        let workspace_root = absolute_workspace_root(&ctx.workspace_root);
+        let rel = self.target_dir_rel(ctx)?;
+        let abs = workspace_root.join(&rel);
+        let logs = match fs::symlink_metadata(&abs) {
+            Ok(_) => {
+                polyorch_core::state_fs::remove_dir_all(&workspace_root, &rel).map_err(
+                    |error| {
+                        AdapterError::new(
+                            BUILD_CODE,
+                            format!(
+                                "failed to remove Cargo target directory `{rel}`: {}",
+                                error.diagnostic.message
+                            ),
+                        )
+                        .with_target(self.target.clone())
+                    },
+                )?;
+                format!("removed Cargo target directory `{rel}`")
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                format!("Cargo target directory `{rel}` is not present; clean is a no-op")
+            }
+            Err(error) => {
+                return Err(AdapterError::new(
+                    BUILD_CODE,
+                    format!("cannot inspect Cargo target directory `{rel}`: {error}"),
+                )
+                .with_target(self.target.clone()))
+            }
+        };
+        if let Ok(mut cached) = self.last_artifacts.lock() {
+            cached.clear();
+        }
+        Ok(RunOutcome {
+            target: self.target.clone(),
+            verb: Verb::Clean,
+            success: true,
+            exit_code: Some(0),
+            stdout: String::new(),
+            stderr: String::new(),
+            logs,
+            diagnostics: Vec::new(),
+            compiler_diagnostics: Vec::new(),
+            artifacts: Vec::new(),
+            outputs: vec![rel],
+        })
+    }
+
     fn metadata_spec(&self, ctx: &RunContext) -> CommandSpec {
         let mut args = vec![
             "metadata".to_string(),
@@ -150,6 +199,13 @@ impl CargoAdapter {
         let target_dir = self.target_dir_rel(ctx)?;
         let env_keys = mode_env_keys(&command_env(ctx));
         let mut args = match verb {
+            Verb::Configure | Verb::Install | Verb::Deploy => {
+                return Err(AdapterError::new(
+                    "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE",
+                    format!("adapter `cargo` does not support verb `{}`", verb.as_str()),
+                )
+                .with_target(self.target.clone()))
+            }
             Verb::Build => vec!["build".to_string()],
             Verb::Test => vec!["test".to_string()],
             Verb::Pack => vec!["package".to_string()],
@@ -180,7 +236,12 @@ impl CargoAdapter {
             Verb::Build | Verb::Test | Verb::Run => {
                 args.extend(self.common_selector_args());
                 args.push("--message-format=json".to_string());
+                if verb == Verb::Run && !ctx.args.is_empty() {
+                    args.push("--".to_string());
+                    args.extend(ctx.args.iter().cloned());
+                }
             }
+            Verb::Configure | Verb::Install | Verb::Deploy => unreachable!(),
         }
         Ok(CommandSpec {
             program: self.cargo_program.clone(),
@@ -215,6 +276,7 @@ impl CargoAdapter {
         spec: &CommandSpec,
         ctx: &RunContext,
         failure_code: &str,
+        on_chunk: &mut AdapterStreamCallback<'_>,
     ) -> Result<NativeRun, AdapterError> {
         let cwd = resolve_workspace_rel(
             &ctx.workspace_root,
@@ -224,23 +286,35 @@ impl CargoAdapter {
         )?;
         let env = command_env(ctx);
         let program = resolve_program(&spec.program, &env, &cwd, failure_code)?;
-        let mut command = Command::new(&program);
-        command
-            .args(&spec.args)
-            .current_dir(&cwd)
-            .env_clear()
-            .envs(&env);
-        let output = crate::output_with_retry(&mut command).map_err(|error| {
-            AdapterError::new(
-                failure_code,
-                format!("failed to execute `{}`: {error}", spec.program),
+        let outcome = crate::run_streaming_command(&program, &spec.args, &cwd, &env, ctx, on_chunk)
+            .map_err(|error| {
+                AdapterError::new(
+                    failure_code,
+                    format!(
+                        "failed to execute `{}`: {}",
+                        spec.program, error.diagnostic.message
+                    ),
+                )
+            })?;
+        if outcome.cancelled {
+            return Err(AdapterError::new(
+                "POLYORCH_TASK_CANCELLED",
+                format!("cargo `{}` command was cancelled", spec.program),
             )
-        })?;
-        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+            .with_target(self.target.clone()));
+        }
+        if outcome.timed_out {
+            return Err(AdapterError::new(
+                "POLYORCH_TASK_TIMEOUT",
+                format!("cargo `{}` command timed out", spec.program),
+            )
+            .with_target(self.target.clone()));
+        }
+        let stdout = String::from_utf8_lossy(&outcome.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&outcome.stderr).into_owned();
         Ok(NativeRun {
-            success: output.status.success(),
-            exit_code: output.status.code(),
+            success: outcome.success(),
+            exit_code: outcome.exit_code,
             stdout,
             stderr,
         })
@@ -248,7 +322,7 @@ impl CargoAdapter {
 
     fn resolve_metadata(&self, ctx: &RunContext) -> Result<ResolvedCargo, AdapterError> {
         let spec = self.metadata_spec(ctx);
-        let run = self.execute(&spec, ctx, METADATA_CODE)?;
+        let run = self.execute(&spec, ctx, METADATA_CODE, &mut |_, _| {})?;
         if !run.success {
             return Err(AdapterError::new(
                 METADATA_CODE,
@@ -398,7 +472,7 @@ impl CargoAdapter {
             match value.get("reason").and_then(Value::as_str) {
                 Some("compiler-message") => {
                     if let Some(message) = value.get("message") {
-                        if let Some(diagnostic) = map_compiler_message(message) {
+                        if let Some(diagnostic) = map_compiler_message(message, workspace_root) {
                             diagnostics.push(diagnostic);
                         }
                     }
@@ -460,17 +534,27 @@ impl CargoAdapter {
         }
         let mut diagnostics = Vec::new();
         if !run.success {
+            let mut detail = json!({
+                "exit_code": run.exit_code,
+                "args": spec.args,
+                "logs": parsed.logs,
+            });
+            if let Some(location) = parsed
+                .diagnostics
+                .iter()
+                .find(|d| d.severity == "error" && d.location.is_some())
+                .or_else(|| parsed.diagnostics.iter().find(|d| d.location.is_some()))
+                .and_then(|d| d.location.as_ref())
+            {
+                detail["location"] = serde_json::to_value(location).unwrap_or(Value::Null);
+            }
             diagnostics.push(
                 Diagnostic::error(
                     BUILD_CODE,
                     format!("cargo {} failed for `{}`", verb_name(verb), self.manifest),
                 )
                 .with_target(self.target.clone())
-                .with_detail(json!({
-                    "exit_code": run.exit_code,
-                    "args": spec.args,
-                    "logs": parsed.logs,
-                })),
+                .with_detail(detail),
             );
         }
         RunOutcome {
@@ -486,6 +570,62 @@ impl CargoAdapter {
             artifacts: parsed.artifacts,
             outputs: Vec::new(),
         }
+    }
+}
+
+impl CargoAdapter {
+    fn run_with_stream(
+        &self,
+        ctx: &RunContext,
+        verb: Verb,
+        on_chunk: &mut AdapterStreamCallback<'_>,
+    ) -> Result<RunOutcome, AdapterError> {
+        if verb == Verb::Clean {
+            return self.clean_outcome(ctx);
+        }
+        let resolved = self.resolve_metadata(ctx)?;
+        let spec = self.command_spec(ctx, &resolved, verb)?;
+        let parse_json = matches!(verb, Verb::Build | Verb::Test | Verb::Run);
+        let run = self.execute(&spec, ctx, BUILD_CODE, on_chunk)?;
+        let mut outcome = self.outcome(ctx, verb, &spec, run, parse_json);
+        if verb == Verb::Pack && outcome.success {
+            let workspace_root = absolute_workspace_root(&ctx.workspace_root);
+            let package_dir = workspace_root
+                .join(self.target_dir_rel(ctx)?)
+                .join("package");
+            if let Some(out_rel) = &ctx.action_out_dir {
+                let out_abs =
+                    resolve_workspace_rel(&workspace_root, out_rel, "out_dir", LOCATOR_CODE)?;
+                if out_abs.exists() {
+                    let nonempty = std::fs::read_dir(&out_abs)
+                        .map(|mut entries| entries.next().is_some())
+                        .unwrap_or(false);
+                    if nonempty {
+                        return Err(AdapterError::new(
+                            "POLYORCH_ADAPTER_PACK_DEST_NONEMPTY",
+                            format!("pack destination `{out_rel}` already exists and is not empty"),
+                        )
+                        .with_target(self.target.clone()));
+                    }
+                }
+                std::fs::create_dir_all(&out_abs).map_err(|e| {
+                    AdapterError::new(BUILD_CODE, format!("cannot create pack destination: {e}"))
+                })?;
+                collect_packaged_crates(&package_dir, &out_abs, &self.target)?;
+                outcome.outputs.push(out_rel.clone());
+            } else {
+                let packaged =
+                    collect_default_package_outputs(&package_dir, &workspace_root, &self.target)?;
+                if !packaged.artifacts.is_empty() {
+                    if let Ok(mut cached) = self.last_artifacts.lock() {
+                        *cached = packaged.artifacts.clone();
+                    }
+                }
+                outcome.outputs.extend(packaged.outputs);
+                outcome.artifacts = packaged.artifacts;
+            }
+        }
+        Ok(outcome)
     }
 }
 
@@ -516,6 +656,7 @@ impl BuildAdapter for CargoAdapter {
             network_required: true,
             protocol_contract: BUILTIN_CONTRACT.into(),
             owns_dependencies: true,
+            prerequisites: Default::default(),
         }
     }
 
@@ -574,6 +715,21 @@ impl BuildAdapter for CargoAdapter {
     }
 
     fn plan(&self, ctx: &RunContext, verb: Verb) -> Result<AdapterPlan, AdapterError> {
+        if verb == Verb::Clean {
+            let target_dir = self.target_dir_rel(ctx)?;
+            return Ok(AdapterPlan {
+                target: self.target.clone(),
+                verb,
+                commands: Vec::new(),
+                default_members: Vec::new(),
+                notes: vec![format!(
+                    "clean removes the adapter-owned Cargo target directory `{target_dir}`"
+                )],
+                outputs: vec![target_dir],
+                requires_configure: false,
+                diagnostics: Vec::new(),
+            });
+        }
         let resolved = self.resolve_metadata(ctx)?;
         let spec = self.command_spec(ctx, &resolved, verb)?;
         let default_members = resolved.default_members.clone();
@@ -602,11 +758,16 @@ impl BuildAdapter for CargoAdapter {
     }
 
     fn run(&self, ctx: &RunContext, verb: Verb) -> Result<RunOutcome, AdapterError> {
-        let resolved = self.resolve_metadata(ctx)?;
-        let spec = self.command_spec(ctx, &resolved, verb)?;
-        let parse_json = matches!(verb, Verb::Build | Verb::Test | Verb::Run);
-        let run = self.execute(&spec, ctx, BUILD_CODE)?;
-        Ok(self.outcome(ctx, verb, &spec, run, parse_json))
+        self.run_with_stream(ctx, verb, &mut |_, _| {})
+    }
+
+    fn run_streaming(
+        &self,
+        ctx: &RunContext,
+        verb: Verb,
+        on_chunk: &mut AdapterStreamCallback<'_>,
+    ) -> Result<RunOutcome, AdapterError> {
+        self.run_with_stream(ctx, verb, on_chunk)
     }
 
     fn artifacts(&self, _ctx: &RunContext) -> Result<Vec<AdapterArtifact>, AdapterError> {
@@ -711,7 +872,7 @@ fn validate_profile(profile: &str, metadata_root: &Path) -> Result<(), AdapterEr
     Ok(())
 }
 
-fn map_compiler_message(message: &Value) -> Option<NativeDiagnostic> {
+fn map_compiler_message(message: &Value, workspace_root: &Path) -> Option<NativeDiagnostic> {
     let severity = message
         .get("level")
         .and_then(Value::as_str)
@@ -727,12 +888,61 @@ fn map_compiler_message(message: &Value) -> Option<NativeDiagnostic> {
         .get("rendered")
         .and_then(Value::as_str)
         .map(str::to_string);
+    let location = message
+        .get("spans")
+        .and_then(Value::as_array)
+        .and_then(|spans| select_primary_span(spans, workspace_root));
     Some(NativeDiagnostic {
         source: "rustc".into(),
         severity,
         message: text,
         code,
         rendered,
+        location,
+    })
+}
+
+fn select_primary_span(spans: &[Value], workspace_root: &Path) -> Option<NativeLocation> {
+    let with_file = |span: &&Value| {
+        span.get("file_name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| !name.is_empty())
+    };
+    let span = spans
+        .iter()
+        .find(|span| {
+            span.get("is_primary").and_then(Value::as_bool) == Some(true) && with_file(span)
+        })
+        .or_else(|| spans.iter().find(with_file))?;
+    let file_name = span.get("file_name").and_then(Value::as_str)?;
+    let path = workspace_relative_path(workspace_root, Path::new(file_name), LOCATOR_CODE).ok()?;
+    if path == "." {
+        return None;
+    }
+    let line = span
+        .get("line_start")
+        .and_then(Value::as_u64)
+        .filter(|value| *value > 0 && *value <= u32::MAX as u64)? as u32;
+    let column = span
+        .get("column_start")
+        .and_then(Value::as_u64)
+        .filter(|value| *value > 0 && *value <= u32::MAX as u64)? as u32;
+    let end_line = span
+        .get("line_end")
+        .and_then(Value::as_u64)
+        .filter(|value| *value > 0 && *value <= u32::MAX as u64)
+        .map(|value| value as u32);
+    let end_column = span
+        .get("column_end")
+        .and_then(Value::as_u64)
+        .filter(|value| *value > 0 && *value <= u32::MAX as u64)
+        .map(|value| value as u32);
+    Some(NativeLocation {
+        path,
+        line,
+        column,
+        end_line,
+        end_column,
     })
 }
 
@@ -809,6 +1019,99 @@ fn map_compiler_artifact(value: &Value, workspace_root: &Path) -> Vec<AdapterArt
     out
 }
 
+struct DefaultPackageOutputs {
+    outputs: Vec<String>,
+    artifacts: Vec<AdapterArtifact>,
+}
+
+fn collect_default_package_outputs(
+    package_dir: &Path,
+    workspace_root: &Path,
+    target: &str,
+) -> Result<DefaultPackageOutputs, AdapterError> {
+    let entries = match std::fs::read_dir(package_dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(DefaultPackageOutputs {
+                outputs: Vec::new(),
+                artifacts: Vec::new(),
+            })
+        }
+        Err(error) => {
+            return Err(AdapterError::new(
+                BUILD_CODE,
+                format!("cannot inspect cargo package output: {error}"),
+            )
+            .with_target(target.to_string()))
+        }
+    };
+    let mut files = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("crate") {
+            continue;
+        }
+        files.push(path);
+    }
+    files.sort();
+    let mut outputs = Vec::new();
+    let mut artifacts = Vec::new();
+    for path in files {
+        let rel = workspace_relative_path(workspace_root, &path, LOCATOR_CODE)?;
+        if rel.split('/').any(|part| part == "tmp-crate") {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| rel.clone());
+        let artifact = AdapterArtifact::new(name, "archive", rel.clone())
+            .map_err(|error| AdapterError::new(LOCATOR_CODE, error.diagnostic.message))?;
+        outputs.push(rel);
+        artifacts.push(artifact);
+    }
+    Ok(DefaultPackageOutputs { outputs, artifacts })
+}
+
+fn collect_packaged_crates(
+    package_dir: &Path,
+    out_abs: &Path,
+    target: &str,
+) -> Result<(), AdapterError> {
+    let entries = match std::fs::read_dir(package_dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(AdapterError::new(
+                BUILD_CODE,
+                format!("cannot inspect cargo package output: {error}"),
+            )
+            .with_target(target.to_string()))
+        }
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("crate") {
+            continue;
+        }
+        let name = entry.file_name();
+        std::fs::copy(&path, out_abs.join(&name)).map_err(|error| {
+            AdapterError::new(
+                BUILD_CODE,
+                format!("cannot copy cargo package `{}`: {error}", path.display()),
+            )
+            .with_target(target.to_string())
+        })?;
+    }
+    Ok(())
+}
+
 fn dedupe_artifacts(artifacts: Vec<AdapterArtifact>) -> Vec<AdapterArtifact> {
     let mut seen = BTreeMap::new();
     for artifact in artifacts {
@@ -819,11 +1122,5 @@ fn dedupe_artifacts(artifacts: Vec<AdapterArtifact>) -> Vec<AdapterArtifact> {
 }
 
 fn verb_name(verb: Verb) -> &'static str {
-    match verb {
-        Verb::Build => "build",
-        Verb::Test => "test",
-        Verb::Pack => "pack",
-        Verb::Clean => "clean",
-        Verb::Run => "run",
-    }
+    verb.as_str()
 }

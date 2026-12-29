@@ -1541,9 +1541,18 @@ outputs = ["deps-env.txt"]
     let out = run(&["run", "task:show_deps", "--json"], &mirror_url);
     assert_eq!(out.status.code(), Some(2), "{:?}", out);
     let v = terminal_json(&out);
-    assert_eq!(
-        v["diagnostics"][0]["code"], "POLYORCH_TOOL_DIGEST_MISMATCH",
+    let diagnostics = v["diagnostics"].as_array().expect("diagnostics");
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d["code"] == "POLYORCH_TOOL_DIGEST_MISMATCH"),
         "{v}"
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d["code"] == "POLYORCH_RELEASE_NO_GIT" && d["severity"] == "warning"),
+        "start warning must be preserved on failure: {v}"
     );
     assert!(!host_trace.exists(), "managed mode must not use host vcpkg");
     assert!(!cache.join("tools/vcpkg-2026-11-30-linux-x64").exists());

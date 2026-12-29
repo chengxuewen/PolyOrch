@@ -16,7 +16,39 @@ const CANONICAL_PLATFORMS: [&str; 7] = [
     "android-arm64",
     "ios-arm64",
 ];
-const VERBS: [&str; 5] = ["build", "test", "pack", "clean", "run"];
+/// Shared action/verb metadata consumed by the config validator, adapters,
+/// CLI planner, and TUI. This is the single source for the standard verb set
+/// and adapter-declared default action prerequisites.
+pub mod action_meta {
+    pub const STANDARD_VERBS: [&str; 8] = [
+        "configure",
+        "build",
+        "test",
+        "pack",
+        "clean",
+        "run",
+        "install",
+        "deploy",
+    ];
+
+    pub fn is_standard_verb(value: &str) -> bool {
+        STANDARD_VERBS.contains(&value)
+    }
+
+    /// Default same-target prerequisite edges for built-in adapters.
+    pub fn adapter_default_prerequisites(adapter: &str, verb: &str) -> &'static [&'static str] {
+        match (adapter, verb) {
+            ("cmake", "build") => &["configure"],
+            ("cmake", "test" | "pack" | "run") => &["build"],
+            ("cmake", "install") => &["pack"],
+            ("process", "deploy") => &["pack"],
+            _ => &[],
+        }
+    }
+}
+
+const VERBS: [&str; 8] = action_meta::STANDARD_VERBS;
+const ACTION_PERMISSIONS: [&str; 1] = ["process"];
 const PLUGIN_KINDS: [&str; 4] = ["adapter", "environment", "dependency", "execution"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +97,72 @@ pub struct Defaults {
     pub toolchain: Option<String>,
     #[serde(default)]
     pub platform_set: Option<String>,
+}
+
+/// Parsed value of a `[parallel]` setting: `"auto"` or an explicit job/worker count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ParallelSetting {
+    #[default]
+    Auto,
+    Fixed(u32),
+}
+
+impl Serialize for ParallelSetting {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Auto => serializer.serialize_str("auto"),
+            Self::Fixed(n) => serializer.serialize_u32(*n),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ParallelSetting {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct SettingVisitor;
+        impl<'de> serde::de::Visitor<'de> for SettingVisitor {
+            type Value = ParallelSetting;
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("\"auto\" or an integer 1..=256")
+            }
+            fn visit_str<E: DeError>(self, value: &str) -> Result<Self::Value, E> {
+                if value == "auto" {
+                    Ok(ParallelSetting::Auto)
+                } else {
+                    Err(E::custom(format!(
+                        "POLYORCH_CONFIG_INVALID_VALUE: parallel setting must be \"auto\" or an integer 1..=256 (got {value:?})"
+                    )))
+                }
+            }
+            fn visit_u64<E: DeError>(self, value: u64) -> Result<Self::Value, E> {
+                if (1..=256).contains(&value) {
+                    Ok(ParallelSetting::Fixed(value as u32))
+                } else {
+                    Err(E::custom(format!(
+                        "POLYORCH_CONFIG_INVALID_VALUE: parallel setting must be 1..=256 (got {value})"
+                    )))
+                }
+            }
+            fn visit_i64<E: DeError>(self, value: i64) -> Result<Self::Value, E> {
+                if (1..=256).contains(&value) {
+                    Ok(ParallelSetting::Fixed(value as u32))
+                } else {
+                    Err(E::custom(format!(
+                        "POLYORCH_CONFIG_INVALID_VALUE: parallel setting must be 1..=256 (got {value})"
+                    )))
+                }
+            }
+        }
+        deserializer.deserialize_any(SettingVisitor)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Parallel {
+    #[serde(default)]
+    pub jobs: ParallelSetting,
+    #[serde(default)]
+    pub workers: ParallelSetting,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -192,6 +290,89 @@ pub struct Target {
     pub description: Option<String>,
     #[serde(default)]
     pub labels: Vec<String>,
+    #[serde(default)]
+    pub actions: BTreeMap<String, TargetActionBinding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TargetActionBinding {
+    #[serde(default)]
+    pub action: Option<String>,
+    #[serde(default)]
+    pub out_dir: Option<String>,
+    #[serde(default)]
+    pub prefix: Option<String>,
+    #[serde(default)]
+    pub destination: Option<String>,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub pass_env: Vec<String>,
+    #[serde(default)]
+    pub secrets: Vec<String>,
+    #[serde(default)]
+    pub timeout: Option<String>,
+    #[serde(default)]
+    pub requires: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActionDecl {
+    pub runtime: String,
+    pub script: String,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    #[serde(default)]
+    pub inputs: Vec<String>,
+    #[serde(default)]
+    pub outputs: Vec<String>,
+    #[serde(default)]
+    pub requires: Vec<String>,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub pass_env: Vec<String>,
+    #[serde(default)]
+    pub secrets: Vec<String>,
+    #[serde(default)]
+    pub timeout: Option<String>,
+    #[serde(default)]
+    pub limits: Option<Limits>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BundleLayout {
+    #[default]
+    Auto,
+    Merged,
+    Isolated,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BundleMember {
+    pub target: String,
+    #[serde(default)]
+    pub slot: Option<String>,
+    #[serde(default)]
+    pub dest: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bundle {
+    pub members: Vec<BundleMember>,
+    #[serde(default)]
+    pub layout: BundleLayout,
+    #[serde(default)]
+    pub out_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -663,6 +844,8 @@ pub struct Config {
     #[serde(default)]
     pub defaults: Defaults,
     #[serde(default)]
+    pub parallel: Parallel,
+    #[serde(default)]
     pub targets: BTreeMap<String, Target>,
     #[serde(default)]
     pub tasks: BTreeMap<String, Task>,
@@ -676,6 +859,10 @@ pub struct Config {
     pub platform_sets: BTreeMap<String, PlatformSet>,
     #[serde(default)]
     pub plugins: BTreeMap<String, Plugin>,
+    #[serde(default)]
+    pub actions: BTreeMap<String, ActionDecl>,
+    #[serde(default)]
+    pub bundles: BTreeMap<String, Bundle>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -684,6 +871,7 @@ pub enum SelectorKind {
     Target,
     Task,
     Artifact,
+    Bundle,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -868,6 +1056,17 @@ fn is_platform(s: &str) -> bool {
 
 fn is_verb(s: &str) -> bool {
     VERBS.contains(&s)
+}
+
+fn is_target_action(config: &Config, target_id: &str, action: &str) -> bool {
+    if is_verb(action) {
+        return true;
+    }
+    config
+        .targets
+        .get(target_id)
+        .map(|target| target.actions.contains_key(action))
+        .unwrap_or(false)
 }
 
 fn is_artifact_id(s: &str) -> bool {
@@ -1240,11 +1439,20 @@ impl Config {
         for id in self.plugins.keys() {
             validate_id("plugins id", id)?;
         }
+        for id in self.actions.keys() {
+            validate_id("actions id", id)?;
+        }
+        for id in self.bundles.keys() {
+            validate_id("bundles id", id)?;
+        }
 
         validate_defaults(self)?;
+        validate_parallel(&self.parallel)?;
         validate_bindings(self)?;
         validate_platform_sets(self)?;
         validate_plugins(self)?;
+        validate_actions(self)?;
+        validate_bundles(self)?;
 
         let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (id, target) in &self.targets {
@@ -1474,6 +1682,28 @@ fn validate_workspace(workspace: &Workspace) -> Result<(), ConfigError> {
         if !is_version_literal(version) {
             return Err(invalid_value(format!(
                 "workspace.version is not a valid version: `{version}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_parallel(parallel: &Parallel) -> Result<(), ConfigError> {
+    for (name, value) in [("jobs", parallel.jobs), ("workers", parallel.workers)] {
+        if let ParallelSetting::Fixed(count) = value {
+            if !(1..=256).contains(&count) {
+                return Err(invalid_value(format!(
+                    "parallel.{name} must be 1..=256 (got {count})"
+                )));
+            }
+        }
+    }
+    if let (ParallelSetting::Fixed(jobs), ParallelSetting::Fixed(workers)) =
+        (parallel.jobs, parallel.workers)
+    {
+        if workers > jobs {
+            return Err(invalid_value(format!(
+                "parallel.workers must be <= parallel.jobs (got {workers} > {jobs})"
             )));
         }
     }
@@ -1826,7 +2056,298 @@ fn validate_target(
         prerequisites.validate()?;
     }
 
+    for (verb, binding) in &target.actions {
+        if !is_verb(verb) && !config.actions.contains_key(verb) && binding.action.is_none() {
+            return Err(invalid_value(format!(
+                "target `{node}` action binding `{verb}` must be a standard verb or a declared action id"
+            )));
+        }
+        if let Some(action) = &binding.action {
+            validate_id(&format!("targets.{node}.actions.{verb}.action"), action)?;
+            if !config.actions.contains_key(action) {
+                return Err(unknown_ref(format!(
+                    "target `{node}` action `{verb}` references unknown action `{action}`"
+                )));
+            }
+        } else if !is_verb(verb) && !config.actions.contains_key(verb) {
+            return Err(unknown_ref(format!(
+                "target `{node}` custom action `{verb}` has no declaration"
+            )));
+        }
+        for field in [
+            ("out_dir", binding.out_dir.as_deref()),
+            ("prefix", binding.prefix.as_deref()),
+        ] {
+            if let Some(path) = field.1 {
+                validate_path(&format!("targets.{node}.actions.{verb}.{}", field.0), path)?;
+            }
+        }
+        if let Some(dest) = &binding.destination {
+            if dest.is_empty() || dest.contains('\0') || dest.contains('\n') || dest.contains('\r')
+            {
+                return Err(invalid_value(format!(
+                    "target `{node}` action `{verb}` destination must be non-empty and single-line"
+                )));
+            }
+        }
+        for name in &binding.pass_env {
+            if !is_env_var(name) {
+                return Err(invalid_value(format!(
+                    "target `{node}` action `{verb}` pass_env entry is invalid: `{name}`"
+                )));
+            }
+        }
+        validate_secrets(
+            &format!("targets.{node}.actions.{verb}.secrets"),
+            &binding.secrets,
+        )?;
+        if let Some(timeout) = &binding.timeout {
+            if !is_duration(timeout) {
+                return Err(invalid_value(format!(
+                    "target `{node}` action `{verb}` timeout is invalid: `{timeout}`"
+                )));
+            }
+        }
+        for key in binding.env.keys() {
+            if !is_env_var(key) {
+                return Err(invalid_value(format!(
+                    "target `{node}` action `{verb}` env key is invalid: `{key}`"
+                )));
+            }
+        }
+        for value in binding.env.values() {
+            if value.contains('\0') || value.contains('\n') || value.contains('\r') {
+                return Err(invalid_value(format!(
+                    "target `{node}` action `{verb}` env values must be single-line"
+                )));
+            }
+        }
+    }
+    validate_target_action_cycles(config, target, node)?;
+
     validate_needs(config, &target.needs, &format!("target `{node}`"))
+}
+
+fn validate_target_action_cycles(
+    config: &Config,
+    target: &Target,
+    node: &str,
+) -> Result<(), ConfigError> {
+    let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut keys: BTreeSet<String> = action_meta::STANDARD_VERBS
+        .iter()
+        .map(|verb| (*verb).to_string())
+        .collect();
+    keys.extend(target.actions.keys().cloned());
+    for key in &keys {
+        let binding = target.actions.get(key);
+        let decl_id = binding.and_then(|b| b.action.as_deref()).or_else(|| {
+            if config.actions.contains_key(key) {
+                Some(key.as_str())
+            } else {
+                None
+            }
+        });
+        let overridden = !is_verb(key)
+            || binding
+                .and_then(|binding| binding.action.as_ref())
+                .is_some();
+        let mut deps = Vec::new();
+        if overridden {
+            if let Some(id) = decl_id {
+                if let Some(decl) = config.actions.get(id) {
+                    deps.extend(decl.requires.iter().cloned());
+                }
+            }
+        } else {
+            deps.extend(
+                action_meta::adapter_default_prerequisites(&target.adapter, key)
+                    .iter()
+                    .map(|dep| (*dep).to_string()),
+            );
+        }
+        if let Some(binding) = binding {
+            deps.extend(binding.requires.iter().cloned());
+        }
+        for dep in &deps {
+            if !is_verb(dep) && !target.actions.contains_key(dep) {
+                return Err(unknown_ref(format!(
+                    "target `{node}` action `{key}` requires unknown action `{dep}`"
+                )));
+            }
+        }
+        deps.sort();
+        deps.dedup();
+        edges.insert(key.clone(), deps);
+    }
+    for (key, binding) in &target.actions {
+        if !is_verb(key) && !config.actions.contains_key(key) && binding.action.is_none() {
+            return Err(unknown_ref(format!(
+                "target `{node}` binds unknown custom action `{key}`"
+            )));
+        }
+    }
+    detect_action_cycles(&edges, node)
+}
+
+fn detect_action_cycles(
+    edges: &BTreeMap<String, Vec<String>>,
+    node: &str,
+) -> Result<(), ConfigError> {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Mark {
+        Unseen,
+        Visiting,
+        Done,
+    }
+    fn visit(
+        id: &str,
+        edges: &BTreeMap<String, Vec<String>>,
+        marks: &mut BTreeMap<String, Mark>,
+    ) -> bool {
+        match marks.get(id).copied().unwrap_or(Mark::Unseen) {
+            Mark::Done => return false,
+            Mark::Visiting => return true,
+            Mark::Unseen => {}
+        }
+        marks.insert(id.to_string(), Mark::Visiting);
+        if let Some(deps) = edges.get(id) {
+            for dep in deps {
+                if visit(dep, edges, marks) {
+                    return true;
+                }
+            }
+        }
+        marks.insert(id.to_string(), Mark::Done);
+        false
+    }
+    let mut marks = BTreeMap::new();
+    for id in edges.keys() {
+        if visit(id, edges, &mut marks) {
+            return Err(ConfigError::new(
+                "POLYORCH_CONFIG_ACTION_CYCLE",
+                format!("target `{node}` action prerequisites contain a cycle"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_actions(config: &Config) -> Result<(), ConfigError> {
+    for (id, action) in &config.actions {
+        if action.runtime != "js" {
+            return Err(invalid_value(format!(
+                "actions.{id}.runtime must be `js`, got `{}`",
+                action.runtime
+            )));
+        }
+        validate_path(&format!("actions.{id}.script"), &action.script)?;
+        let script = action.script.as_str();
+        if !(script.ends_with(".js") || script.ends_with(".mjs")) {
+            return Err(invalid_value(format!(
+                "actions.{id}.script must be a .js or .mjs workspace-relative module"
+            )));
+        }
+        let mut perms = BTreeSet::new();
+        for perm in &action.permissions {
+            if !ACTION_PERMISSIONS.contains(&perm.as_str()) {
+                return Err(invalid_value(format!(
+                    "actions.{id}.permissions contains unsupported capability `{perm}`"
+                )));
+            }
+            if !perms.insert(perm) {
+                return Err(invalid_value(format!(
+                    "actions.{id}.permissions contains duplicate capability `{perm}`"
+                )));
+            }
+        }
+        for (i, input) in action.inputs.iter().enumerate() {
+            validate_glob(&format!("actions.{id}.inputs[{i}]"), input)?;
+        }
+        for (i, output) in action.outputs.iter().enumerate() {
+            validate_path(&format!("actions.{id}.outputs[{i}]"), output)?;
+        }
+        for req in &action.requires {
+            validate_id(&format!("actions.{id}.requires"), req)?;
+        }
+        for name in &action.pass_env {
+            if !is_env_var(name) {
+                return Err(invalid_value(format!(
+                    "actions.{id}.pass_env entry is invalid: `{name}`"
+                )));
+            }
+        }
+        validate_secrets(&format!("actions.{id}.secrets"), &action.secrets)?;
+        if let Some(timeout) = &action.timeout {
+            if !is_duration(timeout) {
+                return Err(invalid_value(format!(
+                    "actions.{id}.timeout is invalid: `{timeout}`"
+                )));
+            }
+        }
+        if let Some(limits) = &action.limits {
+            validate_limits(limits)?;
+        }
+        for key in action.env.keys() {
+            if !is_env_var(key) {
+                return Err(invalid_value(format!(
+                    "actions.{id}.env key is invalid: `{key}`"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_bundles(config: &Config) -> Result<(), ConfigError> {
+    for (id, bundle) in &config.bundles {
+        if bundle.members.is_empty() {
+            return Err(invalid_value(format!(
+                "bundles.{id}.members must not be empty"
+            )));
+        }
+        if let Some(out_dir) = &bundle.out_dir {
+            validate_path(&format!("bundles.{id}.out_dir"), out_dir)?;
+        }
+        let mut seen_targets = BTreeSet::new();
+        let mut seen_slots = BTreeSet::new();
+        let mut seen_dests = BTreeSet::new();
+        for (idx, member) in bundle.members.iter().enumerate() {
+            validate_id(
+                &format!("bundles.{id}.members[{idx}].target"),
+                &member.target,
+            )?;
+            if !config.targets.contains_key(&member.target) {
+                return Err(unknown_ref(format!(
+                    "bundles.{id}.members[{idx}] references unknown target `{}`",
+                    member.target
+                )));
+            }
+            if !seen_targets.insert(member.target.clone()) {
+                return Err(invalid_value(format!(
+                    "bundles.{id} lists duplicate target `{}`",
+                    member.target
+                )));
+            }
+            if let Some(slot) = &member.slot {
+                validate_id(&format!("bundles.{id}.members[{idx}].slot"), slot)?;
+                if !seen_slots.insert(slot.clone()) {
+                    return Err(invalid_value(format!(
+                        "bundles.{id} has duplicate slot `{slot}`"
+                    )));
+                }
+            }
+            if let Some(dest) = &member.dest {
+                validate_path(&format!("bundles.{id}.members[{idx}].dest"), dest)?;
+                if !seen_dests.insert(dest.clone()) {
+                    return Err(invalid_value(format!(
+                        "bundles.{id} has duplicate dest `{dest}`"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate_task(
@@ -2008,7 +2529,7 @@ fn normalize_need(config: &Config, raw: &str, owner: &str) -> Result<String, Con
     if let Some(rest) = raw.strip_prefix("target:") {
         let (id, verb) = match rest.split_once('#') {
             Some((id, verb)) => {
-                if verb.contains('#') || !is_verb(verb) {
+                if verb.contains('#') || !is_target_action(config, id, verb) {
                     return Err(invalid_value(format!(
                         "{owner} has invalid target need verb: `{raw}`"
                     )));
@@ -2167,10 +2688,34 @@ fn resolve_optional_binding<V>(
 }
 
 fn resolve_selector_impl(config: &Config, s: &str) -> Result<Selector, ConfigError> {
+    if let Some(rest) = s.strip_prefix("bundle:") {
+        let (id, verb) = match rest.split_once('#') {
+            Some((id, verb)) => {
+                if verb.contains('#') || !matches!(verb, "pack" | "install" | "deploy") {
+                    return Err(invalid_value(format!(
+                        "invalid bundle selector action: `{s}`"
+                    )));
+                }
+                (id, verb)
+            }
+            None => (rest, "pack"),
+        };
+        validate_id("selector bundle id", id)?;
+        if !config.bundles.contains_key(id) {
+            return Err(unknown_ref(format!("unknown bundle in selector: `{s}`")));
+        }
+        return Ok(Selector {
+            kind: SelectorKind::Bundle,
+            id: id.to_string(),
+            target: None,
+            artifact: None,
+            verb: Some(verb.to_string()),
+        });
+    }
     if let Some(rest) = s.strip_prefix("target:") {
         let (id, verb) = match rest.split_once('#') {
             Some((id, verb)) => {
-                if verb.contains('#') || !is_verb(verb) {
+                if verb.contains('#') || !is_target_action(config, id, verb) {
                     return Err(invalid_value(format!(
                         "invalid target selector verb: `{s}`"
                     )));

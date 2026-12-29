@@ -18,9 +18,11 @@ use polyorch_core::digest::{
 use polyorch_core::fs::{CopyOptions, FsRoot, LinkMode, LinkOptions};
 use polyorch_core::platform::{host_platform_id, HostPlatform, PlatformPrereqs};
 use polyorch_core::provenance::{self, Origin, ProvenanceBuilder, RunMode, RunStatus};
-use polyorch_core::redact::SecretRedactor;
+use polyorch_core::redact::{RedactionStream, SecretRedactor};
 use polyorch_core::release::{ReleaseGuard, StatusKind};
-use polyorch_core::scheduler::{run_command, RunCommandSpec, WorkspaceLock};
+use polyorch_core::scheduler::{
+    run_command, run_command_streaming, RunCommandSpec, Stream, WorkspaceLock,
+};
 use polyorch_lock::model::Lockfile;
 use polyorch_lock::{check_mode, Mode as LockMode};
 use polyorch_providers::ProviderLogSink;
@@ -90,6 +92,7 @@ struct EventSinkState {
     json: bool,
     seq: u64,
     events: Vec<Value>,
+    task_identity: BTreeMap<String, (String, Option<String>)>,
 }
 
 impl EventSink {
@@ -99,15 +102,12 @@ impl EventSink {
                 json,
                 seq: 1,
                 events: Vec::new(),
+                task_identity: BTreeMap::new(),
             })),
         }
     }
 
-    fn emit(&self, typ: &str, mut fields: Map<String, Value>) {
-        let mut inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+    fn emit_fields(inner: &mut EventSinkState, typ: &str, mut fields: Map<String, Value>) {
         let mut map = Map::new();
         map.insert("schemaVersion".into(), json!(1));
         map.insert("seq".into(), json!(inner.seq));
@@ -122,6 +122,29 @@ impl EventSink {
         inner.seq += 1;
     }
 
+    fn emit(&self, typ: &str, fields: Map<String, Value>) {
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Self::emit_fields(&mut inner, typ, fields);
+    }
+
+    fn emit_task(&self, typ: &str, task_id: &str, mut fields: Map<String, Value>) {
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((ref_, verb)) = inner.task_identity.get(task_id).cloned() {
+            fields.insert("ref".into(), json!(ref_));
+            if let Some(verb) = verb {
+                fields.insert("verb".into(), json!(verb));
+            }
+        }
+        Self::emit_fields(&mut inner, typ, fields);
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn run_started(
         &self,
         command: &str,
@@ -130,6 +153,7 @@ impl EventSink {
         run_id: &str,
         digest: &str,
         env_bindings: &[String],
+        parallel: Option<&Value>,
     ) {
         let mut fields = Map::new();
         fields.insert("command".into(), json!(command));
@@ -138,6 +162,9 @@ impl EventSink {
         fields.insert("runId".into(), json!(run_id));
         fields.insert("planDigest".into(), json!(digest));
         fields.insert("envBindings".into(), json!(env_bindings));
+        if let Some(parallel) = parallel {
+            fields.insert("parallel".into(), parallel.clone());
+        }
         self.emit("runStarted", fields);
     }
 
@@ -149,7 +176,15 @@ impl EventSink {
         if let Some(verb) = verb {
             fields.insert("verb".into(), json!(verb));
         }
-        self.emit("taskStarted", fields);
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        inner.task_identity.insert(
+            task_id.to_string(),
+            (ref_.to_string(), verb.map(str::to_string)),
+        );
+        Self::emit_fields(&mut inner, "taskStarted", fields);
     }
 
     fn task_log(&self, task_id: &str, stream: &str, text: &str) {
@@ -157,21 +192,21 @@ impl EventSink {
         fields.insert("taskId".into(), json!(task_id));
         fields.insert("stream".into(), json!(stream));
         fields.insert("text".into(), json!(text));
-        self.emit("taskLog", fields);
+        self.emit_task("taskLog", task_id, fields);
     }
 
     fn task_diagnostic(&self, task_id: &str, diagnostic: &Diagnostic) {
         let mut fields = Map::new();
         fields.insert("taskId".into(), json!(task_id));
         fields.insert("diagnostic".into(), diagnostic_json(diagnostic));
-        self.emit("taskDiagnostic", fields);
+        self.emit_task("taskDiagnostic", task_id, fields);
     }
 
     fn task_artifact(&self, task_id: &str, artifact: &Value) {
         let mut fields = Map::new();
         fields.insert("taskId".into(), json!(task_id));
         fields.insert("artifact".into(), artifact.clone());
-        self.emit("taskArtifact", fields);
+        self.emit_task("taskArtifact", task_id, fields);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -195,7 +230,7 @@ impl EventSink {
         if !artifact_ids.is_empty() {
             fields.insert("artifactIds".into(), json!(artifact_ids));
         }
-        self.emit("taskFinished", fields);
+        self.emit_task("taskFinished", task_id, fields);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -238,6 +273,111 @@ impl EventSink {
             &run_dir.join("events.ndjson"),
             format!("{text}\n").as_bytes(),
         );
+    }
+}
+
+const LIVE_LINE_LIMIT: usize = 64 * 1024;
+const LIVE_TRUNCATED_MARKER: &str = "<truncated>";
+
+struct StreamFramer<'a> {
+    redaction: RedactionStream<'a>,
+    pending: Vec<u8>,
+    discard_until_newline: bool,
+}
+
+impl<'a> StreamFramer<'a> {
+    fn new(redactor: &'a SecretRedactor) -> Self {
+        Self {
+            redaction: redactor.stream(),
+            pending: Vec::new(),
+            discard_until_newline: false,
+        }
+    }
+
+    fn ingest(&mut self, bytes: &[u8]) -> Vec<String> {
+        let mut lines = Vec::new();
+        for &byte in bytes {
+            if self.discard_until_newline {
+                if byte == b'\n' {
+                    self.discard_until_newline = false;
+                }
+                continue;
+            }
+            self.pending.push(byte);
+            if byte == b'\n' {
+                let line = std::mem::take(&mut self.pending);
+                lines.push(String::from_utf8_lossy(&line).into_owned());
+                continue;
+            }
+            if self.pending.len() > LIVE_LINE_LIMIT {
+                let mut end = LIVE_LINE_LIMIT;
+                while end > 0 && (self.pending[end] & 0b1100_0000) == 0b1000_0000 {
+                    end -= 1;
+                }
+                let mut line = String::from_utf8_lossy(&self.pending[..end]).into_owned();
+                line.push_str(LIVE_TRUNCATED_MARKER);
+                line.push('\n');
+                self.pending.clear();
+                self.discard_until_newline = true;
+                lines.push(line);
+            }
+        }
+        lines
+    }
+
+    fn finish(&mut self) -> Vec<String> {
+        let mut lines = Vec::new();
+        let tail = self.redaction.finish_bytes();
+        lines.extend(self.ingest(&tail));
+        if !self.pending.is_empty() && !self.discard_until_newline {
+            let line = std::mem::take(&mut self.pending);
+            lines.push(String::from_utf8_lossy(&line).into_owned());
+        }
+        lines
+    }
+}
+
+struct LiveTaskLog<'a> {
+    events: EventSink,
+    task_id: String,
+    stdout: StreamFramer<'a>,
+    stderr: StreamFramer<'a>,
+    streamed: bool,
+}
+
+impl<'a> LiveTaskLog<'a> {
+    fn new(events: EventSink, task_id: String, redactor: &'a SecretRedactor) -> Self {
+        Self {
+            events,
+            task_id,
+            stdout: StreamFramer::new(redactor),
+            stderr: StreamFramer::new(redactor),
+            streamed: false,
+        }
+    }
+
+    fn push(&mut self, stream: Stream, chunk: &[u8]) {
+        if chunk.is_empty() {
+            return;
+        }
+        self.streamed = true;
+        let (framer, stream_name) = match stream {
+            Stream::Stdout => (&mut self.stdout, "stdout"),
+            Stream::Stderr => (&mut self.stderr, "stderr"),
+        };
+        let redacted = framer.redaction.push_bytes(chunk);
+        for line in framer.ingest(&redacted) {
+            self.events.task_log(&self.task_id, stream_name, &line);
+        }
+    }
+
+    fn finish(&mut self) -> bool {
+        for (framer, stream_name) in [(&mut self.stdout, "stdout"), (&mut self.stderr, "stderr")] {
+            for line in framer.finish() {
+                self.events.task_log(&self.task_id, stream_name, &line);
+            }
+        }
+        self.streamed
     }
 }
 
@@ -452,6 +592,7 @@ struct NodeMeta {
     outputs: Vec<String>,
     secret_names: Vec<String>,
     log_buffer: usize,
+    streamed: bool,
 }
 
 struct NodeExecResult {
@@ -512,6 +653,7 @@ fn task_meta(root: &Path, node_task: &str, task: &Task) -> NodeMeta {
         outputs: task.effective_outputs(),
         secret_names: task.secrets.clone(),
         log_buffer,
+        streamed: false,
     }
 }
 
@@ -539,14 +681,1254 @@ fn adapter_diag_to_core(d: polyorch_adapters::Diagnostic) -> Diagnostic {
 }
 
 fn verb_from_str(s: &str) -> Result<polyorch_adapters::Verb, PolyError> {
-    match s {
-        "build" => Ok(polyorch_adapters::Verb::Build),
-        "test" => Ok(polyorch_adapters::Verb::Test),
-        "pack" => Ok(polyorch_adapters::Verb::Pack),
-        "clean" => Ok(polyorch_adapters::Verb::Clean),
-        "run" => Ok(polyorch_adapters::Verb::Run),
-        other => Err(usage_err(format!("unknown verb {other}"))),
+    polyorch_adapters::Verb::parse(s).ok_or_else(|| usage_err(format!("unknown verb {s}")))
+}
+
+pub(crate) fn validate_action_path_flag(name: &str, value: &str) -> Result<String, PolyError> {
+    if value.is_empty() || value.contains('\0') || value.starts_with('/') || value.starts_with('\\')
+    {
+        return Err(usage_err(format!(
+            "{name} must be a non-empty workspace-relative path"
+        )));
     }
+    let normalized = value.replace('\\', "/");
+    let mut parts = Vec::new();
+    for (index, part) in normalized.split('/').enumerate() {
+        match part {
+            "" | "." => {}
+            ".." => {
+                return Err(usage_err(format!(
+                    "{name} must be a non-empty workspace-relative path"
+                )));
+            }
+            value if index == 0 && value.contains(':') => {
+                return Err(usage_err(format!(
+                    "{name} must be a non-empty workspace-relative path"
+                )));
+            }
+            value => parts.push(value),
+        }
+    }
+    if parts.is_empty() {
+        return Err(usage_err(format!(
+            "{name} must be a non-empty workspace-relative path"
+        )));
+    }
+    Ok(parts.join("/"))
+}
+
+fn core_fs_error(code: &str, context: &str, error: PolyError) -> PolyError {
+    PolyError::validation(Diagnostic::error(
+        code,
+        format!("{context}: {}", error.diagnostic.message),
+    ))
+}
+
+fn target_action_supported(
+    root: &Path,
+    config: &Config,
+    target_id: &str,
+    action: &str,
+) -> Result<bool, PolyError> {
+    let Some(target) = config.targets.get(target_id) else {
+        return Ok(false);
+    };
+    if let Some(binding) = target.actions.get(action) {
+        if binding.action.is_some() {
+            return Ok(true);
+        }
+    }
+    let Some(verb) = polyorch_adapters::Verb::parse(action) else {
+        return Ok(config.actions.contains_key(action));
+    };
+    if target.adapter == "process" {
+        let manifest = polyorch_adapters::ProcessManifest::load(&root.join(&target.manifest))
+            .map_err(crate::adapter_to_validation)?;
+        return Ok(manifest.verbs().contains(&verb));
+    }
+    let adapter = make_adapter(root, target_id, config)?;
+    Ok(adapter.capability().verbs.contains(&verb))
+}
+
+/// Reject hidden deploy actions and enforce deploy confirmation/frozen policy
+/// over the full expanded plan, shared by plan/dry-run/execute/TUI entry paths.
+pub(crate) fn validate_deploy_plan(
+    config: &Config,
+    plan: &polyorch_core::graph::Plan,
+    selector: &str,
+    confirm: bool,
+    frozen: bool,
+    executing: bool,
+) -> Result<(), PolyError> {
+    let resolved = config.resolve_selector(selector).map_err(config_err)?;
+    let root_deploy_id = match resolved.kind {
+        polyorch_config::SelectorKind::Target if resolved.verb.as_deref() == Some("deploy") => {
+            let id = resolved
+                .target
+                .clone()
+                .unwrap_or_else(|| resolved.id.clone());
+            Some(format!("target:{id}#deploy"))
+        }
+        polyorch_config::SelectorKind::Bundle if resolved.verb.as_deref() == Some("deploy") => {
+            Some(format!("bundle:{}#deploy", resolved.id))
+        }
+        _ => None,
+    };
+    let deploy_nodes: Vec<&polyorch_core::graph::PlanNode> = plan
+        .nodes
+        .iter()
+        .filter(|node| node.verb.as_deref() == Some("deploy"))
+        .collect();
+    for node in &deploy_nodes {
+        if root_deploy_id.as_deref() != Some(node.id.as_str()) {
+            return Err(usage_err(format!(
+                "hidden deploy action `{}` is forbidden; deploy must be explicitly requested as the root action",
+                node.id
+            )));
+        }
+    }
+    if !deploy_nodes.is_empty() {
+        if frozen {
+            return Err(usage_err("deploy is forbidden under --frozen"));
+        }
+        if executing && !confirm {
+            return Err(usage_err("deploy requires explicit --confirm"));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_clean_command_selector(
+    command: &str,
+    raw_selector: &str,
+    chosen_selector: &str,
+) -> Result<(), PolyError> {
+    if command == "clean" {
+        if raw_selector.contains('#') && !chosen_selector.ends_with("#clean") {
+            return Err(usage_err(
+                "clean command selector must request the clean action",
+            ));
+        }
+    } else if chosen_selector.ends_with("#clean") {
+        return Err(usage_err(format!(
+            "command `{command}` does not match explicit selector action `clean`"
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_clean_plan(plan: &polyorch_core::graph::Plan) -> Result<(), PolyError> {
+    for node in plan.active_nodes() {
+        if node.verb.as_deref() != Some("clean") {
+            continue;
+        }
+        if !node.dependencies.is_empty() {
+            return Err(usage_err(format!(
+                "clean action `{}` must not have prerequisites: {}",
+                node.id,
+                node.dependencies.join(", ")
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_plan_action_support(
+    root: &Path,
+    config: &Config,
+    plan: &polyorch_core::graph::Plan,
+) -> Result<(), PolyError> {
+    for node in plan.active_nodes() {
+        let (Some(target_id), Some(action)) = (&node.target, &node.verb) else {
+            continue;
+        };
+        if !target_action_supported(root, config, target_id, action)? {
+            return Err(PolyError::validation(
+                Diagnostic::error(
+                    "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE",
+                    format!(
+                        "adapter `{}` does not support action `{action}` for target `{target_id}`",
+                        config
+                            .targets
+                            .get(target_id)
+                            .map(|t| t.adapter.as_str())
+                            .unwrap_or("unknown")
+                    ),
+                )
+                .with_target(target_id.clone()),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn apply_binding_timeout(ctx: &mut AdapterContext, timeout: Option<&str>) {
+    if ctx.timeout.is_none() {
+        if let Some(timeout) = timeout {
+            ctx.timeout = Some(Duration::from_millis(crate::parse_duration_ms(
+                timeout, 60_000,
+            )));
+        }
+    }
+}
+
+fn action_limits(limits: &Option<polyorch_config::Limits>) -> EngineOptions {
+    let mut out = EngineOptions::default();
+    if let Some(l) = limits {
+        if let Some(t) = &l.time {
+            out.time_ms = crate::parse_duration_ms(t, out.time_ms);
+        }
+        if let Some(m) = &l.memory {
+            out.memory_limit = crate::parse_size(m, out.memory_limit);
+        }
+        if let Some(s) = &l.stack {
+            out.stack_size = crate::parse_size(s, out.stack_size);
+        }
+        if let Some(t) = &l.ticks {
+            out.interrupt_ticks = *t;
+        }
+        if let Some(b) = &l.log_buffer {
+            out.log_buffer_bytes = crate::parse_size(b, out.log_buffer_bytes);
+        }
+    }
+    out
+}
+
+fn scan_sdk_for_path_leaks(
+    root: &Path,
+    pack_rel: &str,
+    forbidden: &[String],
+) -> Result<(), PolyError> {
+    let pack_abs = root.join(pack_rel);
+    let workspace_text = root.to_string_lossy().into_owned();
+    let mut needles = vec![workspace_text, ".polyorch".to_string()];
+    needles.extend(forbidden.iter().cloned());
+    needles.retain(|n| !n.is_empty());
+    let mut stack = vec![pack_abs.clone()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if !ft.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if name == "sdk-manifest.json" {
+                continue;
+            }
+            let is_metadata = name.ends_with(".cmake")
+                || name.ends_with(".pc")
+                || name.ends_with(".json")
+                || name.ends_with(".txt")
+                || name.ends_with(".cfg")
+                || name.ends_with(".conf")
+                || name.ends_with(".toml");
+            if !is_metadata {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&path) else {
+                continue;
+            };
+            if bytes.len() > 4 * 1024 * 1024 || bytes.contains(&0) {
+                continue;
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            for needle in &needles {
+                if text.contains(needle.as_str()) {
+                    let rel = path
+                        .strip_prefix(root)
+                        .unwrap_or(&path)
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_ADAPTER_SDK_ABSOLUTE_PATH_LEAK",
+                        format!(
+                            "SDK metadata `{rel}` contains non-relocatable absolute path `{needle}`"
+                        ),
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn merge_tree_into(root: &Path, source_rel: &str, dest_root_rel: &str) -> Result<(), PolyError> {
+    fn walk(
+        root: &Path,
+        src_rel: &str,
+        dst_rel: &str,
+        dest_root_rel: &str,
+    ) -> Result<(), PolyError> {
+        let src_abs = root.join(src_rel);
+        let entries = fs::read_dir(&src_abs).map_err(|e| {
+            PolyError::runtime(Diagnostic::error(
+                "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                format!("cannot read bundle member `{src_rel}`: {e}"),
+            ))
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|e| {
+                PolyError::runtime(Diagnostic::error(
+                    "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                    format!("cannot read bundle member entry: {e}"),
+                ))
+            })?;
+            let name = entry.file_name();
+            let name = name.to_str().ok_or_else(|| {
+                PolyError::validation(Diagnostic::error(
+                    "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                    "bundle member contains a non-UTF-8 path",
+                ))
+            })?;
+            if name.is_empty() || name == "." || name == ".." || name.contains('/') {
+                return Err(PolyError::validation(Diagnostic::error(
+                    "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                    "bundle member contains an unsafe path",
+                )));
+            }
+            let child_src_rel = format!("{src_rel}/{name}");
+            let child_dst_rel = format!("{dst_rel}/{name}");
+            let meta = fs::symlink_metadata(root.join(&child_src_rel)).map_err(|e| {
+                PolyError::runtime(Diagnostic::error(
+                    "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                    format!("cannot inspect bundle member `{child_src_rel}`: {e}"),
+                ))
+            })?;
+            let ft = meta.file_type();
+            if ft.is_symlink() {
+                return Err(PolyError::validation(Diagnostic::error(
+                    "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                    format!("bundle member contains symlink `{child_src_rel}`"),
+                )));
+            }
+            if ft.is_dir() {
+                let dst_abs = root.join(&child_dst_rel);
+                match fs::symlink_metadata(&dst_abs) {
+                    Ok(existing) if existing.is_dir() && !existing.file_type().is_symlink() => {}
+                    Ok(_) => {
+                        return Err(PolyError::validation(Diagnostic::error(
+                            "POLYORCH_ADAPTER_BUNDLE_COLLISION",
+                            format!(
+                                "bundle path collision at `{}`",
+                                dst_abs
+                                    .strip_prefix(root)
+                                    .unwrap_or(&dst_abs)
+                                    .to_string_lossy()
+                                    .replace('\\', "/")
+                            ),
+                        )));
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        polyorch_core::state_fs::ensure_dir(root, &child_dst_rel).map_err(|e| {
+                            core_fs_error(
+                                "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                                "cannot create bundle directory",
+                                e,
+                            )
+                        })?;
+                    }
+                    Err(error) => {
+                        return Err(PolyError::runtime(Diagnostic::error(
+                            "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                            format!("cannot inspect bundle destination: {error}"),
+                        )));
+                    }
+                }
+                walk(root, &child_src_rel, &child_dst_rel, dest_root_rel)?;
+                continue;
+            }
+            if !ft.is_file() {
+                return Err(PolyError::validation(Diagnostic::error(
+                    "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                    format!("bundle member has unsupported file type `{child_src_rel}`"),
+                )));
+            }
+            let dst_abs = root.join(&child_dst_rel);
+            match fs::symlink_metadata(&dst_abs) {
+                Ok(existing) if existing.file_type().is_file() => {
+                    let existing_bytes = fs::read(&dst_abs).map_err(|e| {
+                        PolyError::runtime(Diagnostic::error(
+                            "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                            format!("cannot read bundle destination: {e}"),
+                        ))
+                    })?;
+                    let incoming_bytes = fs::read(root.join(&child_src_rel)).map_err(|e| {
+                        PolyError::runtime(Diagnostic::error(
+                            "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                            format!("cannot read bundle source: {e}"),
+                        ))
+                    })?;
+                    if existing_bytes == incoming_bytes {
+                        continue;
+                    }
+                    let display = dst_abs
+                        .strip_prefix(root)
+                        .unwrap_or(&dst_abs)
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    let display = display.strip_prefix(dest_root_rel).unwrap_or(&display);
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_ADAPTER_BUNDLE_COLLISION",
+                        format!("bundle members provide differing content at `{display}`"),
+                    )));
+                }
+                Ok(_) => {
+                    return Err(PolyError::validation(Diagnostic::error(
+                        "POLYORCH_ADAPTER_BUNDLE_COLLISION",
+                        format!("bundle path collision at `{child_dst_rel}`"),
+                    )));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    if let Some((parent, _)) = child_dst_rel.rsplit_once('/') {
+                        polyorch_core::state_fs::ensure_dir(root, parent).map_err(|e| {
+                            core_fs_error(
+                                "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                                "cannot create bundle destination directory",
+                                e,
+                            )
+                        })?;
+                    }
+                    polyorch_core::state_fs::copy_file(root, &child_src_rel, &child_dst_rel)
+                        .map_err(|e| {
+                            core_fs_error(
+                                "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                                "cannot copy bundle member",
+                                e,
+                            )
+                        })?;
+                }
+                Err(error) => {
+                    return Err(PolyError::runtime(Diagnostic::error(
+                        "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                        format!("cannot inspect bundle destination: {error}"),
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+    walk(root, source_rel, dest_root_rel, dest_root_rel)
+}
+
+fn collect_cmake_configs(root: &Path, current: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(current) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_dir() {
+            collect_cmake_configs(root, &path, out);
+        } else if ft.is_file() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.ends_with("Config.cmake") || name.ends_with("-config.cmake") {
+                if let Ok(rel) = path.strip_prefix(root) {
+                    out.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+    }
+}
+
+fn metadata_placeholder(task_id: &str) -> NodeMeta {
+    NodeMeta {
+        task_id: task_id.to_string(),
+        kind: "bundle".into(),
+        adapter: None,
+        command: Vec::new(),
+        cwd: None,
+        script: None,
+        input_patterns: Vec::new(),
+        outputs: Vec::new(),
+        secret_names: Vec::new(),
+        log_buffer: 16 * 1024 * 1024,
+        streamed: false,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_bundle_node(
+    root: &Path,
+    config: &Config,
+    adapter_ctx: &AdapterContext,
+    provider_results: &[ProviderRunResult],
+    dependency_results: &[ProviderRunResult],
+    env_override: Option<&str>,
+    bundle_out_override: Option<&str>,
+    node: &polyorch_core::graph::PlanNode,
+    member_outputs: &BTreeMap<String, Vec<String>>,
+    meta: NodeMeta,
+    redactor: SecretRedactor,
+) -> NodeExecResult {
+    let fail = |error: PolyError, meta: NodeMeta, redactor: SecretRedactor| {
+        let mut result = NodeExecResult {
+            status: TaskStatus::Failed,
+            exit_code: error.exit_code,
+            error: None,
+            diagnostics: Vec::new(),
+            stdout: String::new(),
+            stderr: String::new(),
+            artifacts: Vec::new(),
+            meta,
+            redactor,
+        };
+        result.error = Some(error);
+        result
+    };
+    let rest = node
+        .selector
+        .strip_prefix("bundle:")
+        .unwrap_or(&node.selector);
+    let (bundle_id, verb) = rest.split_once('#').unwrap_or((rest, "pack"));
+    let Some(bundle) = config.bundles.get(bundle_id) else {
+        return fail(
+            PolyError::validation(Diagnostic::error(
+                "POLYORCH_CONFIG_UNKNOWN_REF",
+                format!("unknown bundle `{bundle_id}`"),
+            )),
+            meta,
+            redactor,
+        );
+    };
+    if verb == "deploy" {
+        let mut combined_logs = String::new();
+        let mut outputs = Vec::new();
+        let mut artifacts = Vec::new();
+        for member in &bundle.members {
+            match target_action_supported(root, config, &member.target, "deploy") {
+                Ok(true) => {}
+                Ok(false) => {
+                    return fail(
+                        PolyError::validation(Diagnostic::error(
+                            "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE",
+                            format!("bundle member `{}` does not support deploy", member.target),
+                        )),
+                        meta,
+                        redactor,
+                    )
+                }
+                Err(error) => return fail(error, meta, redactor),
+            }
+            let member_meta = NodeMeta {
+                task_id: format!("bundle:{bundle_id}:{}", member.target),
+                kind: "native".into(),
+                adapter: None,
+                command: Vec::new(),
+                cwd: None,
+                script: None,
+                input_patterns: Vec::new(),
+                outputs: Vec::new(),
+                secret_names: Vec::new(),
+                log_buffer: 16 * 1024 * 1024,
+                streamed: false,
+            };
+            let outcome = execute_target_adapter(
+                root,
+                config,
+                adapter_ctx,
+                provider_results,
+                dependency_results,
+                &BTreeMap::new(),
+                env_override,
+                &member.target,
+                "deploy",
+                member_meta,
+                redactor.clone(),
+                None,
+            );
+            if outcome.status != TaskStatus::Success {
+                let mut failed_meta = metadata_placeholder(&node.id);
+                failed_meta.outputs = outputs;
+                let error = outcome.error.unwrap_or_else(|| {
+                    PolyError::runtime(Diagnostic::error(
+                        "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                        format!("bundle member `{}` deploy failed", member.target),
+                    ))
+                });
+                let mut result = NodeExecResult {
+                    status: outcome.status,
+                    exit_code: outcome.exit_code,
+                    error: None,
+                    diagnostics: outcome.diagnostics,
+                    stdout: combined_logs,
+                    stderr: outcome.stderr,
+                    artifacts,
+                    meta: failed_meta,
+                    redactor: outcome.redactor,
+                };
+                result.error = Some(error);
+                return result;
+            }
+            if !combined_logs.is_empty() && !outcome.stdout.is_empty() {
+                combined_logs.push('\n');
+            }
+            combined_logs.push_str(&outcome.stdout);
+            outputs.extend(outcome.meta.outputs);
+            artifacts.extend(outcome.artifacts);
+        }
+        let mut meta = meta;
+        meta.outputs = outputs;
+        return NodeExecResult {
+            status: TaskStatus::Success,
+            exit_code: 0,
+            error: None,
+            diagnostics: Vec::new(),
+            stdout: combined_logs,
+            stderr: String::new(),
+            artifacts,
+            meta,
+            redactor,
+        };
+    }
+    if !matches!(verb, "pack" | "install") {
+        return fail(
+            PolyError::validation(Diagnostic::error(
+                "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE",
+                format!("bundle action `{verb}` is not supported"),
+            )),
+            meta,
+            redactor,
+        );
+    }
+    let effective_layout = match bundle.layout {
+        polyorch_config::BundleLayout::Merged => polyorch_config::BundleLayout::Merged,
+        polyorch_config::BundleLayout::Isolated => polyorch_config::BundleLayout::Isolated,
+        polyorch_config::BundleLayout::Auto => {
+            if bundle.members.len() == 1 {
+                polyorch_config::BundleLayout::Merged
+            } else {
+                let mut envs = BTreeSet::new();
+                let mut simple = true;
+                for member in &bundle.members {
+                    let target = config.targets.get(&member.target).unwrap();
+                    envs.insert(
+                        crate::env_select::resolve_target_env(config, target, None)
+                            .unwrap_or_default(),
+                    );
+                    if member.slot.is_some() || member.dest.is_some() {
+                        simple = false;
+                    }
+                }
+                if simple && envs.len() == 1 {
+                    polyorch_config::BundleLayout::Merged
+                } else {
+                    polyorch_config::BundleLayout::Isolated
+                }
+            }
+        }
+    };
+    let destination_rel = if verb == "install" {
+        adapter_ctx.install_prefix.clone().unwrap_or_default()
+    } else {
+        bundle_out_override
+            .map(str::to_string)
+            .or_else(|| bundle.out_dir.clone())
+            .unwrap_or_else(|| format!(".polyorch/bundles/{bundle_id}"))
+    };
+    if destination_rel.is_empty() {
+        return fail(
+            PolyError::validation(Diagnostic::error(
+                "POLYORCH_ADAPTER_INSTALL_PREFIX_REQUIRED",
+                "bundle install requires an explicit workspace-relative prefix (`--prefix` or config)",
+            )),
+            meta,
+            redactor,
+        );
+    }
+    let destination_rel = match validate_action_path_flag("bundle destination", &destination_rel) {
+        Ok(v) => v,
+        Err(e) => return fail(e, meta, redactor),
+    };
+    if let Err(error) = polyorch_core::state_fs::check_no_symlink(root, &destination_rel) {
+        return fail(
+            core_fs_error(
+                "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                "bundle destination is not confined",
+                error,
+            ),
+            meta,
+            redactor,
+        );
+    }
+    if verb == "pack" {
+        let destination_abs = root.join(&destination_rel);
+        match fs::symlink_metadata(&destination_abs) {
+            Ok(dest_meta) => {
+                if dest_meta.file_type().is_symlink() || !dest_meta.is_dir() {
+                    return fail(
+                        PolyError::validation(Diagnostic::error(
+                            "POLYORCH_ADAPTER_BUNDLE_DEST_NONEMPTY",
+                            format!(
+                                "bundle destination `{destination_rel}` is not a regular directory"
+                            ),
+                        )),
+                        meta,
+                        redactor,
+                    );
+                }
+                let nonempty = fs::read_dir(&destination_abs)
+                    .map(|mut entries| entries.next().is_some())
+                    .unwrap_or(false);
+                if nonempty {
+                    return fail(
+                        PolyError::validation(Diagnostic::error(
+                            "POLYORCH_ADAPTER_BUNDLE_DEST_NONEMPTY",
+                            format!(
+                                "bundle destination `{destination_rel}` already exists and is not empty"
+                            ),
+                        )),
+                        meta,
+                        redactor,
+                    );
+                }
+                if let Err(error) =
+                    polyorch_core::state_fs::remove_empty_dir(root, &destination_rel)
+                {
+                    return fail(
+                        core_fs_error(
+                            "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                            "cannot clear empty bundle destination",
+                            error,
+                        ),
+                        meta,
+                        redactor,
+                    );
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return fail(
+                    PolyError::runtime(Diagnostic::error(
+                        "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                        format!("cannot inspect bundle destination `{destination_rel}`: {error}"),
+                    )),
+                    meta,
+                    redactor,
+                );
+            }
+        }
+    }
+    let staging_rel = format!(
+        ".polyorch/bundles/.staging-{bundle_id}-{}",
+        std::process::id()
+    );
+    let staging_abs = root.join(&staging_rel);
+    if fs::symlink_metadata(&staging_abs).is_ok() {
+        if let Err(error) = polyorch_core::state_fs::remove_dir_all(root, &staging_rel) {
+            return fail(
+                core_fs_error(
+                    "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                    "cannot clear stale bundle staging directory",
+                    error,
+                ),
+                meta,
+                redactor,
+            );
+        }
+    }
+    if let Err(error) = polyorch_core::state_fs::ensure_private_dir(root, ".polyorch/bundles")
+        .and_then(|_| polyorch_core::state_fs::ensure_dir(root, &staging_rel))
+    {
+        return fail(
+            core_fs_error(
+                "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                "cannot create bundle staging directory",
+                error,
+            ),
+            meta,
+            redactor,
+        );
+    }
+    let cleanup = |staging_abs: &Path| {
+        let rel = staging_abs
+            .strip_prefix(root)
+            .unwrap_or(staging_abs)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let _ = polyorch_core::state_fs::remove_dir_all(root, &rel);
+    };
+    let mut member_manifest = Vec::new();
+    let mut isolated_dirs = BTreeSet::new();
+    for member in &bundle.members {
+        let dep_id = format!("target:{}#pack", member.target);
+        let Some(outputs) = member_outputs.get(&dep_id) else {
+            cleanup(&staging_abs);
+            return fail(
+                PolyError::validation(Diagnostic::error(
+                    "POLYORCH_ADAPTER_BUNDLE_MEMBER_MISSING",
+                    format!(
+                        "bundle member `{}` pack output was not produced",
+                        member.target
+                    ),
+                )),
+                meta,
+                redactor,
+            );
+        };
+        let Some(pack_rel_raw) = outputs.first() else {
+            cleanup(&staging_abs);
+            return fail(
+                PolyError::validation(Diagnostic::error(
+                    "POLYORCH_ADAPTER_BUNDLE_MEMBER_MISSING",
+                    format!("bundle member `{}` pack produced no output", member.target),
+                )),
+                meta,
+                redactor,
+            );
+        };
+        let pack_rel = match validate_action_path_flag("bundle pack output", pack_rel_raw) {
+            Ok(value) => value,
+            Err(error) => {
+                cleanup(&staging_abs);
+                return fail(error, meta, redactor);
+            }
+        };
+        let pack_abs = root.join(&pack_rel);
+        let (member_dest_rel, is_isolated) = match effective_layout {
+            polyorch_config::BundleLayout::Merged => (".".to_string(), false),
+            _ => {
+                let sub = member
+                    .dest
+                    .clone()
+                    .or_else(|| member.slot.clone())
+                    .unwrap_or_else(|| member.target.clone());
+                let sub = match validate_action_path_flag("bundle member destination", &sub) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        cleanup(&staging_abs);
+                        return fail(error, meta, redactor);
+                    }
+                };
+                if !isolated_dirs.insert(sub.clone()) {
+                    cleanup(&staging_abs);
+                    return fail(
+                        PolyError::validation(Diagnostic::error(
+                            "POLYORCH_ADAPTER_BUNDLE_COLLISION",
+                            format!("bundle isolated slot collision at `{sub}`"),
+                        )),
+                        meta,
+                        redactor,
+                    );
+                }
+                (sub, true)
+            }
+        };
+        let target_rel = if is_isolated {
+            format!("{staging_rel}/{member_dest_rel}")
+        } else {
+            staging_rel.clone()
+        };
+        let result = if pack_abs.is_dir() {
+            if is_isolated {
+                polyorch_core::state_fs::copy_tree(root, &pack_rel, &target_rel, false)
+            } else {
+                merge_tree_into(root, &pack_rel, &staging_rel)
+            }
+        } else if pack_abs.is_file() {
+            let name = pack_abs.file_name().unwrap_or_default();
+            let name = match name.to_str() {
+                Some(value) if !value.is_empty() => value,
+                _ => {
+                    cleanup(&staging_abs);
+                    return fail(
+                        PolyError::validation(Diagnostic::error(
+                            "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                            "bundle package output has an invalid file name",
+                        )),
+                        meta,
+                        redactor,
+                    );
+                }
+            };
+            polyorch_core::state_fs::ensure_dir(root, &target_rel).and_then(|_| {
+                polyorch_core::state_fs::copy_file(root, &pack_rel, &format!("{target_rel}/{name}"))
+            })
+        } else {
+            Err(PolyError::validation(Diagnostic::error(
+                "POLYORCH_ADAPTER_BUNDLE_MEMBER_MISSING",
+                format!(
+                    "bundle member `{}` output `{pack_rel}` is missing",
+                    member.target
+                ),
+            )))
+        };
+        if let Err(error) = result {
+            cleanup(&staging_abs);
+            let error = if matches!(
+                error.code(),
+                "POLYORCH_LOCAL_STATE_UNSAFE_PATH"
+                    | "POLYORCH_TASK_COPY_FAILED"
+                    | "POLYORCH_TASK_FS_ESCAPE"
+            ) {
+                core_fs_error(
+                    "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                    "cannot stage bundle member output",
+                    error,
+                )
+            } else {
+                error
+            };
+            return fail(error, meta, redactor);
+        }
+        let target = config.targets.get(&member.target).unwrap();
+        let env_id = match crate::env_select::resolve_target_env(config, target, None) {
+            Ok(v) => v,
+            Err(e) => {
+                cleanup(&staging_abs);
+                return fail(e, meta, redactor);
+            }
+        };
+        let provider = config
+            .env
+            .get(&env_id)
+            .map(|b| b.provider.clone())
+            .unwrap_or_default();
+        let external = provider == "system";
+        member_manifest.push(json!({
+            "target": member.target,
+            "slot": member.slot,
+            "dest": member_dest_rel,
+            "packOutput": pack_rel,
+            "env": env_id,
+            "envProvider": provider,
+            "external": external,
+        }));
+    }
+    let mut root_wrappers = Vec::new();
+    if matches!(effective_layout, polyorch_config::BundleLayout::Merged) {
+        let mut configs = Vec::new();
+        collect_cmake_configs(&staging_abs, &staging_abs, &mut configs);
+        configs.sort();
+        if !configs.is_empty() {
+            let wrapper_dir_rel = format!("{staging_rel}/lib/cmake/{bundle_id}");
+            let wrapper_dir = root.join(&wrapper_dir_rel);
+            if wrapper_dir.exists() {
+                cleanup(&staging_abs);
+                return fail(
+                    PolyError::validation(Diagnostic::error(
+                        "POLYORCH_ADAPTER_BUNDLE_COLLISION",
+                        format!(
+                            "bundle wrapper path collides with existing `lib/cmake/{bundle_id}`"
+                        ),
+                    )),
+                    meta,
+                    redactor,
+                );
+            }
+            if let Err(e) = polyorch_core::state_fs::ensure_dir(root, &wrapper_dir_rel) {
+                cleanup(&staging_abs);
+                return fail(
+                    core_fs_error(
+                        "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                        "cannot create bundle wrapper directory",
+                        e,
+                    ),
+                    meta,
+                    redactor,
+                );
+            }
+            let wrapper_rel = format!("{wrapper_dir_rel}/{bundle_id}Config.cmake");
+            let mut text = format!(
+                "# Generated by PolyOrch for bundle `{bundle_id}`.\nget_filename_component(_polyorch_bundle_lib \"${{CMAKE_CURRENT_LIST_DIR}}/../..\" ABSOLUTE)\n"
+            );
+            for rel in &configs {
+                if let Some(under_lib) = rel.strip_prefix("lib/") {
+                    text.push_str(&format!(
+                        "include(\"${{_polyorch_bundle_lib}}/{}\")\n",
+                        under_lib
+                    ));
+                }
+            }
+            if let Err(e) = polyorch_core::state_fs::write_file(root, &wrapper_rel, text.as_bytes())
+            {
+                cleanup(&staging_abs);
+                return fail(
+                    core_fs_error(
+                        "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                        "cannot write bundle CMake wrapper",
+                        e,
+                    ),
+                    meta,
+                    redactor,
+                );
+            }
+            root_wrappers.push(format!("lib/cmake/{bundle_id}/{bundle_id}Config.cmake"));
+        }
+    }
+    let external_any = member_manifest
+        .iter()
+        .any(|m| m.get("external").and_then(Value::as_bool).unwrap_or(false));
+    let manifest = json!({
+        "schemaVersion": 1,
+        "bundle": bundle_id,
+        "action": verb,
+        "layout": effective_layout,
+        "external": external_any,
+        "members": member_manifest,
+        "rootWrappers": root_wrappers,
+    });
+    let manifest_bytes = serde_json::to_string_pretty(&manifest).unwrap_or_default() + "\n";
+    if let Err(e) = polyorch_core::state_fs::write_file(
+        root,
+        &format!("{staging_rel}/sdk-manifest.json"),
+        manifest_bytes.as_bytes(),
+    ) {
+        cleanup(&staging_abs);
+        return fail(
+            core_fs_error(
+                "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                "cannot write bundle manifest",
+                e,
+            ),
+            meta,
+            redactor,
+        );
+    }
+    if verb == "install" {
+        let owner = polyorch_core::install::InstallOwner {
+            target: format!("bundle:{bundle_id}"),
+            action: "install".into(),
+        };
+        let outcome = match polyorch_core::install::apply_install_transaction(
+            root,
+            &staging_rel,
+            &destination_rel,
+            &owner,
+            adapter_ctx.install_replace,
+            true,
+        ) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                cleanup(&staging_abs);
+                return fail(
+                    core_fs_error(
+                        "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                        "cannot install bundle output",
+                        error,
+                    ),
+                    meta,
+                    redactor,
+                );
+            }
+        };
+        match outcome {
+            polyorch_core::install::InstallApplyOutcome::Applied(_) => {}
+            polyorch_core::install::InstallApplyOutcome::NotDirectory(_) => {
+                cleanup(&staging_abs);
+                return fail(
+                    PolyError::validation(Diagnostic::error(
+                        "POLYORCH_ADAPTER_BUNDLE_DEST_NONEMPTY",
+                        format!(
+                            "bundle destination `{destination_rel}` is not a regular directory"
+                        ),
+                    )),
+                    meta,
+                    redactor,
+                );
+            }
+            polyorch_core::install::InstallApplyOutcome::ReplaceRequired(report) => {
+                cleanup(&staging_abs);
+                return fail(
+                    PolyError::runtime(report.replace_required_diagnostic()),
+                    meta,
+                    redactor,
+                );
+            }
+        }
+    } else {
+        if let Some((parent, _)) = destination_rel.rsplit_once('/') {
+            if let Err(e) = polyorch_core::state_fs::ensure_dir(root, parent) {
+                cleanup(&staging_abs);
+                return fail(
+                    core_fs_error(
+                        "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                        "cannot create bundle destination parent",
+                        e,
+                    ),
+                    meta,
+                    redactor,
+                );
+            }
+        }
+        if let Err(e) = polyorch_core::state_fs::rename(root, &staging_rel, &destination_rel) {
+            cleanup(&staging_abs);
+            return fail(
+                core_fs_error(
+                    "POLYORCH_ADAPTER_BUNDLE_FAILED",
+                    &format!("cannot move bundle output into `{destination_rel}`"),
+                    e,
+                ),
+                meta,
+                redactor,
+            );
+        }
+    }
+    let mut meta = meta;
+    meta.outputs = vec![destination_rel.clone()];
+    NodeExecResult {
+        status: TaskStatus::Success,
+        exit_code: 0,
+        error: None,
+        diagnostics: Vec::new(),
+        stdout: format!("assembled bundle `{bundle_id}` at `{destination_rel}`"),
+        stderr: String::new(),
+        artifacts: Vec::new(),
+        meta,
+        redactor,
+    }
+}
+
+fn collect_sdk_licenses(root: &Path, pack_rel: &str) -> Vec<String> {
+    let dir = root.join(pack_rel).join("share/licenses");
+    let mut out = Vec::new();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if !ft.is_file() && !ft.is_symlink() {
+            continue;
+        }
+        if ft.is_symlink() {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.len() == 0 {
+            continue;
+        }
+        if let Ok(rel) = entry.path().strip_prefix(root.join(pack_rel)) {
+            out.push(rel.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    out.sort();
+    out
+}
+
+fn finalize_pack_sdk(
+    root: &Path,
+    config: &Config,
+    target_id: &str,
+    target: &polyorch_config::Target,
+    dependency_results: &[ProviderRunResult],
+    pack_rel: &str,
+) -> Result<(), PolyError> {
+    let deps_binding = config
+        .resolve_target_bindings(target)
+        .map_err(config_err)?
+        .2;
+    let mut bundled = Vec::new();
+    let mut forbidden = Vec::new();
+    if let Some(deps_id) = &deps_binding {
+        if let Some(binding) = config.deps.get(deps_id) {
+            let prefix = dependency_results
+                .iter()
+                .find(|r| r.id == *deps_id)
+                .and_then(|r| r.prefix.clone())
+                .filter(|p| p.is_dir())
+                .ok_or_else(|| {
+                    PolyError::validation(Diagnostic::error(
+                        "POLYORCH_ADAPTER_SDK_DEPENDENCY_EXPORT_MISSING",
+                        format!(
+                            "dependency prefix for `{deps_id}` is unavailable; cannot build a complete SDK (under --frozen only verified existing state may be copied)"
+                        ),
+                    ))
+                })?;
+            let dest_rel = format!("{pack_rel}/deps/{}/{}", binding.provider, deps_id);
+            let prefix_abs = if prefix.is_absolute() {
+                prefix.clone()
+            } else {
+                root.join(&prefix)
+            };
+            let prefix_rel = prefix_abs
+                .strip_prefix(root)
+                .ok()
+                .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+                .filter(|rel| !rel.is_empty() && rel != ".")
+                .ok_or_else(|| {
+                    PolyError::validation(Diagnostic::error(
+                        "POLYORCH_ADAPTER_SDK_EXPORT_FAILED",
+                        format!(
+                            "dependency prefix for `{deps_id}` is outside the workspace and cannot be exported safely"
+                        ),
+                    ))
+                })?;
+            let export_excludes = polyorch_providers::dependency::dependency_prefix_export_excludes(
+                &binding.provider,
+            );
+            polyorch_core::state_fs::copy_tree_excluding_top(
+                root,
+                &prefix_rel,
+                &dest_rel,
+                false,
+                export_excludes,
+            )
+            .map_err(|e| {
+                core_fs_error(
+                    "POLYORCH_ADAPTER_SDK_EXPORT_FAILED",
+                    "cannot copy dependency prefix into SDK",
+                    e,
+                )
+            })?;
+            forbidden.push(prefix.to_string_lossy().into_owned());
+            bundled.push(json!({
+                "id": deps_id,
+                "provider": binding.provider,
+                "path": format!("deps/{}/{}", binding.provider, deps_id),
+            }));
+        }
+    }
+    scan_sdk_for_path_leaks(root, pack_rel, &forbidden)?;
+    let env_id = config
+        .resolve_target_bindings(target)
+        .map_err(config_err)?
+        .0;
+    let provider = config
+        .env
+        .get(&env_id)
+        .map(|binding| binding.provider.clone())
+        .unwrap_or_default();
+    let licenses = collect_sdk_licenses(root, pack_rel);
+    let manifest = json!({
+        "schemaVersion": 1,
+        "target": target_id,
+        "adapter": target.adapter,
+        "platform": polyorch_core::platform::host_platform_id(),
+        "env": env_id,
+        "provider": provider,
+        "dependencies": bundled,
+        "licenses": licenses,
+        "external": provider == "system",
+    });
+    let manifest_bytes = serde_json::to_string_pretty(&manifest).unwrap_or_default() + "\n";
+    polyorch_core::state_fs::write_file(
+        root,
+        &format!("{pack_rel}/sdk-manifest.json"),
+        manifest_bytes.as_bytes(),
+    )
+    .map_err(|e| {
+        core_fs_error(
+            "POLYORCH_ADAPTER_SDK_EXPORT_FAILED",
+            "cannot write SDK manifest",
+            e,
+        )
+    })?;
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -562,6 +1944,7 @@ fn execute_target_adapter(
     verb: &str,
     meta: NodeMeta,
     redactor: SecretRedactor,
+    live_events: Option<&EventSink>,
 ) -> NodeExecResult {
     let target = match config.targets.get(target_id) {
         Some(target) => target,
@@ -581,6 +1964,15 @@ fn execute_target_adapter(
             return result.failed(TaskStatus::Failed, error);
         }
     };
+    let binding = target.actions.get(verb);
+    let decl_id = binding.and_then(|b| b.action.as_deref()).or_else(|| {
+        if polyorch_adapters::Verb::parse(verb).is_none() {
+            Some(verb)
+        } else {
+            None
+        }
+    });
+    let decl = decl_id.and_then(|id| config.actions.get(id));
     let env_binding = match crate::env_select::resolve_target_env(config, target, env_override) {
         Ok(id) => id,
         Err(error) => {
@@ -611,118 +2003,539 @@ fn execute_target_adapter(
     for (key, value) in extra_env {
         dep_env.entry(key.clone()).or_insert_with(|| value.clone());
     }
-    let base_ctx = adapter_ctx.clone().with_cancel(TASK_CANCEL.clone());
-    let local_ctx = if dep_env.is_empty() {
-        None
-    } else {
-        Some(base_ctx.clone().with_envs(dep_env))
-    };
-    let adapter_ctx = local_ctx.as_ref().unwrap_or(&base_ctx);
-    let adapter = match make_adapter(target_id, config) {
-        Ok(a) => a,
-        Err(e) => {
-            let result = NodeExecResult {
-                status: TaskStatus::Failed,
-                exit_code: e.exit_code,
-                error: None,
-                diagnostics: Vec::new(),
-                stdout: String::new(),
-                stderr: String::new(),
-                artifacts: Vec::new(),
-                meta,
-                redactor,
-            };
-            return result.failed(TaskStatus::Failed, e);
+    if let Some(binding) = binding {
+        for (key, value) in &binding.env {
+            dep_env.insert(key.clone(), value.clone());
         }
-    };
-    let verb_enum = match verb_from_str(verb) {
-        Ok(v) => v,
-        Err(e) => {
-            let result = NodeExecResult {
-                status: TaskStatus::Failed,
-                exit_code: e.exit_code,
-                error: None,
-                diagnostics: Vec::new(),
-                stdout: String::new(),
-                stderr: String::new(),
-                artifacts: Vec::new(),
-                meta,
-                redactor,
-            };
-            return result.failed(TaskStatus::Failed, e);
+    }
+    if let Some(decl) = decl {
+        for (key, value) in &decl.env {
+            dep_env.insert(key.clone(), value.clone());
         }
-    };
-    let adapter_name = adapter.adapter().to_string();
-    match adapter.run(adapter_ctx, verb_enum) {
-        Ok(out) => {
-            let artifacts = adapter_artifacts(root, target_id, &out.artifacts);
-            let mut stdout = out.stdout;
-            let stderr = out.stderr;
-            if stdout.is_empty() && stderr.is_empty() && !out.logs.is_empty() {
-                stdout = out.logs.clone();
-            }
-            let mut extra_diags = Vec::new();
-            for d in out.diagnostics {
-                let diag = adapter_diag_to_core(d);
-                if diag.severity != Severity::Error {
-                    extra_diags.push(diag);
+    }
+    let mut action_ctx = adapter_ctx.clone().with_cancel(TASK_CANCEL.clone());
+    if verb == "install" {
+        let pack_output = adapter_ctx.action_out_dir.clone().or_else(|| {
+            target
+                .actions
+                .get("pack")
+                .and_then(|binding| binding.out_dir.clone())
+        });
+        if let Some(output) = pack_output {
+            action_ctx.pack_output = Some(output);
+        }
+    }
+    action_ctx.context_identity.clear();
+    action_ctx.context_identity.insert(
+        "target".into(),
+        serde_json::to_string(target).unwrap_or_default(),
+    );
+    action_ctx
+        .context_identity
+        .insert("action".into(), verb.to_string());
+    if let Some(decl) = decl {
+        action_ctx.context_identity.insert(
+            "actionDecl".into(),
+            serde_json::to_string(decl).unwrap_or_default(),
+        );
+    }
+    action_ctx
+        .context_identity
+        .insert("envBinding".into(), env_binding.clone());
+    if let Some(binding) = config.env.get(&env_binding) {
+        action_ctx.context_identity.insert(
+            "envBindingConfig".into(),
+            serde_json::to_string(binding).unwrap_or_default(),
+        );
+    }
+    if let Ok((_, _, Some(deps_id))) = config.resolve_target_bindings(target) {
+        action_ctx
+            .context_identity
+            .insert("depsBinding".into(), deps_id.clone());
+        if let Some(binding) = config.deps.get(&deps_id) {
+            action_ctx.context_identity.insert(
+                "depsBindingConfig".into(),
+                serde_json::to_string(binding).unwrap_or_default(),
+            );
+        }
+    }
+    let mut provider_identity = BTreeMap::new();
+    for result in provider_results {
+        provider_identity.insert(
+            format!("env:{}", result.id),
+            format!(
+                "{}|{}",
+                result.activation_digest.clone().unwrap_or_default(),
+                result
+                    .prefix
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            ),
+        );
+    }
+    for result in dependency_results {
+        provider_identity.insert(
+            format!("dep:{}", result.id),
+            format!(
+                "{}|{}",
+                result.activation_digest.clone().unwrap_or_default(),
+                result
+                    .prefix
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            ),
+        );
+    }
+    action_ctx.context_identity.insert(
+        "providers".into(),
+        serde_json::to_string(&provider_identity).unwrap_or_default(),
+    );
+    action_ctx
+        .context_identity
+        .insert("platform".into(), adapter_ctx.platform.clone());
+    if let Some(env_override) = env_override {
+        action_ctx
+            .context_identity
+            .insert("envOverride".into(), env_override.to_string());
+    }
+    if action_ctx.action_out_dir.is_none() {
+        action_ctx.action_out_dir = binding.and_then(|b| b.out_dir.clone());
+    }
+    if action_ctx.install_prefix.is_none() {
+        action_ctx.install_prefix = binding.and_then(|b| b.prefix.clone());
+    }
+    if action_ctx.deploy_destination.is_none() {
+        action_ctx.deploy_destination = binding.and_then(|b| b.destination.clone());
+    }
+    if action_ctx.timeout.is_none() {
+        if let Some(binding) = binding {
+            apply_binding_timeout(&mut action_ctx, binding.timeout.as_deref());
+        }
+    }
+    if action_ctx.timeout.is_none() {
+        if let Some(decl) = decl {
+            apply_binding_timeout(&mut action_ctx, decl.timeout.as_deref());
+        }
+    }
+    let mut effective_args = binding.map(|b| b.args.clone()).unwrap_or_default();
+    effective_args.extend(action_ctx.args.clone());
+    action_ctx.args = effective_args;
+
+    let mut allow_secrets: Vec<String> = Vec::new();
+    if let Some(binding) = binding {
+        allow_secrets.extend(binding.secrets.iter().cloned());
+    }
+    if let Some(decl) = decl {
+        allow_secrets.extend(decl.secrets.iter().cloned());
+    }
+    if target.adapter == "process" {
+        if let Ok(manifest) = polyorch_adapters::ProcessManifest::load(&root.join(&target.manifest))
+        {
+            if let Ok(parsed_verb) = verb_from_str(verb) {
+                if let Some(spec) = manifest.verb(parsed_verb) {
+                    allow_secrets.extend(spec.secrets.iter().cloned());
                 }
             }
-            let mut meta = meta;
-            meta.adapter = Some(adapter_name.clone());
-            let mut result = NodeExecResult {
-                status: TaskStatus::Success,
-                exit_code: 0,
-                error: None,
-                diagnostics: extra_diags,
-                stdout,
-                stderr,
-                artifacts,
-                meta,
-                redactor,
-            };
-            if !out.success {
-                let code = match adapter_name.as_str() {
-                    "cmake" => "POLYORCH_ADAPTER_CMAKE_BUILD_FAILED",
-                    "cargo" => "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
-                    "python" | "node" | "dotnet" | "gradle" | "flutter" | "swiftpm" | "colcon" => {
-                        "POLYORCH_ADAPTER_NATIVE_RUN_FAILED"
-                    }
-                    _ => "POLYORCH_ADAPTER_PROCESS_EXEC_FAILED",
+        }
+    }
+    allow_secrets.sort();
+    allow_secrets.dedup();
+    for name in &allow_secrets {
+        match env::var(name) {
+            Ok(value) => {
+                action_ctx.secrets.insert(name.clone(), value);
+            }
+            Err(_) => {
+                let error = missing_env_error(
+                    "POLYORCH_TASK_SECRET_MISSING",
+                    format!("secret `{name}` is not available in the action allowlist"),
+                );
+                let result = NodeExecResult {
+                    status: TaskStatus::Failed,
+                    exit_code: error.exit_code,
+                    error: None,
+                    diagnostics: Vec::new(),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    artifacts: Vec::new(),
+                    meta,
+                    redactor,
                 };
-                let diag = Diagnostic::error(code, format!("{} {} failed", target_id, verb))
-                    .with_target(target_id.to_string())
-                    .with_detail(json!({
-                        "stdout": result.redactor.redact(&result.stdout),
-                        "stderr": result.redactor.redact(&result.stderr),
-                    }));
-                let error = PolyError::runtime(diag);
                 return result.failed(TaskStatus::Failed, error);
             }
-            result.exit_code = out.exit_code.unwrap_or(0);
-            result.meta = NodeMeta {
-                outputs: out.outputs,
-                ..result.meta
-            };
-            result
         }
-        Err(e) => {
-            let d = e.diagnostic;
-            let mut diag = Diagnostic::error(d.code, d.message).with_target(target_id.to_string());
-            if let Some(detail) = d.detail {
-                diag = diag.with_detail(detail);
+    }
+
+    let redactor = if redactor.is_empty() && !action_ctx.secrets.is_empty() {
+        SecretRedactor::new(
+            action_ctx
+                .secrets
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone())),
+        )
+    } else {
+        redactor
+    };
+
+    if let Some(decl) = decl {
+        let mut script_env = dep_env;
+        if let Some(out_dir) = &action_ctx.action_out_dir {
+            script_env.insert("POLYORCH_ACTION_OUT_DIR".into(), out_dir.clone());
+        }
+        if let Some(prefix) = &action_ctx.install_prefix {
+            script_env.insert("POLYORCH_INSTALL_PREFIX".into(), prefix.clone());
+        }
+        if let Some(destination) = &action_ctx.deploy_destination {
+            script_env.insert("POLYORCH_DEPLOY_DESTINATION".into(), destination.clone());
+        }
+        let mut pass_names: Vec<String> = decl.pass_env.clone();
+        if let Some(binding) = binding {
+            pass_names.extend(binding.pass_env.iter().cloned());
+        }
+        pass_names.sort();
+        pass_names.dedup();
+        for name in &pass_names {
+            match env::var(name) {
+                Ok(value) => {
+                    script_env.insert(name.clone(), value);
+                }
+                Err(_) => {
+                    let error = missing_env_error(
+                        "POLYORCH_TASK_PASS_ENV_MISSING",
+                        format!("pass_env variable `{name}` is not set"),
+                    );
+                    let result = NodeExecResult {
+                        status: TaskStatus::Failed,
+                        exit_code: error.exit_code,
+                        error: None,
+                        diagnostics: Vec::new(),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                        artifacts: Vec::new(),
+                        meta,
+                        redactor,
+                    };
+                    return result.failed(TaskStatus::Failed, error);
+                }
             }
-            let error = PolyError::runtime(diag);
-            NodeExecResult {
-                status: TaskStatus::Failed,
-                exit_code: error.exit_code,
-                error: Some(error),
-                diagnostics: Vec::new(),
-                stdout: String::new(),
-                stderr: String::new(),
-                artifacts: Vec::new(),
-                meta,
-                redactor,
+        }
+        for (name, value) in &action_ctx.secrets {
+            script_env.insert(name.clone(), value.clone());
+        }
+        let mut limits = action_limits(&decl.limits);
+        if let Some(timeout) = action_ctx.timeout {
+            limits.time_ms = timeout.as_millis().min(u64::MAX as u128) as u64;
+        }
+        let script_digest = digest_file(&root.join(&decl.script)).ok();
+        let spec = ScriptTaskSpec {
+            id: format!("target:{target_id}#{verb}"),
+            kind: "action".into(),
+            cwd: ".".into(),
+            workspace_root: root.to_path_buf(),
+            declared_outputs: decl.outputs.clone(),
+            inputs: decl.inputs.clone(),
+            args: action_ctx.args.clone(),
+            env: script_env,
+            secret_names: allow_secrets.clone(),
+            pass_env_names: pass_names,
+            script_path: decl.script.clone(),
+            source: None,
+            limits: limits.clone(),
+            permissions: decl.permissions.clone(),
+            seed: 0,
+            fixed_clock: 0,
+        };
+        let mut meta = meta;
+        meta.kind = "action".into();
+        meta.adapter = Some("js".into());
+        meta.script = Some((decl.script.clone(), script_digest.unwrap_or_default()));
+        meta.outputs = decl.outputs.clone();
+        meta.input_patterns = decl.inputs.clone();
+        meta.secret_names = allow_secrets;
+        meta.log_buffer = limits.log_buffer_bytes;
+        match polyorch_script::run_script_with_cancel(&spec, TASK_CANCEL.as_ref()) {
+            Ok(result) => {
+                let stdout = result.logs.join("\n");
+                NodeExecResult {
+                    status: TaskStatus::Success,
+                    exit_code: result.exit_code,
+                    error: None,
+                    diagnostics: Vec::new(),
+                    stdout,
+                    stderr: String::new(),
+                    artifacts: Vec::new(),
+                    meta,
+                    redactor,
+                }
+            }
+            Err(err) => {
+                let cancelled = err.code == "POLYORCH_TASK_CANCELLED";
+                let status = if cancelled {
+                    TaskStatus::Cancelled
+                } else if err.code == "POLYORCH_TASK_PROCESS_TIMEOUT" {
+                    TaskStatus::TimedOut
+                } else {
+                    TaskStatus::Failed
+                };
+                let stdout = err.logs.join("\n");
+                let error = PolyError::runtime(
+                    Diagnostic::error(err.code.clone(), err.message.clone())
+                        .with_target(target_id.to_string()),
+                );
+                let mut result = NodeExecResult {
+                    status,
+                    exit_code: err.exit_code,
+                    error: None,
+                    diagnostics: Vec::new(),
+                    stdout,
+                    stderr: String::new(),
+                    artifacts: Vec::new(),
+                    meta,
+                    redactor,
+                };
+                result.error = Some(error);
+                result
+            }
+        }
+    } else {
+        let base_ctx = action_ctx;
+        let local_ctx = if dep_env.is_empty() {
+            None
+        } else {
+            Some(base_ctx.clone().with_envs(dep_env))
+        };
+        let adapter_ctx = local_ctx.as_ref().unwrap_or(&base_ctx);
+        let adapter = match make_adapter(root, target_id, config) {
+            Ok(a) => a,
+            Err(e) => {
+                let result = NodeExecResult {
+                    status: TaskStatus::Failed,
+                    exit_code: e.exit_code,
+                    error: None,
+                    diagnostics: Vec::new(),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    artifacts: Vec::new(),
+                    meta,
+                    redactor,
+                };
+                return result.failed(TaskStatus::Failed, e);
+            }
+        };
+        let verb_enum = match verb_from_str(verb) {
+            Ok(v) => v,
+            Err(e) => {
+                let result = NodeExecResult {
+                    status: TaskStatus::Failed,
+                    exit_code: e.exit_code,
+                    error: None,
+                    diagnostics: Vec::new(),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    artifacts: Vec::new(),
+                    meta,
+                    redactor,
+                };
+                return result.failed(TaskStatus::Failed, e);
+            }
+        };
+        let adapter_name = adapter.adapter().to_string();
+        let mut meta = meta;
+        let adapter_result = if let Some(events) = live_events {
+            let mut live = LiveTaskLog::new(events.clone(), meta.task_id.clone(), &redactor);
+            let result = adapter.run_streaming(adapter_ctx, verb_enum, &mut |stream, chunk| {
+                live.push(stream, chunk);
+            });
+            let streamed = live.finish();
+            meta.streamed = streamed;
+            result
+        } else {
+            adapter.run(adapter_ctx, verb_enum)
+        };
+        match adapter_result {
+            Ok(out) => {
+                let artifacts = adapter_artifacts(root, target_id, &out.artifacts);
+                let mut stdout = out.stdout;
+                let stderr = out.stderr;
+                if stdout.is_empty() && stderr.is_empty() && !out.logs.is_empty() {
+                    stdout = out.logs.clone();
+                }
+                let compiler_diagnostics = out.compiler_diagnostics;
+                let mut compiler_text = String::new();
+                for diagnostic in &compiler_diagnostics {
+                    let rendered = diagnostic.rendered.clone().unwrap_or_else(|| {
+                        let code = diagnostic
+                            .code
+                            .as_deref()
+                            .map(|code| format!("[{code}]"))
+                            .unwrap_or_default();
+                        format!(
+                            "{}: {}{}: {}",
+                            diagnostic.source, diagnostic.severity, code, diagnostic.message
+                        )
+                    });
+                    if !compiler_text.is_empty() && !compiler_text.ends_with('\n') {
+                        compiler_text.push('\n');
+                    }
+                    compiler_text.push_str(&rendered);
+                }
+                if !compiler_text.is_empty() {
+                    let mut appended = String::new();
+                    if !stdout.is_empty() && !stdout.ends_with('\n') {
+                        appended.push('\n');
+                    }
+                    appended.push_str(&compiler_text);
+                    stdout.push_str(&appended);
+                    if meta.streamed {
+                        if let Some(events) = live_events {
+                            let mut extra =
+                                LiveTaskLog::new(events.clone(), meta.task_id.clone(), &redactor);
+                            extra.push(Stream::Stdout, appended.as_bytes());
+                            extra.finish();
+                        }
+                    }
+                }
+                let mut extra_diags = Vec::new();
+                let mut error_diag = None;
+                for d in out.diagnostics {
+                    let diag = adapter_diag_to_core(d);
+                    if diag.severity != Severity::Error {
+                        extra_diags.push(diag);
+                    } else if error_diag.is_none() {
+                        error_diag = Some(diag);
+                    }
+                }
+                meta.adapter = Some(adapter_name.clone());
+                let mut result = NodeExecResult {
+                    status: TaskStatus::Success,
+                    exit_code: 0,
+                    error: None,
+                    diagnostics: extra_diags,
+                    stdout,
+                    stderr,
+                    artifacts,
+                    meta,
+                    redactor,
+                };
+                if !out.success {
+                    let code = if let Some(existing) = error_diag.as_ref() {
+                        existing.code.clone()
+                    } else {
+                        match adapter_name.as_str() {
+                            "cmake" => "POLYORCH_ADAPTER_CMAKE_BUILD_FAILED",
+                            "cargo" => "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
+                            "python" | "node" | "dotnet" | "gradle" | "flutter" | "swiftpm"
+                            | "colcon" => "POLYORCH_ADAPTER_NATIVE_RUN_FAILED",
+                            _ => "POLYORCH_ADAPTER_PROCESS_EXEC_FAILED",
+                        }
+                        .to_string()
+                    };
+                    let message = error_diag
+                        .as_ref()
+                        .map(|existing| existing.message.clone())
+                        .unwrap_or_else(|| format!("{} {} failed", target_id, verb));
+                    let mut detail = json!({
+                        "stdout": result.redactor.redact(&result.stdout),
+                        "stderr": result.redactor.redact(&result.stderr),
+                    });
+                    if let Some(location) = error_diag
+                        .as_ref()
+                        .and_then(|existing| existing.detail.as_ref())
+                        .and_then(|existing_detail| existing_detail.get("location"))
+                        .cloned()
+                        .or_else(|| {
+                            compiler_diagnostics
+                                .iter()
+                                .find(|d| d.severity == "error" && d.location.is_some())
+                                .or_else(|| {
+                                    compiler_diagnostics.iter().find(|d| d.location.is_some())
+                                })
+                                .and_then(|d| d.location.as_ref())
+                                .and_then(|location| serde_json::to_value(location).ok())
+                        })
+                    {
+                        detail["location"] = location;
+                    }
+                    let mut diag = Diagnostic::error(code, message)
+                        .with_target(target_id.to_string())
+                        .with_detail(detail);
+                    if let Some(existing) = error_diag {
+                        diag.help = existing.help;
+                    }
+                    let error = PolyError::runtime(diag);
+                    return result.failed(TaskStatus::Failed, error);
+                }
+                result.exit_code = out.exit_code.unwrap_or(0);
+                if verb_enum == polyorch_adapters::Verb::Pack {
+                    if let Some(pack_rel) = out
+                        .outputs
+                        .first()
+                        .filter(|pack_rel| root.join(pack_rel).is_dir())
+                    {
+                        if let Err(error) = finalize_pack_sdk(
+                            root,
+                            config,
+                            target_id,
+                            target,
+                            dependency_results,
+                            pack_rel,
+                        ) {
+                            if let Ok(normalized) =
+                                validate_action_path_flag("pack output", pack_rel)
+                            {
+                                let _ = polyorch_core::state_fs::remove_dir_all(root, &normalized);
+                            }
+                            let mut failed = NodeExecResult {
+                                status: TaskStatus::Failed,
+                                exit_code: error.exit_code,
+                                error: None,
+                                diagnostics: Vec::new(),
+                                stdout: result.stdout,
+                                stderr: result.stderr,
+                                artifacts: result.artifacts,
+                                meta: result.meta,
+                                redactor: result.redactor,
+                            };
+                            failed.error = Some(error);
+                            return failed;
+                        }
+                    }
+                }
+                result.meta = NodeMeta {
+                    outputs: out.outputs,
+                    ..result.meta
+                };
+                result
+            }
+            Err(e) => {
+                let d = e.diagnostic;
+                let status = match d.code.as_str() {
+                    "POLYORCH_TASK_CANCELLED" => TaskStatus::Cancelled,
+                    "POLYORCH_TASK_TIMEOUT" => TaskStatus::TimedOut,
+                    _ => TaskStatus::Failed,
+                };
+                let mut diag =
+                    Diagnostic::error(d.code, d.message).with_target(target_id.to_string());
+                if let Some(help) = d.help {
+                    diag = diag.with_help(help);
+                }
+                if let Some(detail) = d.detail {
+                    diag = diag.with_detail(detail);
+                }
+                let error = PolyError::runtime(diag);
+                NodeExecResult {
+                    status,
+                    exit_code: error.exit_code,
+                    error: Some(error),
+                    diagnostics: Vec::new(),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    artifacts: Vec::new(),
+                    meta,
+                    redactor,
+                }
             }
         }
     }
@@ -889,12 +2702,15 @@ fn execute_script_task(
         cwd: task.cwd.clone().unwrap_or_else(|| ".".into()),
         workspace_root: root.to_path_buf(),
         declared_outputs: task.effective_outputs(),
+        inputs: task.inputs.clone(),
         args: task.args.clone(),
         env: env_map,
         secret_names: task.secrets.clone(),
+        pass_env_names: task.pass_env.clone(),
         script_path: script,
         source: None,
         limits,
+        permissions: Vec::new(),
         seed: 0,
         fixed_clock: 0,
     };
@@ -1137,10 +2953,11 @@ fn execute_command_task(
     id: &str,
     env_map: BTreeMap<String, String>,
     redactor: SecretRedactor,
-    meta: NodeMeta,
+    mut meta: NodeMeta,
     exec_binding: Option<&ExecBinding>,
     mode: LockMode,
     platform: &str,
+    live_events: Option<&EventSink>,
 ) -> NodeExecResult {
     if task.command.is_empty() {
         let err = usage_err("exec task missing command");
@@ -1237,7 +3054,22 @@ fn execute_command_task(
         let ms = crate::parse_duration_ms(t, 60_000);
         spec = spec.timeout(Duration::from_millis(ms.max(1)));
     }
-    match run_command(&spec, Some(&TASK_CANCEL)) {
+    let live =
+        live_events.map(|events| LiveTaskLog::new(events.clone(), meta.task_id.clone(), &redactor));
+    let outcome = {
+        let mut live = live;
+        let mut on_chunk = |stream: Stream, chunk: &[u8]| {
+            if let Some(live) = live.as_mut() {
+                live.push(stream, chunk);
+            }
+        };
+        let result = run_command_streaming(&spec, Some(&TASK_CANCEL), &mut on_chunk);
+        if let Some(mut live) = live {
+            meta.streamed = live.finish();
+        }
+        result
+    };
+    match outcome {
         Err(e) => NodeExecResult {
             status: TaskStatus::Failed,
             exit_code: e.exit_code,
@@ -1341,6 +3173,7 @@ fn dispatch_plan_node(
     platform: &str,
     node: &polyorch_core::graph::PlanNode,
     explicit_verb: Option<&str>,
+    live_events: Option<&EventSink>,
 ) -> NodeExecResult {
     let task_id = node
         .task
@@ -1364,6 +3197,7 @@ fn dispatch_plan_node(
             outputs: Vec::new(),
             secret_names: Vec::new(),
             log_buffer: 16 * 1024 * 1024,
+            streamed: false,
         };
         execute_target_adapter(
             root,
@@ -1377,6 +3211,7 @@ fn dispatch_plan_node(
             &verb,
             meta,
             SecretRedactor::default(),
+            live_events,
         )
     } else if let Some(tid) = &node.task {
         let Some(task) = config.tasks.get(tid) else {
@@ -1399,6 +3234,7 @@ fn dispatch_plan_node(
             env_override,
             mode,
             platform,
+            live_events,
         )
     } else {
         NodeExecResult {
@@ -1420,6 +3256,7 @@ fn dispatch_plan_node(
                 outputs: Vec::new(),
                 secret_names: Vec::new(),
                 log_buffer: 16 * 1024 * 1024,
+                streamed: false,
             },
             redactor: SecretRedactor::default(),
         }
@@ -1462,9 +3299,42 @@ fn parallel_skipped_result(
             outputs: Vec::new(),
             secret_names: Vec::new(),
             log_buffer: 16 * 1024 * 1024,
+            streamed: false,
         },
         redactor: SecretRedactor::default(),
     }
+}
+
+fn target_jobserver_eligible(config: &Config, node: &polyorch_core::graph::PlanNode) -> bool {
+    let (Some(target_id), Some(verb)) = (&node.target, node.verb.as_deref()) else {
+        return false;
+    };
+    let Some(target) = config.targets.get(target_id) else {
+        return false;
+    };
+    matches!(
+        (target.adapter.as_str(), verb),
+        ("cmake", "configure" | "build" | "pack") | ("cargo", "build" | "pack")
+    )
+}
+
+fn target_scheduled_outputs(
+    config: &Config,
+    node: &polyorch_core::graph::PlanNode,
+) -> Option<Vec<String>> {
+    if !target_jobserver_eligible(config, node) {
+        return None;
+    }
+    let target_id = node.target.as_ref()?;
+    let verb = node.verb.as_deref()?;
+    let target = config.targets.get(target_id)?;
+    let mut outputs = vec![format!(".polyorch/build/{target_id}")];
+    if let Some(binding) = target.actions.get(verb) {
+        if let Some(out_dir) = &binding.out_dir {
+            outputs.push(out_dir.clone());
+        }
+    }
+    Some(outputs)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1480,6 +3350,8 @@ fn execute_plan_parallel(
     platform: &str,
     plan: &polyorch_core::graph::Plan,
     jobs: u32,
+    workers: u32,
+    jobserver_path: Option<&Path>,
     keep_going: bool,
     explicit_verb: Option<String>,
 ) -> BTreeMap<String, NodeExecResult> {
@@ -1494,13 +3366,22 @@ fn execute_plan_parallel(
     for node in &active {
         let mut spec = ScheduledNode::new(node.id.clone()).dependencies(node.dependencies.clone());
         if node.target.is_some() {
-            // Built-in adapters do not yet declare complete output sets: serialize as exclusive.
-            spec = spec.exclusive(true).bounded(false);
+            if let Some(outputs) = target_scheduled_outputs(config, node) {
+                spec = spec.outputs(outputs).exclusive(false).bounded(true);
+            } else {
+                // Non-eligible/unknown-output target actions stay fail-closed serialized.
+                spec = spec.exclusive(true).bounded(false);
+            }
         } else if let Some(tid) = &node.task {
             if let Some(task) = config.tasks.get(tid) {
-                spec = spec
-                    .outputs(task.effective_outputs())
-                    .exclusive(task.exclusive);
+                // Preserve the existing task contract: tasks with declared outputs
+                // are conflict-aware schedulable; unknown-output tasks stay exclusive.
+                let outputs = task.effective_outputs();
+                if outputs.is_empty() {
+                    spec = spec.bounded(false).exclusive(task.exclusive);
+                } else {
+                    spec = spec.outputs(outputs).exclusive(task.exclusive);
+                }
             } else {
                 spec = spec.bounded(false);
             }
@@ -1519,44 +3400,71 @@ fn execute_plan_parallel(
     let env_override = Arc::new(env_override.clone());
     let platform = platform.to_string();
     let cancel = Arc::new(AtomicBool::new(false));
-    let fifo_path = run_dir.join("jobserver.fifo");
-    let jobserver =
-        polyorch_core::parallel::JobserverServer::create(&fifo_path, jobs as usize).ok();
-    let mut extra_env = BTreeMap::new();
-    if jobserver.is_some() {
-        extra_env.insert(
-            "MAKEFLAGS".to_string(),
-            format!("--jobserver-auth=fifo:{} -j{}", fifo_path.display(), jobs),
-        );
-        extra_env.insert("CARGO_BUILD_JOBS".to_string(), jobs.to_string());
-        extra_env.insert("CMAKE_BUILD_PARALLEL_LEVEL".to_string(), jobs.to_string());
-    }
+    let jobserver_active = jobserver_path.is_some();
+    let jobserver_env = jobserver_path
+        .map(crate::parallel_policy::jobserver_env)
+        .unwrap_or_default();
+    let fixed_level = if !jobserver_active && jobs == workers && jobs > 1 {
+        1
+    } else {
+        jobs
+    };
+    let fixed_cmake_env = crate::parallel_policy::fixed_cmake_env(fixed_level);
+    let fixed_cargo_env = crate::parallel_policy::fixed_cargo_env(fixed_level);
+    let empty_env: BTreeMap<String, String> = BTreeMap::new();
     let failed_results: Arc<std::sync::Mutex<BTreeMap<String, NodeExecResult>>> =
         Arc::new(std::sync::Mutex::new(BTreeMap::new()));
     let failed_for_worker = Arc::clone(&failed_results);
-    let extra_env = Arc::new(extra_env);
-    let extra_for_worker = Arc::clone(&extra_env);
+    let jobserver_path_owned = jobserver_path.map(Path::to_path_buf);
     let execute = move |spec: &polyorch_core::parallel::ScheduledNode| -> Result<(NodeExecResult, u64), String> {
         if CANCEL_REQUESTED.load(Ordering::SeqCst) || TASK_CANCEL.load(Ordering::SeqCst) {
+            return Err("cancelled".to_string());
+        }
+        // Lightweight memory admission guard before launching new outer work.
+        let is_cancelled = || {
+            CANCEL_REQUESTED.load(Ordering::SeqCst) || TASK_CANCEL.load(Ordering::SeqCst)
+        };
+        if !crate::parallel_policy::memory_guard_wait(
+            crate::parallel_policy::observe_memory,
+            is_cancelled,
+            Duration::from_millis(100),
+        ) {
             return Err("cancelled".to_string());
         }
         let node = nodes
             .iter()
             .find(|node| node.id == spec.id)
             .expect("scheduled node exists");
+        let adapter = node
+            .target
+            .as_ref()
+            .and_then(|id| config.targets.get(id))
+            .map(|target| target.adapter.as_str());
+        let jobserver_consumer = node.task.is_some() || target_jobserver_eligible(&config, node);
+        let node_extra_env: &BTreeMap<String, String> = if jobserver_active && jobserver_consumer
+        {
+            &jobserver_env
+        } else if adapter == Some("cmake") {
+            &fixed_cmake_env
+        } else if adapter == Some("cargo") {
+            &fixed_cargo_env
+        } else {
+            &empty_env
+        };
         let result = dispatch_plan_node(
             &root,
             &run_dir,
             &config,
             &adapter_ctx,
             &dependency_results,
-            &extra_for_worker,
+            node_extra_env,
             &provider_results,
             env_override.as_deref(),
             mode,
             &platform,
             node,
             explicit_verb.as_deref(),
+            None,
         );
         if result.status == TaskStatus::Success {
             Ok::<(NodeExecResult, u64), String>((result, 0))
@@ -1571,17 +3479,18 @@ fn execute_plan_parallel(
             Err("task failed".to_string())
         }
     };
-    let runs = if let Some(server) = &jobserver {
-        polyorch_core::parallel::run_parallel_with_jobserver(
+    let runs = if let Some(server_path) = &jobserver_path_owned {
+        polyorch_core::parallel::run_parallel_with_jobserver_workers(
             &scheduled,
             jobs,
+            workers,
             keep_going,
             cancel,
-            server.path(),
+            server_path,
             execute,
         )
     } else {
-        polyorch_core::parallel::run_parallel(&scheduled, jobs, keep_going, cancel, execute)
+        polyorch_core::parallel::run_parallel(&scheduled, workers, keep_going, cancel, execute)
     };
     let mut out = BTreeMap::new();
     for run in runs {
@@ -1637,6 +3546,7 @@ fn execute_task_node(
     env_override: Option<&str>,
     mode: LockMode,
     platform: &str,
+    live_events: Option<&EventSink>,
 ) -> NodeExecResult {
     let mut meta = task_meta(root, task_id, task);
     let exec_binding = config
@@ -1763,6 +3673,7 @@ fn execute_task_node(
                     exec_binding,
                     mode,
                     platform,
+                    live_events,
                 )
             }
         }
@@ -1877,12 +3788,12 @@ fn write_task_logs(
     root: &Path,
     run_dir: &Path,
     run_id: &str,
-    task_id: &str,
+    log_key: &str,
     stdout: &str,
     stderr: &str,
 ) -> Result<Vec<String>, PolyError> {
     let log_dir = run_dir.join("logs");
-    let safe = sanitize_id_path(task_id);
+    let safe = sanitize_id_path(log_key);
     let stdout_path = log_dir.join(format!("{safe}.stdout.log"));
     let stderr_path = log_dir.join(format!("{safe}.stderr.log"));
     provenance::write_private_file(&stdout_path, stdout.as_bytes())?;
@@ -1910,19 +3821,23 @@ fn emit_task_logs(
     run_dir: &Path,
     run_id: &str,
     task_id: &str,
+    log_key: &str,
     redactor: &SecretRedactor,
     stdout: &str,
     stderr: &str,
+    streamed: bool,
 ) -> Result<Vec<String>, PolyError> {
     let stdout_red = redactor.redact(stdout);
     let stderr_red = redactor.redact(stderr);
-    for chunk in chunk_text(&stdout_red, 8192) {
-        events.task_log(task_id, "stdout", &chunk);
+    if !streamed {
+        for chunk in chunk_text(&stdout_red, 8192) {
+            events.task_log(task_id, "stdout", &chunk);
+        }
+        for chunk in chunk_text(&stderr_red, 8192) {
+            events.task_log(task_id, "stderr", &chunk);
+        }
     }
-    for chunk in chunk_text(&stderr_red, 8192) {
-        events.task_log(task_id, "stderr", &chunk);
-    }
-    write_task_logs(root, run_dir, run_id, task_id, &stdout_red, &stderr_red)
+    write_task_logs(root, run_dir, run_id, log_key, &stdout_red, &stderr_red)
 }
 
 struct ProviderTaskStream {
@@ -1995,9 +3910,11 @@ impl ProviderTaskStream {
                 run_dir,
                 run_id,
                 &self.task_id,
+                &self.task_id,
                 &redactor,
                 logs,
                 "",
+                false,
             )
             .unwrap_or_default()
         };
@@ -2036,9 +3953,11 @@ impl ProviderTaskStream {
                 run_dir,
                 run_id,
                 &self.task_id,
+                &self.task_id,
                 &redactor,
                 logs,
                 "",
+                false,
             )
             .unwrap_or_default()
         } else {
@@ -2224,6 +4143,7 @@ fn finish_pre_task_failure(
         Vec::new(),
         Vec::new(),
         env_bindings,
+        None,
     );
     let counts = json!({
         "tasks": succeeded + failed,
@@ -2255,6 +4175,9 @@ fn protected_paths(config: &Config) -> Vec<String> {
         if let Some(script) = &task.script {
             paths.push(script.clone());
         }
+    }
+    for action in config.actions.values() {
+        paths.push(action.script.clone());
     }
     for plugin in config.plugins.values() {
         if let Some(program) = plugin.command.first() {
@@ -2340,12 +4263,16 @@ fn write_provenance(
     artifacts: Vec<Value>,
     secret_names: Vec<String>,
     env_bindings: Vec<String>,
+    parallel: Option<Value>,
 ) {
-    let builder = ProvenanceBuilder::new(run_id, command, run_mode(mode), platform)
+    let mut builder = ProvenanceBuilder::new(run_id, command, run_mode(mode), platform)
         .source(origin, dirty, commit)
         .secrets(secret_names)
         .env_bindings(env_bindings)
         .determinism(Some("0"), Some("0"));
+    if let Some(parallel) = parallel {
+        builder = builder.parallel(parallel);
+    }
     let builder = match builder.run_result(status, exit_code, Some(started_at), Some(finished_at)) {
         Ok(b) => b,
         Err(_) => ProvenanceBuilder::new(run_id, command, run_mode(mode), platform),
@@ -2437,6 +4364,241 @@ fn poly_with_task(mut error: PolyError, task: &str) -> PolyError {
     error
 }
 
+struct ManagedInstallPreflight {
+    target: Option<String>,
+    report: polyorch_core::install::InstallDestinationReport,
+}
+
+fn managed_install_preflights(
+    root: &Path,
+    config: &Config,
+    plan: &polyorch_core::graph::Plan,
+    prefix_override: Option<&str>,
+) -> Result<Vec<ManagedInstallPreflight>, PolyError> {
+    let mut out = Vec::new();
+    for node in plan.active_nodes() {
+        if node.verb.as_deref() != Some("install") {
+            continue;
+        }
+        if node.kind == "bundle" {
+            let Some(prefix) = prefix_override else {
+                continue;
+            };
+            let bundle_id = node
+                .selector
+                .strip_prefix("bundle:")
+                .and_then(|rest| rest.split_once('#'))
+                .map(|(id, _)| id)
+                .unwrap_or("");
+            let owner = polyorch_core::install::InstallOwner {
+                target: format!("bundle:{bundle_id}"),
+                action: "install".into(),
+            };
+            let report = polyorch_core::install::inspect_install_destination(root, prefix, &owner)?;
+            out.push(ManagedInstallPreflight {
+                target: None,
+                report,
+            });
+            continue;
+        }
+        let Some(target_id) = &node.target else {
+            continue;
+        };
+        let Some(target) = config.targets.get(target_id) else {
+            continue;
+        };
+        if target.adapter != "cmake"
+            || target
+                .actions
+                .get("install")
+                .and_then(|binding| binding.action.as_ref())
+                .is_some()
+        {
+            continue;
+        }
+        let prefix = prefix_override.map(str::to_string).or_else(|| {
+            target
+                .actions
+                .get("install")
+                .and_then(|binding| binding.prefix.clone())
+        });
+        let Some(prefix) = prefix else {
+            continue;
+        };
+        let prefix = validate_action_path_flag("--prefix", &prefix)?;
+        let owner = polyorch_core::install::InstallOwner {
+            target: target_id.clone(),
+            action: "install".into(),
+        };
+        let report = polyorch_core::install::inspect_install_destination(root, &prefix, &owner)?;
+        out.push(ManagedInstallPreflight {
+            target: Some(target_id.clone()),
+            report,
+        });
+    }
+    Ok(out)
+}
+
+fn interactive_install_confirmation_allowed(flags: &Flags) -> bool {
+    use std::io::IsTerminal;
+    if flags.json || flags.dry_run {
+        return false;
+    }
+    if std::env::var("CI")
+        .map(|value| !value.is_empty())
+        .unwrap_or(false)
+    {
+        return false;
+    }
+    std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+}
+
+fn prompt_install_replace(report: &polyorch_core::install::InstallDestinationReport) -> bool {
+    use std::io::Write;
+    let mut stderr = std::io::stderr();
+    let _ = writeln!(
+        stderr,
+        "install destination `{}` requires replacement ({}).",
+        report.prefix,
+        report.summary()
+    );
+    let _ = write!(
+        stderr,
+        "Replace existing install prefix? Type `y` or `yes` to replace, N/Enter cancels: "
+    );
+    let _ = stderr.flush();
+    let mut line = Vec::new();
+    loop {
+        if CANCEL_REQUESTED.load(Ordering::SeqCst) {
+            let _ = writeln!(stderr);
+            return false;
+        }
+        let mut pollfd = libc::pollfd {
+            fd: 0,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let rc = unsafe { libc::poll(&mut pollfd, 1, 100) };
+        if rc < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            let _ = writeln!(stderr);
+            return false;
+        }
+        if rc == 0 {
+            continue;
+        }
+        let mut byte = 0u8;
+        let n = unsafe { libc::read(0, &mut byte as *mut u8 as *mut libc::c_void, 1) };
+        if n <= 0 {
+            let _ = writeln!(stderr);
+            return false;
+        }
+        if byte == b'\n' || byte == b'\r' {
+            break;
+        }
+        if line.len() < 128 {
+            line.push(byte);
+        }
+    }
+    let answer = String::from_utf8_lossy(&line);
+    let answer = answer.trim();
+    answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")
+}
+
+fn resolve_managed_install_preflight(
+    root: &Path,
+    config: &Config,
+    plan: &polyorch_core::graph::Plan,
+    prefix_override: Option<&str>,
+    flags: &Flags,
+) -> Result<bool, PolyError> {
+    if !flags.dry_run
+        && plan
+            .active_nodes()
+            .any(|node| node.verb.as_deref() == Some("install"))
+    {
+        crate::staging_cleanup::ensure_no_legacy_entries(root)?;
+    }
+    if flags.replace {
+        return Ok(true);
+    }
+    let preflights = managed_install_preflights(root, config, plan, prefix_override)?;
+    let pending: Vec<&ManagedInstallPreflight> = preflights
+        .iter()
+        .filter(|entry| entry.report.needs_replace())
+        .collect();
+    if pending.is_empty() {
+        return Ok(false);
+    }
+    if !interactive_install_confirmation_allowed(flags) {
+        let mut diag = pending[0].report.replace_required_diagnostic();
+        if let Some(target) = &pending[0].target {
+            diag = diag.with_target(target.clone());
+        }
+        return Err(PolyError::runtime(diag));
+    }
+    for entry in pending {
+        if !prompt_install_replace(&entry.report) {
+            let mut diag = Diagnostic::error(
+                polyorch_core::install::INSTALL_REPLACE_REQUIRED_CODE,
+                format!(
+                    "install replacement was not confirmed; `{}` was left unchanged",
+                    entry.report.prefix
+                ),
+            )
+            .with_help(polyorch_core::install::INSTALL_REPLACE_REQUIRED_HELP)
+            .with_detail(entry.report.diagnostic_detail());
+            if let Some(target) = &entry.target {
+                diag = diag.with_target(target.clone());
+            }
+            return Err(PolyError::runtime(diag));
+        }
+    }
+    Ok(true)
+}
+
+/// Read-only TUI preflight for a selected target install action.
+pub(crate) fn preflight_install_for_target(
+    flags: &Flags,
+    selector: &str,
+) -> Result<Option<polyorch_core::install::InstallDestinationReport>, String> {
+    let (root, _manifest, config) =
+        crate::load_config(flags).map_err(|error| crate::tui::render_error("config", &error))?;
+    let target_id = selector.strip_prefix("target:").unwrap_or(selector);
+    let Some(target) = config.targets.get(target_id) else {
+        return Ok(None);
+    };
+    if target.adapter != "cmake"
+        || target
+            .actions
+            .get("install")
+            .and_then(|binding| binding.action.as_ref())
+            .is_some()
+    {
+        return Ok(None);
+    }
+    let prefix = flags.prefix.clone().or_else(|| {
+        target
+            .actions
+            .get("install")
+            .and_then(|binding| binding.prefix.clone())
+    });
+    let Some(prefix) = prefix else {
+        return Ok(None);
+    };
+    let prefix =
+        validate_action_path_flag("--prefix", &prefix).map_err(|error| error.diagnostic.message)?;
+    let owner = polyorch_core::install::InstallOwner {
+        target: target_id.to_string(),
+        action: "install".into(),
+    };
+    polyorch_core::install::inspect_install_destination(&root, &prefix, &owner)
+        .map(Some)
+        .map_err(|error| error.diagnostic.message)
+}
+
 pub(crate) fn execute(
     flags: &Flags,
     command: &str,
@@ -2449,6 +4611,11 @@ pub(crate) fn execute(
         Ok(v) => v,
         Err(e) => pre_run_error(flags, command, &e),
     };
+    let resolved_parallel =
+        match crate::parallel_policy::resolve_for_config(&config, flags.jobs, flags.workers) {
+            Ok(value) => value,
+            Err(e) => pre_run_error(flags, command, &e),
+        };
     let mode = lock_mode(flags);
     let dev_override: Option<DevOverrideInfo> =
         match resolve_dev_override(&root, flags.source.as_deref(), mode) {
@@ -2472,12 +4639,16 @@ pub(crate) fn execute(
                 .unwrap_or("")
         })
         .to_string();
+    let standard_cmd = polyorch_adapters::Verb::parse(command).is_some();
+    let is_bundle_selector = raw_selector.starts_with("bundle:");
     let chosen_selector_owned = if raw_selector.contains('#')
         || raw_selector.starts_with("task:")
         || raw_selector.starts_with("artifact:")
-        || !matches!(command, "build" | "test" | "pack" | "clean" | "run")
+        || !standard_cmd
     {
         raw_selector.clone()
+    } else if is_bundle_selector {
+        format!("{raw_selector}#{command}")
     } else {
         let id = raw_selector
             .strip_prefix("target:")
@@ -2490,25 +4661,96 @@ pub(crate) fn execute(
         }
     };
     let chosen_selector = chosen_selector_owned.as_str();
-    let plan = match build_plan_with_native_deps(&config, &platform, chosen_selector) {
+    if let Err(e) = validate_clean_command_selector(command, &raw_selector, chosen_selector) {
+        pre_run_error(flags, command, &e);
+    }
+    let requested_action = if command == "task" {
+        None
+    } else {
+        Some(command.to_string())
+    };
+    if flags.frozen
+        && (command == "deploy"
+            || chosen_selector.ends_with("#deploy")
+            || requested_action.as_deref() == Some("deploy"))
+    {
+        let e = usage_err("deploy is forbidden under --frozen");
+        pre_run_error(flags, command, &e);
+    }
+    let out_dir_override = match flags.out_dir.as_deref() {
+        Some(v) => match validate_action_path_flag("--out-dir", v) {
+            Ok(v) => Some(v),
+            Err(e) => pre_run_error(flags, command, &e),
+        },
+        None => None,
+    };
+    let prefix_override = match flags.prefix.as_deref() {
+        Some(v) => match validate_action_path_flag("--prefix", v) {
+            Ok(v) => Some(v),
+            Err(e) => pre_run_error(flags, command, &e),
+        },
+        None => None,
+    };
+    if let Some(dest) = &flags.destination {
+        if dest.is_empty() || dest.contains('\0') || dest.contains('\n') || dest.contains('\r') {
+            let e = usage_err("--destination must be a non-empty single-line value");
+            pre_run_error(flags, command, &e);
+        }
+    }
+    let plan = match build_plan_with_native_deps(&root, &config, &platform, chosen_selector) {
         Ok(p) => p,
         Err(e) => pre_run_error(flags, command, &e),
     };
+    let has_bundle_node = plan.nodes.iter().any(|node| node.kind == "bundle");
+    let active_plan_nodes = plan.active_nodes().count();
+    let should_precompute =
+        (resolved_parallel.jobs > 1 || resolved_parallel.workers > 1 || flags.keep_going)
+            && !has_bundle_node
+            && active_plan_nodes > 1;
+    if let Err(e) = validate_plan_action_support(&root, &config, &plan) {
+        pre_run_error(flags, command, &e);
+    }
+    if let Err(e) = validate_deploy_plan(
+        &config,
+        &plan,
+        chosen_selector,
+        flags.confirm,
+        flags.frozen,
+        !flags.dry_run,
+    ) {
+        pre_run_error(flags, command, &e);
+    }
+    if let Err(e) = validate_clean_plan(&plan) {
+        pre_run_error(flags, command, &e);
+    }
     if let Err(e) = check_platform_prerequisites(&config, &plan, &platform) {
         pre_run_error(flags, command, &e);
     }
-    let active_env_ids = match crate::env_select::active_env_ids(
-        &config,
-        &plan,
-        flags.env.as_deref(),
-        flags.toolchain.as_deref(),
-    ) {
-        Ok(v) => v,
-        Err(e) => pre_run_error(flags, command, &e),
+    let is_clean_request = command == "clean"
+        || chosen_selector.ends_with("#clean")
+        || plan
+            .active_nodes()
+            .all(|node| node.verb.as_deref() == Some("clean"));
+    let active_env_ids = if is_clean_request {
+        BTreeSet::new()
+    } else {
+        match crate::env_select::active_env_ids(
+            &config,
+            &plan,
+            flags.env.as_deref(),
+            flags.toolchain.as_deref(),
+        ) {
+            Ok(v) => v,
+            Err(e) => pre_run_error(flags, command, &e),
+        }
     };
-    let active_dep_ids = match crate::env_select::active_dep_ids(&config, &plan) {
-        Ok(v) => v,
-        Err(e) => pre_run_error(flags, command, &e),
+    let active_dep_ids = if is_clean_request {
+        BTreeSet::new()
+    } else {
+        match crate::env_select::active_dep_ids(&config, &plan) {
+            Ok(v) => v,
+            Err(e) => pre_run_error(flags, command, &e),
+        }
     };
     let env_bindings: Vec<String> = active_env_ids.iter().cloned().collect();
     let plan_digest = plan
@@ -2523,12 +4765,10 @@ pub(crate) fn execute(
         .with_protected_paths(protected_paths(&config));
     let start_result = guard.check_start();
     let dev_override_active = dev_override.is_some();
-    match &start_result {
-        Ok(_) => {}
-        Err(e) if dev_override_active && e.code() == "POLYORCH_RELEASE_DEV_OVERRIDE" => {}
+    let (start_ok, start_warnings) = match &start_result {
+        Ok(warnings) => (warnings.is_empty(), warnings.clone()),
         Err(e) => pre_run_error(flags, command, e),
-    }
-    let start_ok = start_result.is_ok();
+    };
     let commit = git_commit(&root);
     let dirty = git_dirty(&root);
 
@@ -2536,7 +4776,36 @@ pub(crate) fn execute(
         Ok(g) => g,
         Err(e) => pre_run_error(flags, command, &e),
     };
-    let adapter_ctx = AdapterContext::new(&root, &platform, crate::adapter_mode(mode));
+    if let Err(e) = polyorch_core::install::recover_pending_install_transactions(&root) {
+        pre_run_error(flags, command, &e);
+    }
+    let effective_install_replace = match resolve_managed_install_preflight(
+        &root,
+        &config,
+        &plan,
+        prefix_override.as_deref(),
+        flags,
+    ) {
+        Ok(value) => value,
+        Err(e) => pre_run_error(flags, command, &e),
+    };
+    let bundle_out_override = out_dir_override.clone();
+    let mut adapter_ctx = AdapterContext::new(&root, &platform, crate::adapter_mode(mode));
+    if let Some(out_dir) = &out_dir_override {
+        if !is_bundle_selector {
+            adapter_ctx = adapter_ctx.with_action_out_dir(out_dir.clone());
+        }
+    }
+    if let Some(prefix) = &prefix_override {
+        adapter_ctx = adapter_ctx.with_install_prefix(prefix.clone());
+    }
+    adapter_ctx = adapter_ctx.with_install_replace(effective_install_replace);
+    if let Some(destination) = &flags.destination {
+        adapter_ctx = adapter_ctx.with_deploy_destination(destination.clone());
+    }
+    if !flags.run_args.is_empty() {
+        adapter_ctx = adapter_ctx.with_args(flags.run_args.clone());
+    }
     let probe_ctx = crate::lockfile::host_adapter_context(&root, &platform, mode);
     let expected = match expected_lock(
         &root,
@@ -2575,7 +4844,30 @@ pub(crate) fn execute(
         Ok(p) => p,
         Err(e) => pre_run_error(flags, command, &e),
     };
+    // GNU Make 4.4 / Ninja 1.13 jobserver clients each get one implicit slot
+    // outside the FIFO token pool. Seed `jobs - workers` tokens so at most
+    // `workers` active build tools plus tokens stay inside the total budget.
+    let jobserver = if resolved_parallel.jobs > 1
+        && resolved_parallel.jobs > resolved_parallel.workers
+        && !has_bundle_node
+    {
+        let fifo_path = run_dir.join("jobserver.fifo");
+        let tokens = resolved_parallel.jobs - resolved_parallel.workers;
+        match crate::parallel_policy::create_jobserver(&fifo_path, tokens) {
+            Ok(server) => server,
+            Err(e) => pre_run_error(flags, command, &e),
+        }
+    } else {
+        None
+    };
     let events = EventSink::new(flags.json);
+    if !flags.json {
+        eprintln!(
+            "{}",
+            crate::parallel_policy::summary_line(&resolved_parallel)
+        );
+    }
+    let parallel_runtime = resolved_parallel.runtime_json();
     events.run_started(
         command,
         mode,
@@ -2583,25 +4875,40 @@ pub(crate) fn execute(
         &run_id,
         &plan_digest,
         &env_bindings,
+        Some(&parallel_runtime),
     );
     let failure_origin = if dev_override.is_some() {
         Origin::Dev
     } else {
         Origin::Unverified
     };
-    let phase = run_provider_phase(
-        &root,
-        &config,
-        &platform,
-        mode,
-        &active_env_ids,
-        &active_dep_ids,
-        flags.toolchain.as_deref(),
-        &events,
-        &run_dir,
-        &run_id,
-    );
+    let phase = if is_clean_request {
+        ProviderPhaseOutcome {
+            env_results: Vec::new(),
+            dependency_results: Vec::new(),
+            succeeded: 0,
+            failed: 0,
+            prov_tasks: Vec::new(),
+            diagnostics: Vec::new(),
+            failure: None,
+        }
+    } else {
+        run_provider_phase(
+            &root,
+            &config,
+            &platform,
+            mode,
+            &active_env_ids,
+            &active_dep_ids,
+            flags.toolchain.as_deref(),
+            &events,
+            &run_dir,
+            &run_id,
+        )
+    };
     if let Some(failure) = &phase.failure {
+        let mut failure_diagnostics = start_warnings.clone();
+        failure_diagnostics.extend(phase.diagnostics.clone());
         return finish_pre_task_failure(
             flags,
             command,
@@ -2613,7 +4920,7 @@ pub(crate) fn execute(
             &started_at,
             failure_origin,
             phase.prov_tasks.clone(),
-            phase.diagnostics.clone(),
+            failure_diagnostics,
             failure,
             env_bindings.clone(),
             &events,
@@ -2626,27 +4933,30 @@ pub(crate) fn execute(
     let mut succeeded = phase.succeeded;
     let mut failed = phase.failed;
     let mut provenance_tasks = phase.prov_tasks;
-    let mut run_diagnostics = phase.diagnostics;
-    if let Err(error) = process_exec_providers(&root, &config, &platform, mode) {
-        run_diagnostics.push(error.diagnostic.clone());
-        return finish_pre_task_failure(
-            flags,
-            command,
-            &root,
-            &run_dir,
-            &run_id,
-            mode,
-            &platform,
-            &started_at,
-            failure_origin,
-            provenance_tasks,
-            run_diagnostics,
-            &error,
-            env_bindings,
-            &events,
-            succeeded,
-            failed,
-        );
+    let mut run_diagnostics = start_warnings;
+    run_diagnostics.extend(phase.diagnostics);
+    if !is_clean_request {
+        if let Err(error) = process_exec_providers(&root, &config, &platform, mode) {
+            run_diagnostics.push(error.diagnostic.clone());
+            return finish_pre_task_failure(
+                flags,
+                command,
+                &root,
+                &run_dir,
+                &run_id,
+                mode,
+                &platform,
+                &started_at,
+                failure_origin,
+                provenance_tasks,
+                run_diagnostics,
+                &error,
+                env_bindings,
+                &events,
+                succeeded,
+                failed,
+            );
+        }
     }
     let status_info = provider_status(
         &config,
@@ -2742,6 +5052,7 @@ pub(crate) fn execute(
             Vec::new(),
             Vec::new(),
             env_bindings.clone(),
+            Some(resolved_parallel.runtime_json()),
         );
         events.run_finished(RunStatus::Skipped, 3, counts, &diags, &run_id);
         events.write_events(&run_dir);
@@ -2767,9 +5078,19 @@ pub(crate) fn execute(
     let mut provenance_artifacts: Vec<ArtifactInfo> = Vec::new();
     let mut first_error: Option<PolyError> = None;
     let mut terminal_status: Option<RunStatus> = None;
-    let jobs = flags.jobs.unwrap_or(1);
+    let sequential_fixed_level = resolved_parallel.jobs.max(1);
+    let sequential_cmake_env = crate::parallel_policy::fixed_cmake_env(sequential_fixed_level);
+    let sequential_cargo_env = crate::parallel_policy::fixed_cargo_env(sequential_fixed_level);
+    let sequential_jobserver_env = jobserver
+        .as_ref()
+        .map(|server| crate::parallel_policy::jobserver_env(server.path()))
+        .unwrap_or_default();
+    let sequential_jobserver_active = jobserver.is_some();
     let no_extra_env: BTreeMap<String, String> = BTreeMap::new();
-    let mut precomputed = if jobs > 1 || flags.keep_going {
+    let mut completed_node_outputs: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut node_statuses: BTreeMap<String, TaskStatus> = BTreeMap::new();
+    let mut stop_after_failure = false;
+    let mut precomputed = if should_precompute {
         Some(execute_plan_parallel(
             &root,
             &run_dir,
@@ -2781,7 +5102,9 @@ pub(crate) fn execute(
             mode,
             &platform,
             &plan,
-            jobs,
+            resolved_parallel.jobs,
+            resolved_parallel.workers,
+            jobserver.as_ref().map(|server| server.path()),
             flags.keep_going,
             explicit_verb.map(str::to_string),
         ))
@@ -2827,15 +5150,82 @@ pub(crate) fn execute(
             terminal_status = Some(RunStatus::Cancelled);
             break;
         }
+        if stop_after_failure {
+            let blocked = node.dependencies.iter().any(|dep| {
+                matches!(
+                    node_statuses.get(dep),
+                    Some(status) if *status != TaskStatus::Success
+                )
+            });
+            if !blocked {
+                continue;
+            }
+        }
         let started = Instant::now();
         events.task_started(&task_id, &node.kind, &node.selector, node.verb.as_deref());
+        let sequential_adapter = node
+            .target
+            .as_ref()
+            .and_then(|id| config.targets.get(id))
+            .map(|target| target.adapter.as_str());
+        let sequential_jobserver_consumer =
+            node.task.is_some() || target_jobserver_eligible(&config, node);
+        let sequential_env: &BTreeMap<String, String> =
+            if sequential_jobserver_active && sequential_jobserver_consumer {
+                &sequential_jobserver_env
+            } else if sequential_adapter == Some("cmake") {
+                &sequential_cmake_env
+            } else if sequential_adapter == Some("cargo") {
+                &sequential_cargo_env
+            } else {
+                &no_extra_env
+            };
         if let Some(tid) = &node.task {
             if let Some(task) = config.tasks.get(tid) {
                 secret_names.extend(task.secrets.iter().cloned());
                 declared_outputs.extend(task.effective_outputs());
             }
         }
-        let mut result = if let Some(pre) = precomputed.as_mut().and_then(|m| m.remove(&node.id)) {
+        let failed_dependency = node
+            .dependencies
+            .iter()
+            .find(|dep| {
+                matches!(
+                    node_statuses.get(*dep),
+                    Some(status) if *status != TaskStatus::Success
+                )
+            })
+            .cloned();
+        let mut result = if let Some(dep) = failed_dependency {
+            parallel_skipped_result(node, format!("dependency `{dep}` did not succeed"))
+        } else if node.kind == "bundle" {
+            let meta = NodeMeta {
+                task_id: task_id.clone(),
+                kind: "bundle".into(),
+                adapter: None,
+                command: Vec::new(),
+                cwd: None,
+                script: None,
+                input_patterns: Vec::new(),
+                outputs: Vec::new(),
+                secret_names: Vec::new(),
+                log_buffer: 16 * 1024 * 1024,
+                streamed: false,
+            };
+            execute_bundle_node(
+                &root,
+                &config,
+                &adapter_ctx,
+                &provider_results,
+                &dependency_results,
+                flags.env.as_deref(),
+                bundle_out_override.as_deref(),
+                node,
+                &completed_node_outputs,
+                meta,
+                SecretRedactor::default(),
+            )
+        } else if let Some(pre) = precomputed.as_mut().and_then(|m| m.remove(&node.id)) {
             pre
         } else {
             dispatch_plan_node(
@@ -2844,25 +5234,39 @@ pub(crate) fn execute(
                 &config,
                 &adapter_ctx,
                 &dependency_results,
-                &no_extra_env,
+                sequential_env,
                 &provider_results,
                 flags.env.as_deref(),
                 mode,
                 &platform,
                 node,
                 explicit_verb,
+                Some(&events),
             )
         };
+        if result.status == TaskStatus::Success {
+            completed_node_outputs.insert(node.id.clone(), result.meta.outputs.clone());
+        }
 
+        let log_key = if node.target.is_some() || node.kind == "bundle" {
+            match node.verb.as_deref() {
+                Some(verb) => format!("{task_id}-{verb}"),
+                None => task_id.clone(),
+            }
+        } else {
+            task_id.clone()
+        };
         let log_paths = match emit_task_logs(
             &events,
             &root,
             &run_dir,
             &run_id,
             &task_id,
+            &log_key,
             &result.redactor,
             &result.stdout,
             &result.stderr,
+            result.meta.streamed,
         ) {
             Ok(p) => p,
             Err(e) => {
@@ -3013,7 +5417,7 @@ pub(crate) fn execute(
                     &artifact_ids,
                 );
                 if !flags.keep_going && precomputed.is_none() {
-                    break;
+                    stop_after_failure = true;
                 }
             }
             TaskStatus::Cancelled => {
@@ -3076,6 +5480,7 @@ pub(crate) fn execute(
                 );
             }
         }
+        node_statuses.insert(node.id.clone(), result.status);
     }
 
     // End release guard check.
@@ -3087,21 +5492,26 @@ pub(crate) fn execute(
         guard_outputs.push(".pixi".into());
     }
     let end_result = guard.check_end(&guard_outputs);
-    let mut end_ok = end_result.is_ok();
-    match &end_result {
-        Ok(_) => {}
-        Err(e) if dev_override_active && e.code() == "POLYORCH_RELEASE_DEV_OVERRIDE" => {
-            end_ok = false;
+    let end_ok = match &end_result {
+        Ok(warnings) => {
+            for warning in warnings {
+                if !run_diagnostics.iter().any(|existing| {
+                    existing.code == warning.code && existing.message == warning.message
+                }) {
+                    run_diagnostics.push(warning.clone());
+                }
+            }
+            warnings.is_empty()
         }
         Err(e) => {
-            end_ok = false;
             run_diagnostics.push(e.diagnostic.clone());
             if first_error.is_none() {
                 first_error = Some(e.clone());
                 terminal_status = Some(RunStatus::ValidationFailed);
             }
+            false
         }
-    }
+    };
     let exit_code = first_error.as_ref().map(|e| e.exit_code).unwrap_or(0);
     let status = if let Some(t) = terminal_status {
         t
@@ -3147,6 +5557,7 @@ pub(crate) fn execute(
         prov_artifact_values,
         secret_names,
         env_bindings,
+        Some(resolved_parallel.runtime_json()),
     );
     let counts = json!({
         "tasks": succeeded + failed + skipped + cancelled_count + timed_out_count,
@@ -3289,6 +5700,7 @@ pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
         &run_id,
         &plan_digest,
         &env_bindings,
+        None,
     );
     let mut env_results: Vec<ProviderRunResult> = Vec::new();
     let mut dependency_results: Vec<ProviderRunResult> = Vec::new();
@@ -3467,6 +5879,7 @@ pub(crate) fn cmd_deps_install(flags: &Flags) -> i32 {
         Vec::new(),
         Vec::new(),
         env_bindings,
+        None,
     );
     let counts = json!({
         "tasks": succeeded + failed,
@@ -3593,6 +6006,7 @@ pub(crate) fn cmd_env_install(flags: &Flags) -> i32 {
         &run_id,
         &plan_digest,
         &env_bindings,
+        None,
     );
     let mut results: Vec<ProviderRunResult> = Vec::new();
     let mut prov_tasks = Vec::new();
@@ -3682,6 +6096,7 @@ pub(crate) fn cmd_env_install(flags: &Flags) -> i32 {
         Vec::new(),
         Vec::new(),
         env_bindings,
+        None,
     );
     let counts = json!({
         "tasks": succeeded + failed,
@@ -3706,4 +6121,71 @@ pub(crate) fn cmd_env_install(flags: &Flags) -> i32 {
         }
     }
     exit_code
+}
+
+#[cfg(test)]
+mod parallel_scheduler_tests {
+    use super::*;
+    use polyorch_core::graph::PlanNode;
+
+    fn config(adapter: &str, extra: &str) -> Config {
+        Config::parse(&format!(
+            r#"[workspace]
+name = "parallel-scheduler-test"
+schema = 1
+polyorch = ">=0.1,<0.2"
+[defaults]
+env = "dev"
+exec = "host"
+[env.dev]
+provider = "system"
+[exec.host]
+provider = "host"
+[targets.alpha]
+adapter = "{adapter}"
+manifest = "manifest.txt"
+{extra}
+"#
+        ))
+        .unwrap()
+    }
+
+    fn node(target: &str, verb: &str) -> PlanNode {
+        PlanNode {
+            id: format!("target:{target}#{verb}"),
+            kind: "native".into(),
+            selector: format!("target:{target}#{verb}"),
+            target: Some(target.into()),
+            task: None,
+            verb: Some(verb.into()),
+            needs: Vec::new(),
+            dependencies: Vec::new(),
+            artifacts_needed: Vec::new(),
+            skipped: false,
+            skip_reason: None,
+        }
+    }
+
+    #[test]
+    fn cmake_and_cargo_build_actions_are_jobserver_eligible_with_scoped_outputs() {
+        for adapter in ["cmake", "cargo"] {
+            let cfg = config(adapter, "");
+            let n = node("alpha", "build");
+            assert!(target_jobserver_eligible(&cfg, &n), "{adapter}");
+            let outputs = target_scheduled_outputs(&cfg, &n).unwrap();
+            assert!(outputs.contains(&".polyorch/build/alpha".to_string()));
+            assert!(!target_jobserver_eligible(&cfg, &node("alpha", "install")));
+            assert!(!target_jobserver_eligible(&cfg, &node("alpha", "deploy")));
+            assert!(!target_jobserver_eligible(&cfg, &node("alpha", "clean")));
+        }
+        let cfg = config("cmake", "");
+        assert!(target_jobserver_eligible(&cfg, &node("alpha", "configure")));
+        assert!(target_jobserver_eligible(&cfg, &node("alpha", "pack")));
+        assert!(!target_jobserver_eligible(&cfg, &node("alpha", "test")));
+        let cfg = config("cargo", "");
+        assert!(target_jobserver_eligible(&cfg, &node("alpha", "pack")));
+        assert!(!target_jobserver_eligible(&cfg, &node("alpha", "test")));
+        let cfg = config("process", "");
+        assert!(!target_jobserver_eligible(&cfg, &node("alpha", "build")));
+    }
 }

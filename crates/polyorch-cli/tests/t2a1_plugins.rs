@@ -371,7 +371,7 @@ fn plugin_lock_local_state_modes_and_release_guard() {
     assert!(
         diagnostic_codes(&v)
             .iter()
-            .any(|c| c == "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED"),
+            .any(|c| c == "POLYORCH_TOOL_DIGEST_MISMATCH"),
         "{v}"
     );
     let _ = fs::remove_dir_all(&ws);

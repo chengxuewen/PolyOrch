@@ -9,5 +9,7 @@
   "coalesced": {
     "count": 2,
     "bytes": 10
-  }
+  },
+  "ref": "target:host#build",
+  "verb": "build"
 }

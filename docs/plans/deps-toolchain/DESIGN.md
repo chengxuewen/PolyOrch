@@ -1,5 +1,7 @@
 # vcpkg/Conan Tooling and Toolchain Integration Design (D94 draft)
 
+> Note: `examples/cpp-deps` was later renamed to `examples/dependencies/`; commands below preserve the original path.
+
 > **Status: implemented locally 2026-12-25 (D94 Tasks 1-7; evidence in
 > [`../../governance/deps-toolchain-evidence.md`](../../governance/deps-toolchain-evidence.md)).
 > Historical design record; partially superseded by D95 below.**

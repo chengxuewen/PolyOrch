@@ -52,7 +52,7 @@ matching exit). Execution commands with `--json` always emit NDJSON ending in
 | Workspace path escape / unsafe copy/link/archive | Validation/operation failure; fd-relative confinement, special/multi-link rejection, permission/cross-device diagnostics, never silent degrade; leaf fs validation exit 2, runtime I/O exit 1 |
 | JS script nonzero/throw / limit exceeded / cancellation | Task failure exit 1 (or `status timed_out/cancelled`); process tree killed; capture logs/events; redaction |
 | Platform prerequisite mismatch | Hard failure exit 2 before execution/import (PLATFORM diagnostic); valid unsupported capability no task executed exit 3; unknown platform exit 2 |
-| Release from dirty tree/dev override/untracked/submodule/untracked lock mismatch | Refused; release guard exact git porcelain-v2 clean start/end, tracked config/lock/scripts, no dev override, matching lock |
+| Dirty tree/dev override/untracked/submodule or lock mismatch | Normal runs proceed with warning diagnostics and provenance origin `dev`; only clean exact-tagged commit + matching lock yields `release`; locked/frozen dev overrides and digest mismatches still fail hard |
 | Secret missing in `secrets` or missing `pass_env` variable | Hard failure; values redacted best-effort streaming literal in textual surfaces; encoded/binary/task artifacts not guaranteed (documented; rotate on suspected leak) |
 | Internal panic/crash | Exit 1 with INTERNAL diagnostic; task tree cleanup; no silent pass |
 | Plugin protocol violation/crash/timeout/cancel | Fixed application error/diagnostic; cancelled request still responds once; process tree cleanup; plugin cannot emit authoritative runFinished/exit code |

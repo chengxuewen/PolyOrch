@@ -105,6 +105,10 @@ pub fn build_plan(config: &Config, platform: &str, selector: &str) -> Result<Pla
             let target = resolved.target.clone().unwrap_or_default();
             format!("target:{target}#build")
         }
+        SelectorKind::Bundle => {
+            let verb = resolved.verb.clone().unwrap_or_else(|| "pack".into());
+            format!("bundle:{}#{verb}", resolved.id)
+        }
     };
 
     // Build closure over reachable nodes.
@@ -280,6 +284,12 @@ fn describe_node(config: &Config, node_id: &str) -> Result<PlanNode> {
             .targets
             .get(target_id)
             .ok_or_else(|| unknown_ref(format!("unknown target {target_id:?} in plan")))?;
+        // clean is an independent inverse; target build needs never attach to clean.
+        let needs = if verb == "clean" {
+            Vec::new()
+        } else {
+            target.needs.clone()
+        };
         return Ok(PlanNode {
             id: node_id.to_string(),
             kind: "native".into(),
@@ -287,7 +297,32 @@ fn describe_node(config: &Config, node_id: &str) -> Result<PlanNode> {
             target: Some(target_id.to_string()),
             task: None,
             verb: Some(verb.to_string()),
-            needs: target.needs.clone(),
+            needs,
+            dependencies: Vec::new(),
+            artifacts_needed: Vec::new(),
+            skipped: false,
+            skip_reason: None,
+        });
+    }
+    if let Some(rest) = node_id.strip_prefix("bundle:") {
+        let (bundle_id, verb) = rest.split_once('#').unwrap_or((rest, "pack"));
+        let bundle = config
+            .bundles
+            .get(bundle_id)
+            .ok_or_else(|| unknown_ref(format!("unknown bundle {bundle_id:?} in plan")))?;
+        let needs = bundle
+            .members
+            .iter()
+            .map(|member| format!("target:{}#pack", member.target))
+            .collect::<Vec<_>>();
+        return Ok(PlanNode {
+            id: node_id.to_string(),
+            kind: "bundle".into(),
+            selector: node_id.to_string(),
+            target: None,
+            task: None,
+            verb: Some(verb.to_string()),
+            needs,
             dependencies: Vec::new(),
             artifacts_needed: Vec::new(),
             skipped: false,
@@ -462,6 +497,7 @@ pub fn dependents(config: &Config, selector: &str) -> Result<Vec<String>> {
             collect_reverse(&node_id, &reverse, &mut result);
             Ok(result.into_iter().collect())
         }
+        SelectorKind::Bundle => Ok(Vec::new()),
     }
 }
 
@@ -482,6 +518,11 @@ pub fn explain(config: &Config, platform: &str, selector: &str) -> Result<Explan
         SelectorKind::Artifact => Some(format!(
             "target:{}#build",
             resolved.target.clone().unwrap_or_default()
+        )),
+        SelectorKind::Bundle => Some(format!(
+            "bundle:{}#{}",
+            resolved.id,
+            resolved.verb.clone().unwrap_or_else(|| "pack".into())
         )),
     };
     let mut dependencies = BTreeSet::new();
@@ -750,6 +791,22 @@ needs = ["task:gen"]
         assert_eq!(plan, plan2);
         let deps = dependents(&config, "target:host#test").unwrap();
         assert!(deps.contains(&"task:native_host".to_string()));
+    }
+
+    #[test]
+    fn clean_action_ignores_target_build_needs() {
+        let config = config();
+        let clean = build_plan(&config, "linux-x64", "target:host#clean").unwrap();
+        assert_eq!(clean.nodes.len(), 1);
+        let node = clean.node("target:host#clean").unwrap();
+        assert!(node.needs.is_empty());
+        assert!(node.dependencies.is_empty());
+        let build = build_plan(&config, "linux-x64", "target:host#build").unwrap();
+        let node = build.node("target:host#build").unwrap();
+        assert!(node
+            .dependencies
+            .contains(&"target:cpp_core#build".to_string()));
+        assert!(node.needs.iter().any(|need| need == "target:cpp_core"));
     }
 
     #[test]

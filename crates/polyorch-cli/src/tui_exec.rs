@@ -14,12 +14,13 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use polyorch_core::event_log::{format_record, project_event_line};
 use serde_json::Value;
 
 use crate::tui::{render_error, render_query, sanitize_terminal_text};
 use crate::{query_data, Flags};
 
-const EXEC_VERBS: &[&str] = &["build", "test", "pack", "run", "clean"];
+const EXEC_VERBS: &[&str] = &polyorch_config::action_meta::STANDARD_VERBS;
 const READ_ONLY_COMMANDS: &[&str] = &[
     "schema",
     "list",
@@ -95,7 +96,7 @@ pub(crate) fn cancel_running_child() -> bool {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct TuiExecRequest {
-    pub(crate) verb: &'static str,
+    pub(crate) verb: String,
     pub(crate) selector: String,
 }
 
@@ -143,7 +144,7 @@ pub(crate) fn parse_exec_request(
         return Err("unexpected argument".to_string());
     }
     Ok(TuiExecRequest {
-        verb,
+        verb: verb.to_string(),
         selector: selector.to_string(),
     })
 }
@@ -218,7 +219,7 @@ pub(crate) fn classify_line(line: &str, flags: &Flags, disabled: Option<&str>) -
                 TuiAction::Print(format!("error {}: {}", sanitize_terminal_text(cmd), error))
             }
             Ok(request) => match disabled {
-                Some(reason) => TuiAction::Print(disabled_error(request.verb, reason)),
+                Some(reason) => TuiAction::Print(disabled_error(&request.verb, reason)),
                 None => TuiAction::Exec(request),
             },
         };
@@ -299,145 +300,47 @@ pub(crate) fn child_args(request: &TuiExecRequest, flags: &Flags) -> Result<Vec<
     }
     if let Some(jobs) = flags.jobs {
         args.push("--jobs".to_string());
-        args.push(jobs.to_string());
+        args.push(match jobs {
+            polyorch_config::ParallelSetting::Auto => "auto".to_string(),
+            polyorch_config::ParallelSetting::Fixed(n) => n.to_string(),
+        });
+    }
+    if let Some(workers) = flags.workers {
+        args.push("--workers".to_string());
+        args.push(match workers {
+            polyorch_config::ParallelSetting::Auto => "auto".to_string(),
+            polyorch_config::ParallelSetting::Fixed(n) => n.to_string(),
+        });
     }
     if flags.keep_going {
         args.push("--keep-going".to_string());
     }
+    if request.verb == "deploy" {
+        args.push("--confirm".to_string());
+    }
+    if request.verb == "install" && flags.replace {
+        args.push("--replace".to_string());
+    }
+    if let Some(out_dir) = &flags.out_dir {
+        args.push("--out-dir".to_string());
+        args.push(out_dir.clone());
+    }
+    if let Some(prefix) = &flags.prefix {
+        args.push("--prefix".to_string());
+        args.push(prefix.clone());
+    }
+    if let Some(destination) = &flags.destination {
+        args.push("--destination".to_string());
+        args.push(destination.clone());
+    }
     Ok(args)
 }
 
-fn field_str(obj: &serde_json::Map<String, Value>, key: &str) -> String {
-    obj.get(key)
-        .and_then(Value::as_str)
-        .map(sanitize_terminal_text)
-        .unwrap_or_else(|| "-".to_string())
-}
-
-fn field_i64(obj: &serde_json::Map<String, Value>, key: &str) -> String {
-    obj.get(key)
-        .and_then(Value::as_i64)
-        .map(|value| value.to_string())
-        .unwrap_or_else(|| "-".to_string())
-}
-
-fn nested_field(obj: &serde_json::Map<String, Value>, key: &str, field: &str) -> String {
-    obj.get(key)
-        .and_then(Value::as_object)
-        .and_then(|value| value.get(field))
-        .and_then(Value::as_str)
-        .map(sanitize_terminal_text)
-        .unwrap_or_else(|| "-".to_string())
-}
-
-fn raw_event_line(line: &str) -> Vec<String> {
-    vec![format!("event: {}", sanitize_terminal_text(line))]
-}
-
 pub(crate) fn render_event_line(line: &str) -> Vec<String> {
-    let value: Value = match serde_json::from_str(line) {
-        Ok(value) => value,
-        Err(_) => return raw_event_line(line),
-    };
-    let obj = match value.as_object() {
-        Some(obj) => obj,
-        None => return raw_event_line(line),
-    };
-    let event_type = match obj.get("type").and_then(Value::as_str) {
-        Some(value) => value,
-        None => return raw_event_line(line),
-    };
-    match event_type {
-        "runStarted" => vec![format!(
-            "run start command={} mode={} platform={} runId={}",
-            field_str(obj, "command"),
-            field_str(obj, "mode"),
-            field_str(obj, "platform"),
-            field_str(obj, "runId")
-        )],
-        "taskStarted" => {
-            let mut out = format!(
-                "task {} start kind={} ref={}",
-                field_str(obj, "taskId"),
-                field_str(obj, "kind"),
-                field_str(obj, "ref")
-            );
-            if obj.contains_key("verb") {
-                out.push_str(&format!(" verb={}", field_str(obj, "verb")));
-            }
-            vec![out]
-        }
-        "taskLog" => {
-            let prefix = format!(
-                "log {} {}: ",
-                field_str(obj, "taskId"),
-                field_str(obj, "stream")
-            );
-            let text = obj
-                .get("text")
-                .and_then(Value::as_str)
-                .unwrap_or("-")
-                .replace("\r\n", "\n");
-            let mut parts: Vec<&str> = text.split('\n').collect();
-            if parts.len() > 1 && parts.last() == Some(&"") {
-                parts.pop();
-            }
-            if parts.is_empty() {
-                parts.push("");
-            }
-            parts
-                .into_iter()
-                .map(|part| format!("{}{}", prefix, sanitize_terminal_text(part)))
-                .collect()
-        }
-        "taskDiagnostic" => vec![format!(
-            "diagnostic {} {}: {}",
-            field_str(obj, "taskId"),
-            nested_field(obj, "diagnostic", "code"),
-            nested_field(obj, "diagnostic", "message")
-        )],
-        "taskArtifact" => vec![format!(
-            "artifact {} {}",
-            field_str(obj, "taskId"),
-            nested_field(obj, "artifact", "id")
-        )],
-        "taskFinished" => vec![format!(
-            "task {} {} exit={} duration={}",
-            field_str(obj, "taskId"),
-            field_str(obj, "status"),
-            field_i64(obj, "exitCode"),
-            field_i64(obj, "durationMs")
-        )],
-        "runFinished" => {
-            let tasks = obj
-                .get("counts")
-                .and_then(Value::as_object)
-                .and_then(|counts| counts.get("tasks"))
-                .and_then(Value::as_i64)
-                .map(|value| value.to_string())
-                .unwrap_or_else(|| "-".to_string());
-            let mut lines = vec![format!(
-                "run {} exitCode={} tasks={} runDir={} provenance={}",
-                field_str(obj, "status"),
-                field_i64(obj, "exitCode"),
-                tasks,
-                field_str(obj, "runDir"),
-                field_str(obj, "provenancePath")
-            )];
-            if let Some(diagnostics) = obj.get("diagnostics").and_then(Value::as_array) {
-                for diagnostic in diagnostics {
-                    let map = diagnostic.as_object();
-                    let (code, message) = match map {
-                        Some(map) => (field_str(map, "code"), field_str(map, "message")),
-                        None => ("-".to_string(), "-".to_string()),
-                    };
-                    lines.push(format!("diagnostic {}: {}", code, message));
-                }
-            }
-            lines
-        }
-        _ => raw_event_line(line),
-    }
+    project_event_line(line)
+        .into_iter()
+        .map(|record| format_record(&record))
+        .collect()
 }
 
 fn event_type_is(line: &str, expected: &str) -> bool {
@@ -809,13 +712,30 @@ pub(crate) enum StreamSignalMode {
     External,
 }
 
-fn emit_stream_item(item: StreamLine, output: &mut dyn Write, saw_run_finished: &mut bool) -> bool {
+fn emit_stream_item(
+    item: StreamLine,
+    output: &mut dyn Write,
+    saw_run_finished: &mut bool,
+    observer: &mut dyn FnMut(&Value),
+    render_events: bool,
+) -> bool {
     let lines = match item.stream {
         StreamKind::Stdout => {
             if event_type_is(&item.text, "runFinished") {
                 *saw_run_finished = true;
             }
-            render_event_line(&item.text)
+            let mut is_event = false;
+            if let Ok(value) = serde_json::from_str::<Value>(&item.text) {
+                if value.is_object() {
+                    is_event = true;
+                    observer(&value);
+                }
+            }
+            if is_event && !render_events {
+                Vec::new()
+            } else {
+                render_event_line(&item.text)
+            }
         }
         StreamKind::Stderr => {
             vec![format!("stderr: {}", sanitize_terminal_text(&item.text))]
@@ -839,12 +759,38 @@ pub(crate) fn run_stream(
     run_stream_with_mode(program, args, verb, output, StreamSignalMode::Managed)
 }
 
+#[cfg(test)]
 pub(crate) fn run_stream_with_mode(
     program: &Path,
     args: &[String],
     verb: &str,
     output: &mut dyn Write,
     mode: StreamSignalMode,
+) -> i32 {
+    run_stream_with_mode_observer(program, args, verb, output, mode, &mut |_| {})
+}
+
+#[cfg(test)]
+pub(crate) fn run_stream_with_mode_observer(
+    program: &Path,
+    args: &[String],
+    verb: &str,
+    output: &mut dyn Write,
+    mode: StreamSignalMode,
+    observer: &mut dyn FnMut(&Value),
+) -> i32 {
+    run_stream_with_mode_observer_render(program, args, verb, output, mode, observer, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_stream_with_mode_observer_render(
+    program: &Path,
+    args: &[String],
+    verb: &str,
+    output: &mut dyn Write,
+    mode: StreamSignalMode,
+    observer: &mut dyn FnMut(&Value),
+    render_events: bool,
 ) -> i32 {
     let _lock = match STREAM_RUN_LOCK.lock() {
         Ok(guard) => guard,
@@ -933,7 +879,15 @@ pub(crate) fn run_stream_with_mode(
                 match rx.as_ref().expect("rx present").try_recv() {
                     Ok(item) => {
                         drained += 1;
-                        if !write_failed && !emit_stream_item(item, output, &mut saw_run_finished) {
+                        if !write_failed
+                            && !emit_stream_item(
+                                item,
+                                output,
+                                &mut saw_run_finished,
+                                observer,
+                                render_events,
+                            )
+                        {
                             write_failed = true;
                             break;
                         }
@@ -1004,7 +958,13 @@ pub(crate) fn run_stream_with_mode(
             }
             match poll_stream_rx(&mut rx, &mut rx_closed, Duration::from_millis(20)) {
                 StreamPoll::Item(item) => {
-                    if !emit_stream_item(item, output, &mut saw_run_finished) {
+                    if !emit_stream_item(
+                        item,
+                        output,
+                        &mut saw_run_finished,
+                        observer,
+                        render_events,
+                    ) {
                         write_failed = true;
                     }
                 }
@@ -1082,8 +1042,29 @@ pub(crate) fn run_with_mode(
     output: &mut dyn Write,
     mode: StreamSignalMode,
 ) -> i32 {
+    run_with_mode_observer(flags, request, output, mode, &mut |_| {})
+}
+
+pub(crate) fn run_with_mode_observer(
+    flags: &Flags,
+    request: &TuiExecRequest,
+    output: &mut dyn Write,
+    mode: StreamSignalMode,
+    observer: &mut dyn FnMut(&Value),
+) -> i32 {
+    run_with_mode_observer_options(flags, request, output, mode, observer, false)
+}
+
+pub(crate) fn run_with_mode_observer_options(
+    flags: &Flags,
+    request: &TuiExecRequest,
+    output: &mut dyn Write,
+    mode: StreamSignalMode,
+    observer: &mut dyn FnMut(&Value),
+    suppress_event_lines: bool,
+) -> i32 {
     if flags.dry_run {
-        let _ = write_stream_line(output, &disabled_error(request.verb, "dry-run"));
+        let _ = write_stream_line(output, &disabled_error(&request.verb, "dry-run"));
         return 1;
     }
     let args = match child_args(request, flags) {
@@ -1091,7 +1072,7 @@ pub(crate) fn run_with_mode(
         Err(error) => {
             let _ = write_stream_line(
                 output,
-                &stream_error_line(request.verb, &sanitize_terminal_text(&error)),
+                &stream_error_line(&request.verb, &sanitize_terminal_text(&error)),
             );
             return 1;
         }
@@ -1101,12 +1082,20 @@ pub(crate) fn run_with_mode(
         Err(_) => {
             let _ = write_stream_line(
                 output,
-                &stream_error_line(request.verb, "cannot locate current executable"),
+                &stream_error_line(&request.verb, "cannot locate current executable"),
             );
             return 1;
         }
     };
-    run_stream_with_mode(&program, &args, request.verb, output, mode)
+    run_stream_with_mode_observer_render(
+        &program,
+        &args,
+        &request.verb,
+        output,
+        mode,
+        observer,
+        !suppress_event_lines,
+    )
 }
 
 #[cfg(test)]
@@ -1124,7 +1113,7 @@ mod tests {
 
     fn request(verb: &'static str, selector: &str) -> TuiExecRequest {
         TuiExecRequest {
-            verb,
+            verb: verb.to_string(),
             selector: selector.to_string(),
         }
     }
@@ -1302,7 +1291,7 @@ mod tests {
             ..Flags::default()
         };
         let install = TuiExecRequest {
-            verb: "deps-install",
+            verb: "deps-install".to_string(),
             selector: "dv".into(),
         };
         assert_eq!(
@@ -1318,7 +1307,7 @@ mod tests {
             ]
         );
         let verify = TuiExecRequest {
-            verb: "deps-verify",
+            verb: "deps-verify".to_string(),
             selector: "dv".into(),
         };
         assert_eq!(
@@ -1348,6 +1337,23 @@ mod tests {
     }
 
     #[test]
+    fn child_args_install_replace_is_scoped_to_install() {
+        let flags = Flags {
+            replace: true,
+            ..Flags::default()
+        };
+        let install = request("install", "target:demo");
+        let args = child_args(&install, &flags).unwrap();
+        assert!(args.contains(&"--replace".to_string()), "{args:?}");
+        let build = request("build", "target:demo");
+        let build_args = child_args(&build, &flags).unwrap();
+        assert!(
+            !build_args.contains(&"--replace".to_string()),
+            "{build_args:?}"
+        );
+    }
+
+    #[test]
     fn child_args_forwards_env_override() {
         let aliases = ["--plain", "--no-mouse", "--no-color"];
         let flags = Flags {
@@ -1370,7 +1376,7 @@ mod tests {
 
     #[test]
     fn exec_verb_matrix_and_parser_errors() {
-        for verb in ["build", "test", "pack", "run", "clean"] {
+        for verb in polyorch_config::action_meta::STANDARD_VERBS {
             assert!(is_exec_verb(verb));
             let req = parse_exec_request(verb, Some("target:python")).unwrap();
             assert_eq!(req.verb, verb);
@@ -1477,7 +1483,7 @@ mod tests {
         assert_eq!(
             classify_line("run task:hello", &flags, None),
             TuiAction::Exec(TuiExecRequest {
-                verb: "run",
+                verb: "run".to_string(),
                 selector: "task:hello".into()
             })
         );
@@ -1498,7 +1504,7 @@ mod tests {
             locked: true,
             manifest: Some("polyorch.toml".into()),
             platform: Some("linux-x64".into()),
-            jobs: Some(4),
+            jobs: Some(polyorch_config::ParallelSetting::Fixed(4)),
             keep_going: true,
             ..Flags::default()
         };
@@ -1547,80 +1553,112 @@ mod tests {
 
     #[test]
     fn render_event_line_covers_all_events_and_fallbacks() {
+        let ts = "2026-12-27T12:27:15Z";
+        let lines = render_event_line(
+            &json!({"type":"runStarted","timestamp":ts,"command":"run","mode":"default","platform":"linux-x64","runId":"r1"}).to_string(),
+        );
+        assert_eq!(
+            lines,
+            vec![format!(
+                "{ts} run start command=run mode=default platform=linux-x64 runId=r1"
+            )]
+        );
         let lines = render_event_line(
             &json!({"type":"runStarted","command":"run","mode":"default","platform":"linux-x64","runId":"r1"}).to_string(),
         );
         assert_eq!(
             lines,
-            vec!["run start command=run mode=default platform=linux-x64 runId=r1"]
+            vec!["- run start command=run mode=default platform=linux-x64 runId=r1"]
         );
 
         let lines = render_event_line(
-            &json!({"type":"taskStarted","taskId":"build","kind":"native","ref":"target:a","verb":"test"}).to_string(),
+            &json!({"type":"taskStarted","timestamp":ts,"taskId":"build","kind":"native","ref":"target:a","verb":"test"}).to_string(),
         );
-        assert_eq!(
-            lines,
-            vec!["task build start kind=native ref=target:a verb=test"]
-        );
+        assert_eq!(lines, vec![format!("{ts} task a#test start kind=native")]);
         let lines = render_event_line(
-            &json!({"type":"taskStarted","taskId":"build","kind":"native","ref":"target:a"})
+            &json!({"type":"taskStarted","timestamp":ts,"taskId":"build","kind":"native","ref":"target:a"})
                 .to_string(),
         );
-        assert_eq!(lines, vec!["task build start kind=native ref=target:a"]);
+        assert_eq!(lines, vec![format!("{ts} task a start kind=native")]);
 
         let lines = render_event_line(
-            &json!({"type":"taskLog","taskId":"t","stream":"stdout","text":"one\n\ntwo\r\n"})
+            &json!({"type":"taskLog","timestamp":ts,"taskId":"t","stream":"stdout","text":"one\n\ntwo\r\n"})
                 .to_string(),
         );
         assert_eq!(
             lines,
-            vec!["log t stdout: one", "log t stdout: ", "log t stdout: two"]
+            vec![
+                format!("{ts} log t stdout: one"),
+                format!("{ts} log t stdout: "),
+                format!("{ts} log t stdout: two")
+            ]
         );
         let lines = render_event_line(
-            &json!({"type":"taskLog","taskId":"t","stream":"stderr","text":""}).to_string(),
+            &json!({"type":"taskLog","timestamp":ts,"taskId":"t","stream":"stderr","text":""})
+                .to_string(),
         );
-        assert_eq!(lines, vec!["log t stderr: "]);
+        assert_eq!(lines, vec![format!("{ts} log t stderr: ")]);
         let lines = render_event_line(
-            &json!({"type":"taskLog","taskId":"t","stream":"stdout"}).to_string(),
+            &json!({"type":"taskLog","timestamp":ts,"taskId":"t","stream":"stdout"}).to_string(),
         );
-        assert_eq!(lines, vec!["log t stdout: -"]);
+        assert_eq!(lines, vec![format!("{ts} log t stdout: -")]);
+        let lines = render_event_line(
+            &json!({"type":"taskLog","timestamp":ts,"taskId":"t","stream":"stdout","ref":"target:a","verb":"build","text":"ok"}).to_string(),
+        );
+        assert_eq!(lines, vec![format!("{ts} log t stdout: ok")]);
 
         let lines = render_event_line(
-            &json!({"type":"taskDiagnostic","taskId":"t","diagnostic":{"code":"POLYORCH_USAGE_INVALID_ARGUMENT","message":"bad\u{1b}[31m"}}).to_string(),
+            &json!({"type":"taskDiagnostic","timestamp":ts,"taskId":"t","diagnostic":{"code":"POLYORCH_USAGE_INVALID_ARGUMENT","severity":"warning","message":"bad\u{1b}[31m"}}).to_string(),
         );
         assert_eq!(
             lines,
-            vec!["diagnostic t POLYORCH_USAGE_INVALID_ARGUMENT: bad\\x1b[31m"]
+            vec![format!(
+                "{ts} diagnostic warning t POLYORCH_USAGE_INVALID_ARGUMENT: bad\\x1b[31m"
+            )]
         );
         let lines = render_event_line(
-            &json!({"type":"taskDiagnostic","taskId":"t","diagnostic":"bad"}).to_string(),
-        );
-        assert_eq!(lines, vec!["diagnostic t -: -"]);
-
-        let lines = render_event_line(
-            &json!({"type":"taskArtifact","taskId":"t","artifact":{"id":"artifact:a/lib"}})
+            &json!({"type":"taskDiagnostic","timestamp":ts,"taskId":"t","diagnostic":"bad"})
                 .to_string(),
         );
-        assert_eq!(lines, vec!["artifact t artifact:a/lib"]);
-        let lines = render_event_line(
-            &json!({"type":"taskArtifact","taskId":"t","artifact":{}}).to_string(),
+        assert!(
+            lines[0].starts_with(&format!("{ts} event: {{")),
+            "{lines:?}"
         );
-        assert_eq!(lines, vec!["artifact t -"]);
+
+        let lines = render_event_line(
+            &json!({"type":"taskArtifact","timestamp":ts,"taskId":"t","artifact":{"id":"artifact:a/lib"}})
+                .to_string(),
+        );
+        assert_eq!(lines, vec![format!("{ts} artifact t artifact:a/lib")]);
+        let lines = render_event_line(
+            &json!({"type":"taskArtifact","timestamp":ts,"taskId":"t","artifact":{}}).to_string(),
+        );
+        assert_eq!(lines, vec![format!("{ts} artifact t -")]);
 
         for status in ["success", "failed", "skipped", "cancelled", "timed_out"] {
             let lines = render_event_line(
-                &json!({"type":"taskFinished","taskId":"t","status":status,"exitCode":1,"durationMs":7}).to_string(),
+                &json!({"type":"taskFinished","timestamp":ts,"taskId":"t","status":status,"exitCode":1,"durationMs":7}).to_string(),
             );
-            assert_eq!(lines, vec![format!("task t {status} exit=1 duration=7")]);
+            assert_eq!(
+                lines,
+                vec![format!("{ts} task t {status} exit=1 duration=7")]
+            );
         }
         let lines = render_event_line(
-            &json!({"type":"taskFinished","taskId":"t","status":"failed","exitCode":"bad","durationMs":-1}).to_string(),
+            &json!({"type":"taskFinished","timestamp":ts,"taskId":"t","status":"failed","exitCode":"bad","durationMs":-1}).to_string(),
         );
-        assert_eq!(lines, vec!["task t failed exit=- duration=-1"]);
+        assert_eq!(
+            lines,
+            vec![format!("{ts} task t failed exit=- duration=-1")]
+        );
         let lines = render_event_line(
-            &json!({"type":"taskFinished","taskId":"t","status":"success"}).to_string(),
+            &json!({"type":"taskFinished","timestamp":ts,"taskId":"t","status":"success"})
+                .to_string(),
         );
-        assert_eq!(lines, vec!["task t success exit=- duration=-"]);
+        assert_eq!(
+            lines,
+            vec![format!("{ts} task t success exit=- duration=-")]
+        );
 
         for status in [
             "success",
@@ -1632,72 +1670,80 @@ mod tests {
             "validation_failed",
         ] {
             let lines = render_event_line(
-                &json!({"type":"runFinished","status":status,"exitCode":0,"counts":{"tasks":2},"runDir":".polyorch/runs/r","provenancePath":".polyorch/runs/r/provenance.json","diagnostics":[]}).to_string(),
+                &json!({"type":"runFinished","timestamp":ts,"status":status,"exitCode":0,"counts":{"tasks":2},"runDir":".polyorch/runs/r","provenancePath":".polyorch/runs/r/provenance.json","diagnostics":[]}).to_string(),
             );
             assert_eq!(
                 lines,
                 vec![format!(
-                    "run {status} exitCode=0 tasks=2 runDir=.polyorch/runs/r provenance=.polyorch/runs/r/provenance.json"
+                    "{ts} run {status} exitCode=0 tasks=2  runDir  provenance"
                 )]
             );
         }
         let lines = render_event_line(
-            &json!({"type":"runFinished","status":"validation_failed","diagnostics":[{"code":"POLYORCH_USAGE_INVALID_ARGUMENT","message":"no\u{7f}"},{"code":5,"message":"x"}]}).to_string(),
+            &json!({"type":"runFinished","timestamp":ts,"status":"validation_failed","diagnostics":[{"code":"POLYORCH_USAGE_INVALID_ARGUMENT","severity":"warning","message":"no\u{7f}"},{"code":"E","severity":"error","message":"x"}]}).to_string(),
         );
         assert_eq!(
             lines,
             vec![
-                "run validation_failed exitCode=- tasks=- runDir=- provenance=-",
-                "diagnostic POLYORCH_USAGE_INVALID_ARGUMENT: no\\x7f",
-                "diagnostic -: x"
+                format!("{ts} run validation_failed exitCode=- tasks=- runDir=- provenance=-"),
+                format!("{ts} diagnostic warning POLYORCH_USAGE_INVALID_ARGUMENT: no\\x7f"),
+                format!("{ts} diagnostic error E: x")
             ]
         );
         let lines = render_event_line(
-            &json!({"type":"runFinished","status":"failed","counts":{},"diagnostics":null})
+            &json!({"type":"runFinished","timestamp":ts,"status":"failed","counts":{},"diagnostics":null})
                 .to_string(),
         );
         assert_eq!(
             lines,
-            vec!["run failed exitCode=- tasks=- runDir=- provenance=-"]
+            vec![format!(
+                "{ts} run failed exitCode=- tasks=- runDir=- provenance=-"
+            )]
         );
 
         let raw = "not json\u{1b}[31m";
         assert_eq!(
             render_event_line(raw),
-            vec!["event: not json\\x1b[31m".to_string()]
+            vec!["- event: not json\\x1b[31m".to_string()]
         );
-        assert_eq!(render_event_line("[]"), vec!["event: []"]);
+        assert_eq!(render_event_line("[]"), vec!["- event: []"]);
         assert_eq!(
             render_event_line(&json!({"type":"unknown","x":"a\nb\u{9b}"}).to_string()),
-            vec!["event: {\"type\":\"unknown\",\"x\":\"a\\nb\\u{009B}\"}"]
+            vec!["- event: {\"type\":\"unknown\",\"x\":\"a\\nb\\u{009B}\"}"]
         );
-        assert_eq!(render_event_line(""), vec!["event: "]);
+        assert_eq!(render_event_line(""), vec!["- event: "]);
     }
 
     #[test]
     fn render_event_line_sanitizes_every_field() {
+        let ts = "2026-12-27T12:27:15Z";
         let lines = render_event_line(
-            &json!({"type":"runStarted","command":"run\u{1b}[31m","mode":"default\r","platform":"linux-x64","runId":"a\u{202e}b"}).to_string(),
+            &json!({"type":"runStarted","timestamp":ts,"command":"run\u{1b}[31m","mode":"default\r","platform":"linux-x64","runId":"a\u{202e}b"}).to_string(),
         );
         assert_eq!(
             lines,
-            vec!["run start command=run\\x1b[31m mode=default\\r platform=linux-x64 runId=a\\u{202E}b"]
+            vec![format!("{ts} run start command=run\\x1b[31m mode=default\\r platform=linux-x64 runId=a\\u{{202E}}b")]
         );
         let lines = render_event_line(
-            &json!({"type":"runFinished","status":"failed","exitCode":1,"counts":{"tasks":1},"runDir":"dir\u{7f}","provenancePath":"p\u{9b}","diagnostics":[{"code":"POLYORCH_USAGE_INVALID_ARGUMENT","message":"m\u{2066}"}]}).to_string(),
+            &json!({"type":"runFinished","timestamp":ts,"status":"failed","exitCode":1,"counts":{"tasks":1},"runDir":"dir\u{7f}","provenancePath":"p\u{9b}","diagnostics":[{"code":"POLYORCH_USAGE_INVALID_ARGUMENT","severity":"note","message":"m\u{2066}"}]}).to_string(),
         );
         assert_eq!(
             lines,
             vec![
-                "run failed exitCode=1 tasks=1 runDir=dir\\x7f provenance=p\\u{009B}",
-                "diagnostic POLYORCH_USAGE_INVALID_ARGUMENT: m\\u{2066}"
+                format!(
+                    "{ts} run failed exitCode=1 tasks=1 runDir=dir\\x7f provenance=p\\u{{009B}}"
+                ),
+                format!("{ts} diagnostic note POLYORCH_USAGE_INVALID_ARGUMENT: m\\u{{2066}}")
             ]
         );
         let lines = render_event_line(
-            &json!({"type":"taskLog","taskId":"t","stream":"stderr","text":"a\u{1b}[31m\r\u{9b}"})
+            &json!({"type":"taskLog","timestamp":ts,"taskId":"t","stream":"stderr","text":"a\u{1b}[31m\r\u{9b}"})
                 .to_string(),
         );
-        assert_eq!(lines, vec!["log t stderr: a\\x1b[31m\\r\\u{009B}"]);
+        assert_eq!(
+            lines,
+            vec![format!("{ts} log t stderr: a\\x1b[31m\\r\\u{{009B}}")]
+        );
     }
 
     #[test]
@@ -1775,7 +1821,7 @@ mod tests {
         assert!(elapsed < Duration::from_secs(10), "took {elapsed:?}");
         assert!(text.contains("run success exitCode=0 tasks=1"), "{text}");
         assert!(text.contains("<truncated>"), "missing truncation marker");
-        assert!(text.lines().any(|line| line.starts_with("event: ")));
+        assert!(text.lines().any(|line| line.starts_with("- event: ")));
         assert!(text.len() < 200_000, "output unbounded: {}", text.len());
 
         let (code, text, _) = run_script("stderr-escape", r#"printf 'bad\033[31m\a\n' >&2; true"#);
@@ -1877,5 +1923,47 @@ mod tests {
             String::from_utf8_lossy(&out),
             "error run: execution disabled (dry-run)\n"
         );
+    }
+    #[test]
+    fn child_args_deploy_confirm_and_action_option_overrides() {
+        let flags = Flags {
+            out_dir: Some("dist/out".into()),
+            prefix: Some("install/root".into()),
+            destination: Some("registry.example/pkg".into()),
+            ..Flags::default()
+        };
+        let deploy = request("deploy", "target:python");
+        let args = child_args(&deploy, &flags).unwrap();
+        assert_eq!(args[0], "deploy");
+        assert_eq!(args[1], "target:python");
+        assert!(args.contains(&"--confirm".to_string()), "{args:?}");
+        assert_eq!(
+            args.windows(2)
+                .find(|pair| pair[0] == "--out-dir")
+                .map(|pair| pair[1].as_str()),
+            Some("dist/out")
+        );
+        assert_eq!(
+            args.windows(2)
+                .find(|pair| pair[0] == "--prefix")
+                .map(|pair| pair[1].as_str()),
+            Some("install/root")
+        );
+        assert_eq!(
+            args.windows(2)
+                .find(|pair| pair[0] == "--destination")
+                .map(|pair| pair[1].as_str()),
+            Some("registry.example/pkg")
+        );
+        let build = request("build", "target:python");
+        let build_args = child_args(&build, &Flags::default()).unwrap();
+        assert!(
+            !build_args.contains(&"--confirm".to_string()),
+            "{build_args:?}"
+        );
+        for verb in ["configure", "install", "deploy"] {
+            let req = parse_exec_request(verb, Some("target:python")).unwrap();
+            assert_eq!(req.verb, verb);
+        }
     }
 }

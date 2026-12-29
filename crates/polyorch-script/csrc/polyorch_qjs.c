@@ -28,6 +28,9 @@ typedef struct PoHost {
     int (*module_load)(void *opaque, const char *path, size_t path_len,
                        char **out_source, size_t *out_len,
                        char **err_code, char **err_msg);
+    int (*process_run)(void *opaque, const char *request, size_t request_len,
+                       char **out_json, size_t *out_len,
+                       char **err_code, char **err_msg);
 } PoHost;
 
 typedef struct PoQjs {
@@ -540,6 +543,44 @@ static JSValue js_host_fs(JSContext *ctx, JSValueConst this_val, int argc,
     return result;
 }
 
+static JSValue js_host_process(JSContext *ctx, JSValueConst this_val, int argc,
+                               JSValueConst *argv) {
+    PoQjs *q = (PoQjs *)JS_GetContextOpaque(ctx);
+    const char *req = NULL;
+    size_t req_len = 0;
+    char *out = NULL, *ec = NULL, *em = NULL;
+    size_t out_len = 0;
+    int rc;
+    JSValue result;
+    (void)this_val;
+    if (!q || !q->has_host || !q->host.process_run)
+        return po_throw_code(ctx, "POLYORCH_TASK_PROCESS_FORBIDDEN",
+                             "host process capability unavailable");
+    if (argc < 1)
+        return JS_ThrowTypeError(ctx, "polyorch.process.run requires a request object");
+    req = JS_ToCStringLen(ctx, &req_len, argv[0]);
+    if (!req)
+        return JS_EXCEPTION;
+    rc = q->host.process_run(q->host.opaque, req, req_len, &out, &out_len,
+                             &ec, &em);
+    JS_FreeCString(ctx, req);
+    if (rc != 0) {
+        result = po_throw_code(ctx,
+                               ec ? ec : "POLYORCH_TASK_PROCESS_FAILED",
+                               em ? em : "host process execution failed");
+        free(out);
+        free(ec);
+        free(em);
+        return result;
+    }
+    result = JS_ParseJSON(ctx, out ? out : "null", out_len,
+                          "<polyorch-process>");
+    free(out);
+    free(ec);
+    free(em);
+    return result;
+}
+
 /* Module normalization/loading callbacks call back into Rust through PoHost
  * when configured. Dynamic import is rejected by refusing module resolution
  * while pending jobs run. */
@@ -682,6 +723,7 @@ static const char *PO_PRELUDE =
     "  const hostFs = g.__po_host_fs;\n"
     "  const hostClock = g.__po_host_clock;\n"
     "  const hostRandom = g.__po_host_random;\n"
+    "  const hostProcess = g.__po_host_process;\n"
     "  const fmt = (v) => {\n"
     "    if (typeof v === 'string') return v;\n"
     "    if (v === undefined) return 'undefined';\n"
@@ -756,6 +798,15 @@ static const char *PO_PRELUDE =
     "  Object.defineProperty(poly, 'fail', { value: fail, enumerable: true });\n"
     "  Object.defineProperty(poly, 'clockNow', { value: () => hostClock(), enumerable: true });\n"
     "  Object.defineProperty(poly, 'random', { value: () => hostRandom(), enumerable: true });\n"
+    "  const processObj = {\n"
+    "    run: (request) => {\n"
+    "      if (!request || typeof request !== 'object' || typeof request.program !== 'string' || request.program.length === 0) throw new TypeError('process.run requires { program: string, args?: string[] }');\n"
+    "      if (request.args !== undefined && !Array.isArray(request.args)) throw new TypeError('process.run args must be an array');\n"
+    "      return hostProcess(JSON.stringify(request));\n"
+    "    }\n"
+    "  };\n"
+    "  Object.freeze(processObj);\n"
+    "  Object.defineProperty(poly, 'process', { value: processObj, enumerable: true });\n"
     "  Object.freeze(poly);\n"
     "  const consoleObj = { log, info: log, warn: log, error: log, debug: log };\n"
     "  Object.freeze(consoleObj);\n"
@@ -773,7 +824,7 @@ static const char *PO_PRELUDE =
     "  Object.defineProperty(FixedDate, 'UTC', { value: OrigDate.UTC, writable: false, configurable: false });\n"
     "  Object.defineProperty(FixedDate, 'name', { value: 'Date', configurable: true });\n"
     "  try { Object.defineProperty(g, 'Date', { value: FixedDate, writable: true, configurable: true }); } catch (e) {}\n"
-    "  try { delete g.__po_task_json; delete g.__po_host_log; delete g.__po_host_fs; delete g.__po_host_fail; delete g.__po_host_clock; delete g.__po_host_random; } catch (e) {}\n"
+    "  try { delete g.__po_task_json; delete g.__po_host_log; delete g.__po_host_fs; delete g.__po_host_fail; delete g.__po_host_clock; delete g.__po_host_random; delete g.__po_host_process; } catch (e) {}\n"
     "})();\n";
 
 int po_qjs_install_api(PoQjs *q, const char *task_json, char **err_code,
@@ -806,6 +857,8 @@ int po_qjs_install_api(PoQjs *q, const char *task_json, char **err_code,
                       JS_NewCFunction(ctx, js_host_clock, "__po_host_clock", 0));
     JS_SetPropertyStr(ctx, global, "__po_host_random",
                       JS_NewCFunction(ctx, js_host_random, "__po_host_random", 0));
+    JS_SetPropertyStr(ctx, global, "__po_host_process",
+                      JS_NewCFunction(ctx, js_host_process, "__po_host_process", 1));
     JS_FreeValue(ctx, global);
     v = JS_Eval(ctx, PO_PRELUDE, strlen(PO_PRELUDE), "<polyorch-prelude>",
                 JS_EVAL_TYPE_GLOBAL);

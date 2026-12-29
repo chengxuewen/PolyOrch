@@ -14,6 +14,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
+use polyorch_core::scheduler::{run_command_streaming, RunCommandOutcome, RunCommandSpec, Stream};
 use serde::{Deserialize, Serialize};
 
 pub mod cargo;
@@ -43,11 +44,43 @@ pub enum Face {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Verb {
+    Configure,
     Build,
     Test,
     Pack,
     Clean,
     Run,
+    Install,
+    Deploy,
+}
+
+impl Verb {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Verb::Configure => "configure",
+            Verb::Build => "build",
+            Verb::Test => "test",
+            Verb::Pack => "pack",
+            Verb::Clean => "clean",
+            Verb::Run => "run",
+            Verb::Install => "install",
+            Verb::Deploy => "deploy",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "configure" => Some(Verb::Configure),
+            "build" => Some(Verb::Build),
+            "test" => Some(Verb::Test),
+            "pack" => Some(Verb::Pack),
+            "clean" => Some(Verb::Clean),
+            "run" => Some(Verb::Run),
+            "install" => Some(Verb::Install),
+            "deploy" => Some(Verb::Deploy),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +108,9 @@ pub struct CapabilityCard {
     pub protocol_contract: String,
     #[serde(default)]
     pub owns_dependencies: bool,
+    /// Action prerequisite edges declared by the adapter (same-target verbs).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub prerequisites: BTreeMap<Verb, Vec<Verb>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +147,22 @@ pub struct RunContext {
     pub secrets: BTreeMap<String, String>,
     pub cancel: Option<Arc<AtomicBool>>,
     pub timeout: Option<Duration>,
+    /// Explicit workspace-relative output directory for `pack` (optional).
+    pub action_out_dir: Option<String>,
+    /// Explicit workspace-relative local prefix for `install` (optional).
+    pub install_prefix: Option<String>,
+    /// Explicit replacement allowance for managed CMake/bundle installs.
+    pub install_replace: bool,
+    /// Resolved workspace-relative output directory of the `pack` prerequisite
+    /// used by `install` (binding or CLI override; local only).
+    pub pack_output: Option<String>,
+    /// Explicit external destination for `deploy` (optional; never a secret value).
+    pub deploy_destination: Option<String>,
+    /// Verbatim arguments forwarded by `run` (no shell expansion).
+    pub args: Vec<String>,
+    /// Effective action/binding/toolchain/activation identity used for local
+    /// cache invalidation (host-local only; never written into portable lock).
+    pub context_identity: BTreeMap<String, String>,
 }
 
 impl RunContext {
@@ -134,6 +186,13 @@ impl RunContext {
             secrets: BTreeMap::new(),
             cancel: None,
             timeout: None,
+            action_out_dir: None,
+            install_prefix: None,
+            install_replace: false,
+            pack_output: None,
+            deploy_destination: None,
+            args: Vec::new(),
+            context_identity: BTreeMap::new(),
         }
     }
 
@@ -152,6 +211,11 @@ impl RunContext {
         self
     }
 
+    pub fn with_identity(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.context_identity.insert(key.into(), value.into());
+        self
+    }
+
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = Some(cancel);
         self
@@ -159,6 +223,36 @@ impl RunContext {
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout);
+        self
+    }
+
+    pub fn with_action_out_dir(mut self, dir: impl Into<String>) -> Self {
+        self.action_out_dir = Some(dir.into());
+        self
+    }
+
+    pub fn with_install_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.install_prefix = Some(prefix.into());
+        self
+    }
+
+    pub fn with_install_replace(mut self, replace: bool) -> Self {
+        self.install_replace = replace;
+        self
+    }
+
+    pub fn with_pack_output(mut self, output: impl Into<String>) -> Self {
+        self.pack_output = Some(output.into());
+        self
+    }
+
+    pub fn with_deploy_destination(mut self, destination: impl Into<String>) -> Self {
+        self.deploy_destination = Some(destination.into());
+        self
+    }
+
+    pub fn with_args(mut self, args: Vec<String>) -> Self {
+        self.args = args;
         self
     }
 }
@@ -321,6 +415,18 @@ impl AdapterArtifact {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeLocation {
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_column: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NativeDiagnostic {
     pub source: String,
     pub severity: String,
@@ -329,6 +435,8 @@ pub struct NativeDiagnostic {
     pub code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rendered: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<NativeLocation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -420,17 +528,63 @@ pub struct RunOutcome {
     pub outputs: Vec<String>,
 }
 
+/// Raw-byte chunk callback shape for live adapter streaming.
+pub type AdapterStreamCallback<'a> = dyn FnMut(Stream, &[u8]) + 'a;
+
+/// Run one adapter command via the scheduler streaming runner. Adapters only
+/// forward raw byte chunks; framing/redaction remain the caller's policy.
+pub(crate) fn run_streaming_command(
+    program: &Path,
+    args: &[String],
+    cwd: &Path,
+    env: &BTreeMap<String, String>,
+    ctx: &RunContext,
+    on_chunk: &mut AdapterStreamCallback<'_>,
+) -> Result<RunCommandOutcome, polyorch_core::diag::PolyError> {
+    let spec = RunCommandSpec {
+        program: program.to_string_lossy().into_owned(),
+        args: args.to_vec(),
+        cwd: cwd.to_path_buf(),
+        env: env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+        clear_env: true,
+        timeout: ctx.timeout,
+        kill_grace: polyorch_core::scheduler::DEFAULT_KILL_GRACE,
+        output_limit: polyorch_core::scheduler::DEFAULT_OUTPUT_LIMIT,
+    };
+    run_command_streaming(&spec, ctx.cancel.as_deref(), |stream, chunk| {
+        on_chunk(stream, chunk)
+    })
+}
+
 /// Synchronous adapter contract. `plan` and `probe_readonly` must not execute
 /// configure or write to the workspace.
 pub trait BuildAdapter {
     fn adapter(&self) -> &str;
     fn target(&self) -> &str;
     fn capability(&self) -> CapabilityCard;
+    fn prerequisites(&self, verb: Verb) -> Vec<Verb> {
+        self.capability()
+            .prerequisites
+            .get(&verb)
+            .cloned()
+            .unwrap_or_default()
+    }
     fn probe_readonly(&self, ctx: &RunContext) -> Result<ProbeReport, AdapterError>;
     fn probe_configure(&self, ctx: &RunContext) -> Result<ProbeReport, AdapterError>;
     fn graph(&self, ctx: &RunContext) -> Result<AdapterGraph, AdapterError>;
     fn plan(&self, ctx: &RunContext, verb: Verb) -> Result<AdapterPlan, AdapterError>;
     fn run(&self, ctx: &RunContext, verb: Verb) -> Result<RunOutcome, AdapterError>;
+    /// Streaming variant for external command adapters. The default delegates
+    /// to `run` so legacy/custom adapters remain compatible.
+    fn run_streaming(
+        &self,
+        ctx: &RunContext,
+        verb: Verb,
+        on_chunk: &mut AdapterStreamCallback<'_>,
+    ) -> Result<RunOutcome, AdapterError> {
+        let _ = on_chunk;
+        self.run(ctx, verb)
+    }
     fn artifacts(&self, ctx: &RunContext) -> Result<Vec<AdapterArtifact>, AdapterError>;
 }
 
@@ -573,6 +727,18 @@ pub(crate) fn command_env(ctx: &RunContext) -> BTreeMap<String, String> {
             }
         }
     }
+    if let Some(out_dir) = &ctx.action_out_dir {
+        env.insert("POLYORCH_ACTION_OUT_DIR".to_string(), out_dir.clone());
+    }
+    if let Some(prefix) = &ctx.install_prefix {
+        env.insert("POLYORCH_INSTALL_PREFIX".to_string(), prefix.clone());
+    }
+    if let Some(destination) = &ctx.deploy_destination {
+        env.insert(
+            "POLYORCH_DEPLOY_DESTINATION".to_string(),
+            destination.clone(),
+        );
+    }
     env
 }
 
@@ -632,23 +798,6 @@ fn is_executable_file(path: &Path) -> bool {
 
 pub(crate) fn mode_env_keys(env: &BTreeMap<String, String>) -> Vec<String> {
     env.keys().cloned().collect()
-}
-
-/// Spawn a command, retrying brief `ETXTBSY` races when a freshly written
-/// executable script is still being closed by a concurrent process.
-pub(crate) fn output_with_retry(
-    command: &mut std::process::Command,
-) -> std::io::Result<std::process::Output> {
-    let mut attempt = 0;
-    loop {
-        match command.output() {
-            Err(error) if error.raw_os_error() == Some(26) && attempt < 5 => {
-                attempt += 1;
-                std::thread::sleep(std::time::Duration::from_millis(10 * attempt));
-            }
-            other => return other,
-        }
-    }
 }
 
 pub(crate) fn redact_secrets(text: &str, secrets: &BTreeMap<String, String>) -> String {

@@ -20,9 +20,18 @@ manifest fails closed. The manifests are invoked directly by `.github/workflows/
 
 Lane prerequisites: Rust toolchain (rustup + pinned channel/MSRV), Python 3.8+, C compiler,
 `timeout`, and (for `system` clean smoke) `bwrap` plus network access to the pinned
-rustup/toolchain sources. Optional real-tool smoke: `scripts/ci/test-deps-real.sh`
-exercises `examples/cpp-deps` with host `vcpkg` and `conan` (not part of hermetic lanes;
-may use the network on first run). CI workloads run on the pinned `ubuntu-24.04` runner label with
+rustup/toolchain sources. Optional real-tool smoke: `scripts/ci/test-deps-real.sh [vcpkg|conan|all]`
+exercises `examples/dependencies` default Pixi toolchain plus explicit system override,
+managed `vcpkg`/`conan`, locked/frozen, doctor, and real SDK `pack`/`install` first/repeat/
+modified/`--replace` lifecycle (not part of hermetic PR lanes; may use the network on first
+run). Nightly workflow job `dependencies-real-nightly` installs pinned Pixi, materializes
+the example Pixi environment, builds the CLI, and runs this smoke when tools/network are
+available; a blocked local run is recorded honestly and never claimed as PASS.
+Optional parallel jobserver smoke: `scripts/ci/test-parallel-real.sh [all|make|ninja-cmake|cargo] [--require-all] [--self-test]`
+checks GNU Make/Ninja+CMake/Cargo real jobserver participation and upper/lower concurrency
+bounds; `--self-test` is in the integration lane and the nightly workflow job
+`parallel-build-real-nightly` materializes `scripts/ci/parallel-tools/pixi.toml` (committed
+`pixi.lock`) and runs `all --require-all`. CI workloads run on the pinned `ubuntu-24.04` runner label with
 `submodules: recursive` checkout; because the approved AgentsKit carry policy keeps pin
 `8002e14` local-only, a fresh remote CI clone cannot fetch that commit until the pin is
 pushed (local lane evidence only; no CI-green claim).

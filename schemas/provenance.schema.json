@@ -518,6 +518,108 @@
           "status"
         ]
       }
+    },
+    "parallel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "jobs",
+        "workers",
+        "jobsSource",
+        "workersSource",
+        "effectiveCpus",
+        "memoryGuard"
+      ],
+      "properties": {
+        "jobs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "jobsSource": {
+          "enum": [
+            "cli",
+            "env",
+            "config",
+            "auto",
+            "session"
+          ]
+        },
+        "workersSource": {
+          "enum": [
+            "cli",
+            "env",
+            "config",
+            "auto",
+            "session"
+          ]
+        },
+        "effectiveCpus": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "memoryGuard": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "guardAvailable",
+            "reserveBytes",
+            "totalBytes",
+            "availableBytes"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "ok",
+                "low",
+                "unavailable"
+              ]
+            },
+            "guardAvailable": {
+              "type": "boolean"
+            },
+            "reserveBytes": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "totalBytes": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "availableBytes": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {

@@ -46,6 +46,7 @@ land under `.polyorch/build/` inside the example workspace):
 polyorch --manifest examples/tutorial/polyorch.toml build target:cpp
 polyorch --manifest examples/tutorial/polyorch.toml test target:cpp
 polyorch --manifest examples/tutorial/polyorch.toml pack target:cpp
+polyorch --manifest examples/tutorial/polyorch.toml install target:cpp
 polyorch --manifest examples/tutorial/polyorch.toml build target:rust
 polyorch --manifest examples/tutorial/polyorch.toml test target:rust
 polyorch --manifest examples/tutorial/polyorch.toml build target:dotnet
@@ -61,6 +62,15 @@ polyorch --manifest examples/tutorial/polyorch.toml run target:python
 polyorch --manifest examples/tutorial/polyorch.toml run target:dotnet
 polyorch --manifest examples/tutorial/polyorch.toml clean target:dotnet
 ```
+
+`target:cpp` carries a demo install prefix binding (`dist/install/cpp`) so `install`
+materializes the validated CMake SDK there; without a CLI/config prefix, describe and
+TUI report `install` disabled with the missing-prefix reason. Repeating `install`
+replaces the owned unchanged prefix transactionally (removing stale owned files). A
+foreign or modified non-empty prefix prompts in an interactive terminal (default No) and
+fails closed in `--json`/non-TTY/CI contexts with
+`POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED`; pass `--replace` to authorize
+replacement. `clean` only removes the build tree and leaves `dist/install/cpp` in place.
 
 Native toolchains may not be installed on every development or CI host. Automated contract
 tests validate schema/query/plan behavior and use fake-tool boundaries for the Python,

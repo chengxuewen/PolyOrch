@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PolyOrch Bindings Web UI</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <main>
+      <h1>PolyOrch Bindings Web UI</h1>
+      <p>This page calls the Rust core through the Node binding and local HTTP bridge.</p>
+      <form id="score-form">
+        <label for="label">Label</label>
+        <input id="label" name="label" value="polyglot" autocomplete="off" />
+        <label for="raw">Raw integer (clamped by core)</label>
+        <input id="raw" name="raw" type="number" value="150" />
+        <button type="submit">Compute score</button>
+      </form>
+      <p id="status" role="status" aria-live="polite">ready</p>
+      <p id="result" aria-live="polite"></p>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

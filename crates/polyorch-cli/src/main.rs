@@ -8,7 +8,9 @@ mod ide;
 mod lockfile;
 mod mcp;
 mod migrate;
+mod parallel_policy;
 mod run;
+mod staging_cleanup;
 mod tool;
 mod tui;
 mod tui_action;
@@ -27,11 +29,11 @@ use lockfile::{
     validate_platform,
 };
 use polyorch_adapters::Mode as AdapterMode;
-use polyorch_config::{Config, ConfigError, DepBinding, SelectorKind};
+use polyorch_config::{Config, ConfigError, DepBinding, ParallelSetting, SelectorKind};
 use polyorch_core::diag::{Diagnostic, PolyError};
 use polyorch_core::fs::{CopyOptions, FsRoot, LinkMode, LinkOptions};
 use polyorch_core::graph;
-use polyorch_core::scheduler::{validate_jobs, WorkspaceLock};
+use polyorch_core::scheduler::WorkspaceLock;
 use polyorch_lock::Mode as LockMode;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
@@ -57,17 +59,25 @@ pub(crate) struct Flags {
     pub(crate) toolchain: Option<String>,
     pub(crate) manifest: Option<String>,
     pub(crate) source: Option<String>,
-    pub(crate) jobs: Option<u32>,
+    pub(crate) jobs: Option<ParallelSetting>,
+    pub(crate) workers: Option<ParallelSetting>,
     pub(crate) keep_going: bool,
     pub(crate) event_schema_version: Option<String>,
     pub(crate) diagnostics_format: Option<String>,
     pub(crate) test_report: Option<String>,
     pub(crate) no_subprocess_probes: bool,
+    pub(crate) out_dir: Option<String>,
+    pub(crate) prefix: Option<String>,
+    pub(crate) destination: Option<String>,
+    pub(crate) confirm: bool,
+    pub(crate) replace: bool,
+    pub(crate) clear_stale_dist: bool,
+    pub(crate) run_args: Vec<String>,
     pub(crate) args: Vec<String>,
 }
 
 fn usage() -> &'static str {
-    "usage: polyorch <command> [args] [--json --locked --frozen --platform <id> --env <binding-id> --toolchain <binding-id> --manifest <path> --dry-run --plain --no-mouse --no-color --verbose --source <path>]"
+    "usage: polyorch <command> [args] [--json --locked --frozen --platform <id> --env <binding-id> --toolchain <binding-id> --manifest <path> --dry-run --plain --no-mouse --no-color --verbose --source <path>] [--jobs <auto|1..=256>] [--workers <auto|1..=jobs>] [--out-dir <path>] [--prefix <path>] [--destination <target>] [--confirm] [--replace] [--clear-stale-dist] [-- <run-args...>]"
 }
 
 fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
@@ -85,15 +95,25 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
             "--no-color" => f.no_color = true,
             "--verbose" => f.verbose = true,
             "--keep-going" => f.keep_going = true,
+            "--confirm" => f.confirm = true,
+            "--clear-stale-dist" => f.clear_stale_dist = true,
+            "--" => {
+                f.run_args = argv[i + 1..].to_vec();
+                break;
+            }
             "--platform"
             | "--env"
             | "--toolchain"
             | "--manifest"
             | "--source"
             | "--jobs"
+            | "--workers"
             | "--event-schema-version"
             | "--diagnostics-format"
             | "--test-report"
+            | "--out-dir"
+            | "--prefix"
+            | "--destination"
             | "--from"
             | "--to"
             | "--mode"
@@ -108,11 +128,12 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
                     "--toolchain" => f.toolchain = Some(v.clone()),
                     "--manifest" => f.manifest = Some(v.clone()),
                     "--source" => f.source = Some(v.clone()),
-                    "--jobs" => {
-                        f.jobs = Some(
-                            v.parse::<u32>()
-                                .map_err(|_| usage_err("--jobs requires an integer"))?,
-                        )
+                    "--out-dir" => f.out_dir = Some(v.clone()),
+                    "--prefix" => f.prefix = Some(v.clone()),
+                    "--destination" => f.destination = Some(v.clone()),
+                    "--jobs" => f.jobs = Some(parallel_policy::parse_cli_setting("--jobs", v)?),
+                    "--workers" => {
+                        f.workers = Some(parallel_policy::parse_cli_setting("--workers", v)?)
                     }
                     "--event-schema-version" => f.event_schema_version = Some(v.clone()),
                     "--diagnostics-format" => {
@@ -137,7 +158,12 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
                     }
                 }
             }
-            "--replace" => f.args.push(a.clone()),
+            "--replace" => {
+                f.replace = true;
+                if f.args.first().map(String::as_str) == Some("fs") {
+                    f.args.push(a.clone());
+                }
+            }
             _ if a.starts_with("--") => return Err(usage_err(format!("unknown flag {a}"))),
             _ => f.args.push(a.clone()),
         }
@@ -151,9 +177,6 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
             "POLYORCH_FROZEN_DEV_OVERRIDE_REJECTED",
             "--source is not allowed under --locked/--frozen",
         )));
-    }
-    if let Some(j) = f.jobs {
-        validate_jobs(j)?;
     }
     if f.event_schema_version.is_some() {
         return Err(usage_err("--event-schema-version is a Phase 2 flag"));
@@ -227,6 +250,46 @@ pub(crate) fn workspace_root(flags: &Flags) -> Result<PathBuf, PolyError> {
     Ok(manifest.parent().unwrap_or(Path::new(".")).to_path_buf())
 }
 
+const STANDARD_ACTION_VERBS: [&str; 8] = polyorch_config::action_meta::STANDARD_VERBS;
+
+fn preview_path_size(path: &Path) -> Option<u64> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() {
+        return None;
+    }
+    if meta.is_file() {
+        return Some(meta.len());
+    }
+    let mut total = 0u64;
+    let mut stack = vec![path.to_path_buf()];
+    let mut budget = 10_000usize;
+    while let Some(current) = stack.pop() {
+        if budget == 0 {
+            break;
+        }
+        budget -= 1;
+        let Ok(entries) = fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
+                stack.push(entry.path());
+            } else if ft.is_file() {
+                if let Ok(meta) = entry.metadata() {
+                    total = total.saturating_add(meta.len());
+                }
+            }
+        }
+    }
+    Some(total)
+}
+
 fn target_verb_names(
     root: &Path,
     cfg: &Config,
@@ -235,19 +298,13 @@ fn target_verb_names(
     manifest: &str,
 ) -> Option<Vec<&'static str>> {
     fn verb_name(verb: polyorch_adapters::Verb) -> &'static str {
-        match verb {
-            polyorch_adapters::Verb::Build => "build",
-            polyorch_adapters::Verb::Test => "test",
-            polyorch_adapters::Verb::Pack => "pack",
-            polyorch_adapters::Verb::Clean => "clean",
-            polyorch_adapters::Verb::Run => "run",
-        }
+        verb.as_str()
     }
     if adapter == "process" {
         let manifest = polyorch_adapters::ProcessManifest::load(&root.join(manifest)).ok()?;
         return Some(manifest.verbs().into_iter().map(verb_name).collect());
     }
-    let adapter = make_adapter(target_id, cfg).ok()?;
+    let adapter = make_adapter(root, target_id, cfg).ok()?;
     Some(
         adapter
             .capability()
@@ -276,12 +333,45 @@ pub(crate) fn load_config_count() -> usize {
 pub(crate) fn build_target_capabilities_from_config(
     root: &Path,
     cfg: &Config,
+    prefix_override: Option<&str>,
 ) -> std::collections::HashMap<NodeKey, TargetCapability> {
     let mut map = std::collections::HashMap::new();
     for (id, target) in &cfg.targets {
-        let capability = target_verb_names(root, cfg, id, &target.adapter, &target.manifest)
-            .map(|verbs| TargetCapability::Known(verbs.into_iter().map(str::to_string).collect()))
-            .unwrap_or(TargetCapability::Unknown);
+        let mut verbs = target_verb_names(root, cfg, id, &target.adapter, &target.manifest)
+            .map(|verbs| verbs.into_iter().map(str::to_string).collect::<Vec<_>>());
+        if let Some(list) = &mut verbs {
+            for (key, binding) in &target.actions {
+                if (binding.action.is_some() || cfg.actions.contains_key(key))
+                    && !list.contains(key)
+                {
+                    list.push(key.clone());
+                }
+            }
+        }
+        let capability = match verbs {
+            Some(mut list) => {
+                let mut disabled = std::collections::BTreeMap::new();
+                if list.iter().any(|verb| verb == "install")
+                    && prefix_override.is_none()
+                    && target
+                        .actions
+                        .get("install")
+                        .and_then(|binding| binding.prefix.as_ref())
+                        .is_none()
+                {
+                    list.retain(|verb| verb != "install");
+                    disabled.insert(
+                        "install".to_string(),
+                        tui_action::INSTALL_PREFIX_REQUIRED_REASON.to_string(),
+                    );
+                }
+                TargetCapability::Known {
+                    verbs: list,
+                    disabled,
+                }
+            }
+            None => TargetCapability::Unknown,
+        };
         map.insert(NodeKey::new(NodeKind::Target, id.clone()), capability);
     }
     map
@@ -292,7 +382,11 @@ pub(crate) fn target_capabilities(
 ) -> Result<std::collections::HashMap<NodeKey, TargetCapability>, String> {
     let (root, _manifest, cfg) =
         load_config(flags).map_err(|error| crate::tui::render_error("config", &error))?;
-    Ok(build_target_capabilities_from_config(&root, &cfg))
+    Ok(build_target_capabilities_from_config(
+        &root,
+        &cfg,
+        flags.prefix.as_deref(),
+    ))
 }
 
 pub(crate) fn load_config(flags: &Flags) -> Result<(PathBuf, PathBuf, Config), PolyError> {
@@ -398,6 +492,7 @@ fn query_command_intent(argv: &[String]) -> Option<String> {
             | "--manifest"
             | "--source"
             | "--jobs"
+            | "--workers"
             | "--event-schema-version"
             | "--diagnostics-format"
             | "--test-report"
@@ -592,7 +687,81 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                     if let Some(verbs) =
                         target_verb_names(&root, &cfg, &sel.id, &t.adapter, &t.manifest)
                     {
+                        let mut supported: std::collections::BTreeSet<String> =
+                            verbs.iter().map(|v| (*v).to_string()).collect();
+                        for (key, binding) in &t.actions {
+                            if binding.action.is_some() || cfg.actions.contains_key(key) {
+                                supported.insert(key.clone());
+                            }
+                        }
+                        let mut actions = Vec::new();
+                        for verb in STANDARD_ACTION_VERBS {
+                            let mut enabled = supported.contains(verb);
+                            let mut reason = if enabled {
+                                None
+                            } else {
+                                Some(tui_action::target_unsupported_verb_reason(verb).to_string())
+                            };
+                            if verb == "install"
+                                && enabled
+                                && flags.prefix.is_none()
+                                && t.actions
+                                    .get("install")
+                                    .and_then(|binding| binding.prefix.as_ref())
+                                    .is_none()
+                            {
+                                enabled = false;
+                                reason =
+                                    Some(tui_action::INSTALL_PREFIX_REQUIRED_REASON.to_string());
+                            }
+                            let mut row = Map::new();
+                            row.insert("id".into(), json!(verb));
+                            row.insert("actionId".into(), json!(format!("target.{verb}")));
+                            row.insert("enabled".into(), json!(enabled));
+                            row.insert("reason".into(), json!(reason));
+                            row.insert(
+                                "prerequisites".into(),
+                                json!(lockfile::target_action_dependencies(
+                                    &root, &cfg, &sel.id, verb
+                                )),
+                            );
+                            if verb == "install" {
+                                let binding = t.actions.get("install");
+                                let custom_action =
+                                    binding.and_then(|b| b.action.as_ref()).is_some();
+                                let mode = if custom_action {
+                                    "custom"
+                                } else if t.adapter == "cmake" {
+                                    "managed"
+                                } else {
+                                    "custom"
+                                };
+                                if let Some(prefix) = binding
+                                    .and_then(|b| b.prefix.clone())
+                                    .or_else(|| flags.prefix.clone())
+                                {
+                                    row.insert("prefix".into(), json!(prefix));
+                                }
+                                row.insert("installMode".into(), json!(mode));
+                                row.insert("destructiveReset".into(), json!(mode == "custom"));
+                            }
+                            actions.push(Value::Object(row));
+                        }
+                        for key in t.actions.keys() {
+                            if !STANDARD_ACTION_VERBS.contains(&key.as_str()) {
+                                actions.push(json!({
+                                    "id": key,
+                                    "actionId": format!("target.{key}"),
+                                    "enabled": true,
+                                    "reason": Value::Null,
+                                    "custom": true,
+                                    "action": t.actions[key].action,
+                                    "prerequisites": lockfile::target_action_dependencies(&root, &cfg, &sel.id, key),
+                                }));
+                            }
+                        }
                         obj.insert("verbs".into(), json!(verbs));
+                        obj.insert("actions".into(), json!(actions));
                     }
                     obj.insert("needs".into(), json!(t.needs));
                     obj.insert("env".into(), json!(env_id));
@@ -667,6 +836,34 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                     obj.insert("id".into(), json!(sel.id));
                     Ok(Value::Object(obj))
                 }
+                SelectorKind::Bundle => {
+                    let bundle = cfg.bundles.get(&sel.id).unwrap();
+                    let members: Vec<Value> = bundle
+                        .members
+                        .iter()
+                        .map(|member| {
+                            let target = cfg.targets.get(&member.target).unwrap();
+                            let env_id =
+                                env_select::resolve_target_env(&cfg, target, flags.env.as_deref())?;
+                            Ok(json!({
+                                "target": member.target,
+                                "slot": member.slot,
+                                "dest": member.dest,
+                                "env": env_id,
+                                "adapter": target.adapter,
+                            }))
+                        })
+                        .collect::<Result<_, PolyError>>()?;
+                    Ok(json!({
+                        "selector": selector,
+                        "kind": "bundle",
+                        "id": sel.id,
+                        "layout": bundle.layout,
+                        "outDir": bundle.out_dir,
+                        "actions": ["pack", "install", "deploy"],
+                        "members": members,
+                    }))
+                }
             }
         }
         "plan" => {
@@ -676,7 +873,20 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                 .clone()
                 .unwrap_or_else(|| polyorch_core::platform::host_platform_id().to_string());
             validate_platform(&platform)?;
-            let plan = build_plan_with_native_deps(&cfg, &platform, arg.unwrap())?;
+            let selector_arg = arg.unwrap();
+            let requested_parallel =
+                crate::parallel_policy::resolve_requested(&cfg, flags.jobs, flags.workers)?;
+            let parallel_policy = crate::parallel_policy::policy_json(&requested_parallel);
+            let plan = build_plan_with_native_deps(&root, &cfg, &platform, selector_arg)?;
+            run::validate_deploy_plan(
+                &cfg,
+                &plan,
+                selector_arg,
+                flags.confirm,
+                flags.frozen,
+                false,
+            )?;
+            run::validate_clean_plan(&plan)?;
             // Read-only adapter probes only; never configure or execute project code.
             let mut target_ids = std::collections::BTreeSet::new();
             for node in &plan.nodes {
@@ -685,8 +895,8 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                 }
             }
             let ctx = lockfile::host_adapter_context(&root, &platform, lock_mode(flags));
-            for target_id in target_ids {
-                let adapter = make_adapter(&target_id, &cfg)?;
+            for target_id in &target_ids {
+                let adapter = make_adapter(&root, target_id, &cfg)?;
                 let report = adapter
                     .probe_readonly(&ctx)
                     .map_err(adapter_to_validation)?;
@@ -698,6 +908,98 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                         ),
                     )));
                 }
+            }
+            let mut action_details = Vec::new();
+            for node in &plan.nodes {
+                let (Some(target_id), Some(verb_text)) = (&node.target, &node.verb) else {
+                    continue;
+                };
+                let Some(target) = cfg.targets.get(target_id) else {
+                    continue;
+                };
+                let custom_decl = target
+                    .actions
+                    .get(verb_text)
+                    .and_then(|b| b.action.as_deref())
+                    .or_else(|| {
+                        if polyorch_adapters::Verb::parse(verb_text).is_none() {
+                            Some(verb_text.as_str())
+                        } else {
+                            None
+                        }
+                    })
+                    .and_then(|id| cfg.actions.get(id));
+                if let Some(decl) = custom_decl {
+                    let outputs = decl.outputs.clone();
+                    action_details.push(json!({
+                        "id": node.id,
+                        "verb": verb_text,
+                        "runtime": "js",
+                        "script": decl.script,
+                        "permissions": decl.permissions,
+                        "outputs": outputs,
+                        "notes": ["JavaScript action executes only on explicit run (never during plan/dry-run)"],
+                    }));
+                    continue;
+                }
+                let Some(verb) = polyorch_adapters::Verb::parse(verb_text) else {
+                    continue;
+                };
+                let adapter = make_adapter(&root, target_id, &cfg)?;
+                let mut action_ctx = ctx.clone();
+                if let Some(binding) = target.actions.get(verb_text) {
+                    if action_ctx.action_out_dir.is_none() {
+                        action_ctx.action_out_dir = binding.out_dir.clone();
+                    }
+                    if action_ctx.install_prefix.is_none() {
+                        action_ctx.install_prefix = binding.prefix.clone();
+                    }
+                    if action_ctx.deploy_destination.is_none() {
+                        action_ctx.deploy_destination = binding.destination.clone();
+                    }
+                }
+                if let Some(value) = flags.out_dir.as_deref() {
+                    action_ctx.action_out_dir =
+                        Some(run::validate_action_path_flag("--out-dir", value)?);
+                }
+                if let Some(value) = flags.prefix.as_deref() {
+                    action_ctx.install_prefix =
+                        Some(run::validate_action_path_flag("--prefix", value)?);
+                }
+                if let Some(value) = flags.destination.as_deref() {
+                    action_ctx.deploy_destination = Some(value.to_string());
+                }
+                if verb_text == "install" {
+                    let pack_output = action_ctx.action_out_dir.clone().or_else(|| {
+                        target
+                            .actions
+                            .get("pack")
+                            .and_then(|binding| binding.out_dir.clone())
+                    });
+                    if let Some(output) = pack_output {
+                        action_ctx.pack_output = Some(output);
+                    }
+                }
+                let action_plan = adapter
+                    .plan(&action_ctx, verb)
+                    .map_err(adapter_to_validation)?;
+                let mut sizes = Map::new();
+                for output in &action_plan.outputs {
+                    if let Some(size) = preview_path_size(&root.join(output)) {
+                        sizes.insert(output.clone(), json!(size));
+                    }
+                }
+                action_details.push(json!({
+                    "id": node.id,
+                    "verb": verb_text,
+                    "target": target_id,
+                    "adapter": target.adapter,
+                    "commands": action_plan.commands,
+                    "outputs": action_plan.outputs,
+                    "notes": action_plan.notes,
+                    "outputSizes": sizes,
+                    "prerequisites": lockfile::target_action_dependencies(&root, &cfg, target_id, verb_text),
+                }));
             }
             let tasks: Vec<Value> = plan
                 .nodes
@@ -725,7 +1027,9 @@ fn query_data(cmd: &str, arg: Option<&str>, flags: &Flags) -> Result<Value, Poly
                 "platform": platform,
                 "tasks": tasks,
                 "steps": steps,
-                "plugins": plugins
+                "actions": action_details,
+                "plugins": plugins,
+                "parallel": parallel_policy
             }))
         }
         "doctor" => {
@@ -2243,6 +2547,8 @@ fn doctor_state_checks(root: &Path) -> Vec<Value> {
         ".polyorch/runs",
         ".polyorch/env-activation",
         ".polyorch/state",
+        ".polyorch/state/installs",
+        ".polyorch/state/installs/journal",
         ".polyorch/.tmp",
     ];
     for rel in owned_dirs {
@@ -2647,6 +2953,129 @@ provider = "host"
     0
 }
 
+fn cmd_clean_staging_root(flags: &Flags) -> i32 {
+    let result = (|| -> Result<Value, PolyError> {
+        let (root, _manifest, config) = load_config(flags)?;
+        if flags.locked || flags.frozen {
+            return Err(PolyError::validation(
+                Diagnostic::error(
+                    "POLYORCH_USAGE_STAGING_CLEAN_REFUSED",
+                    "staging cleanup is refused under --locked/--frozen",
+                )
+                .with_help("Run cleanup without --locked/--frozen after reviewing `--dry-run`."),
+            ));
+        }
+        let plan = staging_cleanup::plan(&root, &config)?;
+        if plan.legacy.is_empty() {
+            return Ok(json!({
+                "dryRun": flags.dry_run,
+                "deleted": [],
+                "wouldDelete": [],
+                "kept": plan.kept,
+            }));
+        }
+        if flags.dry_run {
+            return Ok(json!({
+                "dryRun": true,
+                "deleted": [],
+                "wouldDelete": plan.legacy,
+                "kept": plan.kept,
+            }));
+        }
+        if !flags.clear_stale_dist {
+            use std::io::IsTerminal;
+            let ci = std::env::var("CI")
+                .map(|value| !value.is_empty())
+                .unwrap_or(false);
+            let interactive = !flags.json
+                && !ci
+                && std::io::stdin().is_terminal()
+                && std::io::stdout().is_terminal();
+            if !interactive {
+                return Err(PolyError::validation(
+                    Diagnostic::error(
+                        "POLYORCH_USAGE_STAGING_CLEAN_CONFIRMATION_REQUIRED",
+                        format!(
+                            "staging cleanup requires confirmation; legacy entries: {}",
+                            plan.legacy.join(", ")
+                        ),
+                    )
+                    .with_help(
+                        "Re-run in an interactive terminal, or pass --clear-stale-dist for non-interactive cleanup, or --dry-run to preview.",
+                    )
+                    .with_detail(json!({"legacy": plan.legacy, "kept": plan.kept})),
+                ));
+            }
+            let mut stderr = std::io::stderr();
+            let _ = writeln!(
+                stderr,
+                "Legacy staging entries under dist/install/bindings: {}",
+                plan.legacy.join(", ")
+            );
+            let _ = write!(stderr, "Remove these legacy entries? [y/N] ");
+            let _ = stderr.flush();
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            let answer = line.trim();
+            if !(answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")) {
+                return Err(PolyError::runtime(
+                    Diagnostic::error(
+                        "POLYORCH_USAGE_STAGING_CLEAN_REFUSED",
+                        "staging cleanup was not confirmed; nothing was deleted",
+                    )
+                    .with_help(
+                        "Re-run and answer y/yes, pass --clear-stale-dist, or use --dry-run.",
+                    ),
+                ));
+            }
+        }
+        let deleted = staging_cleanup::execute(&plan)?;
+        Ok(json!({
+            "dryRun": false,
+            "deleted": deleted,
+            "wouldDelete": [],
+            "kept": plan.kept,
+        }))
+    })();
+    match result {
+        Ok(data) => {
+            if flags.json {
+                print_query("clean-staging-root", data, &[], true);
+            } else {
+                let deleted: Vec<String> = data["deleted"]
+                    .as_array()
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let would: Vec<String> = data["wouldDelete"]
+                    .as_array()
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if flags.dry_run {
+                    println!("would delete legacy staging entries: {}", would.join(", "));
+                } else if deleted.is_empty() {
+                    println!("no legacy staging entries to clean");
+                } else {
+                    println!("deleted legacy staging entries: {}", deleted.join(", "));
+                }
+            }
+            0
+        }
+        Err(error) => emit_query_error(flags.json, "clean-staging-root", &error),
+    }
+}
+
 fn cmd_tool(flags: &Flags) -> i32 {
     let action = flags.args.get(1).map(String::as_str).unwrap_or("");
     let spec = flags.args.get(2).cloned();
@@ -2848,6 +3277,8 @@ fn main() {
         cmd_tool(&flags)
     } else if cmd == "migrate" {
         cmd_migrate(&flags)
+    } else if cmd == "clean-staging-root" {
+        cmd_clean_staging_root(&flags)
     } else if cmd == "env" && flags.args.get(1).map(String::as_str) == Some("install") {
         run::cmd_env_install(&flags)
     } else if cmd == "deps" {
@@ -2870,22 +3301,59 @@ fn main() {
             cmd_query(&flags)
         }
     } else {
-        let exec_cmds = ["build", "test", "pack", "run", "clean"];
+        let exec_cmds = [
+            "configure",
+            "build",
+            "test",
+            "pack",
+            "run",
+            "clean",
+            "install",
+            "deploy",
+        ];
         if !exec_cmds.contains(&cmd) {
             let e = usage_err(format!("unknown command {cmd}"));
             pre_run_error(&flags, cmd, &e);
         }
+        if !flags.run_args.is_empty() && cmd != "run" {
+            let e = usage_err("`--` arguments are only supported for `run`");
+            pre_run_error(&flags, cmd, &e);
+        }
+        if cmd == "deploy" && !flags.dry_run && !flags.confirm {
+            let e = usage_err("deploy requires explicit --confirm");
+            pre_run_error(&flags, cmd, &e);
+        }
+        if let Some(raw) = flags.args.get(1) {
+            let chosen = if raw.contains('#') {
+                raw.clone()
+            } else if raw.starts_with("bundle:") {
+                format!("{raw}#{cmd}")
+            } else {
+                let id = raw.strip_prefix("target:").unwrap_or(raw);
+                format!("target:{id}#{cmd}")
+            };
+            if let Err(e) = run::validate_clean_command_selector(cmd, raw, &chosen) {
+                pre_run_error(&flags, cmd, &e);
+            }
+        }
         if flags.dry_run {
             let mut f2 = flags.clone();
-            f2.args = vec![
-                "plan".into(),
-                flags.args.get(1).cloned().unwrap_or_default(),
-            ];
+            let raw = flags.args.get(1).cloned().unwrap_or_default();
+            let selector =
+                if raw.contains('#') || raw.starts_with("task:") || raw.starts_with("artifact:") {
+                    raw
+                } else if raw.starts_with("bundle:") {
+                    format!("{raw}#{cmd}")
+                } else {
+                    let id = raw.strip_prefix("target:").unwrap_or(&raw);
+                    format!("target:{id}#{cmd}")
+                };
+            f2.args = vec!["plan".into(), selector];
             cmd_query(&f2)
         } else {
             let sel = flags.args.get(1).cloned();
             if sel.is_none() {
-                let e = if matches!(cmd, "pack" | "run") {
+                let e = if matches!(cmd, "pack" | "run" | "install" | "deploy") {
                     usage_err(format!("{cmd} requires a selector"))
                 } else {
                     usage_err(format!("{cmd} requires a target selector"))
@@ -2989,11 +3457,11 @@ manifest = "Cargo.toml"
         let rs = NodeKey::new(NodeKind::Target, "rs");
         assert_eq!(
             caps.get(&alpha),
-            Some(&TargetCapability::Known(vec!["build".to_string()]))
+            Some(&TargetCapability::known(vec!["build".to_string()]))
         );
         assert_eq!(
             caps.get(&beta),
-            Some(&TargetCapability::Known(vec![
+            Some(&TargetCapability::known(vec![
                 "build".to_string(),
                 "test".to_string(),
                 "pack".to_string(),
@@ -3004,7 +3472,7 @@ manifest = "Cargo.toml"
         assert_eq!(caps.get(&broken), Some(&TargetCapability::Unknown));
         assert_eq!(
             caps.get(&rs),
-            Some(&TargetCapability::Known(vec![
+            Some(&TargetCapability::known(vec![
                 "build".to_string(),
                 "test".to_string(),
                 "pack".to_string(),
@@ -3012,6 +3480,73 @@ manifest = "Cargo.toml"
                 "run".to_string()
             ]))
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn target_capabilities_report_install_prefix_requirement() {
+        let (dir, mut flags) = temp_workspace("install-prefix-cap");
+        fs::write(
+            dir.join("presets.json"),
+            "{\"version\":3,\"configurePresets\":[{\"name\":\"release\",\"generator\":\"Ninja\",\"binaryDir\":\"build\"}]}",
+        )
+        .unwrap();
+        let config = r#"[workspace]
+name = "unit-prefix"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.cpp]
+adapter = "cmake"
+manifest = "presets.json"
+preset = "release"
+"#;
+        fs::write(dir.join("polyorch.toml"), config).unwrap();
+        let alpha = NodeKey::new(NodeKind::Target, "cpp");
+        let caps = target_capabilities(&flags).expect("capability map");
+        match caps.get(&alpha) {
+            Some(TargetCapability::Known { verbs, disabled }) => {
+                assert!(!verbs.iter().any(|verb| verb == "install"), "{verbs:?}");
+                assert_eq!(
+                    disabled.get("install").map(String::as_str),
+                    Some(crate::tui_action::INSTALL_PREFIX_REQUIRED_REASON)
+                );
+            }
+            other => panic!("unexpected capability: {other:?}"),
+        }
+        flags.prefix = Some("dist/install".into());
+        let caps = target_capabilities(&flags).expect("prefix capability map");
+        match caps.get(&alpha) {
+            Some(TargetCapability::Known { verbs, disabled }) => {
+                assert!(verbs.iter().any(|verb| verb == "install"), "{verbs:?}");
+                assert!(disabled.is_empty(), "{disabled:?}");
+            }
+            other => panic!("unexpected capability: {other:?}"),
+        }
+        flags.prefix = None;
+        fs::write(
+            dir.join("polyorch.toml"),
+            format!("{config}\n[targets.cpp.actions.install]\nprefix = \"dist/config-install\"\n"),
+        )
+        .unwrap();
+        let caps = target_capabilities(&flags).expect("binding capability map");
+        match caps.get(&alpha) {
+            Some(TargetCapability::Known { verbs, disabled }) => {
+                assert!(verbs.iter().any(|verb| verb == "install"), "{verbs:?}");
+                assert!(disabled.is_empty(), "{disabled:?}");
+            }
+            other => panic!("unexpected capability: {other:?}"),
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

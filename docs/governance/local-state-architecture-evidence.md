@@ -55,6 +55,13 @@
   downloads/binary cache to `.polyorch/cache/vcpkg/<binding>/<toolchain>/` and drops
   vcpkg cache-redirect variables for system tool source while retaining host tool
   discovery (`PATH`, `VCPKG_ROOT`, `CARGO_HOME`, `RUSTUP_HOME`).
+- **Install lifecycle ledger follow-up (D99, 2026-12-28):** managed CMake/bundle
+  installs add workspace-private ownership ledgers and journals under
+  `.polyorch/state/installs/` (0600 files, private 0700 directories, fd-relative
+  confinement with no-follow checks and journaled prefix replacement); `doctor`
+  `state-*` checks include the install directories; evidence in
+  [`install-lifecycle-evidence.md`](./install-lifecycle-evidence.md) (planned/added by
+  the install-lifecycle implementation).
 - **Observability and hygiene:** read-only, lock-free `doctor` adds `state-usage`,
   `state-legacy`, `state-tmp-orphans`, `state-permissions`, `state-symlinks`,
   `state-activation`, `state-local`, and `runs-usage` checks (never creates/mutates

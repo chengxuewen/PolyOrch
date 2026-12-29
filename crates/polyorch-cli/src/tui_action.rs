@@ -1,9 +1,26 @@
 //! Single action/verb metadata registry for the full-screen TUI.
 
+use std::collections::BTreeMap;
+
+pub(crate) const INSTALL_PREFIX_REQUIRED_REASON: &str = "install prefix is not configured: pass --prefix or set targets.<id>.actions.install.prefix in config";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TargetCapability {
-    Known(Vec<String>),
+    Known {
+        verbs: Vec<String>,
+        disabled: BTreeMap<String, String>,
+    },
     Unknown,
+}
+
+impl TargetCapability {
+    #[cfg(test)]
+    pub(crate) fn known(verbs: Vec<String>) -> Self {
+        Self::Known {
+            verbs,
+            disabled: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +42,14 @@ pub(crate) struct TargetVerbDef {
 }
 
 pub(crate) static TARGET_VERBS: &[TargetVerbDef] = &[
+    TargetVerbDef {
+        verb: "configure",
+        action_id: "target.configure",
+        title: "Configure target",
+        shortcut: "C",
+        footer_label: "Configure",
+        unsupported_reason: "adapter does not support verb `configure`",
+    },
     TargetVerbDef {
         verb: "build",
         action_id: "target.build",
@@ -65,14 +90,33 @@ pub(crate) static TARGET_VERBS: &[TargetVerbDef] = &[
         footer_label: "Clean",
         unsupported_reason: "adapter does not support verb `clean`",
     },
+    TargetVerbDef {
+        verb: "install",
+        action_id: "target.install",
+        title: "Install target",
+        shortcut: "i",
+        footer_label: "Install",
+        unsupported_reason: "adapter does not support verb `install`",
+    },
+    TargetVerbDef {
+        verb: "deploy",
+        action_id: "target.deploy",
+        title: "Deploy target",
+        shortcut: "D",
+        footer_label: "Deploy",
+        unsupported_reason: "adapter does not support verb `deploy`",
+    },
 ];
 
-const TARGET_ACTION_IDS: [&str; 5] = [
+const TARGET_ACTION_IDS: [&str; 8] = [
+    "target.configure",
     "target.build",
     "target.test",
     "target.pack",
     "target.run",
     "target.clean",
+    "target.install",
+    "target.deploy",
 ];
 
 static NON_TARGET_ACTIONS: &[ActionDef] = &[
@@ -95,6 +139,12 @@ static NON_TARGET_ACTIONS: &[ActionDef] = &[
         footer_label: "Verify",
     },
     ActionDef {
+        id: "staging.clean",
+        title: "Clean stale staging root",
+        shortcut: Some("S"),
+        footer_label: "Clean staging",
+    },
+    ActionDef {
         id: "env.activate",
         title: "Activate environment",
         shortcut: Some("a"),
@@ -105,6 +155,12 @@ static NON_TARGET_ACTIONS: &[ActionDef] = &[
         title: "Reset environment to default",
         shortcut: Some("d"),
         footer_label: "Reset",
+    },
+    ActionDef {
+        id: "parallel.settings",
+        title: "Parallel settings",
+        shortcut: None,
+        footer_label: "Parallel",
     },
     ActionDef {
         id: "execution.cancel",
@@ -325,6 +381,16 @@ pub(crate) fn target_action_verb(action_id: &str) -> Option<&'static str> {
         .iter()
         .find(|def| def.action_id == action_id)
         .map(|def| def.verb)
+}
+
+/// Return the verb/key for any target action id, including bound custom actions
+/// encoded as `target.<custom-key>`.
+pub(crate) fn action_verb(action_id: &str) -> Option<&str> {
+    target_action_verb(action_id).or_else(|| {
+        action_id
+            .strip_prefix("target.")
+            .filter(|key| !key.is_empty())
+    })
 }
 
 pub(crate) fn target_unsupported_verb_reason(verb: &str) -> &'static str {

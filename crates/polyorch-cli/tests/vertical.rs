@@ -167,7 +167,16 @@ fn vertical_fixture_end_to_end() {
     let (c, v) = run_json(&ws, &["plan", "target:host", "--json"]);
     assert_eq!(c, 0);
     assert_query(&v, "plan");
-    assert_eq!(v["data"]["steps"][0], "target:cpp_core#build");
+    let steps = v["data"]["steps"].as_array().unwrap();
+    let configure = steps
+        .iter()
+        .position(|step| step == "target:cpp_core#configure")
+        .expect("configure step");
+    let build = steps
+        .iter()
+        .position(|step| step == "target:cpp_core#build")
+        .expect("build step");
+    assert!(configure < build, "{steps:?}");
     let (c, v) = run_json(&ws, &["explain", "target:host", "--json"]);
     assert_eq!(c, 0);
     assert_query(&v, "explain");

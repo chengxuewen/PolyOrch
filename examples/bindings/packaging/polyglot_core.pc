@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/../..
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: polyglot_core
+Description: PolyOrch bindings example core runtime
+Version: 0.1.0
+Libs: -L${libdir} -lpolyglot_core
+Cflags: -I${includedir}

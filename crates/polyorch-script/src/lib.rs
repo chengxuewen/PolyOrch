@@ -29,6 +29,10 @@ pub const CODE_FS_ESCAPE: &str = "POLYORCH_TASK_FS_ESCAPE";
 pub const CODE_FS_SPECIAL_FILE: &str = "POLYORCH_TASK_FS_SPECIAL_FILE";
 pub const CODE_FS_MULTI_LINK: &str = "POLYORCH_TASK_FS_MULTI_LINK";
 pub const CODE_TASK_CANCELLED: &str = "POLYORCH_TASK_CANCELLED";
+pub const CODE_PROCESS_FORBIDDEN: &str = "POLYORCH_TASK_PROCESS_FORBIDDEN";
+pub const CODE_PROCESS_FAILED: &str = "POLYORCH_TASK_PROCESS_FAILED";
+pub const CODE_PROCESS_TIMEOUT: &str = "POLYORCH_TASK_PROCESS_TIMEOUT";
+const PROCESS_OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
 
 #[repr(C)]
 struct PoQjs {
@@ -76,6 +80,16 @@ type HostModuleLoadFn = extern "C" fn(
     *mut *mut c_char,
 ) -> c_int;
 
+type HostProcessFn = extern "C" fn(
+    *mut c_void,
+    *const c_char,
+    usize,
+    *mut *mut c_char,
+    *mut usize,
+    *mut *mut c_char,
+    *mut *mut c_char,
+) -> c_int;
+
 #[repr(C)]
 struct PoHost {
     opaque: *mut c_void,
@@ -83,6 +97,7 @@ struct PoHost {
     fs_op: Option<HostFsFn>,
     module_check: Option<HostModuleCheckFn>,
     module_load: Option<HostModuleLoadFn>,
+    process_run: Option<HostProcessFn>,
 }
 
 extern "C" {
@@ -287,17 +302,24 @@ pub struct ScriptTaskSpec {
     #[serde(default)]
     pub declared_outputs: Vec<String>,
     #[serde(default)]
+    pub inputs: Vec<String>,
+    #[serde(default)]
     pub args: Vec<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     #[serde(default)]
     pub secret_names: Vec<String>,
+    /// Host environment names the action allowlist permits process.run to pass.
+    #[serde(default)]
+    pub pass_env_names: Vec<String>,
     #[serde(default)]
     pub script_path: String,
     #[serde(default)]
     pub source: Option<String>,
     #[serde(default)]
     pub limits: EngineOptions,
+    #[serde(default)]
+    pub permissions: Vec<String>,
     #[serde(default)]
     pub seed: u64,
     #[serde(default)]
@@ -312,12 +334,15 @@ impl Default for ScriptTaskSpec {
             cwd: String::new(),
             workspace_root: PathBuf::new(),
             declared_outputs: Vec::new(),
+            inputs: Vec::new(),
             args: Vec::new(),
             env: BTreeMap::new(),
             secret_names: Vec::new(),
+            pass_env_names: Vec::new(),
             script_path: String::new(),
             source: None,
             limits: EngineOptions::default(),
+            permissions: Vec::new(),
             seed: 0,
             fixed_clock: 0,
         }
@@ -457,6 +482,13 @@ struct HostState {
     declared_outputs: Vec<String>,
     logs: Option<LogCollector>,
     log_exceeded: bool,
+    permissions: Vec<String>,
+    env: BTreeMap<String, String>,
+    secret_names: Vec<String>,
+    pass_env_names: Vec<String>,
+    secrets: Vec<(String, String)>,
+    cancel: *const AtomicBool,
+    default_timeout_ms: u64,
 }
 
 impl HostState {
@@ -478,6 +510,224 @@ impl HostState {
                 format!("write outside declared outputs: '{rel}'"),
             ))
         }
+    }
+
+    fn process_run(&self, request_json: &str) -> Result<serde_json::Value, ScriptFailure> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "camelCase")]
+        struct ProcessRequest {
+            program: String,
+            #[serde(default)]
+            args: Vec<String>,
+            #[serde(default)]
+            cwd: Option<String>,
+            #[serde(default)]
+            env: BTreeMap<String, String>,
+            #[serde(default)]
+            pass_env: Vec<String>,
+            #[serde(default)]
+            secrets: Vec<String>,
+            #[serde(default)]
+            timeout_ms: Option<u64>,
+        }
+        if !self.permissions.iter().any(|p| p == "process") {
+            return Err(ScriptFailure::new(
+                CODE_PROCESS_FORBIDDEN,
+                "process capability is not permitted for this script",
+            ));
+        }
+        let request: ProcessRequest = serde_json::from_str(request_json).map_err(|e| {
+            ScriptFailure::new(CODE_PROCESS_FAILED, format!("invalid process request: {e}"))
+        })?;
+        if request.program.is_empty() || request.program.contains('\0') {
+            return Err(ScriptFailure::new(
+                CODE_PROCESS_FAILED,
+                "process program must be a non-empty string without NUL",
+            ));
+        }
+        for arg in &request.args {
+            if arg.contains('\0') {
+                return Err(ScriptFailure::new(
+                    CODE_PROCESS_FAILED,
+                    "process arguments must not contain NUL",
+                ));
+            }
+        }
+        let cwd_rel = normalize_rel(request.cwd.as_deref().unwrap_or("."))?;
+        let resolved_cwd = self.resolve_follow(&cwd_rel)?;
+        let cwd_abs = self.root.root_path().join(&resolved_cwd);
+        let cwd_stat = self.root.stat(&resolved_cwd).map_err(poly_failure)?;
+        if !cwd_stat.is_dir() {
+            return Err(ScriptFailure::new(
+                CODE_PROCESS_FAILED,
+                format!("process cwd is not a directory: `{cwd_rel}`"),
+            ));
+        }
+        let mut env = self.env.clone();
+        for (key, value) in &request.env {
+            if !is_env_var_name(key) {
+                return Err(ScriptFailure::new(
+                    CODE_PROCESS_FAILED,
+                    format!("invalid process env variable name `{key}`"),
+                ));
+            }
+            if value.contains('\0') {
+                return Err(ScriptFailure::new(
+                    CODE_PROCESS_FAILED,
+                    format!("process env value for `{key}` contains NUL"),
+                ));
+            }
+            env.insert(key.clone(), value.clone());
+        }
+        for name in &request.pass_env {
+            if !is_env_var_name(name) {
+                return Err(ScriptFailure::new(
+                    CODE_PROCESS_FAILED,
+                    format!("invalid pass_env variable name `{name}`"),
+                ));
+            }
+            if !self.pass_env_names.iter().any(|allowed| allowed == name) {
+                return Err(ScriptFailure::new(
+                    CODE_PROCESS_FORBIDDEN,
+                    format!("pass_env variable `{name}` is not in the action allowlist"),
+                ));
+            }
+            let value = self.env.get(name).cloned().ok_or_else(|| {
+                ScriptFailure::new(
+                    "POLYORCH_TASK_PASS_ENV_MISSING",
+                    format!("pass_env variable `{name}` has no value"),
+                )
+            })?;
+            env.insert(name.clone(), value);
+        }
+        for name in &request.secrets {
+            if !is_env_var_name(name) {
+                return Err(ScriptFailure::new(
+                    CODE_PROCESS_FAILED,
+                    format!("invalid secret name `{name}`"),
+                ));
+            }
+            if !self.secret_names.iter().any(|n| n == name) {
+                return Err(ScriptFailure::new(
+                    "POLYORCH_TASK_SECRET_MISSING",
+                    format!("secret `{name}` is not available in the script allowlist"),
+                ));
+            }
+            let value = self.env.get(name).cloned().ok_or_else(|| {
+                ScriptFailure::new(
+                    "POLYORCH_TASK_SECRET_MISSING",
+                    format!("secret `{name}` has no value"),
+                )
+            })?;
+            env.insert(name.clone(), value);
+        }
+        for (key, value) in &env {
+            if value.contains('\0') {
+                return Err(ScriptFailure::new(
+                    CODE_PROCESS_FAILED,
+                    format!("environment value for `{key}` contains NUL"),
+                ));
+            }
+        }
+        let program_path = resolve_process_program(&request.program, &env, &cwd_abs)?;
+        let mut command = std::process::Command::new(&program_path);
+        command
+            .args(&request.args)
+            .current_dir(&cwd_abs)
+            .env_clear()
+            .envs(&env)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let mut child = command.spawn().map_err(|e| {
+            ScriptFailure::new(
+                CODE_PROCESS_FAILED,
+                format!("failed to spawn `{}`: {e}", request.program),
+            )
+        })?;
+        let stdout_pipe = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+        let stdout_thread = std::thread::spawn(move || {
+            stdout_pipe
+                .map(|pipe| read_bounded(pipe, PROCESS_OUTPUT_LIMIT))
+                .unwrap_or_default()
+        });
+        let stderr_thread = std::thread::spawn(move || {
+            stderr_pipe
+                .map(|pipe| read_bounded(pipe, PROCESS_OUTPUT_LIMIT))
+                .unwrap_or_default()
+        });
+        let limit_ms = self.default_timeout_ms.max(1);
+        let timeout_ms = request.timeout_ms.unwrap_or(limit_ms).clamp(1, limit_ms);
+        let started = std::time::Instant::now();
+        let mut status = None;
+        let mut cancelled = false;
+        let mut timed_out = false;
+        loop {
+            match child.try_wait() {
+                Ok(Some(done)) => {
+                    status = Some(done);
+                    break;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    return Err(ScriptFailure::new(
+                        CODE_PROCESS_FAILED,
+                        format!("failed to wait for `{}`: {e}", request.program),
+                    ))
+                }
+            }
+            cancelled = !self.cancel.is_null() && unsafe { (&*self.cancel).load(Ordering::SeqCst) };
+            timed_out = started.elapsed() >= std::time::Duration::from_millis(timeout_ms);
+            if cancelled || timed_out {
+                #[cfg(unix)]
+                unsafe {
+                    extern "C" {
+                        fn kill(pid: i32, sig: i32) -> i32;
+                    }
+                    let _ = kill(-(child.id() as i32), 9);
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (stdout_bytes, stdout_truncated) = stdout_thread.join().unwrap_or_default();
+        let (stderr_bytes, stderr_truncated) = stderr_thread.join().unwrap_or_default();
+        if cancelled {
+            return Err(ScriptFailure::new(
+                CODE_TASK_CANCELLED,
+                "process execution cancelled",
+            ));
+        }
+        if timed_out {
+            return Err(ScriptFailure::new(
+                CODE_PROCESS_TIMEOUT,
+                format!("process `{}` timed out", request.program),
+            ));
+        }
+        let redact = |bytes: Vec<u8>| -> String {
+            let text = String::from_utf8_lossy(&bytes);
+            redact_text(&self.secrets, &text)
+        };
+        let stdout = redact(stdout_bytes);
+        let stderr = redact(stderr_bytes);
+        let exit_code = status.and_then(|s| s.code()).unwrap_or(-1);
+        let success = status.map(|s| s.success()).unwrap_or(false);
+        Ok(serde_json::json!({
+            "code": exit_code,
+            "success": success,
+            "stdout": stdout,
+            "stderr": stderr,
+            "stdoutTruncated": stdout_truncated,
+            "stderrTruncated": stderr_truncated,
+        }))
     }
 
     fn split_last_rel(rel: &str) -> Result<(&str, &str), ScriptFailure> {
@@ -791,6 +1041,96 @@ impl HostState {
     }
 }
 
+fn is_env_var_name(value: &str) -> bool {
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(first) if first == '_' || first.is_ascii_alphabetic() => {}
+        _ => return false,
+    }
+    chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
+}
+
+fn read_bounded(mut reader: impl Read, limit: usize) -> (Vec<u8>, bool) {
+    let mut out = Vec::new();
+    let mut truncated = false;
+    let mut buf = [0u8; 8192];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let remaining = limit.saturating_sub(out.len());
+                if remaining > 0 {
+                    let take = n.min(remaining);
+                    out.extend_from_slice(&buf[..take]);
+                }
+                if n > remaining {
+                    truncated = true;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    (out, truncated)
+}
+
+fn resolve_process_program(
+    program: &str,
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+) -> Result<PathBuf, ScriptFailure> {
+    if program.contains('/') {
+        let path = if Path::new(program).is_absolute() {
+            PathBuf::from(program)
+        } else {
+            cwd.join(program)
+        };
+        if is_executable(&path) {
+            return Ok(path);
+        }
+        return Err(ScriptFailure::new(
+            CODE_PROCESS_FAILED,
+            format!("process program is not executable: `{program}`"),
+        ));
+    }
+    let path_var = env.get("PATH").ok_or_else(|| {
+        ScriptFailure::new(
+            CODE_PROCESS_FAILED,
+            format!("cannot resolve `{program}`: PATH is not present in the clean environment"),
+        )
+    })?;
+    for dir in path_var.split(':') {
+        if dir.is_empty() {
+            continue;
+        }
+        let candidate = Path::new(dir).join(program);
+        if is_executable(&candidate) {
+            return Ok(candidate);
+        }
+    }
+    Err(ScriptFailure::new(
+        CODE_PROCESS_FAILED,
+        format!("`{program}` was not found on PATH"),
+    ))
+}
+
+fn is_executable(path: &Path) -> bool {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                meta.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            {
+                true
+            }
+        }
+        _ => false,
+    }
+}
+
 fn poly_failure(err: PolyError) -> ScriptFailure {
     ScriptFailure::new(err.code(), err.diagnostic.message.clone())
 }
@@ -924,6 +1264,65 @@ extern "C" fn host_fs_cb(
             err_msg,
             CODE_SCRIPT_FAILED,
             "internal host filesystem panic",
+        )
+    })
+}
+
+extern "C" fn host_process_cb(
+    opaque: *mut c_void,
+    request: *const c_char,
+    request_len: usize,
+    out_json: *mut *mut c_char,
+    out_len: *mut usize,
+    err_code: *mut *mut c_char,
+    err_msg: *mut *mut c_char,
+) -> c_int {
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        if !out_json.is_null() {
+            *out_json = ptr::null_mut();
+        }
+        if !out_len.is_null() {
+            *out_len = 0;
+        }
+        if !err_code.is_null() {
+            *err_code = ptr::null_mut();
+        }
+        if !err_msg.is_null() {
+            *err_msg = ptr::null_mut();
+        }
+        if opaque.is_null() {
+            return set_c_error(
+                err_code,
+                err_msg,
+                CODE_PROCESS_FAILED,
+                "host state unavailable",
+            );
+        }
+        let state = &*(opaque as *const HostState);
+        let request_s = match slice_str(request, request_len, "process request") {
+            Ok(s) => s,
+            Err(e) => return set_c_error(err_code, err_msg, &e.code, &e.message),
+        };
+        match state.process_run(request_s) {
+            Ok(value) => {
+                let text = serde_json::to_vec(&value).unwrap_or_else(|_| b"null".to_vec());
+                if !out_json.is_null() {
+                    *out_json = alloc_c(&text);
+                }
+                if !out_len.is_null() {
+                    *out_len = text.len();
+                }
+                0
+            }
+            Err(e) => set_c_error(err_code, err_msg, &e.code, &e.message),
+        }
+    }));
+    run.unwrap_or_else(|_| unsafe {
+        set_c_error(
+            err_code,
+            err_msg,
+            CODE_PROCESS_FAILED,
+            "internal process panic",
         )
     })
 }
@@ -1158,7 +1557,7 @@ fn run_script_inner(
 ) -> Result<ScriptResult, ScriptError> {
     let metadata = metadata_for(spec);
     let mut secrets: Vec<(String, String)> = Vec::new();
-    for name in &spec.secret_names {
+    for name in spec.secret_names.iter().chain(spec.pass_env_names.iter()) {
         if let Some(value) = spec.env.get(name) {
             if !secrets.iter().any(|(n, _)| n == name) {
                 secrets.push((name.clone(), value.clone()));
@@ -1214,6 +1613,15 @@ fn run_script_inner(
         declared_outputs,
         logs: Some(LogCollector::new(&secrets, spec.limits.log_buffer_bytes)),
         log_exceeded: false,
+        permissions: spec.permissions.clone(),
+        env: spec.env.clone(),
+        secret_names: spec.secret_names.clone(),
+        pass_env_names: spec.pass_env_names.clone(),
+        secrets: secrets.clone(),
+        cancel: cancel
+            .map(|c| c as *const AtomicBool)
+            .unwrap_or(ptr::null()),
+        default_timeout_ms: spec.limits.time_ms.max(1),
     });
 
     let source_bytes: Vec<u8> = match &spec.source {
@@ -1246,7 +1654,7 @@ fn run_script_inner(
         "kind": spec.kind,
         "cwd": spec.cwd,
         "platform": metadata.platform,
-        "inputs": [],
+        "inputs": spec.inputs,
         "outputs": spec.declared_outputs,
         "args": spec.args,
         "env": spec.env,
@@ -1298,6 +1706,7 @@ fn run_script_inner(
         fs_op: Some(host_fs_cb),
         module_check: Some(host_module_check_cb),
         module_load: Some(host_module_load_cb),
+        process_run: Some(host_process_cb),
     };
     let cancel_opaque = cancel
         .map(|c| (c as *const AtomicBool) as *mut c_void)
@@ -1464,9 +1873,32 @@ declare namespace Polyorch {
     copy(from: string, to: string, options?: CopyOptions | true): void;
     link(from: string, to: string, options?: LinkOptions | "symlink" | "hardlink" | true): void;
   }
+  interface ProcessRequest {
+    program: string;
+    args?: readonly string[];
+    cwd?: string;
+    env?: Readonly<Record<string, string>>;
+    /** Must be present in the action `pass_env` allowlist; values are redacted. */
+    passEnv?: readonly string[];
+    secrets?: readonly string[];
+    timeoutMs?: number;
+  }
+  interface ProcessResult {
+    readonly code: number;
+    readonly success: boolean;
+    readonly stdout: string;
+    readonly stderr: string;
+    readonly stdoutTruncated: boolean;
+    readonly stderrTruncated: boolean;
+  }
+  interface Process {
+    /** Requires the explicit `process` action permission; argv-only, no shell. */
+    run(request: ProcessRequest): ProcessResult;
+  }
   interface Polyorch {
     readonly task: TaskContext;
     readonly fs: Fs;
+    readonly process: Process;
     log(...args: unknown[]): void;
     fail(message: string): never;
     clockNow(): number;

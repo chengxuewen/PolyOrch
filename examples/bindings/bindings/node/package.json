@@ -1,0 +1,22 @@
+{
+  "name": "polyglot-node-binding",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.mjs",
+  "types": "./types/index.d.ts",
+  "files": [
+    "src",
+    "types",
+    "native",
+    "scripts",
+    "examples",
+    "tests"
+  ],
+  "scripts": {
+    "build": "node scripts/build-native.mjs",
+    "test": "node scripts/build-native.mjs && node tests/binding.test.mjs && node examples/example.ts",
+    "clean": "echo clean",
+    "start": "node scripts/build-native.mjs && node examples/example.mjs"
+  }
+}

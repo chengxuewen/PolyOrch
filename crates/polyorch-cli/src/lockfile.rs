@@ -59,12 +59,16 @@ pub(crate) fn config_err(e: ConfigError) -> PolyError {
 
 /// Deterministic canonical config digest over parsed TOML serialized as sorted JSON.
 pub(crate) fn config_digest(text: &str) -> Result<String, PolyError> {
-    let value: toml::Value = toml::from_str(text).map_err(|err| {
+    let mut value: toml::Value = toml::from_str(text).map_err(|err| {
         PolyError::validation(Diagnostic::error(
             "POLYORCH_CONFIG_INVALID_SYNTAX",
             err.to_string(),
         ))
     })?;
+    // Execution policy (`[parallel]`) is deliberately excluded from resolution identity.
+    if let toml::Value::Table(table) = &mut value {
+        table.remove("parallel");
+    }
     let json_value = toml_to_json(value);
     Ok(digest_json_jcs(&json_value))
 }
@@ -98,6 +102,7 @@ pub(crate) fn scripts_digest(root: &Path, config: &Config) -> String {
         .tasks
         .values()
         .filter_map(|t| t.script.clone())
+        .chain(config.actions.values().map(|a| a.script.clone()))
         .collect();
     paths.sort();
     paths.dedup();
@@ -110,6 +115,7 @@ pub(crate) fn scripts_digest(root: &Path, config: &Config) -> String {
 }
 
 pub(crate) fn make_adapter(
+    root: &Path,
     target_id: &str,
     config: &Config,
 ) -> Result<Box<dyn BuildAdapter>, PolyError> {
@@ -145,7 +151,14 @@ pub(crate) fn make_adapter(
             };
             Box::new(CargoAdapter::new(target_id, &t.manifest, sel).map_err(err)?)
         }
-        "process" => Box::new(ProcessAdapter::new(target_id, &t.manifest).map_err(err)?),
+        "process" => {
+            let adapter = ProcessAdapter::new(target_id, &t.manifest).map_err(err)?;
+            let manifest_path = root.join(&t.manifest);
+            let verbs = polyorch_adapters::ProcessManifest::load(&manifest_path)
+                .map(|manifest| manifest.verbs())
+                .unwrap_or_default();
+            Box::new(adapter.with_manifest_verbs(verbs))
+        }
         "python" | "node" | "dotnet" | "gradle" | "flutter" | "swiftpm" | "colcon" => {
             let kind = match t.adapter.as_str() {
                 "python" => LanguageKind::Python,
@@ -441,7 +454,7 @@ fn native_identities(
 ) -> Result<BTreeMap<String, String>, PolyError> {
     let mut per_adapter: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for (id, target) in &config.targets {
-        let adapter = make_adapter(id, config)?;
+        let adapter = make_adapter(root, id, config)?;
         let report = adapter.probe_readonly(ctx).map_err(adapter_to_validation)?;
         let identity = report.native_identity.unwrap_or(Value::Null);
         let manifest_bytes = fs::read(root.join(&target.manifest)).unwrap_or_default();
@@ -803,7 +816,8 @@ fn graph_digest(config: &Config, platform: &str) -> String {
             "preset": t.preset, "native_target": t.native_target,
             "package": t.package, "profile": t.profile, "features": t.features,
             "all_features": t.all_features, "no_default_features": t.no_default_features,
-            "needs": t.needs, "platforms": t.platforms, "platform_set": t.platform_set
+            "needs": t.needs, "platforms": t.platforms, "platform_set": t.platform_set,
+            "actions": t.actions
         })).collect::<Vec<_>>(),
         "tasks": config.tasks.iter().map(|(id, t)| json!({
             "id": id, "kind": t.kind.as_str(), "target": t.target, "verb": t.verb,
@@ -813,6 +827,8 @@ fn graph_digest(config: &Config, platform: &str) -> String {
             "pass_env": t.pass_env, "secrets": t.secrets, "timeout": t.timeout,
             "limits": t.limits, "exclude": t.exclude, "replace": t.replace, "mode": t.mode
         })).collect::<Vec<_>>(),
+        "actions": config.actions,
+        "bundles": config.bundles,
     });
     digest_json_jcs(&payload)
 }
@@ -2339,13 +2355,130 @@ pub(crate) fn validate_platform(platform: &str) -> Result<(), PolyError> {
     Ok(())
 }
 
+/// Adapter-declared default action prerequisites (same-target edges) from the
+/// shared config metadata. Process adapters only receive a default edge when
+/// their manifest declares both verbs.
+fn adapter_action_dependencies(
+    root: &Path,
+    target: &polyorch_config::Target,
+    verb: &str,
+) -> Vec<String> {
+    let defaults =
+        polyorch_config::action_meta::adapter_default_prerequisites(&target.adapter, verb);
+    if defaults.is_empty() {
+        return Vec::new();
+    }
+    if target.adapter == "process" {
+        let Ok(manifest) = polyorch_adapters::ProcessManifest::load(&root.join(&target.manifest))
+        else {
+            return Vec::new();
+        };
+        let verbs = manifest.verbs();
+        return defaults
+            .iter()
+            .filter(|dep| {
+                polyorch_adapters::Verb::parse(dep)
+                    .map(|parsed| verbs.contains(&parsed))
+                    .unwrap_or(false)
+            })
+            .map(|dep| (*dep).to_string())
+            .collect();
+    }
+    defaults.iter().map(|dep| (*dep).to_string()).collect()
+}
+
+/// Compute same-target prerequisite action ids from config overrides and shared adapter defaults.
+pub(crate) fn target_action_dependencies(
+    root: &Path,
+    config: &Config,
+    target_id: &str,
+    action: &str,
+) -> Vec<String> {
+    let Some(target) = config.targets.get(target_id) else {
+        return Vec::new();
+    };
+    let mut deps = Vec::new();
+    let binding = target.actions.get(action);
+    let decl_id = binding.and_then(|b| b.action.as_deref()).or_else(|| {
+        if config.actions.contains_key(action) {
+            Some(action)
+        } else {
+            None
+        }
+    });
+    let overridden = !polyorch_config::action_meta::is_standard_verb(action)
+        || binding.and_then(|b| b.action.as_ref()).is_some();
+    if overridden {
+        if let Some(decl_id) = decl_id {
+            if let Some(decl) = config.actions.get(decl_id) {
+                deps.extend(decl.requires.iter().cloned());
+            }
+        }
+    } else {
+        deps.extend(adapter_action_dependencies(root, target, action));
+    }
+    if let Some(binding) = binding {
+        deps.extend(binding.requires.iter().cloned());
+    }
+    deps.sort();
+    deps.dedup();
+    deps
+}
+
 /// Build the plan and ensure native tasks carry an explicit target-verb dependency node.
 pub(crate) fn build_plan_with_native_deps(
+    root: &Path,
     config: &Config,
     platform: &str,
     selector: &str,
 ) -> Result<polyorch_core::graph::Plan, PolyError> {
     let mut plan = graph::build_plan(config, platform, selector)?;
+    // Expand declared action prerequisites (configure/build/test/... edges).
+    let mut queue: Vec<(String, String)> = plan
+        .nodes
+        .iter()
+        .filter_map(|node| {
+            Some((
+                node.target.clone()?,
+                node.verb.clone().unwrap_or_else(|| "build".into()),
+            ))
+        })
+        .collect();
+    let mut seen: BTreeSet<(String, String)> = queue.iter().cloned().collect();
+    let mut edges: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    while let Some((target_id, action)) = queue.pop() {
+        let node_id = format!("target:{target_id}#{action}");
+        for dep_action in target_action_dependencies(root, config, &target_id, &action) {
+            let dep_id = format!("target:{target_id}#{dep_action}");
+            edges
+                .entry(node_id.clone())
+                .or_default()
+                .insert(dep_id.clone());
+            if !plan.nodes.iter().any(|n| n.id == dep_id)
+                && seen.insert((target_id.clone(), dep_action.clone()))
+            {
+                if let Ok(sub) = graph::build_plan(config, platform, &dep_id) {
+                    for sub_node in sub.nodes {
+                        if !plan.nodes.iter().any(|n| n.id == sub_node.id) {
+                            plan.nodes.push(sub_node);
+                        }
+                    }
+                }
+                queue.push((target_id.clone(), dep_action));
+            }
+        }
+    }
+    for (node_id, deps) in edges {
+        if let Some(node) = plan.nodes.iter_mut().find(|n| n.id == node_id) {
+            for dep in deps {
+                if !node.dependencies.contains(&dep) {
+                    node.dependencies.push(dep);
+                }
+            }
+            node.dependencies.sort();
+            node.dependencies.dedup();
+        }
+    }
     // Collect missing target-verb subplans until fixed point.
     let mut changed = true;
     while changed {
@@ -2468,9 +2601,15 @@ pub(crate) fn build_plan_with_native_deps(
             }
         }
     }
-    if ordered.len() == nodes_by_id.len() {
-        plan.nodes = ordered;
+    if ordered.len() != nodes_by_id.len() {
+        return Err(PolyError::validation(Diagnostic::error(
+            "POLYORCH_CONFIG_ACTION_CYCLE",
+            format!(
+                "expanded action prerequisite graph for selector `{selector}` contains a cycle"
+            ),
+        )));
     }
+    plan.nodes = ordered;
     let plan_bytes = serde_json::to_vec(&plan).unwrap_or_default();
     plan.plan_digest = Some(polyorch_core::digest::digest_bytes(&plan_bytes));
     Ok(plan)

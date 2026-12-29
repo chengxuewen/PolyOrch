@@ -1,5 +1,7 @@
 # Dependency Toolchain and Provider Tooling Evidence (D94)
 
+> Note: `examples/cpp-deps` was later renamed to `examples/dependencies/`; commands below preserve the original path.
+
 > Local implementation evidence for `docs/plans/deps-toolchain/PLAN.md` on branch
 > `next` (2026-12-25). No remote push, public tag/release, or remote CI claim is made.
 

@@ -10,5 +10,7 @@
     "locator": "target/release/host",
     "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
     "classification": "core-computed"
-  }
+  },
+  "ref": "target:host#build",
+  "verb": "build"
 }

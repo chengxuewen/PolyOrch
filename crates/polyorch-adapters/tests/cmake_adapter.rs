@@ -49,17 +49,20 @@ fn readonly_probe_and_plan_do_not_configure_or_write() {
 
     let plan = adapter.plan(&ctx, Verb::Build).expect("plan");
     assert!(plan.requires_configure);
-    assert!(plan.commands.len() >= 2);
+    assert_eq!(plan.commands.len(), 1);
     assert_eq!(plan.commands[0].program, "cmake");
-    assert!(plan.commands[0].args.contains(&"--preset".to_string()));
+    assert!(plan.commands[0].args.contains(&"--build".to_string()));
     assert!(plan.commands[0]
         .args
         .contains(&".polyorch/build/cpp_core/release".to_string()));
+    let configure = adapter.plan(&ctx, Verb::Configure).expect("configure plan");
+    assert_eq!(configure.commands[0].program, "cmake");
+    assert!(configure.commands[0].args.contains(&"--preset".to_string()));
     assert!(!workspace.path.join(".polyorch").exists());
     assert!(!workspace.path.join("native/CMakeCache.txt").exists());
 
     let frozen = RunContext::new(&workspace.path, "linux-x64", Mode::Frozen);
-    let plan = adapter.plan(&frozen, Verb::Build).expect("frozen plan");
+    let plan = adapter.plan(&frozen, Verb::Configure).expect("frozen plan");
     assert!(plan.commands[0]
         .args
         .iter()
@@ -145,6 +148,9 @@ fn pack_fails_closed_when_no_install_rules_install_nothing() {
     )
     .unwrap();
     let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    adapter()
+        .run(&ctx, Verb::Configure)
+        .expect("configure before pack");
     let error = adapter()
         .run(&ctx, Verb::Pack)
         .expect_err("pack without install rules must fail");
@@ -259,4 +265,79 @@ fn absent_preset_binary_dir_uses_declared_build_root() {
         .args
         .contains(&".polyorch/build/cpp_core/linux-x64/release".to_string()));
     assert!(!workspace.path.join(".polyorch").exists());
+}
+
+#[test]
+fn clean_and_pack_reject_symlinked_parent_destinations() {
+    let workspace = cmake_workspace("cmake-symlink");
+    let outside = TempDir::new("cmake-symlink-outside");
+    fs::create_dir_all(outside.path.join("cpp_core/release/keep")).unwrap();
+    fs::write(outside.path.join("keep.txt"), b"keep").unwrap();
+    fs::create_dir_all(workspace.path.join(".polyorch")).unwrap();
+    std::os::unix::fs::symlink(&outside.path, workspace.path.join(".polyorch/build")).unwrap();
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let clean_adapter = adapter();
+    let err = clean_adapter.run(&ctx, Verb::Clean).unwrap_err();
+    let clean_message = err.diagnostic.message.clone();
+    assert!(
+        clean_message.contains("symlink") || clean_message.contains("unsafe"),
+        "unexpected clean error: {clean_message}"
+    );
+    assert_eq!(fs::read(outside.path.join("keep.txt")).unwrap(), b"keep");
+    assert!(!outside.path.join("build").exists());
+
+    let workspace = cmake_workspace("cmake-pack-symlink");
+    let outside = TempDir::new("cmake-pack-outside");
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let pack_adapter = adapter();
+    pack_adapter.run(&ctx, Verb::Configure).expect("configure");
+    std::os::unix::fs::symlink(&outside.path, workspace.path.join("outlink")).unwrap();
+    let mut pack_ctx = ctx.clone();
+    pack_ctx.action_out_dir = Some("outlink/pack".into());
+    let err = pack_adapter.run(&pack_ctx, Verb::Pack).unwrap_err();
+    let pack_message = err.diagnostic.message.clone();
+    assert!(
+        pack_message.contains("symlink") || pack_message.contains("unsafe"),
+        "unexpected pack error: {pack_message}"
+    );
+    assert!(!outside.path.join("pack").exists());
+}
+
+#[test]
+fn configure_cache_identity_invalidates_on_context_identity_change() {
+    let workspace = cmake_workspace("cmake-cache-identity");
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let adapter = adapter();
+    let first = adapter.run(&ctx, Verb::Configure).expect("configure");
+    assert!(first.success);
+    let second = adapter.run(&ctx, Verb::Configure).expect("reconfigure");
+    assert!(second.success);
+    assert!(
+        second.logs.contains("cache is up to date"),
+        "expected cache reuse, got: {}",
+        second.logs
+    );
+    let changed = ctx
+        .clone()
+        .with_identity("target", "same-env-different-binding");
+    let third = adapter.run(&changed, Verb::Configure).expect("reconfigure");
+    assert!(third.success);
+    assert!(
+        !third.logs.contains("cache is up to date"),
+        "identity change must reconfigure, got: {}",
+        third.logs
+    );
+    let marker = fs::read_to_string(
+        workspace
+            .path
+            .join(".polyorch/build/cpp_core/release/.polyorch-configure-env.json"),
+    )
+    .unwrap();
+    assert!(marker.contains("same-env-different-binding"), "{marker}");
+    // Context identity is not derived from env text alone: same env, new identity reconfigures.
+    let fourth = changed
+        .clone()
+        .with_identity("providers", "activation-changed");
+    let outcome = adapter.run(&fourth, Verb::Configure).expect("reconfigure");
+    assert!(!outcome.logs.contains("cache is up to date"));
 }

@@ -8,6 +8,30 @@
       "help": "Artifact locator is invalid or unsafe. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
+      "code": "POLYORCH_ADAPTER_BUNDLE_COLLISION",
+      "severity": "error",
+      "message": "Bundle members collide on differing content or slot paths.",
+      "help": "Use identical files for merged dedupe, choose an isolated layout with unique slot/dest values, or remove the conflicting member package."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_BUNDLE_DEST_NONEMPTY",
+      "severity": "error",
+      "message": "Bundle destination already exists and is not empty.",
+      "help": "Choose an empty workspace-relative bundle `out_dir`/`--out-dir` or remove the old destination manually."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_BUNDLE_FAILED",
+      "severity": "error",
+      "message": "Bundle composition failed.",
+      "help": "Inspect bundle member pack outputs, destination permissions, and manifest state, then rerun pack/install with a fresh destination."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_BUNDLE_MEMBER_MISSING",
+      "severity": "error",
+      "message": "Bundle member pack output is missing.",
+      "help": "Ensure every bundle member target packed successfully and produced a workspace-relative output before bundle assembly."
+    },
+    {
       "code": "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE",
       "severity": "error",
       "message": "Adapter does not support the requested verb.",
@@ -44,10 +68,40 @@
       "help": "Native CMake configure failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
     },
     {
+      "code": "POLYORCH_ADAPTER_CMAKE_NOT_CONFIGURED",
+      "severity": "error",
+      "message": "CMake build/test/pack/run requires an explicit configure action.",
+      "help": "Run `polyorch configure <target>` or invoke an action that expands the configure prerequisite before build/test/pack/run."
+    },
+    {
       "code": "POLYORCH_ADAPTER_CMAKE_PACK_EMPTY",
       "severity": "error",
       "message": "CMake pack installed no files into the staging prefix.",
       "help": "Declare at least one install() rule in the CMake project (or fix the preset's install rules) before running pack; PolyOrch refuses to report an empty staging directory as an artifact."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CMAKE_SDK_INCOMPLETE",
+      "severity": "error",
+      "message": "CMake SDK lacks required relocatable package metadata.",
+      "help": "Install headers, an install(EXPORT) CMake package config, and a relocatable pkg-config `.pc` file in the CMake project before packing an SDK."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_INSTALL_DEST_NONEMPTY",
+      "severity": "error",
+      "message": "Install destination exists but is not a regular directory.",
+      "help": "Choose a new workspace-relative install prefix or remove the conflicting file/link manually; managed non-empty directories use POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED",
+      "severity": "error",
+      "message": "Install destination requires confirmation before replacement.",
+      "help": "Owned unchanged prefixes are replaced automatically; in an interactive terminal confirm the prompt, or in non-interactive runs pass `--replace` or choose a new `--prefix`."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_INSTALL_PREFIX_REQUIRED",
+      "severity": "error",
+      "message": "Install action requires an explicit workspace-relative prefix.",
+      "help": "Pass `--prefix <path>` or configure a typed install `prefix` in the target action binding before running install."
     },
     {
       "code": "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
@@ -68,6 +122,12 @@
       "help": "Run the same native command with `polyorch doctor`/`plan` to inspect flags, verify the toolchain is installed, and fix the project failure."
     },
     {
+      "code": "POLYORCH_ADAPTER_PACK_DEST_NONEMPTY",
+      "severity": "error",
+      "message": "Pack destination already exists and is not empty.",
+      "help": "Choose an empty workspace-relative `--out-dir`/binding out_dir or remove the old directory manually; PolyOrch never silently overwrites a non-empty pack destination."
+    },
+    {
       "code": "POLYORCH_ADAPTER_PROBE_NEEDS_CONFIGURE",
       "severity": "error",
       "message": "Read-only probe cannot complete without an explicit configure step.",
@@ -78,6 +138,30 @@
       "severity": "error",
       "message": "Process adapter command failed.",
       "help": "Process adapter command failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_SDK_ABSOLUTE_PATH_LEAK",
+      "severity": "error",
+      "message": "SDK metadata or export contains a non-relocatable absolute path.",
+      "help": "Make installed CMake/pkg-config/provider metadata relocatable (no workspace, `.polyorch`, cache, or provider-home absolute paths), then repack."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_SDK_DEPENDENCY_EXPORT_MISSING",
+      "severity": "error",
+      "message": "Bound dependency prefix is unavailable for SDK export.",
+      "help": "Materialize/verify the dependency binding first; under `--frozen` only already-verified state can be copied and missing state fails closed."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_SDK_EXPORT_FAILED",
+      "severity": "error",
+      "message": "SDK export or manifest assembly failed.",
+      "help": "Verify the packed output directory, dependency prefix, and filesystem permissions, then rerun pack with a fresh destination."
+    },
+    {
+      "code": "POLYORCH_CONFIG_ACTION_CYCLE",
+      "severity": "error",
+      "message": "Target action prerequisites contain a cycle.",
+      "help": "Remove or reorder cyclic `requires` edges between target-bound standard/custom actions so the action graph is acyclic."
     },
     {
       "code": "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
@@ -320,6 +404,12 @@
       "help": "Target graph differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
     },
     {
+      "code": "POLYORCH_PLATFORM_JOBSERVER_UNAVAILABLE",
+      "severity": "error",
+      "message": "Shared parallel jobserver is unavailable.",
+      "help": "Run with --jobs 1 for sequential execution, or use a supported Linux x64 environment where the FIFO jobserver can be created."
+    },
+    {
       "code": "POLYORCH_PLATFORM_NON_ELF_REJECTED",
       "severity": "error",
       "message": "Binary format is not ELF where ELF inspection was required.",
@@ -507,15 +597,15 @@
     },
     {
       "code": "POLYORCH_RELEASE_DEV_OVERRIDE",
-      "severity": "error",
-      "message": "Release guard rejected a dev override.",
-      "help": "Release guard rejected a dev override. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+      "severity": "warning",
+      "message": "Dev override is active; provenance will be marked dev.",
+      "help": "Remove --source/POLYORCH_DEV_SOURCE/.polyorch.local.toml before producing release artifacts or using locked/frozen modes."
     },
     {
       "code": "POLYORCH_RELEASE_DIRTY_WORKTREE",
-      "severity": "error",
-      "message": "Release guard requires a clean git worktree.",
-      "help": "Release guard requires a clean git worktree. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+      "severity": "warning",
+      "message": "Worktree has uncommitted tracked changes; run proceeds with dev provenance.",
+      "help": "Commit or stash changes before producing release artifacts; normal local runs continue and are recorded with origin dev."
     },
     {
       "code": "POLYORCH_RELEASE_LOCK_MISMATCH",
@@ -537,21 +627,21 @@
     },
     {
       "code": "POLYORCH_RELEASE_SUBMODULE_DIRTY",
-      "severity": "error",
-      "message": "Release guard found a modified or untracked submodule.",
-      "help": "Release guard found a modified or untracked submodule. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+      "severity": "warning",
+      "message": "A submodule has changes; run proceeds with dev provenance.",
+      "help": "Clean/commit submodule changes before producing release artifacts; normal local runs continue with origin dev."
     },
     {
       "code": "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED",
-      "severity": "error",
-      "message": "Release guard detected a tracked config/lock/script change.",
-      "help": "Release guard detected a tracked config/lock/script change. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+      "severity": "warning",
+      "message": "Tracked config/lock/script input changed; run proceeds with dev provenance.",
+      "help": "Commit/stash protected input changes before producing release artifacts; normal local runs continue with origin dev and locked/frozen modes still verify digests."
     },
     {
       "code": "POLYORCH_RELEASE_UNTRACKED_FILE",
-      "severity": "error",
-      "message": "Release guard found an untracked non-ignored file.",
-      "help": "Release guard found an untracked non-ignored file. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+      "severity": "warning",
+      "message": "Worktree has untracked non-ignored files; run proceeds with dev provenance.",
+      "help": "Add/ignore or remove untracked files before producing release artifacts; normal local runs continue with origin dev."
     },
     {
       "code": "POLYORCH_TASK_CANCELLED",
@@ -630,6 +720,24 @@
       "severity": "error",
       "message": "A declared pass_env variable is not set.",
       "help": "A declared pass_env variable is not set. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_PROCESS_FAILED",
+      "severity": "error",
+      "message": "Host process capability request failed.",
+      "help": "Check the program/argv, clean PATH/PASS env, cwd confinement, workspace outputs, and process request fields before rerunning the action."
+    },
+    {
+      "code": "POLYORCH_TASK_PROCESS_FORBIDDEN",
+      "severity": "error",
+      "message": "Script process capability was not granted.",
+      "help": "Declare `permissions = [\"process\"]` on the action/script that needs to spawn native tools; argv-only process calls are denied by default."
+    },
+    {
+      "code": "POLYORCH_TASK_PROCESS_TIMEOUT",
+      "severity": "error",
+      "message": "Spawned process exceeded its timeout and was killed.",
+      "help": "Increase the action timeout if the tool legitimately needs longer, or fix the hung native process; cancellation/timeout kills the child process group."
     },
     {
       "code": "POLYORCH_TASK_SCRIPT_ERROR",
@@ -750,6 +858,24 @@
       "severity": "error",
       "message": "Required CLI operand is missing.",
       "help": "Required CLI operand is missing. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
+    },
+    {
+      "code": "POLYORCH_USAGE_STAGING_CLEAN_CONFIRMATION_REQUIRED",
+      "severity": "error",
+      "message": "Staging cleanup requires explicit confirmation.",
+      "help": "Re-run in an interactive terminal, pass --clear-stale-dist for non-interactive cleanup, or use --dry-run to preview."
+    },
+    {
+      "code": "POLYORCH_USAGE_STAGING_CLEAN_REFUSED",
+      "severity": "error",
+      "message": "Staging cleanup was refused or cancelled safely.",
+      "help": "Review the refused/cancelled reason; use --dry-run to preview, fix unknown/foreign entries manually, or confirm cleanup explicitly."
+    },
+    {
+      "code": "POLYORCH_USAGE_STAGING_LEGACY_LAYOUT",
+      "severity": "error",
+      "message": "Known legacy staging layout entries block ordinary install.",
+      "help": "Run `polyorch clean-staging-root --dry-run`, then confirm interactively or pass --clear-stale-dist to remove only known legacy entries; current target prefixes are preserved."
     },
     {
       "code": "POLYORCH_USAGE_UNKNOWN_COMMAND",

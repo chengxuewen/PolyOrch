@@ -1,0 +1,154 @@
+[workspace]
+name = "bindings-example"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+platform_set = "linux"
+
+[platform_sets.linux]
+platforms = ["linux-x64"]
+
+[env.dev]
+provider = "pixi"
+manifest = "pixi.toml"
+lockfile = "pixi.lock"
+environment = "default"
+
+[exec.host]
+provider = "host"
+
+[targets.cpp_util]
+adapter = "cmake"
+manifest = "cpp-util/CMakePresets.json"
+preset = "release"
+native_target = "cpp_util_demo"
+
+[targets.cpp_util.actions.install]
+prefix = "dist/install/bindings/cpp_util"
+
+[targets.rust_core]
+adapter = "cargo"
+manifest = "rust-core/Cargo.toml"
+package = "polyglot_core"
+profile = "release"
+needs = ["target:cpp_util#pack"]
+
+[targets.rust_core.actions.install]
+action = "install_rust_core"
+args = ["rust_core"]
+prefix = "dist/install/bindings/rust_core"
+requires = ["build", "pack"]
+
+[targets.c_binding]
+adapter = "cmake"
+manifest = "bindings/c/CMakePresets.json"
+preset = "release"
+native_target = "polyglot_c_example"
+needs = ["target:rust_core#build"]
+
+[targets.c_binding.actions.install]
+prefix = "dist/install/bindings/c_binding"
+
+[targets.cpp_binding]
+adapter = "cmake"
+manifest = "bindings/cpp/CMakePresets.json"
+preset = "release"
+native_target = "polyglot_cpp_example"
+needs = ["target:rust_core#build"]
+
+[targets.cpp_binding.actions.install]
+prefix = "dist/install/bindings/cpp_binding"
+
+[targets.python_binding]
+adapter = "python"
+manifest = "bindings/python/pyproject.toml"
+package = "polyglot-core-python"
+needs = ["target:rust_core#build"]
+
+[targets.python_binding.actions.install]
+action = "install_python_binding"
+args = ["python_binding"]
+prefix = "dist/install/bindings/python_binding"
+requires = ["pack"]
+
+[targets.csharp_binding]
+adapter = "dotnet"
+manifest = "bindings/csharp/PolyglotCSharp.csproj"
+profile = "Release"
+needs = ["target:rust_core#build"]
+
+[targets.csharp_binding.actions.install]
+action = "install_csharp_binding"
+args = ["csharp_binding"]
+prefix = "dist/install/bindings/csharp_binding"
+requires = ["pack"]
+
+[targets.node_binding]
+adapter = "node"
+manifest = "bindings/node/package.json"
+package = "polyglot-node-binding"
+needs = ["target:rust_core#build"]
+
+[targets.node_binding.actions.install]
+action = "install_node_binding"
+args = ["node_binding"]
+prefix = "dist/install/bindings/node_binding"
+requires = ["build", "pack"]
+
+[targets.web_ui]
+adapter = "node"
+manifest = "web/package.json"
+package = "polyglot-web-ui"
+needs = ["target:node_binding#build"]
+
+[targets.web_ui.actions.install]
+action = "install_web_ui"
+args = ["web_ui"]
+prefix = "dist/install/bindings/web_ui"
+requires = ["build", "pack"]
+
+[actions.install_rust_core]
+runtime = "js"
+script = "packaging/install_member.js"
+outputs = ["dist/install/bindings/rust_core"]
+
+[actions.install_python_binding]
+runtime = "js"
+script = "packaging/install_member.js"
+outputs = ["dist/install/bindings/python_binding"]
+
+[actions.install_csharp_binding]
+runtime = "js"
+script = "packaging/install_member.js"
+outputs = ["dist/install/bindings/csharp_binding"]
+
+[actions.install_node_binding]
+runtime = "js"
+script = "packaging/install_member.js"
+outputs = ["dist/install/bindings/node_binding"]
+
+[actions.install_web_ui]
+runtime = "js"
+script = "packaging/install_member.js"
+outputs = ["dist/install/bindings/web_ui"]
+
+# --- Thin combination aliases over target install actions ---
+
+[tasks.install_native]
+kind = "group"
+needs = ["target:cpp_util#install", "target:c_binding#install", "target:cpp_binding#install"]
+
+[tasks.install_native_web]
+kind = "group"
+needs = ["target:cpp_util#install", "target:c_binding#install", "target:cpp_binding#install", "target:node_binding#install", "target:web_ui#install"]
+
+[tasks.install_python_csharp]
+kind = "group"
+needs = ["target:python_binding#install", "target:csharp_binding#install"]
+
+[tasks.install_all]
+kind = "group"
+needs = ["target:cpp_util#install", "target:c_binding#install", "target:cpp_binding#install", "target:rust_core#install", "target:python_binding#install", "target:csharp_binding#install", "target:node_binding#install", "target:web_ui#install"]

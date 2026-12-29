@@ -9,5 +9,7 @@
     "severity": "error",
     "message": "unknown key foo",
     "help": "remove foo"
-  }
+  },
+  "ref": "target:host#build",
+  "verb": "build"
 }

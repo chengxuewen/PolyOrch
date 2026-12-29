@@ -509,7 +509,7 @@ fn task_kind_rules() {
     );
 
     let native_bad_verb =
-        with_extra("[tasks.n]\nkind = \"native\"\ntarget = \"cpp\"\nverb = \"install\"\n");
+        with_extra("[tasks.n]\nkind = \"native\"\ntarget = \"cpp\"\nverb = \"bogus\"\n");
     assert_eq!(err_code(&native_bad_verb), "POLYORCH_CONFIG_INVALID_VALUE");
 
     let good = with_extra(
@@ -982,4 +982,136 @@ fn deps_toolchain_defaults_and_schema_golden() {
         .as_object()
         .unwrap()
         .contains_key("toolchain"));
+}
+
+#[test]
+fn actions_and_bundles_parse_validate_and_resolve_selectors() {
+    let src = with_extra(
+        r#"
+[actions.pack_sdk]
+runtime = "js"
+script = "scripts/pack.js"
+permissions = ["process"]
+inputs = ["native/**"]
+outputs = ["dist/"]
+requires = ["configure"]
+
+[targets.cpp.actions.pack]
+action = "pack_sdk"
+out_dir = "dist/sdk"
+
+[targets.cpp.actions.install]
+prefix = "install-root"
+
+[targets.rust.actions.custom]
+action = "pack_sdk"
+
+[bundles.sdk]
+layout = "isolated"
+out_dir = "dist/bundle"
+members = [{ target = "cpp", slot = "cpp" }, { target = "rust", dest = "rust" }]
+"#,
+    );
+    let cfg = Config::parse(&src).expect("actions and bundles should parse");
+    assert_eq!(cfg.actions["pack_sdk"].permissions, vec!["process"]);
+    assert_eq!(cfg.bundles["sdk"].members.len(), 2);
+    let bundle = cfg.resolve_selector("bundle:sdk#install").unwrap();
+    assert_eq!(bundle.kind, SelectorKind::Bundle);
+    assert_eq!(bundle.verb.as_deref(), Some("install"));
+    let custom = cfg.resolve_selector("target:rust#custom").unwrap();
+    assert_eq!(custom.kind, SelectorKind::Target);
+    assert_eq!(custom.verb.as_deref(), Some("custom"));
+}
+
+#[test]
+fn action_and_bundle_validation_fails_closed() {
+    let cases = [
+        (
+            with_extra(
+                "[actions.pack_sdk]\nruntime = \"js\"\nscript = \"scripts/pack.js\"\npermissions = [\"network\"]\n",
+            ),
+            "POLYORCH_CONFIG_INVALID_VALUE",
+        ),
+        (
+            with_extra(
+                "[actions.pack_sdk]\nruntime = \"js\"\nscript = \"../escape.js\"\n",
+            ),
+            "POLYORCH_CONFIG_INVALID_PATH",
+        ),
+        (
+            with_extra(
+                "[actions.loop]\nruntime = \"js\"\nscript = \"scripts/loop.js\"\nrequires = [\"build\"]\n\n[targets.cpp.actions.build]\naction = \"loop\"\n",
+            ),
+            "POLYORCH_CONFIG_ACTION_CYCLE",
+        ),
+        (
+            with_extra(
+                "[targets.cpp.actions.configure]\nrequires = [\"build\"]\n",
+            ),
+            "POLYORCH_CONFIG_ACTION_CYCLE",
+        ),
+        (
+            with_extra(
+                "[targets.cpp.actions.pack]\naction = \"missing\"\n",
+            ),
+            "POLYORCH_CONFIG_UNKNOWN_REF",
+        ),
+        (
+            with_extra(
+                "[bundles.bad]\nmembers = [{ target = \"missing\" }]\n",
+            ),
+            "POLYORCH_CONFIG_UNKNOWN_REF",
+        ),
+        (
+            with_extra(
+                "[bundles.bad]\nmembers = [{ target = \"cpp\", slot = \"same\" }, { target = \"rust\", slot = \"same\" }]\n",
+            ),
+            "POLYORCH_CONFIG_INVALID_VALUE",
+        ),
+    ];
+    for (src, code) in cases {
+        assert_eq!(err_code(&src), code, "{src}");
+    }
+    let schema: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(repo("schemas/polyorch.schema.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(schema["properties"]["actions"].is_object());
+    assert!(schema["properties"]["bundles"].is_object());
+    assert!(
+        schema["properties"]["targets"]["additionalProperties"]["properties"]["actions"]
+            .is_object()
+    );
+}
+
+#[test]
+fn shared_action_metadata_covers_standard_verbs_and_adapter_defaults() {
+    assert_eq!(
+        polyorch_config::action_meta::STANDARD_VERBS,
+        [
+            "configure",
+            "build",
+            "test",
+            "pack",
+            "clean",
+            "run",
+            "install",
+            "deploy"
+        ]
+    );
+    assert_eq!(
+        polyorch_config::action_meta::adapter_default_prerequisites("cmake", "build"),
+        &["configure"]
+    );
+    assert_eq!(
+        polyorch_config::action_meta::adapter_default_prerequisites("cmake", "install"),
+        &["pack"]
+    );
+    assert_eq!(
+        polyorch_config::action_meta::adapter_default_prerequisites("process", "deploy"),
+        &["pack"]
+    );
+    assert!(
+        polyorch_config::action_meta::adapter_default_prerequisites("cargo", "deploy").is_empty()
+    );
 }

@@ -253,16 +253,25 @@ while preserving old state on failure, and `--frozen` verifies completion marker
 required outputs, and fingerprints without writes or provider tool calls.
 > **D96 local-state hardening (implemented 2026-12-25):** local state uses
 > per-entry ownership/completion markers (`.polyorch/state/deps/...` and
-> `.polyorch/state/env/...`), required-output verification, journaled rebuild and
+> `.polyorch/state/env/...`), managed install ownership ledgers/journals
+> (`.polyorch/state/installs/...` with per-file digests and journaled prefix
+> replacement), required-output verification, journaled rebuild and
 > crash recovery, selected-env activation fingerprints, symlink confinement,
 > legacy refusal without deletion, workspace-local system-toolchain caches, and
 > read-only doctor observability; see
 > [`../governance/local-state-architecture-evidence.md`](../governance/local-state-architecture-evidence.md).
 Execution commands materialize only dependency bindings referenced by active plan nodes
 (and only their toolchain envs); `polyorch deps install` without ids prewarms all
-configured deps. Conan exposes its output prefix plus `conan_toolchain.cmake` and
-`CONAN_HOME`. A real dual-provider CMake example is documented in
-`examples/cpp-deps/README.md`. Conda is an EnvironmentProvider (`[env.<id>] provider = "conda"`, default manifest
+configured deps; ownership-scoped `clean` skips dependency/provider materialization
+entirely. Target `pack` exports dependency provider state prefixes into the SDK under
+`deps/<provider>/<id>/`, validates relocatable metadata (no workspace/`.polyorch`/cache
+absolute path leaks), and fails closed when a bound dependency prefix is missing or
+unverifiable; under `--frozen` only already-verified state/pure copy is allowed (no
+provider tool or network invocation). Provider-local bookkeeping such as vcpkg's
+`vcpkg/` metadata directory is excluded from SDK export while consumer triplet payloads
+remain exported. Conan exposes its output prefix plus
+`conan_toolchain.cmake` and `CONAN_HOME`. A real dual-provider CMake example is
+documented in `examples/dependencies/README.md`. Conda is an EnvironmentProvider (`[env.<id>] provider = "conda"`, default manifest
 `environment.yml`, optional native lockfile, prefix `.polyorch/envs/conda/<env>`) with
 read-only probe, clean-env native materialization, frozen verify-only, and snapshot
 mutation detection; no second package lock. Xrepo is Phase 2b on-demand only (recorded
@@ -295,8 +304,9 @@ execute host-side; image packaging is a separate artifact task.
 - Provenance/artifacts: dedicated schema/version, core-computed canonical tree SHA-256
   (sorted paths/type/exec bit/content/symlink target; no timestamps/owner), secret names
   only, streaming literal redaction with documented limits, adapter/plugin metadata
-  recomputed by core, release guard exact git cleanliness checks; local provenance not
-  signed.
+  recomputed by core, release guard git cleanliness warnings downgrade origin to `dev`
+  (dirty/dev override runs are allowed; only a clean exact-tagged commit + matching lock
+  yields `release`); local provenance not signed.
 
 ## Related Docs
 

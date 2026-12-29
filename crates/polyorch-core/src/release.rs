@@ -1,6 +1,6 @@
 //! Release guard using exact git porcelain-v2 status and origin markers.
 
-use crate::diag::{Diagnostic, PolyError, Result, EXIT_VALIDATION};
+use crate::diag::{Diagnostic, PolyError, Result};
 use crate::glob::glob_match;
 use crate::provenance::{Origin, RunMode};
 use std::path::{Path, PathBuf};
@@ -163,68 +163,131 @@ impl ReleaseGuard {
         matches!(self.status_entries(), Ok(Some(_)))
     }
 
+    /// Inspect the worktree before a run.
+    ///
+    /// Cleanliness is provenance information, not an execution gate: dirty,
+    /// untracked, submodule, protected-input, and dev-override states return
+    /// warning diagnostics and mark the run as non-release.
     pub fn check_start(&self) -> Result<Vec<Diagnostic>> {
         if let Some(dev) = &self.dev_override {
-            return Err(dev_override_error(dev));
+            return Ok(vec![dev_override_warning(dev)]);
         }
         let Some(entries) = self.status_entries()? else {
             return Ok(vec![no_git_warning()]);
         };
-        self.check_entries(entries, &[])?;
-        Ok(Vec::new())
+        Ok(self.check_entries(entries, &[]))
     }
 
     pub fn check_end(&self, declared_outputs: &[String]) -> Result<Vec<Diagnostic>> {
         if let Some(dev) = &self.dev_override {
-            return Err(dev_override_error(dev));
+            return Ok(vec![dev_override_warning(dev)]);
         }
         let Some(entries) = self.status_entries()? else {
             return Ok(vec![no_git_warning()]);
         };
-        self.check_entries(entries, declared_outputs)?;
-        Ok(Vec::new())
+        Ok(self.check_entries(entries, declared_outputs))
     }
 
     fn check_entries(
         &self,
         entries: Vec<GitStatusEntry>,
         declared_outputs: &[String],
-    ) -> Result<()> {
+    ) -> Vec<Diagnostic> {
+        let mut protected = Vec::new();
+        let mut submodules = Vec::new();
+        let mut untracked = Vec::new();
+        let mut dirty = Vec::new();
         for entry in entries {
             if entry.kind == StatusKind::Ignored {
                 continue;
             }
             if self.is_protected(&entry.path) {
-                return Err(release_error(
-                    "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED",
-                    format!("tracked config/lock/script changed: {}", entry.path),
-                    &entry.path,
-                ));
+                protected.push(entry.path);
+                continue;
             }
             if is_ignored_path(&entry.path, declared_outputs) {
                 continue;
             }
             if entry.submodule_changed() {
-                return Err(release_error(
-                    "POLYORCH_RELEASE_SUBMODULE_DIRTY",
-                    format!("submodule {} has changes ({})", entry.path, entry.sub),
-                    &entry.path,
-                ));
+                submodules.push((entry.path, entry.sub));
+                continue;
             }
             if entry.is_untracked() {
-                return Err(release_error(
-                    "POLYORCH_RELEASE_UNTRACKED_FILE",
-                    format!("untracked non-ignored file: {}", entry.path),
-                    &entry.path,
-                ));
+                untracked.push(entry.path);
+                continue;
             }
-            return Err(release_error(
-                "POLYORCH_RELEASE_DIRTY_WORKTREE",
-                format!("worktree is not clean: {} ({})", entry.path, entry.xy),
-                &entry.path,
+            dirty.push((entry.path, entry.xy));
+        }
+        let mut warnings = Vec::new();
+        if !protected.is_empty() {
+            let first = &protected[0];
+            let message = if protected.len() == 1 {
+                format!("tracked config/lock/script changed: {first}")
+            } else {
+                format!(
+                    "tracked config/lock/script changed: {} files (first: {first})",
+                    protected.len()
+                )
+            };
+            warnings.push(release_warning_count(
+                "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED",
+                message,
+                first,
+                protected.len(),
             ));
         }
-        Ok(())
+        if !submodules.is_empty() {
+            let (first, sub) = &submodules[0];
+            let message = if submodules.len() == 1 {
+                format!("submodule {first} has changes ({sub})")
+            } else {
+                format!(
+                    "{} submodules have changes (first: {first})",
+                    submodules.len()
+                )
+            };
+            warnings.push(release_warning_count(
+                "POLYORCH_RELEASE_SUBMODULE_DIRTY",
+                message,
+                first,
+                submodules.len(),
+            ));
+        }
+        if !untracked.is_empty() {
+            let first = &untracked[0];
+            let message = if untracked.len() == 1 {
+                format!("untracked non-ignored file: {first}")
+            } else {
+                format!(
+                    "untracked non-ignored files: {} (first: {first})",
+                    untracked.len()
+                )
+            };
+            warnings.push(release_warning_count(
+                "POLYORCH_RELEASE_UNTRACKED_FILE",
+                message,
+                first,
+                untracked.len(),
+            ));
+        }
+        if !dirty.is_empty() {
+            let (first, xy) = &dirty[0];
+            let message = if dirty.len() == 1 {
+                format!("worktree is not clean: {first} ({xy})")
+            } else {
+                format!(
+                    "worktree is not clean: {} files (first: {first} {xy})",
+                    dirty.len()
+                )
+            };
+            warnings.push(release_warning_count(
+                "POLYORCH_RELEASE_DIRTY_WORKTREE",
+                message,
+                first,
+                dirty.len(),
+            ));
+        }
+        warnings
     }
 
     fn is_protected(&self, path: &str) -> bool {
@@ -397,21 +460,20 @@ fn no_git_warning() -> Diagnostic {
     )
 }
 
-fn dev_override_error(value: &str) -> PolyError {
-    PolyError::validation(
-        Diagnostic::error(
-            "POLYORCH_RELEASE_DEV_OVERRIDE",
-            format!("dev override {value:?} is active; release requires a clean checkout"),
-        )
-        .with_help("Remove the dev override before producing release artifacts."),
+fn dev_override_warning(value: &str) -> Diagnostic {
+    Diagnostic::warning(
+        "POLYORCH_RELEASE_DEV_OVERRIDE",
+        format!("dev override {value:?} is active; provenance will be marked dev"),
     )
+    .with_help("Remove the dev override before producing release artifacts.")
 }
 
-fn release_error(code: &str, message: String, path: &str) -> PolyError {
-    PolyError::new(
-        Diagnostic::error(code, message).with_detail(serde_json::json!({ "path": path })),
-        EXIT_VALIDATION,
-    )
+fn release_warning_count(code: &str, message: String, path: &str, count: usize) -> Diagnostic {
+    let mut detail = serde_json::json!({ "path": path });
+    if count > 1 {
+        detail["count"] = serde_json::json!(count);
+    }
+    Diagnostic::warning(code, message).with_detail(detail)
 }
 
 #[cfg(test)]
@@ -516,49 +578,42 @@ u UU N... 100644 100644 100644 100644 abc abc abc conflict.txt\0\
         assert!(guard.check_end(&[]).unwrap().is_empty());
         assert!(!guard.is_exact_tagged().unwrap());
 
-        // Untracked non-ignored file fails.
+        // Untracked non-ignored file warns (downgrades provenance) but does not block.
         fs::write(dir.join("new.txt"), "new").unwrap();
-        assert_eq!(
-            guard.check_start().unwrap_err().code(),
-            "POLYORCH_RELEASE_UNTRACKED_FILE"
-        );
+        let warnings = guard.check_start().unwrap();
+        assert_eq!(warnings[0].code, "POLYORCH_RELEASE_UNTRACKED_FILE");
+        assert_eq!(warnings[0].severity, crate::diag::Severity::Warning);
         fs::write(dir.join("ignored.txt"), "ignored").unwrap();
         fs::remove_file(dir.join("new.txt")).unwrap();
         assert!(guard.check_start().unwrap().is_empty());
 
-        // Tracked config change is distinguished.
+        // Tracked config change is distinguished as a warning.
         fs::write(dir.join("polyorch.toml"), "a = 2\n").unwrap();
-        assert_eq!(
-            guard.check_start().unwrap_err().code(),
-            "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED"
-        );
+        let warnings = guard.check_start().unwrap();
+        assert_eq!(warnings[0].code, "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED");
+        assert_eq!(warnings[0].severity, crate::diag::Severity::Warning);
         fs::write(dir.join("polyorch.toml"), "a = 1\n").unwrap();
 
-        // Ordinary tracked change.
+        // Ordinary tracked change warns; declared output is ignored at end check.
         fs::write(dir.join("tracked.txt"), "v2\n").unwrap();
-        assert_eq!(
-            guard.check_start().unwrap_err().code(),
-            "POLYORCH_RELEASE_DIRTY_WORKTREE"
-        );
-        // Declared output is ignored at end check.
+        let warnings = guard.check_start().unwrap();
+        assert_eq!(warnings[0].code, "POLYORCH_RELEASE_DIRTY_WORKTREE");
+        assert_eq!(warnings[0].severity, crate::diag::Severity::Warning);
         assert!(guard.check_end(&["tracked.txt".into()]).unwrap().is_empty());
         fs::write(dir.join("tracked.txt"), "v1\n").unwrap();
 
-        // Staged change fails start and end.
+        // Staged change warns start and end.
         fs::write(dir.join("tracked.txt"), "staged\n").unwrap();
         run_git(&dir, &["add", "tracked.txt"]);
-        assert_eq!(
-            guard.check_start().unwrap_err().code(),
-            "POLYORCH_RELEASE_DIRTY_WORKTREE"
-        );
+        let warnings = guard.check_start().unwrap();
+        assert_eq!(warnings[0].code, "POLYORCH_RELEASE_DIRTY_WORKTREE");
         run_git(&dir, &["commit", "-q", "-m", "staged change"]);
 
-        // Dev override rejected.
+        // Dev override warns and downgrades provenance.
         let dev = ReleaseGuard::new(&dir).with_dev_override(Some("--source".into()));
-        assert_eq!(
-            dev.check_start().unwrap_err().code(),
-            "POLYORCH_RELEASE_DEV_OVERRIDE"
-        );
+        let warnings = dev.check_start().unwrap();
+        assert_eq!(warnings[0].code, "POLYORCH_RELEASE_DEV_OVERRIDE");
+        assert_eq!(warnings[0].severity, crate::diag::Severity::Warning);
 
         // Exact tag + clean end => release origin.
         run_git(&dir, &["tag", "v0.1.0"]);
@@ -585,29 +640,21 @@ u UU N... 100644 100644 100644 100644 abc abc abc conflict.txt\0\
         let guard = ReleaseGuard::new(&dir).with_protected_paths(["scripts/gen.js"]);
         assert!(guard.check_start().unwrap().is_empty());
 
-        // Task script modification is reported as a protected input change.
+        // Task script modification is reported as a protected input warning.
         fs::write(dir.join("scripts/gen.js"), "// v2\n").unwrap();
-        assert_eq!(
-            guard.check_start().unwrap_err().code(),
-            "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED"
-        );
-        assert_eq!(
-            guard.check_end(&[]).unwrap_err().code(),
-            "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED"
-        );
+        let warnings = guard.check_start().unwrap();
+        assert_eq!(warnings[0].code, "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED");
+        let warnings = guard.check_end(&[]).unwrap();
+        assert_eq!(warnings[0].code, "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED");
         // Protected paths are not bypassed by declaring them as outputs.
-        assert_eq!(
-            guard.check_end(&["scripts".into()]).unwrap_err().code(),
-            "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED"
-        );
+        let warnings = guard.check_end(&["scripts".into()]).unwrap();
+        assert_eq!(warnings[0].code, "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED");
         fs::write(dir.join("scripts/gen.js"), "// v1\n").unwrap();
 
         // with_protected_paths keeps the default protected paths as well.
         fs::write(dir.join("polyorch.toml"), "a = 2\n").unwrap();
-        assert_eq!(
-            guard.check_start().unwrap_err().code(),
-            "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED"
-        );
+        let warnings = guard.check_start().unwrap();
+        assert_eq!(warnings[0].code, "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED");
         fs::write(dir.join("polyorch.toml"), "a = 1\n").unwrap();
 
         // check_end ignores declared outputs, .polyorch/, and gitignored files.

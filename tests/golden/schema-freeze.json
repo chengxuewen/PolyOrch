@@ -1,6 +1,6 @@
 {
   "benchmarkSchemaSha256": "6a5c69c2f60e387d2f4f771a2d7261768070693f618da4598031cf22371e3a17",
-  "expectedErrorsSha256": "baff8383c8a33a8b9c5716830f29c2304e8e19c25a88d9895ad346b2960ee453",
+  "expectedErrorsSha256": "160b8c6756689dee4372e04fe800b59a24566e025917e235ea905aca88a0065b",
   "fixtures": {
     "diagnostics": {
       "invalid": 3,
@@ -28,19 +28,19 @@
     }
   },
   "registry": {
-    "codes": 128,
+    "codes": 149,
     "file": "diagnostics.json",
     "schemaVersion": 1,
-    "sha256": "17046ff0bc237b0f9a7b1ecc52e1e17f7671af63809cc3dc796cd74077447ee8"
+    "sha256": "2dc69eb62ddbe0021047bbd14aa2bad38c9f680df983ef34e4aa3d3c6fc55e2d"
   },
   "schemaVersion": 1,
   "schemas": {
     "diagnostics.schema.json": "9f7b2766e0fc078e9712aba4accf7836cb757a3c0e7ec894affbb40b0be175b7",
-    "events.schema.json": "f1c59654b8d1d2a7399fffeaaf99a49885603a8daf995bd76f598c9631586a4b",
+    "events.schema.json": "69de68f256898e0a035f41a98a823ff2245124d8a3c2968f30fe5ba4c7c4df29",
     "polyorch-lock.schema.json": "7d08f6482502492c0ee4404b599f595b4213b8562fe2330ec2eabd47cadfbccd",
-    "polyorch.schema.json": "8ec943ab5697de408f34329b0d914796d09b163c3d3a4d780e71a1aa808ea125",
-    "provenance.schema.json": "82569091474f050098c29c2f964fb850e3639a3d33d84a5f089a23e473330390",
-    "query.schema.json": "065f3721b298b6657e59ffca7cda73e2dcb85eca923e528b9e14a2d169f8919b"
+    "polyorch.schema.json": "1ba1c040e9be3a5d737f4396297a22bb508c56cf010b82cb5e4630951fd32895",
+    "provenance.schema.json": "4417e3263b643ad8901fe303af8d810b7e04885099bdeb52c16c2b02df52defa",
+    "query.schema.json": "cff81d46d82bbb64c0596034159cd0fe116929e935542dc266ab9a431fbab39d"
   },
   "totalFixtures": 86
 }

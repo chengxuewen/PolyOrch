@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "polyglot-core-python"
+version = "0.1.0"
+description = "PolyOrch bindings example Python ctypes binding"
+requires-python = ">=3.8"
+dependencies = []
+
+[project.scripts]
+polyglot-core-python-example = "polyglot_core.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[dependency-groups]
+dev = ["pytest"]

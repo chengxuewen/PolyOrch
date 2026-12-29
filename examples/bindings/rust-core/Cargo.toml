@@ -1,0 +1,19 @@
+[package]
+name = "polyglot_core"
+version = "0.1.0"
+edition = "2021"
+description = "PolyOrch bindings example Rust core crate"
+license = "Apache-2.0"
+
+[lib]
+name = "polyglot_core"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[[bin]]
+name = "polyglot_core_demo"
+path = "src/main.rs"
+
+[workspace]
+
+[profile.release]
+strip = true

@@ -1,0 +1,2156 @@
+{
+  "cells": {},
+  "failureCells": {
+    "failure:examples/dependencies:vcpkg_smoke:build": {
+      "events": [
+        {
+          "command": "build",
+          "envBindings": [
+            "pixi"
+          ],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "exec",
+          "ref": "env:pixi",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "env-pixi",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "env:pixi",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "env-pixi",
+          "text": "fake-pixi install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/env-pixi.stdout.log",
+            ".polyorch/runs/<runId>/logs/env-pixi.stderr.log"
+          ],
+          "ref": "env:pixi",
+          "schemaVersion": 1,
+          "seq": 4,
+          "status": "success",
+          "taskId": "env-pixi",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "exec",
+          "ref": "deps:fmt",
+          "schemaVersion": 1,
+          "seq": 5,
+          "taskId": "deps-fmt",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "deps:fmt",
+          "schemaVersion": 1,
+          "seq": 6,
+          "stream": "stdout",
+          "taskId": "deps-fmt",
+          "text": "fake-vcpkg install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/deps-fmt.stdout.log",
+            ".polyorch/runs/<runId>/logs/deps-fmt.stderr.log"
+          ],
+          "ref": "deps:fmt",
+          "schemaVersion": 1,
+          "seq": 7,
+          "status": "success",
+          "taskId": "deps-fmt",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "native",
+          "ref": "target:vcpkg_smoke#configure",
+          "schemaVersion": 1,
+          "seq": 8,
+          "taskId": "vcpkg_smoke",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "configure"
+        },
+        {
+          "ref": "target:vcpkg_smoke#configure",
+          "schemaVersion": 1,
+          "seq": 9,
+          "stream": "stderr",
+          "taskId": "vcpkg_smoke",
+          "text": "fake cmake configure failed success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "configure"
+        },
+        {
+          "diagnostic": {
+            "code": "POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED",
+            "message": "native CMake `configure` failed",
+            "severity": "error",
+            "target": "vcpkg_smoke"
+          },
+          "ref": "target:vcpkg_smoke#configure",
+          "schemaVersion": 1,
+          "seq": 10,
+          "taskId": "vcpkg_smoke",
+          "timestamp": "<ts>",
+          "type": "taskDiagnostic",
+          "verb": "configure"
+        },
+        {
+          "exitCode": 1,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/vcpkg_smoke-configure.stdout.log",
+            ".polyorch/runs/<runId>/logs/vcpkg_smoke-configure.stderr.log"
+          ],
+          "ref": "target:vcpkg_smoke#configure",
+          "schemaVersion": 1,
+          "seq": 11,
+          "status": "failed",
+          "taskId": "vcpkg_smoke",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "configure"
+        },
+        {
+          "kind": "native",
+          "ref": "target:vcpkg_smoke#build",
+          "schemaVersion": 1,
+          "seq": 12,
+          "taskId": "vcpkg_smoke",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "build"
+        },
+        {
+          "diagnostic": {
+            "code": "POLYORCH_TASK_SKIPPED",
+            "message": "target:vcpkg_smoke#build skipped: dependency `target:vcpkg_smoke#configure` did not succeed",
+            "severity": "warning",
+            "target": "vcpkg_smoke",
+            "task": "vcpkg_smoke"
+          },
+          "ref": "target:vcpkg_smoke#build",
+          "schemaVersion": 1,
+          "seq": 13,
+          "taskId": "vcpkg_smoke",
+          "timestamp": "<ts>",
+          "type": "taskDiagnostic",
+          "verb": "build"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/vcpkg_smoke-build.stdout.log",
+            ".polyorch/runs/<runId>/logs/vcpkg_smoke-build.stderr.log"
+          ],
+          "ref": "target:vcpkg_smoke#build",
+          "schemaVersion": 1,
+          "seq": 14,
+          "status": "skipped",
+          "taskId": "vcpkg_smoke",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "build"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 1,
+            "skipped": 1,
+            "succeeded": 2,
+            "tasks": 4,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            },
+            {
+              "code": "POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED",
+              "message": "native CMake `configure` failed",
+              "severity": "error",
+              "target": "vcpkg_smoke"
+            },
+            {
+              "code": "POLYORCH_TASK_SKIPPED",
+              "message": "target:vcpkg_smoke#build skipped: dependency `target:vcpkg_smoke#configure` did not succeed",
+              "severity": "warning",
+              "target": "vcpkg_smoke",
+              "task": "vcpkg_smoke"
+            }
+          ],
+          "exitCode": 1,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 15,
+          "status": "failed",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "env-pixi",
+          "target": "ref:env:pixi"
+        },
+        {
+          "kind": "ref",
+          "label": "env-pixi",
+          "target": "ref:env:pixi"
+        },
+        {
+          "kind": "ref",
+          "label": "env-pixi",
+          "target": "ref:env:pixi"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/env-pixi.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/env-pixi.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "deps-fmt",
+          "target": "ref:deps:fmt"
+        },
+        {
+          "kind": "ref",
+          "label": "deps-fmt",
+          "target": "ref:deps:fmt"
+        },
+        {
+          "kind": "ref",
+          "label": "deps-fmt",
+          "target": "ref:deps:fmt"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/deps-fmt.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/deps-fmt.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "vcpkg_smoke#configure",
+          "target": "ref:target:vcpkg_smoke#configure"
+        },
+        {
+          "kind": "ref",
+          "label": "vcpkg_smoke",
+          "target": "ref:target:vcpkg_smoke#configure"
+        },
+        {
+          "kind": "ref",
+          "label": "vcpkg_smoke#configure",
+          "target": "ref:target:vcpkg_smoke#configure"
+        },
+        {
+          "kind": "ref",
+          "label": "vcpkg_smoke#configure",
+          "target": "ref:target:vcpkg_smoke#configure"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/vcpkg_smoke-configure.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/vcpkg_smoke-configure.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "vcpkg_smoke#build",
+          "target": "ref:target:vcpkg_smoke#build"
+        },
+        {
+          "kind": "ref",
+          "label": "vcpkg_smoke#build",
+          "target": "ref:target:vcpkg_smoke#build"
+        },
+        {
+          "kind": "ref",
+          "label": "vcpkg_smoke#build",
+          "target": "ref:target:vcpkg_smoke#build"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/vcpkg_smoke-build.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/vcpkg_smoke-build.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=build mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task env-pixi start kind=exec",
+        "<ts> log env-pixi stdout: fake-pixi install success",
+        "<ts> task env-pixi success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task deps-fmt start kind=exec",
+        "<ts> log deps-fmt stdout: fake-vcpkg install success",
+        "<ts> task deps-fmt success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task vcpkg_smoke#configure start kind=native",
+        "<ts> log vcpkg_smoke stderr: fake cmake configure failed success",
+        "<ts> diagnostic error vcpkg_smoke#configure POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED: native CMake `configure` failed",
+        "<ts> task vcpkg_smoke#configure failed exit=1 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task vcpkg_smoke#build start kind=native",
+        "<ts> diagnostic warning vcpkg_smoke#build POLYORCH_TASK_SKIPPED: target:vcpkg_smoke#build skipped: dependency `target:vcpkg_smoke#configure` did not succeed",
+        "<ts> task vcpkg_smoke#build skipped exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run failed exitCode=1 tasks=4  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified",
+        "<ts> diagnostic error POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED: native CMake `configure` failed",
+        "<ts> diagnostic warning POLYORCH_TASK_SKIPPED: target:vcpkg_smoke#build skipped: dependency `target:vcpkg_smoke#configure` did not succeed"
+      ]
+    },
+    "failure:examples/tutorial:cpp:install": {
+      "events": [
+        {
+          "command": "install",
+          "envBindings": [
+            "dev"
+          ],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "exec",
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "env-dev",
+          "text": "fake-pixi install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/env-dev.stdout.log",
+            ".polyorch/runs/<runId>/logs/env-dev.stderr.log"
+          ],
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 4,
+          "status": "success",
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "native",
+          "ref": "target:cpp#configure",
+          "schemaVersion": 1,
+          "seq": 5,
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "configure"
+        },
+        {
+          "ref": "target:cpp#configure",
+          "schemaVersion": 1,
+          "seq": 6,
+          "stream": "stderr",
+          "taskId": "cpp",
+          "text": "fake cmake configure failed success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "configure"
+        },
+        {
+          "diagnostic": {
+            "code": "POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED",
+            "message": "native CMake `configure` failed",
+            "severity": "error",
+            "target": "cpp"
+          },
+          "ref": "target:cpp#configure",
+          "schemaVersion": 1,
+          "seq": 7,
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskDiagnostic",
+          "verb": "configure"
+        },
+        {
+          "exitCode": 1,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/cpp-configure.stdout.log",
+            ".polyorch/runs/<runId>/logs/cpp-configure.stderr.log"
+          ],
+          "ref": "target:cpp#configure",
+          "schemaVersion": 1,
+          "seq": 8,
+          "status": "failed",
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "configure"
+        },
+        {
+          "kind": "native",
+          "ref": "target:cpp#build",
+          "schemaVersion": 1,
+          "seq": 9,
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "build"
+        },
+        {
+          "diagnostic": {
+            "code": "POLYORCH_TASK_SKIPPED",
+            "message": "target:cpp#build skipped: dependency `target:cpp#configure` did not succeed",
+            "severity": "warning",
+            "target": "cpp",
+            "task": "cpp"
+          },
+          "ref": "target:cpp#build",
+          "schemaVersion": 1,
+          "seq": 10,
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskDiagnostic",
+          "verb": "build"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/cpp-build.stdout.log",
+            ".polyorch/runs/<runId>/logs/cpp-build.stderr.log"
+          ],
+          "ref": "target:cpp#build",
+          "schemaVersion": 1,
+          "seq": 11,
+          "status": "skipped",
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "build"
+        },
+        {
+          "kind": "native",
+          "ref": "target:cpp#pack",
+          "schemaVersion": 1,
+          "seq": 12,
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "pack"
+        },
+        {
+          "diagnostic": {
+            "code": "POLYORCH_TASK_SKIPPED",
+            "message": "target:cpp#pack skipped: dependency `target:cpp#build` did not succeed",
+            "severity": "warning",
+            "target": "cpp",
+            "task": "cpp"
+          },
+          "ref": "target:cpp#pack",
+          "schemaVersion": 1,
+          "seq": 13,
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskDiagnostic",
+          "verb": "pack"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/cpp-pack.stdout.log",
+            ".polyorch/runs/<runId>/logs/cpp-pack.stderr.log"
+          ],
+          "ref": "target:cpp#pack",
+          "schemaVersion": 1,
+          "seq": 14,
+          "status": "skipped",
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "pack"
+        },
+        {
+          "kind": "native",
+          "ref": "target:cpp#install",
+          "schemaVersion": 1,
+          "seq": 15,
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "install"
+        },
+        {
+          "diagnostic": {
+            "code": "POLYORCH_TASK_SKIPPED",
+            "message": "target:cpp#install skipped: dependency `target:cpp#pack` did not succeed",
+            "severity": "warning",
+            "target": "cpp",
+            "task": "cpp"
+          },
+          "ref": "target:cpp#install",
+          "schemaVersion": 1,
+          "seq": 16,
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskDiagnostic",
+          "verb": "install"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/cpp-install.stdout.log",
+            ".polyorch/runs/<runId>/logs/cpp-install.stderr.log"
+          ],
+          "ref": "target:cpp#install",
+          "schemaVersion": 1,
+          "seq": 17,
+          "status": "skipped",
+          "taskId": "cpp",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "install"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 1,
+            "skipped": 3,
+            "succeeded": 1,
+            "tasks": 5,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            },
+            {
+              "code": "POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED",
+              "message": "native CMake `configure` failed",
+              "severity": "error",
+              "target": "cpp"
+            },
+            {
+              "code": "POLYORCH_TASK_SKIPPED",
+              "message": "target:cpp#build skipped: dependency `target:cpp#configure` did not succeed",
+              "severity": "warning",
+              "target": "cpp",
+              "task": "cpp"
+            },
+            {
+              "code": "POLYORCH_TASK_SKIPPED",
+              "message": "target:cpp#pack skipped: dependency `target:cpp#build` did not succeed",
+              "severity": "warning",
+              "target": "cpp",
+              "task": "cpp"
+            },
+            {
+              "code": "POLYORCH_TASK_SKIPPED",
+              "message": "target:cpp#install skipped: dependency `target:cpp#pack` did not succeed",
+              "severity": "warning",
+              "target": "cpp",
+              "task": "cpp"
+            }
+          ],
+          "exitCode": 1,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 18,
+          "status": "failed",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#configure",
+          "target": "ref:target:cpp#configure"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp",
+          "target": "ref:target:cpp#configure"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#configure",
+          "target": "ref:target:cpp#configure"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#configure",
+          "target": "ref:target:cpp#configure"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/cpp-configure.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/cpp-configure.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#build",
+          "target": "ref:target:cpp#build"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#build",
+          "target": "ref:target:cpp#build"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#build",
+          "target": "ref:target:cpp#build"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/cpp-build.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/cpp-build.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#pack",
+          "target": "ref:target:cpp#pack"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#pack",
+          "target": "ref:target:cpp#pack"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#pack",
+          "target": "ref:target:cpp#pack"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/cpp-pack.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/cpp-pack.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#install",
+          "target": "ref:target:cpp#install"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#install",
+          "target": "ref:target:cpp#install"
+        },
+        {
+          "kind": "ref",
+          "label": "cpp#install",
+          "target": "ref:target:cpp#install"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/cpp-install.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/cpp-install.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=install mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task env-dev start kind=exec",
+        "<ts> log env-dev stdout: fake-pixi install success",
+        "<ts> task env-dev success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task cpp#configure start kind=native",
+        "<ts> log cpp stderr: fake cmake configure failed success",
+        "<ts> diagnostic error cpp#configure POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED: native CMake `configure` failed",
+        "<ts> task cpp#configure failed exit=1 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task cpp#build start kind=native",
+        "<ts> diagnostic warning cpp#build POLYORCH_TASK_SKIPPED: target:cpp#build skipped: dependency `target:cpp#configure` did not succeed",
+        "<ts> task cpp#build skipped exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task cpp#pack start kind=native",
+        "<ts> diagnostic warning cpp#pack POLYORCH_TASK_SKIPPED: target:cpp#pack skipped: dependency `target:cpp#build` did not succeed",
+        "<ts> task cpp#pack skipped exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task cpp#install start kind=native",
+        "<ts> diagnostic warning cpp#install POLYORCH_TASK_SKIPPED: target:cpp#install skipped: dependency `target:cpp#pack` did not succeed",
+        "<ts> task cpp#install skipped exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run failed exitCode=1 tasks=5  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified",
+        "<ts> diagnostic error POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED: native CMake `configure` failed",
+        "<ts> diagnostic warning POLYORCH_TASK_SKIPPED: target:cpp#build skipped: dependency `target:cpp#configure` did not succeed",
+        "<ts> diagnostic warning POLYORCH_TASK_SKIPPED: target:cpp#pack skipped: dependency `target:cpp#build` did not succeed",
+        "<ts> diagnostic warning POLYORCH_TASK_SKIPPED: target:cpp#install skipped: dependency `target:cpp#pack` did not succeed"
+      ]
+    },
+    "failure:examples/tutorial:dotnet:pack": {
+      "events": [
+        {
+          "command": "pack",
+          "envBindings": [
+            "dev"
+          ],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "exec",
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "env-dev",
+          "text": "fake-pixi install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/env-dev.stdout.log",
+            ".polyorch/runs/<runId>/logs/env-dev.stderr.log"
+          ],
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 4,
+          "status": "success",
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "native",
+          "ref": "target:dotnet#pack",
+          "schemaVersion": 1,
+          "seq": 5,
+          "taskId": "dotnet",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "pack"
+        },
+        {
+          "ref": "target:dotnet#pack",
+          "schemaVersion": 1,
+          "seq": 6,
+          "stream": "stderr",
+          "taskId": "dotnet",
+          "text": "fake dotnet pack failed success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "pack"
+        },
+        {
+          "diagnostic": {
+            "code": "POLYORCH_ADAPTER_NATIVE_RUN_FAILED",
+            "message": "dotnet pack failed for `dotnet/TutorialApp.csproj`",
+            "severity": "error",
+            "target": "dotnet"
+          },
+          "ref": "target:dotnet#pack",
+          "schemaVersion": 1,
+          "seq": 7,
+          "taskId": "dotnet",
+          "timestamp": "<ts>",
+          "type": "taskDiagnostic",
+          "verb": "pack"
+        },
+        {
+          "exitCode": 1,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/dotnet-pack.stdout.log",
+            ".polyorch/runs/<runId>/logs/dotnet-pack.stderr.log"
+          ],
+          "ref": "target:dotnet#pack",
+          "schemaVersion": 1,
+          "seq": 8,
+          "status": "failed",
+          "taskId": "dotnet",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "pack"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 1,
+            "skipped": 0,
+            "succeeded": 1,
+            "tasks": 2,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            },
+            {
+              "code": "POLYORCH_ADAPTER_NATIVE_RUN_FAILED",
+              "message": "dotnet pack failed for `dotnet/TutorialApp.csproj`",
+              "severity": "error",
+              "target": "dotnet"
+            }
+          ],
+          "exitCode": 1,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 9,
+          "status": "failed",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "dotnet#pack",
+          "target": "ref:target:dotnet#pack"
+        },
+        {
+          "kind": "ref",
+          "label": "dotnet",
+          "target": "ref:target:dotnet#pack"
+        },
+        {
+          "kind": "ref",
+          "label": "dotnet#pack",
+          "target": "ref:target:dotnet#pack"
+        },
+        {
+          "kind": "ref",
+          "label": "dotnet#pack",
+          "target": "ref:target:dotnet#pack"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/dotnet-pack.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/dotnet-pack.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=pack mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task env-dev start kind=exec",
+        "<ts> log env-dev stdout: fake-pixi install success",
+        "<ts> task env-dev success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task dotnet#pack start kind=native",
+        "<ts> log dotnet stderr: fake dotnet pack failed success",
+        "<ts> diagnostic error dotnet#pack POLYORCH_ADAPTER_NATIVE_RUN_FAILED: dotnet pack failed for `dotnet/TutorialApp.csproj`",
+        "<ts> task dotnet#pack failed exit=1 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run failed exitCode=1 tasks=2  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified",
+        "<ts> diagnostic error POLYORCH_ADAPTER_NATIVE_RUN_FAILED: dotnet pack failed for `dotnet/TutorialApp.csproj`"
+      ]
+    },
+    "failure:examples/tutorial:node_js:build": {
+      "events": [
+        {
+          "command": "build",
+          "envBindings": [
+            "dev"
+          ],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "exec",
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "env-dev",
+          "text": "fake-pixi install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/env-dev.stdout.log",
+            ".polyorch/runs/<runId>/logs/env-dev.stderr.log"
+          ],
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 4,
+          "status": "success",
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "native",
+          "ref": "target:node_js#build",
+          "schemaVersion": 1,
+          "seq": 5,
+          "taskId": "node_js",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "build"
+        },
+        {
+          "ref": "target:node_js#build",
+          "schemaVersion": 1,
+          "seq": 6,
+          "stream": "stderr",
+          "taskId": "node_js",
+          "text": "fake pnpm build failed success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "diagnostic": {
+            "code": "POLYORCH_ADAPTER_NATIVE_RUN_FAILED",
+            "message": "node build failed for `js-ts/package.json`",
+            "severity": "error",
+            "target": "node_js"
+          },
+          "ref": "target:node_js#build",
+          "schemaVersion": 1,
+          "seq": 7,
+          "taskId": "node_js",
+          "timestamp": "<ts>",
+          "type": "taskDiagnostic",
+          "verb": "build"
+        },
+        {
+          "exitCode": 1,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/node_js-build.stdout.log",
+            ".polyorch/runs/<runId>/logs/node_js-build.stderr.log"
+          ],
+          "ref": "target:node_js#build",
+          "schemaVersion": 1,
+          "seq": 8,
+          "status": "failed",
+          "taskId": "node_js",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "build"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 1,
+            "skipped": 0,
+            "succeeded": 1,
+            "tasks": 2,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            },
+            {
+              "code": "POLYORCH_ADAPTER_NATIVE_RUN_FAILED",
+              "message": "node build failed for `js-ts/package.json`",
+              "severity": "error",
+              "target": "node_js"
+            }
+          ],
+          "exitCode": 1,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 9,
+          "status": "failed",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "node_js#build",
+          "target": "ref:target:node_js#build"
+        },
+        {
+          "kind": "ref",
+          "label": "node_js",
+          "target": "ref:target:node_js#build"
+        },
+        {
+          "kind": "ref",
+          "label": "node_js#build",
+          "target": "ref:target:node_js#build"
+        },
+        {
+          "kind": "ref",
+          "label": "node_js#build",
+          "target": "ref:target:node_js#build"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/node_js-build.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/node_js-build.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=build mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task env-dev start kind=exec",
+        "<ts> log env-dev stdout: fake-pixi install success",
+        "<ts> task env-dev success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task node_js#build start kind=native",
+        "<ts> log node_js stderr: fake pnpm build failed success",
+        "<ts> diagnostic error node_js#build POLYORCH_ADAPTER_NATIVE_RUN_FAILED: node build failed for `js-ts/package.json`",
+        "<ts> task node_js#build failed exit=1 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run failed exitCode=1 tasks=2  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified",
+        "<ts> diagnostic error POLYORCH_ADAPTER_NATIVE_RUN_FAILED: node build failed for `js-ts/package.json`"
+      ]
+    },
+    "failure:examples/tutorial:python:pack": {
+      "events": [
+        {
+          "command": "pack",
+          "envBindings": [
+            "dev"
+          ],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "exec",
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "env-dev",
+          "text": "fake-pixi install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/env-dev.stdout.log",
+            ".polyorch/runs/<runId>/logs/env-dev.stderr.log"
+          ],
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 4,
+          "status": "success",
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "native",
+          "ref": "target:python#pack",
+          "schemaVersion": 1,
+          "seq": 5,
+          "taskId": "python",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "pack"
+        },
+        {
+          "ref": "target:python#pack",
+          "schemaVersion": 1,
+          "seq": 6,
+          "stream": "stderr",
+          "taskId": "python",
+          "text": "fake uv pack failed success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "pack"
+        },
+        {
+          "diagnostic": {
+            "code": "POLYORCH_ADAPTER_NATIVE_RUN_FAILED",
+            "message": "python pack failed for `python/pyproject.toml`",
+            "severity": "error",
+            "target": "python"
+          },
+          "ref": "target:python#pack",
+          "schemaVersion": 1,
+          "seq": 7,
+          "taskId": "python",
+          "timestamp": "<ts>",
+          "type": "taskDiagnostic",
+          "verb": "pack"
+        },
+        {
+          "exitCode": 1,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/python-pack.stdout.log",
+            ".polyorch/runs/<runId>/logs/python-pack.stderr.log"
+          ],
+          "ref": "target:python#pack",
+          "schemaVersion": 1,
+          "seq": 8,
+          "status": "failed",
+          "taskId": "python",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "pack"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 1,
+            "skipped": 0,
+            "succeeded": 1,
+            "tasks": 2,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            },
+            {
+              "code": "POLYORCH_ADAPTER_NATIVE_RUN_FAILED",
+              "message": "python pack failed for `python/pyproject.toml`",
+              "severity": "error",
+              "target": "python"
+            }
+          ],
+          "exitCode": 1,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 9,
+          "status": "failed",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "python#pack",
+          "target": "ref:target:python#pack"
+        },
+        {
+          "kind": "ref",
+          "label": "python",
+          "target": "ref:target:python#pack"
+        },
+        {
+          "kind": "ref",
+          "label": "python#pack",
+          "target": "ref:target:python#pack"
+        },
+        {
+          "kind": "ref",
+          "label": "python#pack",
+          "target": "ref:target:python#pack"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/python-pack.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/python-pack.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=pack mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task env-dev start kind=exec",
+        "<ts> log env-dev stdout: fake-pixi install success",
+        "<ts> task env-dev success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task python#pack start kind=native",
+        "<ts> log python stderr: fake uv pack failed success",
+        "<ts> diagnostic error python#pack POLYORCH_ADAPTER_NATIVE_RUN_FAILED: python pack failed for `python/pyproject.toml`",
+        "<ts> task python#pack failed exit=1 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run failed exitCode=1 tasks=2  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified",
+        "<ts> diagnostic error POLYORCH_ADAPTER_NATIVE_RUN_FAILED: python pack failed for `python/pyproject.toml`"
+      ]
+    },
+    "failure:examples/tutorial:rust:build": {
+      "events": [
+        {
+          "command": "build",
+          "envBindings": [
+            "dev"
+          ],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "exec",
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "env-dev",
+          "text": "fake-pixi install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/env-dev.stdout.log",
+            ".polyorch/runs/<runId>/logs/env-dev.stderr.log"
+          ],
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 4,
+          "status": "success",
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "native",
+          "ref": "target:rust#build",
+          "schemaVersion": 1,
+          "seq": 5,
+          "taskId": "rust",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "build"
+        },
+        {
+          "ref": "target:rust#build",
+          "schemaVersion": 1,
+          "seq": 6,
+          "stream": "stdout",
+          "taskId": "rust",
+          "text": "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"error\",\"message\":\"fake cargo failed success\",\"code\":{\"code\":\"EFAKE\"},\"rendered\":\"error: fake cargo failed success\\n  --> rust/src/main.rs:1:1\\n\",\"spans\":[{\"file_name\":\"rust/src/main.rs\",\"is_primary\":true,\"line_start\":1,\"column_start\":1,\"line_end\":1,\"column_end\":2}]}}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:rust#build",
+          "schemaVersion": 1,
+          "seq": 7,
+          "stream": "stdout",
+          "taskId": "rust",
+          "text": "{\"reason\":\"build-finished\",\"success\":false}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:rust#build",
+          "schemaVersion": 1,
+          "seq": 8,
+          "stream": "stdout",
+          "taskId": "rust",
+          "text": "error: fake cargo failed success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:rust#build",
+          "schemaVersion": 1,
+          "seq": 9,
+          "stream": "stdout",
+          "taskId": "rust",
+          "text": "  --> rust/src/main.rs:1:1\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:rust#build",
+          "schemaVersion": 1,
+          "seq": 10,
+          "stream": "stderr",
+          "taskId": "rust",
+          "text": "fake-cargo-stderr failed\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "diagnostic": {
+            "code": "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
+            "detail": {
+              "location": {
+                "column": 1,
+                "endColumn": 2,
+                "endLine": 1,
+                "line": 1,
+                "path": "rust/src/main.rs"
+              }
+            },
+            "message": "cargo build failed for `rust/Cargo.toml`",
+            "severity": "error",
+            "target": "rust"
+          },
+          "ref": "target:rust#build",
+          "schemaVersion": 1,
+          "seq": 11,
+          "taskId": "rust",
+          "timestamp": "<ts>",
+          "type": "taskDiagnostic",
+          "verb": "build"
+        },
+        {
+          "exitCode": 1,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/rust-build.stdout.log",
+            ".polyorch/runs/<runId>/logs/rust-build.stderr.log"
+          ],
+          "ref": "target:rust#build",
+          "schemaVersion": 1,
+          "seq": 12,
+          "status": "failed",
+          "taskId": "rust",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "build"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 1,
+            "skipped": 0,
+            "succeeded": 1,
+            "tasks": 2,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            },
+            {
+              "code": "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
+              "detail": {
+                "location": {
+                  "column": 1,
+                  "endColumn": 2,
+                  "endLine": 1,
+                  "line": 1,
+                  "path": "rust/src/main.rs"
+                }
+              },
+              "message": "cargo build failed for `rust/Cargo.toml`",
+              "severity": "error",
+              "target": "rust"
+            }
+          ],
+          "exitCode": 1,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 13,
+          "status": "failed",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "rust#build",
+          "target": "ref:target:rust#build"
+        },
+        {
+          "kind": "ref",
+          "label": "rust",
+          "target": "ref:target:rust#build"
+        },
+        {
+          "kind": "ref",
+          "label": "rust",
+          "target": "ref:target:rust#build"
+        },
+        {
+          "kind": "ref",
+          "label": "rust",
+          "target": "ref:target:rust#build"
+        },
+        {
+          "kind": "ref",
+          "label": "rust",
+          "target": "ref:target:rust#build"
+        },
+        {
+          "kind": "ref",
+          "label": "rust",
+          "target": "ref:target:rust#build"
+        },
+        {
+          "kind": "ref",
+          "label": "rust#build",
+          "target": "ref:target:rust#build"
+        },
+        {
+          "kind": "code",
+          "label": "rust/src/main.rs:1:1",
+          "target": "code:rust/src/main.rs:1:1"
+        },
+        {
+          "kind": "ref",
+          "label": "rust#build",
+          "target": "ref:target:rust#build"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/rust-build.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/rust-build.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        },
+        {
+          "kind": "code",
+          "label": "rust/src/main.rs:1:1",
+          "target": "code:rust/src/main.rs:1:1"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=build mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task env-dev start kind=exec",
+        "<ts> log env-dev stdout: fake-pixi install success",
+        "<ts> task env-dev success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task rust#build start kind=native",
+        "<ts> log rust stdout: {\"reason\":\"compiler-message\",\"message\":{\"level\":\"error\",\"message\":\"fake cargo failed success\",\"code\":{\"code\":\"EFAKE\"},\"rendered\":\"error: fake cargo failed success\\n  --> rust/src/main.rs:1:1\\n\",\"spans\":[{\"file_name\":\"rust/src/main.rs\",\"is_primary\":true,\"line_start\":1,\"column_start\":1,\"line_end\":1,\"column_end\":2}]}}",
+        "<ts> log rust stdout: {\"reason\":\"build-finished\",\"success\":false}",
+        "<ts> log rust stdout: error: fake cargo failed success",
+        "<ts> log rust stdout:   --> rust/src/main.rs:1:1",
+        "<ts> log rust stderr: fake-cargo-stderr failed",
+        "<ts> diagnostic error rust#build POLYORCH_ADAPTER_CARGO_BUILD_FAILED: cargo build failed for `rust/Cargo.toml` at rust/src/main.rs:1:1",
+        "<ts> task rust#build failed exit=1 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run failed exitCode=1 tasks=2  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified",
+        "<ts> diagnostic error POLYORCH_ADAPTER_CARGO_BUILD_FAILED: cargo build failed for `rust/Cargo.toml` at rust/src/main.rs:1:1"
+      ]
+    },
+    "failure:root:self:build": {
+      "events": [
+        {
+          "command": "build",
+          "envBindings": [
+            "dev"
+          ],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "exec",
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "env-dev",
+          "text": "fake-pixi install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/env-dev.stdout.log",
+            ".polyorch/runs/<runId>/logs/env-dev.stderr.log"
+          ],
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 4,
+          "status": "success",
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "native",
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 5,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "build"
+        },
+        {
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 6,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"error\",\"message\":\"fake cargo failed success\",\"code\":{\"code\":\"EFAKE\"},\"rendered\":\"error: fake cargo failed success\\n  --> src/main.rs:1:1\\n\",\"spans\":[{\"file_name\":\"src/main.rs\",\"is_primary\":true,\"line_start\":1,\"column_start\":1,\"line_end\":1,\"column_end\":2}]}}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 7,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "{\"reason\":\"build-finished\",\"success\":false}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 8,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "error: fake cargo failed success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 9,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "  --> src/main.rs:1:1\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 10,
+          "stream": "stderr",
+          "taskId": "self",
+          "text": "fake-cargo-stderr failed\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "diagnostic": {
+            "code": "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
+            "detail": {
+              "location": {
+                "column": 1,
+                "endColumn": 2,
+                "endLine": 1,
+                "line": 1,
+                "path": "src/main.rs"
+              }
+            },
+            "message": "cargo build failed for `Cargo.toml`",
+            "severity": "error",
+            "target": "self"
+          },
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 11,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskDiagnostic",
+          "verb": "build"
+        },
+        {
+          "exitCode": 1,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/self-build.stdout.log",
+            ".polyorch/runs/<runId>/logs/self-build.stderr.log"
+          ],
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 12,
+          "status": "failed",
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "build"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 1,
+            "skipped": 0,
+            "succeeded": 1,
+            "tasks": 2,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            },
+            {
+              "code": "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
+              "detail": {
+                "location": {
+                  "column": 1,
+                  "endColumn": 2,
+                  "endLine": 1,
+                  "line": 1,
+                  "path": "src/main.rs"
+                }
+              },
+              "message": "cargo build failed for `Cargo.toml`",
+              "severity": "error",
+              "target": "self"
+            }
+          ],
+          "exitCode": 1,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 13,
+          "status": "failed",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "self#build",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self#build",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "code",
+          "label": "src/main.rs:1:1",
+          "target": "code:src/main.rs:1:1"
+        },
+        {
+          "kind": "ref",
+          "label": "self#build",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/self-build.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/self-build.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        },
+        {
+          "kind": "code",
+          "label": "src/main.rs:1:1",
+          "target": "code:src/main.rs:1:1"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=build mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task env-dev start kind=exec",
+        "<ts> log env-dev stdout: fake-pixi install success",
+        "<ts> task env-dev success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task self#build start kind=native",
+        "<ts> log self stdout: {\"reason\":\"compiler-message\",\"message\":{\"level\":\"error\",\"message\":\"fake cargo failed success\",\"code\":{\"code\":\"EFAKE\"},\"rendered\":\"error: fake cargo failed success\\n  --> src/main.rs:1:1\\n\",\"spans\":[{\"file_name\":\"src/main.rs\",\"is_primary\":true,\"line_start\":1,\"column_start\":1,\"line_end\":1,\"column_end\":2}]}}",
+        "<ts> log self stdout: {\"reason\":\"build-finished\",\"success\":false}",
+        "<ts> log self stdout: error: fake cargo failed success",
+        "<ts> log self stdout:   --> src/main.rs:1:1",
+        "<ts> log self stderr: fake-cargo-stderr failed",
+        "<ts> diagnostic error self#build POLYORCH_ADAPTER_CARGO_BUILD_FAILED: cargo build failed for `Cargo.toml` at src/main.rs:1:1",
+        "<ts> task self#build failed exit=1 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run failed exitCode=1 tasks=2  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified",
+        "<ts> diagnostic error POLYORCH_ADAPTER_CARGO_BUILD_FAILED: cargo build failed for `Cargo.toml` at src/main.rs:1:1"
+      ]
+    }
+  },
+  "schemaVersion": 1
+}

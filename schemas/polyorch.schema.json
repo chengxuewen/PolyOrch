@@ -152,7 +152,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+              "pattern": "^(target:[a-z][a-z0-9_-]*(#([a-z][a-z0-9_-]*))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
             }
           },
           "platforms": {
@@ -196,6 +196,15 @@
           },
           "prerequisites": {
             "$ref": "#/$defs/platformPrereqs"
+          },
+          "actions": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9_-]*$"
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/targetActionBinding"
+            }
           }
         },
         "additionalProperties": false,
@@ -363,18 +372,21 @@
               },
               "verb": {
                 "enum": [
+                  "configure",
                   "build",
                   "test",
                   "pack",
                   "clean",
-                  "run"
+                  "run",
+                  "install",
+                  "deploy"
                 ]
               },
               "needs": {
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#([a-z][a-z0-9_-]*))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
                 }
               },
               "platforms": {
@@ -538,7 +550,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#([a-z][a-z0-9_-]*))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
                 }
               },
               "platforms": {
@@ -625,7 +637,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#([a-z][a-z0-9_-]*))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
                 }
               },
               "platforms": {
@@ -694,7 +706,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#([a-z][a-z0-9_-]*))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
                 }
               },
               "platforms": {
@@ -832,7 +844,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#([a-z][a-z0-9_-]*))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
                 }
               },
               "platforms": {
@@ -977,7 +989,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(target:[a-z][a-z0-9_-]*(#(build|test|pack|clean|run))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
+                  "pattern": "^(target:[a-z][a-z0-9_-]*(#([a-z][a-z0-9_-]*))?|task:[a-z][a-z0-9_-]*|artifact:(?!.*\\.\\.)[a-z][a-z0-9_-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)$"
                 }
               },
               "platforms": {
@@ -1081,6 +1093,170 @@
       "propertyNames": {
         "pattern": "^[a-z][a-z0-9_-]*$"
       }
+    },
+    "actions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime",
+          "script"
+        ],
+        "properties": {
+          "runtime": {
+            "const": "js"
+          },
+          "script": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00]+\\.m?js$"
+          },
+          "permissions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "process"
+              ]
+            }
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00]+$"
+            }
+          },
+          "requires": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*$"
+            }
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "$ref": "#/$defs/stringMap"
+          },
+          "pass_env": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            }
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
+            }
+          },
+          "timeout": {
+            "type": "string",
+            "pattern": "^[0-9]+(ms|s|m|h)$"
+          },
+          "limits": {
+            "$ref": "#/$defs/limits"
+          }
+        }
+      }
+    },
+    "bundles": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "members"
+        ],
+        "properties": {
+          "layout": {
+            "enum": [
+              "auto",
+              "merged",
+              "isolated"
+            ]
+          },
+          "out_dir": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00]+$"
+          },
+          "members": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "target"
+              ],
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*$"
+                },
+                "slot": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*$"
+                },
+                "dest": {
+                  "type": "string",
+                  "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00]+$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "parallel": {
+      "type": "object",
+      "properties": {
+        "jobs": {
+          "oneOf": [
+            {
+              "const": "auto"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256
+            }
+          ]
+        },
+        "workers": {
+          "oneOf": [
+            {
+              "const": "auto"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
     }
   },
   "$defs": {
@@ -1135,6 +1311,89 @@
         }
       },
       "additionalProperties": false
+    },
+    "targetActionBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "out_dir": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00]+$"
+        },
+        "prefix": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00]+$"
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\x00\\r\\n]+$"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "$ref": "#/$defs/stringMap"
+        },
+        "pass_env": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          }
+        },
+        "secrets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
+          }
+        },
+        "timeout": {
+          "type": "string",
+          "pattern": "^[0-9]+(ms|s|m|h)$"
+        },
+        "requires": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "time": {
+          "type": "string",
+          "pattern": "^[0-9]+(ms|s|m|h)$"
+        },
+        "memory": {
+          "type": "string",
+          "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+        },
+        "stack": {
+          "type": "string",
+          "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+        },
+        "ticks": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "log_buffer": {
+          "type": "string",
+          "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+        }
+      }
     }
   }
 }

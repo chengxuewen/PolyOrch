@@ -1,5 +1,7 @@
 # Dependency State Isolation and TUI Environment Switching Implementation Plan (D95)
 
+> Note: `examples/cpp-deps` was later renamed to `examples/dependencies/`; commands below preserve the original path.
+
 > **For agentic workers:** execute inline (`executing-plans`) or dispatch via
 > `parallel-subagent-delivery` only after explicit user authorization. Steps use
 > checkbox (`- [ ]`) tracking.

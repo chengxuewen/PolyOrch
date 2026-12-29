@@ -140,7 +140,7 @@ needs = ["task:a_fast_fail", "task:b_slow"]
 
 [tasks.jobserver_env]
 kind = "exec"
-command = ["/bin/sh", "-c", "printf '%s\\n%s\\n%s' \"$MAKEFLAGS\" \"$CARGO_BUILD_JOBS\" \"$CMAKE_BUILD_PARALLEL_LEVEL\" > jobserver-env.txt"]
+command = ["/bin/sh", "-c", "printf '%s|%s|%s\\n' \"$MAKEFLAGS\" \"$CARGO_BUILD_JOBS\" \"$CMAKE_BUILD_PARALLEL_LEVEL\" > jobserver-env.txt"]
 outputs = ["jobserver-env.txt"]
 env_binding = "dev"
 exec_binding = "host"
@@ -343,17 +343,30 @@ fn parallel_jobs_export_fifo_jobserver_and_bounded_env() {
     let dir = ws("jobserver");
     let (code, stdout, stderr, _) = run(
         &dir,
-        &["run", "task:jobserver_env", "--jobs", "2", "--json"],
+        &[
+            "run",
+            "task:jobserver_env",
+            "--jobs",
+            "3",
+            "--workers",
+            "2",
+            "--json",
+        ],
     );
     assert_eq!(code, 0, "stdout={stdout} stderr={stderr}");
     let text = fs::read_to_string(dir.join("jobserver-env.txt")).unwrap();
-    assert!(text.contains("--jobserver-auth=fifo:"), "{text}");
-    assert!(text.contains("-j2"), "{text}");
-    assert!(!text.contains("CARGO_BUILD_JOBS"));
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 3, "{text}");
-    assert_eq!(lines[1], "2");
-    assert_eq!(lines[2], "2");
+    let fields: Vec<&str> = text.trim_end().split('|').collect();
+    assert_eq!(fields.len(), 3, "{text}");
+    assert!(fields[0].contains("--jobserver-auth=fifo:"), "{text}");
+    assert!(!fields[0].contains("-j2"), "{fields:?}");
+    assert_eq!(
+        fields[1], "",
+        "explicit CARGO_BUILD_JOBS must be absent: {fields:?}"
+    );
+    assert_eq!(
+        fields[2], "",
+        "explicit CMAKE_BUILD_PARALLEL_LEVEL must be absent: {fields:?}"
+    );
     let run_dir = events(&stdout).last().unwrap()["runDir"]
         .as_str()
         .unwrap()

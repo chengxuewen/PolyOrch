@@ -49,6 +49,78 @@ jobs:
       - name: nightly system lane
         run: bash scripts/ci/run-lane.sh system
 
+  dependencies-real-nightly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: toolchain
+        run: bash scripts/ci/setup-ci-toolchain.sh
+      - name: build polyorch
+        run: cargo build --locked --bin polyorch
+      - name: install pinned pixi
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.pixi/bin" "$RUNNER_TEMP/pixi-bin"
+          url="$(python3 -c 'import json; print(json.load(open("scripts/ci/pins.json"))["pixi"]["url"])')"
+          sha="$(python3 -c 'import json; print(json.load(open("scripts/ci/pins.json"))["pixi"]["sha256"])')"
+          curl -fsSL -o "$RUNNER_TEMP/pixi.tar.gz" "$url"
+          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/pixi.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/pixi.tar.gz" -C "$RUNNER_TEMP/pixi-bin"
+          install -m 0755 "$RUNNER_TEMP/pixi-bin/pixi" "$HOME/.pixi/bin/pixi"
+          echo "$HOME/.pixi/bin" >> "$GITHUB_PATH"
+      - name: materialize example pixi environment
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.pixi/bin:$PATH"
+          ./target/debug/polyorch --manifest examples/dependencies/polyorch.toml env install --env pixi --json
+          echo "$PWD/examples/dependencies/.pixi/envs/default/bin" >> "$GITHUB_PATH"
+      - name: real dependency example SDK pack/install smoke
+        run: |
+          set -euo pipefail
+          export POLYORCH_BIN="$PWD/target/debug/polyorch"
+          export CONAN_BIN="$PWD/examples/dependencies/.pixi/envs/default/bin/conan"
+          export PIXI_BIN="$HOME/.pixi/bin/pixi"
+          bash scripts/ci/test-deps-real.sh all
+
+  parallel-build-real-nightly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: toolchain
+        run: bash scripts/ci/setup-ci-toolchain.sh
+      - name: build polyorch
+        run: cargo build --locked --bin polyorch
+      - name: install pinned pixi
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.pixi/bin" "$RUNNER_TEMP/pixi-bin"
+          url="$(python3 -c 'import json; print(json.load(open("scripts/ci/pins.json"))["pixi"]["url"])')"
+          sha="$(python3 -c 'import json; print(json.load(open("scripts/ci/pins.json"))["pixi"]["sha256"])')"
+          curl -fsSL -o "$RUNNER_TEMP/pixi.tar.gz" "$url"
+          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/pixi.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/pixi.tar.gz" -C "$RUNNER_TEMP/pixi-bin"
+          install -m 0755 "$RUNNER_TEMP/pixi-bin/pixi" "$HOME/.pixi/bin/pixi"
+          echo "$HOME/.pixi/bin" >> "$GITHUB_PATH"
+      - name: materialize parallel toolchain fixture
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.pixi/bin:$PATH"
+          pixi install --manifest-path scripts/ci/parallel-tools/pixi.toml --locked
+          echo "$GITHUB_WORKSPACE/scripts/ci/parallel-tools/.pixi/envs/default/bin" >> "$GITHUB_PATH"
+      - name: real parallel build jobserver smoke
+        run: |
+          set -euo pipefail
+          export POLYORCH_BIN="$PWD/target/debug/polyorch"
+          bash scripts/ci/test-parallel-real.sh all --require-all
+
   perf:
     runs-on: ubuntu-24.04
     timeout-minutes: 360

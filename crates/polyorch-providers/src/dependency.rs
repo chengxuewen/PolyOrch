@@ -23,6 +23,15 @@ pub fn dependency_prefix_rel(provider: &str, binding_id: &str, toolchain_id: &st
 }
 
 /// Effective dependency toolchain binding id (host/system when omitted).
+/// Top-level entries inside a materialized dependency prefix that are local
+/// bookkeeping and must not be exported into a portable SDK.
+pub fn dependency_prefix_export_excludes(provider: &str) -> &'static [&'static str] {
+    match provider {
+        "vcpkg" => &["vcpkg"],
+        _ => &[],
+    }
+}
+
 pub fn effective_toolchain_id(ctx: &RunContext) -> &str {
     ctx.toolchain_id.as_deref().unwrap_or("system")
 }

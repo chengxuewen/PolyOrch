@@ -59,9 +59,11 @@
 - **Inputs/outputs/cache readiness:** declared for audit/provenance and frozen action-
   descriptor/cache-key-version fields; v1 does not implement task-result caching or cache-
   miss explanation; `explain`/`dependents` cover graph/dependency/planning/blocking/
-  reverse graph. Dirty sources/dev overrides never produce release markers; release guard
-  exact git porcelain-v2 clean start/end + tracked config/lock/scripts + no dev override +
-  lock match; custom tasks participate in release only as committed config/lock.
+  reverse graph. Dirty/untracked/submodule sources and dev overrides are allowed for
+  normal execution with warning diagnostics and provenance origin `dev`; only a clean
+  exact-tagged commit with matching lock produces a `release` marker (git porcelain-v2
+  checks at start/end plus tracked config/lock/scripts; custom tasks participate in
+  release only as committed config/lock).
 
 ## Script Runtime and Host API (D64 #6/#7)
 
@@ -168,13 +170,16 @@
   failure/timeout/cancel/panic failure (Phase 2 keep-going); 2 usage/config/schema/lock/frozen/
   missing tool/plugin/prerequisite invalid; 3 valid unsupported capability no task run;
   unknown platform 2; runFinished matches exit; failure/validation beats skip.
-- Scheduler/workspace: v1 sequential deterministic; task timeout/exclusive; cancel TERM-
-  grace/KILL + process group/subreaper(+optional cgroup); Phase 2 `--jobs` default 1 +
-  jobserver/persistent token pool/bounded adapter capability else exclusive; output/
-  resource conflict serialization/unknown outputs exclusive; deterministic plan/per-task
-  event order only; NDJSON ends runFinished; bounded stdout backpressure coalesces taskLog
-  only, lifecycle/diagnostics never drop; workspace single-writer lock fail-fast exit 2;
-  private `.polyorch/runs/<run-id>/` 0700/logs 0600; queries lock-free.
+- Scheduler/workspace: deterministic plan; task timeout/exclusive; cancel TERM-
+  grace/KILL + process group/subreaper(+optional cgroup); D101 parallel budget:
+  `--jobs` default `auto` 2/3 effective CPUs, `--workers <= jobs` outer cap; shared FIFO
+  tokens are `jobs - workers` for Make/Ninja implicit-slot clients, equal-budget targets
+  use fixed 1, sequential single target uses fixed `jobs`; non-cooperative/unknown outputs
+  exclusive/fixed; memory admission guard `max(512 MiB, total/3)` on Linux, unavailable
+  elsewhere; output/resource conflict serialization; deterministic plan/per-task event
+  order only; NDJSON ends runFinished; bounded stdout backpressure coalesces taskLog only,
+  lifecycle/diagnostics never drop; workspace single-writer lock fail-fast exit 2; private
+  `.polyorch/runs/<run-id>/` 0700/logs 0600; queries lock-free.
 - Provenance/artifacts: core-computed canonical tree SHA-256 (sorted paths/type/exec bit/
   content/symlink target; no timestamps/owner; special/multi-link rejected), core
   recomputes adapter/plugin metadata, dedicated schema/version, local provenance not

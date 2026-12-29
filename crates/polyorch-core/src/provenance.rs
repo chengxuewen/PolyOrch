@@ -164,6 +164,7 @@ pub struct ProvenanceBuilder {
     env_bindings: Vec<String>,
     determinism: Option<DeterminismInfo>,
     gate_results: Vec<Value>,
+    parallel: Option<Value>,
 }
 
 impl ProvenanceBuilder {
@@ -203,6 +204,7 @@ impl ProvenanceBuilder {
             env_bindings: Vec::new(),
             determinism: None,
             gate_results: Vec::new(),
+            parallel: None,
         }
     }
 
@@ -305,6 +307,11 @@ impl ProvenanceBuilder {
         self
     }
 
+    pub fn parallel(mut self, value: Value) -> Self {
+        self.parallel = Some(value);
+        self
+    }
+
     pub fn gate_result(
         mut self,
         name: impl Into<String>,
@@ -381,6 +388,9 @@ impl ProvenanceBuilder {
         }
         if !self.gate_results.is_empty() {
             document["gateResults"] = json!(self.gate_results);
+        }
+        if let Some(parallel) = self.parallel {
+            document["parallel"] = parallel;
         }
         document
     }

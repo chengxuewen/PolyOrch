@@ -141,6 +141,20 @@ def scan(root):
     for f in files:
         text = f.read_text(encoding="utf-8", errors="ignore")
         bad.extend(check_workflow_text(f.name, text, pins))
+    nightly = wf_dir / "nightly.yml"
+    if nightly.is_file():
+        text = nightly.read_text(encoding="utf-8", errors="ignore")
+        if not re.search(r"^  parallel-build-real-nightly:\s*$", text, re.M):
+            bad.append("nightly.yml: missing parallel-build-real-nightly job")
+        if "scripts/ci/test-parallel-real.sh all --require-all" not in text:
+            bad.append("nightly.yml: missing parallel real smoke command (all --require-all)")
+        if "scripts/ci/parallel-tools/pixi.toml" not in text:
+            bad.append("nightly.yml: missing pinned parallel toolchain fixture")
+    integration = root / "scripts/ci/lanes/integration.manifest"
+    if integration.is_file():
+        text = integration.read_text(encoding="utf-8", errors="ignore")
+        if "bash scripts/ci/test-parallel-real.sh --self-test" not in text:
+            bad.append("integration.manifest: missing test-parallel-real.sh --self-test")
     return bad
 
 
@@ -174,9 +188,32 @@ def self_test():
             "  system:\n    runs-on: ubuntu-24.04\n    steps: []\n"
         )
         wf.write_text(good, encoding="utf-8")
+        lane_manifest = t / "scripts/ci/lanes/integration.manifest"
+        lane_manifest.parent.mkdir(parents=True)
+        lane_manifest.write_text("bash scripts/ci/test-parallel-real.sh --self-test\n", encoding="utf-8")
+        nightly = t / ".github/workflows/nightly.yml"
+        nightly_good = (
+            "name: Nightly\non:\n  schedule:\n    - cron: \"0 3 * * *\"\n"
+            "permissions:\n  contents: read\njobs:\n"
+            "  parallel-build-real-nightly:\n    runs-on: ubuntu-24.04\n    steps:\n"
+            "      - run: |\n          pixi install --manifest-path scripts/ci/parallel-tools/pixi.toml --locked\n"
+            "          bash scripts/ci/test-parallel-real.sh all --require-all\n"
+        )
+        nightly.write_text(nightly_good, encoding="utf-8")
         if scan(t):
             print("check-ci-workflows self-test FAIL: valid fixture rejected: %s" % scan(t))
             return 1
+        # parallel registration negatives: missing self-test or nightly job must be red.
+        lane_manifest.write_text("# missing parallel self-test\n", encoding="utf-8")
+        if not scan(t):
+            print("check-ci-workflows self-test FAIL: missing parallel self-test accepted")
+            return 1
+        lane_manifest.write_text("bash scripts/ci/test-parallel-real.sh --self-test\n", encoding="utf-8")
+        nightly.write_text(nightly_good.replace("  parallel-build-real-nightly:\n", "  removed-job:\n"), encoding="utf-8")
+        if not scan(t):
+            print("check-ci-workflows self-test FAIL: missing parallel nightly job accepted")
+            return 1
+        nightly.write_text(nightly_good, encoding="utf-8")
         cases = [
             good.replace("11d5960a326750d5838078e36cf38b85af677262", "v4"),
             good.replace("permissions:\n  contents: read\n", "permissions: write-all\n"),

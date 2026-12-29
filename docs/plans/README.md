@@ -45,6 +45,57 @@
 > [`local-state-architecture/DESIGN.md`](./local-state-architecture/DESIGN.md);
 > evidence in
 > [`../governance/local-state-architecture-evidence.md`](../governance/local-state-architecture-evidence.md)).
+> [`install-lifecycle/PLAN.md`](./install-lifecycle/PLAN.md) is **implemented
+> locally 2026-12-28** (D99 install lifecycle 5/5 + follow-up 5/5 + F5 code-name
+> correction A; dependency-example consolidation 6/6 from 2026-12-25; evidence
+> [`../governance/install-lifecycle-evidence.md`](../governance/install-lifecycle-evidence.md);
+> one real vcpkg/Conan first/repeat install item remains environment-blocked).
+> [`target-actions/PLAN.md`](./target-actions/PLAN.md) is the
+> consolidated action plan: core action model **implemented locally 2026-12-25**
+> (11/11 adjudications; evidence and honest limits in
+> [`../governance/target-actions-evidence.md`](../governance/target-actions-evidence.md);
+> design in [`target-actions/DESIGN.md`](./target-actions/DESIGN.md)), with
+> **TUI action state (4/4), expert-panel audit remediation (6/6), and
+> example/action follow-ups F1-F5 (5/5) implemented locally 2026-12-27** with
+> N22-N26 negative proofs observed red then restored green. The former separate
+> `tui-action-state/PLAN.md` and `target-actions-remediation/PLAN.md` documents
+> are merged into it. [`logging-contract/PLAN.md`](./logging-contract/PLAN.md)
+> is **implemented locally 2026-12-27** (D98, 4/4 plus timestamp/code-location
+> link extension 3/3, follow-up 3/3, F2 design 3/3, F1/F2 implementation
+> design 2/2 user-adjudicated one by one; N28-N49 observed red/green, evidence
+> `docs/governance/logging-contract-evidence.md`): shared event-log
+> severity/timestamp projection, inline structured link segments/task blocks,
+> live external-command `taskLog` streaming with raw-chunk framing/redaction,
+> and a declarative all-example/target/action log contract matrix.
+> [`bindings-example/PLAN.md`](./bindings-example/PLAN.md) is **base scope,
+> H1/R13, and post-H1 dist-structure follow-ups implemented and verified locally
+> 2026-12-29** (R1-R10 + R12 + R13/H1, R11 superseded; 12 follow-up rulings
+> recorded as D100; 804 workspace tests; 136 PASS real-smoke cells; N63-N109
+> red/green; evidence
+> [`../governance/bindings-example-evidence.md`](../governance/bindings-example-evidence.md)):
+> a Rust-core crate depending on a C++ utility library with
+> C/C++/Python/C#/JS-TS Node bindings and a browser TS/JS web UI via a local
+> Node HTTP bridge; per-target staging under `dist/install/bindings/<target>/`
+> with lean/core-split staging, C/C++ SDK CMake/pkg-config/SONAME/`$ORIGIN`
+> contract, dedicated legacy-only `clean-staging-root`, additive describe/TUI
+> install metadata, and a per-ecosystem self-contained release builder under
+> `dist/release/bindings/<platform>/<version>/` with manifest/checksums/SBOM.
+> Tasks remain four thin combination group aliases (`install_native`,
+> `install_native_web`, `install_python_csharp`, `install_all`); R1 is the sole
+> narrow core clean-planning fix.
+> [`parallel-build/PLAN.md`](./parallel-build/PLAN.md) is **adjudicated 2026-12-29,
+> revised after expert-panel-review 2026-12-29, implemented locally 2026-12-29**
+> (D101 4/4 + addenda 1/4 + 2/1 user-adjudicated one by one; evidence
+> [`../governance/parallel-build-evidence.md`](../governance/parallel-build-evidence.md)): one shared CPU
+> job budget (`--jobs auto = 2/3 effective CPUs`) with outer `--workers`, shared
+> FIFO jobserver without outer token consumption, conservative memory admission
+> guard, typed `[parallel]` excluded from the resolution lock digest,
+> deterministic plan policy vs runtime observations, TUI display/session-only
+> `Parallel settings`; revision adds lower-bound concurrency assertions,
+> registered `scripts/ci/test-parallel-real.sh --self-test` + nightly
+> `parallel-build-real-nightly`, exact schema/provenance/diagnostic/TUI gate
+> artifacts, fallback policy, adapter×verb eligibility table and executable
+> N110-N127; local implementation verified (822 tests, real parallel smoke 11/11 PASS); full N110-N127 mutation campaign and runtime old-tool probe remain honest limits; no commit/push/release.
 
 ## Plan Status
 
@@ -62,6 +113,11 @@
 | [Dependency Toolchain and Provider Tooling](./deps-toolchain/PLAN.md) | **Implemented locally 2026-12-25** (Tasks 1-7; D94 adopted; CLI/TUI A/A/A resolved) | Explicit system/Pixi toolchain env selection, provider executable source (`system`/`toolchain`/`managed`), managed pinned vcpkg bundle lifecycle, workspace-local Conan home/profile, `polyorch deps install`, CLI `--toolchain` override, TUI Details/actions | Evidence in [`../governance/deps-toolchain-evidence.md`](../governance/deps-toolchain-evidence.md); no push/public release/remote CI claim |
 | [Dependency State Isolation and TUI Environment Switching](./deps-toolchain-revision/PLAN.md) | **Implemented locally 2026-12-25** (D95, 6/6 A; D96 qualifies parts) | Dependency state scoped by binding+toolchain, local fingerprints, staged locked rebuild, target-scoped materialization, `deps install` explicit prewarm, TUI linked session Activate/Reset | Analysis in [`deps-toolchain-revision/DESIGN.md`](./deps-toolchain-revision/DESIGN.md); evidence in [`../governance/deps-toolchain-evidence.md`](../governance/deps-toolchain-evidence.md); D96 supersede note in plan/design |
 | [Local State Architecture Hardening](./local-state-architecture/PLAN.md) | **Implemented locally 2026-12-25** (D96, 8/8 A; implementation `18346c4`) | Completion markers/reuse, journaled crash recovery, selected-env activation fingerprints, `.polyorch` confinement/permissions, legacy ownership handling, system-toolchain cache isolation, doctor observability, provider state-root/local-state ownership | Analysis in [`local-state-architecture/DESIGN.md`](./local-state-architecture/DESIGN.md); evidence in [`../governance/local-state-architecture-evidence.md`](../governance/local-state-architecture-evidence.md); D96 qualifies D95 |
+| [Repeatable Install Lifecycle and Dependency Examples Consolidation](./install-lifecycle/PLAN.md) | **Implemented locally 2026-12-28** (D99 5/5 + follow-up 5/5 + F5 code-name correction A; dependency-example 6/6 from 2026-12-25; 794 workspace tests; N50-N60 red/green; 16 action cells default pixi; one real provider smoke item blocked) | Shared managed install ledger/transaction for CMake+bundle, interactive confirm/`--replace`/TUI preflight modal, shared `POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED` diagnostic, process/JS boundary, clean build-only; single `examples/dependencies/` workspace with `vcpkg_smoke`/`conan_smoke`, shared Pixi env, selector smoke, live/historical paths; install defaults remain disabled for `vcpkg_smoke`/`conan_smoke` | Evidence in [`../governance/install-lifecycle-evidence.md`](../governance/install-lifecycle-evidence.md); real vcpkg/Conan install smoke environment-blocked; no push/release |
+| [Rust-Core Multi-Language Bindings Example and Web UI](./bindings-example/PLAN.md) | **Base scope + H1/R13 + post-H1 12 rulings implemented and verified locally 2026-12-29** (D100; 804 tests; 136 PASS smoke cells; N63-N109 red/green) | New `examples/bindings/` workspace: C++ utility -> Rust core C ABI -> C/C++/Python/C#/JS-TS Node bindings/examples + zero-dependency browser TS/JS web UI through local Node HTTP bridge; per-target install actions + four thin combination group tasks; lean/core-split staging, SDK CMake/pkg-config/SONAME/`$ORIGIN` contract, legacy-only `clean-staging-root` with TUI confirmation, additive describe/TUI install metadata, per-ecosystem release aggregate with manifest/checksums/licenses/SBOM | Evidence in [`../governance/bindings-example-evidence.md`](../governance/bindings-example-evidence.md); R1 clean planning fix; explicit typed needs, generated lockfiles, honest smoke/browser verification; no push/release |
+| [Parallel Build Resource Model](./parallel-build/PLAN.md) | **Implemented locally 2026-12-29** (adjudicated 4/4 + follow-up 4/4 + Pre-T4 1/1; evidence `docs/governance/parallel-build-evidence.md`; 822 tests; real smoke 11/11 PASS; full N110-N127 mutation campaign/runtime old-tool probe remain limits) (D101 4/4 + D101 addendum 1 4/4 user-adjudicated one by one) | One shared CPU job budget (`--jobs auto` = 2/3 effective CPUs), outer `--workers`, shared FIFO jobserver/leaf token accounting, conservative memory admission guard, typed `[parallel]` excluded from resolution lock digest, deterministic plan policy vs runtime display, TUI status/Details and session-only `Parallel settings` modal; revised test/gate coverage includes lower-bound concurrency checks, fallback policy, adapter×verb eligibility, exact gate artifacts and N110-N127 | Implementation in [`parallel-build/PLAN.md`](./parallel-build/PLAN.md) and evidence [`../governance/parallel-build-evidence.md`](../governance/parallel-build-evidence.md); no push/release |
+| [Logging Presentation and All-Example Log Contract](./logging-contract/PLAN.md) | **Implemented locally 2026-12-27** (D98, 4/4 + link/timestamp extension 3/3 + follow-up cleanup/layout/live-output 3/3 user-adjudicated one by one; N28-N40 red/green observed; F1/F2 implemented locally 2026-12-27 with N41-N49 red/green; local-only) | Shared `Event -> LogRecord -> text/style` severity/timestamp projection (warning yellow not red, explicit no-color severity, release warnings visible, full UTC dates), structured in-TUI links with keyboard/hit-region/safe-fs rules and Cargo/rustc span locations via `detail.location`, declarative all-example/target/action hermetic log contract matrix with normalized goldens/coverage guard, optional real-tool smoke with explicit blocked policy; follow-up tasks F1/F2: inline links/no duplicate paths, task-block indentation, live `taskLog` streaming via adapter wiring to existing streaming runner seam, keep full UTC timestamps; L1-L5 tasks, N28-N40 negative proofs, N41-N49 follow-up proofs; F2 explicit `BuildAdapter` streaming method with raw-byte callback, external-command coverage boundary, per-task/stream canonical golden normalization, F1 structured link segments, automated test names and follow-up verification matrix + N41-N49; F1/F2 landed locally with N41-N49 red/green | Implemented locally 2026-12-27; evidence `docs/governance/logging-contract-evidence.md`; real tools/root legacy state remain honest `BLOCKED`; parallel `--jobs>1`/`--keep-going` precomputed runs stay end-of-task; no push/release |
+| [Target Action Model, TUI State, and Audit Remediation](./target-actions/PLAN.md) | **Core action model implemented locally 2026-12-25; TUI state + audit remediation + example/action follow-up F1-F5 implemented locally 2026-12-27** | Shared action graph/prerequisites, configure, test, pack/SDK/install/deploy/run/clean, capability display, controlled JS actions, typed action config, SDK bundle composition; per-action TUI state and P0/P1 audit fixes; F1-F5 tutorial SDK/install-prefix/Cargo-clean/skipped-events/Rust-pack follow-ups; final N1-N21 negative-proof campaign + blocked external smoke follow-ups | Design in [`target-actions/DESIGN.md`](./target-actions/DESIGN.md); consolidated plan in [`target-actions/PLAN.md`](./target-actions/PLAN.md); evidence in [`../governance/target-actions-evidence.md`](../governance/target-actions-evidence.md); F1-F5 N22-N26 observed red/green |
 | D79 Front Door (`polyorch.sh cli\|tui`) | **Completed** (no separate `PLAN.md`) | Thin self-host wrapper with static `-h`, binary lookup, exec passthrough | Prerequisite for `./polyorch.sh tui`; recorded in `.agents/memorys/decisions.md` D79 and committed as `4652643` |
 | [AgentsKit Governance Refactor](./agentskit-governance-refactor/PLAN.md) | **Completed** (22/22 steps) | Governance migration onto pinned AgentsKit submodule | Historical/implemented governance record; independent of product TUI/examples |
 | [Agent Governance Port](./agent-governance-port/PLAN.md) | **Historical record** | 2026-12-18 governance-port plan of record | Historical governance context; independent of product TUI/examples |

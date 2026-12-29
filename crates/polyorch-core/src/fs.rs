@@ -663,6 +663,272 @@ impl FsRoot {
         Ok(())
     }
 
+    /// Create a directory chain below the workspace root without following any
+    /// symlink component and without crossing a non-directory entry.
+    pub fn ensure_dir_all_strict(&self, rel: &str, mode: u32) -> Result<()> {
+        let comps = validate_rel_path(rel)?;
+        let mut current = dup_fd(self.fd.as_raw_fd())?;
+        let mut prefix = String::new();
+        for comp in comps {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(&comp);
+            let c_comp = cstring(&comp)?;
+            let raw = unsafe {
+                libc::openat(
+                    current.as_raw_fd(),
+                    c_comp.as_ptr(),
+                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            if raw >= 0 {
+                current = unsafe { OwnedFd::from_raw_fd(raw) };
+                continue;
+            }
+            let err = std::io::Error::last_os_error();
+            if err.raw_os_error() != Some(libc::ENOENT) {
+                return Err(map_escape_or_io(&prefix, err));
+            }
+            let rc = unsafe {
+                libc::mkdirat(
+                    current.as_raw_fd(),
+                    c_comp.as_ptr(),
+                    (mode & 0o777) as libc::mode_t,
+                )
+            };
+            if rc != 0 {
+                let mkdir_err = std::io::Error::last_os_error();
+                if mkdir_err.raw_os_error() != Some(libc::EEXIST) {
+                    return Err(map_fs_error(&prefix, mkdir_err));
+                }
+            }
+            let raw = unsafe {
+                libc::openat(
+                    current.as_raw_fd(),
+                    c_comp.as_ptr(),
+                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            if raw < 0 {
+                return Err(map_escape_or_io(&prefix, std::io::Error::last_os_error()));
+            }
+            current = unsafe { OwnedFd::from_raw_fd(raw) };
+        }
+        Ok(())
+    }
+
+    /// Copy a regular file from one confined workspace path to another. The
+    /// source is opened without following symlinks; any symlink in either parent
+    /// chain or at the destination leaf is rejected.
+    pub fn copy_file_strict(&self, from: &str, to: &str) -> Result<()> {
+        let from_comps = validate_rel_path(from)?;
+        if from_comps.is_empty() {
+            return Err(fs_escape_error(from, "copy source must name an entry"));
+        }
+        let to_comps = validate_rel_path(to)?;
+        if to_comps.is_empty() {
+            return Err(fs_escape_error(to, "copy destination must name an entry"));
+        }
+        let src_fd = self.open_file_strict(from, libc::O_RDONLY | libc::O_NONBLOCK)?;
+        let mut src_stat: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(src_fd.as_raw_fd(), &mut src_stat) } != 0 {
+            return Err(map_fs_error(from, std::io::Error::last_os_error()));
+        }
+        if file_kind(src_stat.st_mode & libc::S_IFMT) != FileKind::File {
+            return Err(special_file_error(from));
+        }
+        let (parent, leaf) = self.open_parent_strict(&to_comps)?;
+        if let Some(existing) = stat_opt(&parent, &leaf)? {
+            let kind = file_kind(existing.st_mode & libc::S_IFMT);
+            if kind == FileKind::Symlink {
+                return Err(fs_escape_error(to, "refusing to copy over a symlink"));
+            }
+            if kind != FileKind::File {
+                return Err(fs_atomic_error(
+                    "POLYORCH_TASK_COPY_FAILED",
+                    format!("copy destination {to:?} is not a regular file"),
+                    to,
+                    Some(existing.st_mode),
+                ));
+            }
+        }
+        let temp = create_temp_name("safe-copy");
+        let dest_fd = openat_create(
+            &parent,
+            &temp,
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
+            0o600,
+        )?;
+        let copy_result = (|| -> Result<()> {
+            let mut src = File::from(src_fd);
+            let mut dst = File::from(dest_fd);
+            std::io::copy(&mut src, &mut dst)
+                .map_err(|err| PolyError::io(format!("copy {from} -> {to}"), &err))?;
+            fchmod(dst.as_raw_fd(), file_clean_mode(src_stat.st_mode))?;
+            dst.flush()
+                .map_err(|err| PolyError::io(format!("copy flush {to}"), &err))?;
+            Ok(())
+        })();
+        if let Err(err) = copy_result {
+            let _ = unlinkat_file(&parent, &temp);
+            return Err(err);
+        }
+        let rc = unsafe {
+            libc::renameat(
+                parent.as_raw_fd(),
+                temp.as_ptr(),
+                parent.as_raw_fd(),
+                leaf.as_ptr(),
+            )
+        };
+        if rc != 0 {
+            let err = std::io::Error::last_os_error();
+            let _ = unlinkat_file(&parent, &temp);
+            return Err(map_fs_error(to, err));
+        }
+        Ok(())
+    }
+
+    /// Copy a directory tree into a fresh/empty destination. Symlinks are
+    /// rejected by default; when allowed they must stay inside the source tree.
+    pub fn copy_tree_strict(&self, from: &str, to: &str, reject_symlinks: bool) -> Result<()> {
+        self.copy_tree_strict_excluding_top(from, to, reject_symlinks, &[])
+    }
+
+    /// Copy a directory tree while skipping named top-level entries.
+    pub fn copy_tree_strict_excluding_top(
+        &self,
+        from: &str,
+        to: &str,
+        reject_symlinks: bool,
+        skip_top_level: &[&str],
+    ) -> Result<()> {
+        let from_comps = validate_rel_path(from)?;
+        if from_comps.is_empty() {
+            return Err(fs_escape_error(from, "copy source must name an entry"));
+        }
+        let to_comps = validate_rel_path(to)?;
+        if to_comps.is_empty() {
+            return Err(fs_escape_error(to, "copy destination must name an entry"));
+        }
+        let from_rel = from_comps.join("/");
+        let to_rel = to_comps.join("/");
+        let src_stat = self.stat_strict(&from_rel)?;
+        if src_stat.kind != FileKind::Dir {
+            return Err(fs_atomic_error(
+                "POLYORCH_TASK_COPY_FAILED",
+                format!("copy source {from_rel:?} is not a directory"),
+                &from_rel,
+                Some(0),
+            ));
+        }
+        self.ensure_dir_all_strict(&to_rel, 0o755)?;
+        let dest_dir = self.open_dir_strict(&to_comps)?;
+        if !dir_is_empty(&dest_dir)? {
+            return Err(fs_atomic_error(
+                "POLYORCH_TASK_COPY_FAILED",
+                format!("copy destination {to_rel:?} must be empty"),
+                &to_rel,
+                None,
+            ));
+        }
+        self.copy_tree_contents_strict(
+            &from_rel,
+            &to_rel,
+            &from_comps,
+            reject_symlinks,
+            skip_top_level,
+            true,
+        )
+    }
+
+    fn copy_tree_contents_strict(
+        &self,
+        from_rel: &str,
+        to_rel: &str,
+        from_root_comps: &[String],
+        reject_symlinks: bool,
+        skip_top_level: &[&str],
+        at_top: bool,
+    ) -> Result<()> {
+        let listing = self.read_dir_strict(from_rel, 1_000_000)?;
+        for entry in listing.entries {
+            if !entry.name_is_utf8 {
+                return Err(special_file_error(&format!("{from_rel}/{}", entry.name)));
+            }
+            if at_top && skip_top_level.iter().any(|name| *name == entry.name) {
+                continue;
+            }
+            let child_from = format!("{from_rel}/{}", entry.name);
+            let child_to = format!("{to_rel}/{}", entry.name);
+            match entry.kind {
+                FileKind::Dir => {
+                    self.ensure_dir_all_strict(&child_to, entry.mode & 0o777)?;
+                    self.copy_tree_contents_strict(
+                        &child_from,
+                        &child_to,
+                        from_root_comps,
+                        reject_symlinks,
+                        skip_top_level,
+                        false,
+                    )?;
+                }
+                FileKind::File => self.copy_file_strict(&child_from, &child_to)?,
+                FileKind::Symlink => {
+                    if reject_symlinks {
+                        return Err(fs_escape_error(
+                            &child_from,
+                            "symlink is not allowed in this copy",
+                        ));
+                    }
+                    let target = self.read_symlink_strict(&child_from)?;
+                    validate_symlink_target(&child_from, &target)?;
+                    if !symlink_stays_below(from_root_comps, &child_from, &target) {
+                        return Err(fs_escape_error(
+                            &child_from,
+                            "symlink target escapes the copied tree",
+                        ));
+                    }
+                    self.create_symlink_strict(&child_to, &target)?;
+                }
+                FileKind::Other => return Err(special_file_error(&child_from)),
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read_symlink_strict(&self, rel: &str) -> Result<Vec<u8>> {
+        let comps = validate_rel_path(rel)?;
+        if comps.is_empty() {
+            return Err(fs_escape_error(rel, "symlink path must name an entry"));
+        }
+        let (parent, leaf) = self.open_parent_strict(&comps)?;
+        readlinkat_raw(&parent, &leaf, rel)
+    }
+
+    /// Create a confined symlink whose target is a relative path inside the
+    /// workspace; the parent chain and leaf are validated without symlink follow.
+    pub fn create_symlink_strict(&self, rel: &str, target: &[u8]) -> Result<()> {
+        let comps = validate_rel_path(rel)?;
+        if comps.is_empty() {
+            return Err(fs_escape_error(rel, "symlink must name an entry"));
+        }
+        validate_symlink_target(rel, target)?;
+        let target_c = CString::new(target)
+            .map_err(|_| fs_escape_error(rel, "symlink target contains NUL"))?;
+        let (parent, leaf) = self.open_parent_strict(&comps)?;
+        if stat_opt(&parent, &leaf)?.is_some() {
+            return Err(fs_atomic_error(
+                "POLYORCH_TASK_LINK_FAILED",
+                format!("symlink destination {rel:?} already exists"),
+                rel,
+                None,
+            ));
+        }
+        symlinkat(&target_c, &parent, &leaf, rel)
+    }
+
     pub fn remove_strict(&self, rel: &str) -> Result<()> {
         let comps = validate_rel_path(rel)?;
         if comps.is_empty() {
@@ -925,8 +1191,8 @@ impl FsRoot {
                 "rename requires entry paths below the workspace root",
             ));
         }
-        let (from_parent, from_leaf) = self.open_parent(&from_comps)?;
-        let (to_parent, to_leaf) = self.open_parent(&to_comps)?;
+        let (from_parent, from_leaf) = self.open_parent_strict(&from_comps)?;
+        let (to_parent, to_leaf) = self.open_parent_strict(&to_comps)?;
         if !replace {
             if let Ok(st) = self.stat_parent_leaf(&to_parent, &to_leaf, to) {
                 return Err(fs_atomic_error(
@@ -1392,6 +1658,35 @@ fn validate_symlink_target(symlink_ws_rel: &str, target: &[u8]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn symlink_stays_below(root_comps: &[String], symlink_rel: &str, target: &[u8]) -> bool {
+    let Ok(target) = std::str::from_utf8(target) else {
+        return false;
+    };
+    let mut base: Vec<&str> = symlink_rel
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    if base.pop().is_none() {
+        return false;
+    }
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if base.pop().is_none() {
+                    return false;
+                }
+            }
+            other => base.push(other),
+        }
+    }
+    base.len() >= root_comps.len()
+        && base
+            .iter()
+            .zip(root_comps.iter())
+            .all(|(a, b)| *a == b.as_str())
 }
 
 fn relative_link_target(to_comps: &[String], from_comps: &[String]) -> Result<String> {

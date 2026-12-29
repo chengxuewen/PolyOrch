@@ -90,13 +90,7 @@ fn fixture_workspace(kind: LanguageKind) -> TempDir {
 }
 
 fn verb_name(verb: Verb) -> &'static str {
-    match verb {
-        Verb::Build => "build",
-        Verb::Test => "test",
-        Verb::Pack => "pack",
-        Verb::Clean => "clean",
-        Verb::Run => "run",
-    }
+    verb.as_str()
 }
 
 fn shell_quote(path: &Path) -> String {
@@ -1092,4 +1086,64 @@ fn nested_node_manifest_falls_back_to_workspace_root_lock() {
         .probe_readonly(&ctx)
         .expect_err("unknown root lock importer must fail");
     assert_eq!(error.code(), "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID");
+}
+
+#[test]
+fn language_clean_rejects_symlinked_build_parent() {
+    let workspace = fixture_workspace(LanguageKind::Python);
+    let outside = TempDir::new("lang-clean-outside");
+    let owned = outside.path.join("python/linux-x64/python");
+    fs::create_dir_all(&owned).unwrap();
+    fs::write(owned.join("keep.txt"), b"keep").unwrap();
+    fs::create_dir_all(workspace.path.join(".polyorch")).unwrap();
+    std::os::unix::fs::symlink(&outside.path, workspace.path.join(".polyorch/build")).unwrap();
+    let adapter = adapter_for(LanguageKind::Python);
+    let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+    let err = adapter.run(&ctx, Verb::Clean).unwrap_err();
+    let message = err.diagnostic.message.clone();
+    assert!(
+        message.contains("symlink") || message.contains("unsafe"),
+        "unexpected clean error: {message}"
+    );
+    assert_eq!(fs::read(owned.join("keep.txt")).unwrap(), b"keep");
+}
+
+#[test]
+fn language_pack_destination_must_be_relocatable_and_empty() {
+    for kind in [
+        LanguageKind::Python,
+        LanguageKind::Node,
+        LanguageKind::Dotnet,
+    ] {
+        let workspace = fixture_workspace(kind);
+        let adapter = adapter_for(kind);
+        let ctx = host_env_context(&workspace.path, "linux-x64", Mode::Default);
+        fs::create_dir_all(workspace.path.join("existing-pack")).unwrap();
+        fs::write(workspace.path.join("existing-pack/keep.txt"), b"keep").unwrap();
+        let mut bad_ctx = ctx.clone();
+        bad_ctx.action_out_dir = Some("existing-pack".into());
+        let err = adapter.plan(&bad_ctx, Verb::Pack).unwrap_err();
+        assert_eq!(
+            err.code(),
+            "POLYORCH_ADAPTER_PACK_DEST_NONEMPTY",
+            "{}",
+            kind.id()
+        );
+        assert_eq!(
+            fs::read(workspace.path.join("existing-pack/keep.txt")).unwrap(),
+            b"keep"
+        );
+        let outside = TempDir::new(&format!("lang-pack-outside-{}", kind.id()));
+        std::os::unix::fs::symlink(&outside.path, workspace.path.join("linked")).unwrap();
+        let mut symlink_ctx = ctx.clone();
+        symlink_ctx.action_out_dir = Some("linked/pack".into());
+        let err = adapter.plan(&symlink_ctx, Verb::Pack).unwrap_err();
+        assert_eq!(
+            err.code(),
+            "POLYORCH_ADAPTER_PACK_DEST_NONEMPTY",
+            "{}",
+            kind.id()
+        );
+        assert!(!outside.path.join("pack").exists());
+    }
 }

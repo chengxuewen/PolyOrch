@@ -241,10 +241,11 @@ logic:
   lock with stale recovery; reverify cached executable digest before use; wrapper parses
   locked/frozen/dev-override flags before download and extracts securely.
 - **Release guard:** exact git check `git status --porcelain=v2 -z --untracked-files=all
-  --ignore-submodules=none` clean at start and after build (after-build ignores declared
-  outputs/.polyorch/gitignored but verifies config/lock/script/tracked inputs unchanged);
-  config/lock/task scripts tracked at HEAD; no dev overrides; lock matching; missing git
-  => dev/unverified; release only from clean tagged commit; local provenance is unsigned
+  --ignore-submodules=none` at start and after build (after-build ignores declared
+  outputs/.polyorch/gitignored; tracked config/lock/scripts are tracked at HEAD). Normal
+  runs are not blocked by dirty/untracked/submodule/dev-override states: they emit
+  warnings, record provenance origin `dev`, and only a clean exact-tagged commit with
+  matching lock yields `release`; missing git => unverified. Local provenance is unsigned
   audit metadata (Phase 2a-2 attestations handle publisher authenticity).
 
 ## 4. Four Orthogonal Extension Faces
@@ -390,7 +391,8 @@ resolved declared platform slices stored from day one; unsupported valid slice S
   `graph/list/describe/plan/doctor/env show/artifacts/explain/dependents/schema`, execution
   `build/test/pack/run/clean/env install/init/fs copy/fs link`; `build/test/pack/clean`
   target selectors, `run` target(adapter run) or task(execute standalone), `pack`/`run`
-  require selector; `--verbose`/log level; Phase 2 flags `--jobs`, `--keep-going`,
+  require selector; `--verbose`/log level; `--jobs <auto|N>` total CPU budget,
+  `--workers <auto|N>` outer active wrapper cap, `--keep-going`;
   `--event-schema-version` phase-marked. Leaf fs complete args/JSON/single envelope/write
   lock/exits.
 - **Outputs:** query `--json` always one `{schemaVersion, command, data, diagnostics}`
@@ -415,14 +417,25 @@ resolved declared platform slices stored from day one; unsupported valid slice S
   canonical platform/target unsupported capability with NO task executed; unknown
   platform = 2; `runFinished.exitCode` matches process exit; failure/validation priority
   over skip.
-- **Scheduler/lifecycle:** v1 sequential deterministic topological+lexicographic; task
+- **Scheduler/lifecycle:** deterministic topological+lexicographic plan; task
   `timeout`/`exclusive`; cancel TERM grace→KILL, stop dispatch, diagnostics, drain, final
   runFinished; Linux process group + subreaper + /proc descendant sweep, optional
-  delegated cgroup v2 kill; host best-effort documented. Phase 2 `--jobs N` default 1:
-  persistent token pool + GNU Make FIFO jobserver server env + bounded-adapter capability
-  (supports_job_hint) else exclusive; no floor(N/active) snapshot; declared outputs/
-  resource key overlap serialization, unknown outputs => exclusive; fail-fast/keep-going;
-  per-task logs. Cross-task event order not promised deterministic.
+  delegated cgroup v2 kill; host best-effort documented. Parallel model (D101):
+  `--jobs <auto|N>` is the whole-run CPU job budget (default `auto` = `max(1,
+  floor(effective_cpus*2/3))`), `--workers <auto|N>` caps active outer wrappers
+  (`workers <= jobs`). Outer workers never consume leaf jobserver tokens; GNU Make 4.4 /
+  Ninja 1.13 clients each use one implicit slot, so FIFO tokens are `jobs - workers`
+  when `jobs > workers`; equal-budget concurrent targets use fixed per-target 1 and
+  single-node sequential runs use fixed `jobs`. CMake/Cargo jobserver-eligible actions
+  receive FIFO `MAKEFLAGS` without explicit per-tool levels; non-cooperative/unknown
+  targets stay exclusive/fixed; fail-closed `POLYORCH_PLATFORM_JOBSERVER_UNAVAILABLE` when
+  required FIFO creation fails. Lightweight memory admission guard checks Linux
+  `MemAvailable` against `max(512 MiB, total/3)` before new outer work; other platforms
+  report `memoryGuard=unavailable`. `[parallel]` is typed config excluded from resolution
+  lock digest; `plan` carries policy/source only while runtime events/provenance/TUI carry
+  resolved host observations. No floor(N/active) snapshot; declared outputs/resource key
+  overlap serialization, unknown outputs => exclusive; fail-fast/keep-going; per-task
+  logs. Cross-task event order not promised deterministic.
 - **Workspace concurrency/state:** mutating commands acquire workspace write lock; second
   concurrent mutating invocation fails fast exit 2 with holder diagnostic; read-only
   queries lock-free; lock released on exit; per-run private dir `.polyorch/runs/<run-id>/`

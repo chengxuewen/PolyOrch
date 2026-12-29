@@ -3,16 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
     absolute_workspace_root, command_env, redact_secrets, resolve_program, resolve_workspace_rel,
-    validate_workspace_rel, AdapterArtifact, AdapterError, AdapterGraph, AdapterPlan, BuildAdapter,
-    CapabilityCard, CommandSpec, ContributionKind, Diagnostic, Face, GraphNode, ProbeReport,
-    RunContext, RunOutcome, Verb, BUILTIN_CONTRACT,
+    validate_workspace_rel, AdapterArtifact, AdapterError, AdapterGraph, AdapterPlan,
+    AdapterStreamCallback, BuildAdapter, CapabilityCard, CommandSpec, ContributionKind, Diagnostic,
+    Face, GraphNode, ProbeReport, RunContext, RunOutcome, Verb, BUILTIN_CONTRACT,
 };
 
 const ADAPTER_ID: &str = "process";
@@ -87,7 +86,13 @@ pub struct ProcessManifest {
     #[serde(default)]
     pub clean: Option<ProcessVerb>,
     #[serde(default)]
+    pub configure: Option<ProcessVerb>,
+    #[serde(default)]
     pub run: Option<ProcessVerb>,
+    #[serde(default)]
+    pub install: Option<ProcessVerb>,
+    #[serde(default)]
+    pub deploy: Option<ProcessVerb>,
 }
 
 impl ProcessManifest {
@@ -110,18 +115,23 @@ impl ProcessManifest {
     }
 
     pub fn validate(&self) -> Result<(), AdapterError> {
-        if self.verb(Verb::Build).is_none()
-            && self.verb(Verb::Test).is_none()
-            && self.verb(Verb::Pack).is_none()
-            && self.verb(Verb::Clean).is_none()
-            && self.verb(Verb::Run).is_none()
-        {
+        const ALL: [Verb; 8] = [
+            Verb::Configure,
+            Verb::Build,
+            Verb::Test,
+            Verb::Pack,
+            Verb::Clean,
+            Verb::Run,
+            Verb::Install,
+            Verb::Deploy,
+        ];
+        if ALL.iter().all(|verb| self.verb(*verb).is_none()) {
             return Err(AdapterError::new(
                 VALUE_CODE,
                 "process manifest must declare at least one verb table",
             ));
         }
-        for verb in [Verb::Build, Verb::Test, Verb::Pack, Verb::Clean, Verb::Run] {
+        for verb in ALL {
             if let Some(spec) = self.verb(verb) {
                 validate_verb(spec, verb)?;
             }
@@ -131,19 +141,31 @@ impl ProcessManifest {
 
     pub fn verb(&self, verb: Verb) -> Option<&ProcessVerb> {
         match verb {
+            Verb::Configure => self.configure.as_ref(),
             Verb::Build => self.build.as_ref(),
             Verb::Test => self.test.as_ref(),
             Verb::Pack => self.pack.as_ref(),
             Verb::Clean => self.clean.as_ref(),
             Verb::Run => self.run.as_ref(),
+            Verb::Install => self.install.as_ref(),
+            Verb::Deploy => self.deploy.as_ref(),
         }
     }
 
     pub fn verbs(&self) -> Vec<Verb> {
-        [Verb::Build, Verb::Test, Verb::Pack, Verb::Clean, Verb::Run]
-            .into_iter()
-            .filter(|verb| self.verb(*verb).is_some())
-            .collect()
+        [
+            Verb::Configure,
+            Verb::Build,
+            Verb::Test,
+            Verb::Pack,
+            Verb::Clean,
+            Verb::Run,
+            Verb::Install,
+            Verb::Deploy,
+        ]
+        .into_iter()
+        .filter(|verb| self.verb(*verb).is_some())
+        .collect()
     }
 }
 
@@ -151,6 +173,7 @@ impl ProcessManifest {
 pub struct ProcessAdapter {
     target: String,
     manifest: String,
+    declared_verbs: Vec<Verb>,
 }
 
 impl ProcessAdapter {
@@ -163,7 +186,13 @@ impl ProcessAdapter {
         Ok(Self {
             target: target.into(),
             manifest,
+            declared_verbs: Vec::new(),
         })
+    }
+
+    pub fn with_manifest_verbs(mut self, verbs: Vec<Verb>) -> Self {
+        self.declared_verbs = verbs;
+        self
     }
 
     fn load_manifest(&self, ctx: &RunContext) -> Result<ProcessManifest, AdapterError> {
@@ -172,11 +201,107 @@ impl ProcessAdapter {
         ProcessManifest::load(&path)
     }
 
+    fn run_with_stream(
+        &self,
+        ctx: &RunContext,
+        verb: Verb,
+        on_chunk: &mut AdapterStreamCallback<'_>,
+    ) -> Result<RunOutcome, AdapterError> {
+        let manifest = self.load_manifest(ctx)?;
+        let spec = manifest.verb(verb).ok_or_else(|| {
+            AdapterError::new(
+                CAPABILITY_CODE,
+                format!(
+                    "process manifest `{}` has no `{}` verb",
+                    self.manifest,
+                    verb_name(verb)
+                ),
+            )
+        })?;
+        let (resolved, env) = self.resolve_for_verb(ctx, &manifest, verb, true)?;
+        let workspace_root = absolute_workspace_root(&ctx.workspace_root);
+        let cwd = resolve_workspace_rel(&workspace_root, &resolved.cwd, "cwd", PATH_CODE)?;
+        let program =
+            resolved.command.first().cloned().ok_or_else(|| {
+                AdapterError::new(VALUE_CODE, "process command must not be empty")
+            })?;
+        let program = resolve_program(&program, &env, &cwd, EXEC_CODE)?;
+        let mut args = resolved.command[1..].to_vec();
+        if verb == Verb::Run {
+            args.extend(ctx.args.clone());
+        }
+        let outcome = crate::run_streaming_command(&program, &args, &cwd, &env, ctx, on_chunk)
+            .map_err(|error| {
+                AdapterError::new(
+                    EXEC_CODE,
+                    format!(
+                        "failed to execute process command `{}`: {}",
+                        program.display(),
+                        error.diagnostic.message
+                    ),
+                )
+            })?;
+        if outcome.cancelled {
+            return Err(AdapterError::new(
+                "POLYORCH_TASK_CANCELLED",
+                format!("process `{}` command was cancelled", verb_name(verb)),
+            )
+            .with_target(self.target.clone()));
+        }
+        if outcome.timed_out {
+            return Err(AdapterError::new(
+                "POLYORCH_TASK_TIMEOUT",
+                format!("process `{}` command timed out", verb_name(verb)),
+            )
+            .with_target(self.target.clone()));
+        }
+        let exit_code = outcome.exit_code;
+        let success = outcome.success();
+        let secret_values = secret_map(spec, ctx);
+        let stdout = redact_secrets(&String::from_utf8_lossy(&outcome.stdout), &secret_values);
+        let stderr = redact_secrets(&String::from_utf8_lossy(&outcome.stderr), &secret_values);
+        let mut logs = stdout.clone();
+        if !stderr.is_empty() {
+            if !logs.is_empty() {
+                logs.push('\n');
+            }
+            logs.push_str(&stderr);
+        }
+        let mut diagnostics = Vec::new();
+        if !success {
+            diagnostics.push(
+                Diagnostic::error(
+                    EXEC_CODE,
+                    format!("process `{}` command failed", verb_name(verb)),
+                )
+                .with_target(self.target.clone())
+                .with_detail(json!({
+                    "exit_code": exit_code,
+                    "logs": logs,
+                })),
+            );
+        }
+        Ok(RunOutcome {
+            target: self.target.clone(),
+            verb,
+            success,
+            exit_code,
+            stdout,
+            stderr,
+            logs,
+            diagnostics,
+            compiler_diagnostics: Vec::new(),
+            artifacts: resolved.artifacts,
+            outputs: resolved.outputs,
+        })
+    }
+
     fn resolve_for_verb(
         &self,
         ctx: &RunContext,
         manifest: &ProcessManifest,
         verb: Verb,
+        require_values: bool,
     ) -> Result<(ResolvedVerb, BTreeMap<String, String>), AdapterError> {
         let spec = manifest.verb(verb).ok_or_else(|| {
             AdapterError::new(
@@ -188,7 +313,7 @@ impl ProcessAdapter {
                 ),
             )
         })?;
-        let env = resolve_verb_env(spec, ctx)?;
+        let env = resolve_verb_env(spec, ctx, require_values)?;
         let cwd = match &spec.cwd {
             Some(cwd) => validate_workspace_rel(cwd, "cwd")
                 .map_err(|error| AdapterError::new(PATH_CODE, error.diagnostic.message))?,
@@ -239,11 +364,23 @@ impl BuildAdapter for ProcessAdapter {
     }
 
     fn capability(&self) -> CapabilityCard {
-        // Per-target manifest tables gate individual verbs; the adapter face
-        // itself supports the full built-in verb set.
+        let mut prerequisites = BTreeMap::new();
+        for verb in &self.declared_verbs {
+            let deps: Vec<Verb> = polyorch_config::action_meta::adapter_default_prerequisites(
+                ADAPTER_ID,
+                verb.as_str(),
+            )
+            .iter()
+            .filter_map(|dep| Verb::parse(dep))
+            .filter(|dep| self.declared_verbs.contains(dep))
+            .collect();
+            if !deps.is_empty() {
+                prerequisites.insert(*verb, deps);
+            }
+        }
         CapabilityCard {
             face: Face::Adapter,
-            verbs: vec![Verb::Build, Verb::Test, Verb::Pack, Verb::Clean, Verb::Run],
+            verbs: self.declared_verbs.clone(),
             readonly_probe: true,
             probe_requires_configure: false,
             supports_job_hint: false,
@@ -254,6 +391,7 @@ impl BuildAdapter for ProcessAdapter {
             network_required: false,
             protocol_contract: BUILTIN_CONTRACT.into(),
             owns_dependencies: false,
+            prerequisites,
         }
     }
 
@@ -303,7 +441,7 @@ impl BuildAdapter for ProcessAdapter {
 
     fn plan(&self, ctx: &RunContext, verb: Verb) -> Result<AdapterPlan, AdapterError> {
         let manifest = self.load_manifest(ctx)?;
-        let (resolved, _env) = self.resolve_for_verb(ctx, &manifest, verb)?;
+        let (resolved, _env) = self.resolve_for_verb(ctx, &manifest, verb, false)?;
         let program =
             resolved.command.first().cloned().ok_or_else(|| {
                 AdapterError::new(VALUE_CODE, "process command must not be empty")
@@ -328,79 +466,16 @@ impl BuildAdapter for ProcessAdapter {
     }
 
     fn run(&self, ctx: &RunContext, verb: Verb) -> Result<RunOutcome, AdapterError> {
-        let manifest = self.load_manifest(ctx)?;
-        let spec = manifest.verb(verb).ok_or_else(|| {
-            AdapterError::new(
-                CAPABILITY_CODE,
-                format!(
-                    "process manifest `{}` has no `{}` verb",
-                    self.manifest,
-                    verb_name(verb)
-                ),
-            )
-        })?;
-        let (resolved, env) = self.resolve_for_verb(ctx, &manifest, verb)?;
-        let workspace_root = absolute_workspace_root(&ctx.workspace_root);
-        let cwd = resolve_workspace_rel(&workspace_root, &resolved.cwd, "cwd", PATH_CODE)?;
-        let program =
-            resolved.command.first().cloned().ok_or_else(|| {
-                AdapterError::new(VALUE_CODE, "process command must not be empty")
-            })?;
-        let program = resolve_program(&program, &env, &cwd, EXEC_CODE)?;
-        let mut command = Command::new(&program);
-        command
-            .args(&resolved.command[1..])
-            .current_dir(&cwd)
-            .env_clear()
-            .envs(&env);
-        let output = crate::output_with_retry(&mut command).map_err(|error| {
-            AdapterError::new(
-                EXEC_CODE,
-                format!(
-                    "failed to execute process command `{}`: {error}",
-                    program.display()
-                ),
-            )
-        })?;
-        let exit_code = output.status.code();
-        let success = output.status.success();
-        let secret_values = secret_map(spec, ctx);
-        let stdout = redact_secrets(&String::from_utf8_lossy(&output.stdout), &secret_values);
-        let stderr = redact_secrets(&String::from_utf8_lossy(&output.stderr), &secret_values);
-        let mut logs = stdout.clone();
-        if !stderr.is_empty() {
-            if !logs.is_empty() {
-                logs.push('\n');
-            }
-            logs.push_str(&stderr);
-        }
-        let mut diagnostics = Vec::new();
-        if !success {
-            diagnostics.push(
-                Diagnostic::error(
-                    EXEC_CODE,
-                    format!("process `{}` command failed", verb_name(verb)),
-                )
-                .with_target(self.target.clone())
-                .with_detail(json!({
-                    "exit_code": exit_code,
-                    "logs": logs,
-                })),
-            );
-        }
-        Ok(RunOutcome {
-            target: self.target.clone(),
-            verb,
-            success,
-            exit_code,
-            stdout,
-            stderr,
-            logs,
-            diagnostics,
-            compiler_diagnostics: Vec::new(),
-            artifacts: resolved.artifacts,
-            outputs: resolved.outputs,
-        })
+        self.run_with_stream(ctx, verb, &mut |_, _| {})
+    }
+
+    fn run_streaming(
+        &self,
+        ctx: &RunContext,
+        verb: Verb,
+        on_chunk: &mut AdapterStreamCallback<'_>,
+    ) -> Result<RunOutcome, AdapterError> {
+        self.run_with_stream(ctx, verb, on_chunk)
     }
 
     fn artifacts(&self, ctx: &RunContext) -> Result<Vec<AdapterArtifact>, AdapterError> {
@@ -578,27 +653,42 @@ fn is_secret_name(value: &str) -> bool {
 fn resolve_verb_env(
     spec: &ProcessVerb,
     ctx: &RunContext,
+    require_values: bool,
 ) -> Result<BTreeMap<String, String>, AdapterError> {
     let mut env = command_env(ctx);
     for name in &spec.pass_env {
-        let value = std::env::var(name).map_err(|_| {
-            AdapterError::new(
-                "POLYORCH_TASK_PASS_ENV_MISSING",
-                format!("pass_env variable `{name}` is not set"),
-            )
-            .with_detail(json!({"variable": name}))
-        })?;
-        env.insert(name.clone(), value);
+        match std::env::var(name) {
+            Ok(value) => {
+                env.insert(name.clone(), value);
+            }
+            Err(_) if require_values => {
+                return Err(AdapterError::new(
+                    "POLYORCH_TASK_PASS_ENV_MISSING",
+                    format!("pass_env variable `{name}` is not set"),
+                )
+                .with_detail(json!({"variable": name})));
+            }
+            Err(_) => {
+                env.entry(name.clone()).or_default();
+            }
+        }
     }
     for name in &spec.secrets {
-        let value = ctx.secrets.get(name).ok_or_else(|| {
-            AdapterError::new(
-                "POLYORCH_TASK_SECRET_MISSING",
-                format!("secret `{name}` is not available in the task allowlist"),
-            )
-            .with_detail(json!({"secret": name}))
-        })?;
-        env.insert(name.clone(), value.clone());
+        match ctx.secrets.get(name) {
+            Some(value) => {
+                env.insert(name.clone(), value.clone());
+            }
+            None if require_values => {
+                return Err(AdapterError::new(
+                    "POLYORCH_TASK_SECRET_MISSING",
+                    format!("secret `{name}` is not available in the task allowlist"),
+                )
+                .with_detail(json!({"secret": name})));
+            }
+            None => {
+                env.entry(name.clone()).or_default();
+            }
+        }
     }
     for (key, value) in &spec.env {
         env.insert(key.clone(), value.clone());
@@ -625,11 +715,5 @@ fn secret_map(spec: &ProcessVerb, ctx: &RunContext) -> BTreeMap<String, String> 
 }
 
 fn verb_name(verb: Verb) -> &'static str {
-    match verb {
-        Verb::Build => "build",
-        Verb::Test => "test",
-        Verb::Pack => "pack",
-        Verb::Clean => "clean",
-        Verb::Run => "run",
-    }
+    verb.as_str()
 }

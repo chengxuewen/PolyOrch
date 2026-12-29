@@ -114,3 +114,8 @@
 | D94 | vcpkg/Conan tooling and toolchain integration plan (2026-12-24/25, user-adopted) | [active](../decisions.md) |
 | D95 | dependency state isolation and TUI session environment switching (2026-12-25, user-adjudicated one by one) | [active](../decisions.md) |
 | D96 | local-state architecture review and eight adjudications (2026-12-25, user-adjudicated one by one: 8/8 A) | [active](../decisions.md) |
+| D97 | target-action audit remediation, TUI action state, and release-guard warning semantics (2026-12-27) | [active](../decisions.md) |
+| D98 | structured log severity presentation and all-example log contract matrix (2026-12-27) | [active](../decisions.md) |
+| D99 | repeatable and overwrite install policy (2026-12-28, user-adjudicated one by one: 5/5) | [active](../decisions.md) |
+| D100 | bindings example post-H1 dist-structure rulings implemented locally (2026-12-29, user-adjudicated one by one: 12/12) | [active](../decisions.md) |
+| D101 | parallel build resource model adjudications (2026-12-29, user-adjudicated one by one: 4/4) | [active](../decisions.md) |

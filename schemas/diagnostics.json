@@ -2,28 +2,276 @@
   "schemaVersion": 1,
   "codes": [
     {
+      "code": "POLYORCH_ADAPTER_ARTIFACT_LOCATOR_INVALID",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Artifact locator is invalid or unsafe.",
+      "explanation": "Artifact locator is invalid or unsafe. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Artifact locator is invalid or unsafe. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_BUNDLE_COLLISION",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Bundle members collide on differing content or slot paths.",
+      "explanation": "Bundle members collide on differing content or slot paths. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Use identical files for merged dedupe, choose an isolated layout with unique slot/dest values, or remove the conflicting member package."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_BUNDLE_DEST_NONEMPTY",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Bundle destination already exists and is not empty.",
+      "explanation": "Bundle destination already exists and is not empty. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Choose an empty workspace-relative bundle `out_dir`/`--out-dir` or remove the old destination manually."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_BUNDLE_FAILED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Bundle composition failed.",
+      "explanation": "Bundle composition failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Inspect bundle member pack outputs, destination permissions, and manifest state, then rerun pack/install with a fresh destination."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_BUNDLE_MEMBER_MISSING",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Bundle member pack output is missing.",
+      "explanation": "Bundle member pack output is missing. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Ensure every bundle member target packed successfully and produced a workspace-relative output before bundle assembly."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Adapter does not support the requested verb.",
+      "explanation": "Adapter does not support the requested verb. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Adapter does not support the requested verb. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Native Cargo build failed.",
+      "explanation": "Native Cargo build failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Native Cargo build failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CARGO_METADATA_FAILED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "cargo metadata failed.",
+      "explanation": "cargo metadata failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "cargo metadata failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CMAKE_BINARY_DIR_IN_SOURCE",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "CMake binaryDir resolves inside the source directory.",
+      "explanation": "CMake binaryDir resolves inside the source directory. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "CMake binaryDir resolves inside the source directory. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CMAKE_BUILD_FAILED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Native CMake build failed.",
+      "explanation": "Native CMake build failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Native CMake build failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Native CMake configure failed.",
+      "explanation": "Native CMake configure failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Native CMake configure failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CMAKE_NOT_CONFIGURED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "CMake build/test/pack/run requires an explicit configure action.",
+      "explanation": "CMake build/test/pack/run requires an explicit configure action. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Run `polyorch configure <target>` or invoke an action that expands the configure prerequisite before build/test/pack/run."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CMAKE_PACK_EMPTY",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "CMake pack installed no files into the staging prefix.",
+      "explanation": "CMake pack installed no files into the staging prefix. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Declare at least one install() rule in the CMake project (or fix the preset's install rules) before running pack; PolyOrch refuses to report an empty staging directory as an artifact."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_CMAKE_SDK_INCOMPLETE",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "CMake SDK lacks required relocatable package metadata.",
+      "explanation": "CMake SDK lacks required relocatable package metadata. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Install headers, an install(EXPORT) CMake package config, and a relocatable pkg-config `.pc` file in the CMake project before packing an SDK."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_INSTALL_DEST_NONEMPTY",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Install destination exists but is not a regular directory.",
+      "explanation": "Install destination exists but is not a regular directory. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Choose a new workspace-relative install prefix or remove the conflicting file/link manually; managed non-empty directories use POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_INSTALL_DEST_REPLACE_REQUIRED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Install destination requires confirmation before replacement.",
+      "explanation": "Install destination requires confirmation before replacement. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Owned unchanged prefixes are replaced automatically; in an interactive terminal confirm the prompt, or in non-interactive runs pass `--replace` or choose a new `--prefix`."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_INSTALL_PREFIX_REQUIRED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Install action requires an explicit workspace-relative prefix.",
+      "explanation": "Install action requires an explicit workspace-relative prefix. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Pass `--prefix <path>` or configure a typed install `prefix` in the target action binding before running install."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Native lockfile is missing or does not identify the project.",
+      "explanation": "A built-in language adapter requires a matching native lockfile and rejects missing, empty, or mismatched lock state under locked/frozen modes.",
+      "help": "Regenerate the native lockfile with the native package manager, commit it, and rerun with `--locked` or `--frozen`."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_NATIVE_PROBE_FAILED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Language adapter native manifest probe failed.",
+      "explanation": "The native manifest or lockfile could not be read or parsed by a built-in language adapter.",
+      "help": "Fix the native manifest syntax or missing file for the language adapter, then rerun `polyorch doctor` and `plan`."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_NATIVE_RUN_FAILED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Language adapter native command failed.",
+      "explanation": "A built-in language adapter native build, test, pack, clean, or run command failed or could not be spawned.",
+      "help": "Run the same native command with `polyorch doctor`/`plan` to inspect flags, verify the toolchain is installed, and fix the project failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_PACK_DEST_NONEMPTY",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Pack destination already exists and is not empty.",
+      "explanation": "Pack destination already exists and is not empty. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Choose an empty workspace-relative `--out-dir`/binding out_dir or remove the old directory manually; PolyOrch never silently overwrites a non-empty pack destination."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_PROBE_NEEDS_CONFIGURE",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Read-only probe cannot complete without an explicit configure step.",
+      "explanation": "Read-only probe cannot complete without an explicit configure step. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Read-only probe cannot complete without an explicit configure step. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_PROCESS_EXEC_FAILED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Process adapter command failed.",
+      "explanation": "Process adapter command failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Process adapter command failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_SDK_ABSOLUTE_PATH_LEAK",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "SDK metadata or export contains a non-relocatable absolute path.",
+      "explanation": "SDK metadata or export contains a non-relocatable absolute path. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Make installed CMake/pkg-config/provider metadata relocatable (no workspace, `.polyorch`, cache, or provider-home absolute paths), then repack."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_SDK_DEPENDENCY_EXPORT_MISSING",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "Bound dependency prefix is unavailable for SDK export.",
+      "explanation": "Bound dependency prefix is unavailable for SDK export. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Materialize/verify the dependency binding first; under `--frozen` only already-verified state can be copied and missing state fails closed."
+    },
+    {
+      "code": "POLYORCH_ADAPTER_SDK_EXPORT_FAILED",
+      "severity": "error",
+      "area": "ADAPTER",
+      "summary": "SDK export or manifest assembly failed.",
+      "explanation": "SDK export or manifest assembly failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Verify the packed output directory, dependency prefix, and filesystem permissions, then rerun pack with a fresh destination."
+    },
+    {
+      "code": "POLYORCH_CONFIG_ACTION_CYCLE",
+      "severity": "error",
+      "area": "CONFIG",
+      "summary": "Target action prerequisites contain a cycle.",
+      "explanation": "Target action prerequisites contain a cycle. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Remove or reorder cyclic `requires` edges between target-bound standard/custom actions so the action graph is acyclic."
+    },
+    {
+      "code": "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
+      "severity": "error",
+      "area": "CONFIG",
+      "summary": "Adapter selector is not a valid native name or raw flag was supplied.",
+      "explanation": "Adapter selector is not a valid native name or raw flag was supplied. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Adapter selector is not a valid native name or raw flag was supplied. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_AMBIGUOUS_SELECTOR",
+      "severity": "error",
+      "area": "CONFIG",
+      "summary": "Bare selector matches more than one target or task.",
+      "explanation": "Bare selector matches more than one target or task. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Bare selector matches more than one target or task. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_CYCLE",
+      "severity": "error",
+      "area": "CONFIG",
+      "summary": "Configuration dependency graph contains a cycle.",
+      "explanation": "Configuration dependency graph contains a cycle. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration dependency graph contains a cycle. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_DUPLICATE_EDGE",
+      "severity": "error",
+      "area": "CONFIG",
+      "summary": "Configuration declares a duplicate normalized dependency edge.",
+      "explanation": "Configuration declares a duplicate normalized dependency edge. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration declares a duplicate normalized dependency edge. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_DUPLICATE_ID",
+      "severity": "error",
+      "area": "CONFIG",
+      "summary": "Configuration declares a duplicate id.",
+      "explanation": "Configuration declares a duplicate id. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration declares a duplicate id. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_INVALID_PATH",
+      "severity": "error",
+      "area": "CONFIG",
+      "summary": "Configuration path is absolute or escapes the workspace.",
+      "explanation": "Configuration path is absolute or escapes the workspace. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration path is absolute or escapes the workspace. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
       "code": "POLYORCH_CONFIG_INVALID_SYNTAX",
       "severity": "error",
       "area": "CONFIG",
       "summary": "Configuration file is not valid TOML.",
       "explanation": "Configuration file is not valid TOML. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
       "help": "Configuration file is not valid TOML. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
-    },
-    {
-      "code": "POLYORCH_CONFIG_UNKNOWN_KEY",
-      "severity": "error",
-      "area": "CONFIG",
-      "summary": "Configuration contains an unknown key.",
-      "explanation": "Configuration contains an unknown key. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Configuration contains an unknown key. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
-    },
-    {
-      "code": "POLYORCH_CONFIG_MISSING_KEY",
-      "severity": "error",
-      "area": "CONFIG",
-      "summary": "Configuration is missing a required key.",
-      "explanation": "Configuration is missing a required key. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Configuration is missing a required key. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_INVALID_TYPE",
@@ -42,60 +290,20 @@
       "help": "Configuration value is outside its allowed domain. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
-      "code": "POLYORCH_CONFIG_INVALID_PATH",
+      "code": "POLYORCH_CONFIG_MIGRATION_UNSUPPORTED",
       "severity": "error",
       "area": "CONFIG",
-      "summary": "Configuration path is absolute or escapes the workspace.",
-      "explanation": "Configuration path is absolute or escapes the workspace. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Configuration path is absolute or escapes the workspace. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+      "summary": "No explicit config schema migration applies.",
+      "explanation": "The requested config schema migration has no registered explicit migration path, or the source/target pair is a no-op.",
+      "help": "Review polyorch.toml schema explicitly; polyorch migrate never rewrites files implicitly."
     },
     {
-      "code": "POLYORCH_CONFIG_UNKNOWN_REF",
+      "code": "POLYORCH_CONFIG_MISSING_KEY",
       "severity": "error",
       "area": "CONFIG",
-      "summary": "Configuration references an undefined id.",
-      "explanation": "Configuration references an undefined id. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Configuration references an undefined id. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
-    },
-    {
-      "code": "POLYORCH_CONFIG_UNKNOWN_ENV_BINDING",
-      "severity": "error",
-      "area": "CONFIG",
-      "summary": "Configuration references an unknown environment binding.",
-      "explanation": "Configuration references an unknown environment binding. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Declare the referenced `[env.<id>]` binding (provider `system` or `pixi`) or fix the toolchain reference in `polyorch.toml`, then rerun `polyorch doctor`."
-    },
-    {
-      "code": "POLYORCH_CONFIG_DUPLICATE_ID",
-      "severity": "error",
-      "area": "CONFIG",
-      "summary": "Configuration declares a duplicate id.",
-      "explanation": "Configuration declares a duplicate id. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Configuration declares a duplicate id. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
-    },
-    {
-      "code": "POLYORCH_CONFIG_DUPLICATE_EDGE",
-      "severity": "error",
-      "area": "CONFIG",
-      "summary": "Configuration declares a duplicate normalized dependency edge.",
-      "explanation": "Configuration declares a duplicate normalized dependency edge. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Configuration declares a duplicate normalized dependency edge. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
-    },
-    {
-      "code": "POLYORCH_CONFIG_CYCLE",
-      "severity": "error",
-      "area": "CONFIG",
-      "summary": "Configuration dependency graph contains a cycle.",
-      "explanation": "Configuration dependency graph contains a cycle. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Configuration dependency graph contains a cycle. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
-    },
-    {
-      "code": "POLYORCH_CONFIG_AMBIGUOUS_SELECTOR",
-      "severity": "error",
-      "area": "CONFIG",
-      "summary": "Bare selector matches more than one target or task.",
-      "explanation": "Bare selector matches more than one target or task. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Bare selector matches more than one target or task. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+      "summary": "Configuration is missing a required key.",
+      "explanation": "Configuration is missing a required key. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration is missing a required key. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_MULTIPLE_PRIMARY_ADAPTER",
@@ -106,22 +314,6 @@
       "help": "Target declares more than one primary adapter. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
-      "code": "POLYORCH_CONFIG_PROVIDER_FALLBACK_FORBIDDEN",
-      "severity": "error",
-      "area": "CONFIG",
-      "summary": "Multiple providers or fallback lists are not allowed.",
-      "explanation": "Multiple providers or fallback lists are not allowed. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Multiple providers or fallback lists are not allowed. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
-    },
-    {
-      "code": "POLYORCH_CONFIG_UNSUPPORTED_SCHEMA",
-      "severity": "error",
-      "area": "CONFIG",
-      "summary": "Configuration schema version is not supported.",
-      "explanation": "Configuration schema version is not supported. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Configuration schema version is not supported. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
-    },
-    {
       "code": "POLYORCH_CONFIG_POLYORCH_VERSION_UNSATISFIED",
       "severity": "error",
       "area": "CONFIG",
@@ -130,12 +322,28 @@
       "help": "CLI version does not satisfy the workspace polyorch requirement. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
-      "code": "POLYORCH_CONFIG_ADAPTER_SELECTOR_INVALID",
+      "code": "POLYORCH_CONFIG_PROVIDER_FALLBACK_FORBIDDEN",
       "severity": "error",
       "area": "CONFIG",
-      "summary": "Adapter selector is not a valid native name or raw flag was supplied.",
-      "explanation": "Adapter selector is not a valid native name or raw flag was supplied. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Adapter selector is not a valid native name or raw flag was supplied. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+      "summary": "Multiple providers or fallback lists are not allowed.",
+      "explanation": "Multiple providers or fallback lists are not allowed. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Multiple providers or fallback lists are not allowed. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_UNKNOWN_ENV_BINDING",
+      "severity": "error",
+      "area": "CONFIG",
+      "summary": "Configuration references an unknown environment binding.",
+      "explanation": "Configuration references an unknown environment binding. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Declare the referenced `[env.<id>]` binding (provider `system` or `pixi`) or fix the toolchain reference in `polyorch.toml`, then rerun `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_CONFIG_UNKNOWN_KEY",
+      "severity": "error",
+      "area": "CONFIG",
+      "summary": "Configuration contains an unknown key.",
+      "explanation": "Configuration contains an unknown key. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration contains an unknown key. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_CONFIG_UNKNOWN_PLATFORM",
@@ -146,100 +354,20 @@
       "help": "Platform id is not a canonical PolyOrch platform. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
-      "code": "POLYORCH_LOCK_MISSING",
+      "code": "POLYORCH_CONFIG_UNKNOWN_REF",
       "severity": "error",
-      "area": "LOCK",
-      "summary": "Portable lockfile is missing.",
-      "explanation": "Portable lockfile is missing. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Portable lockfile is missing. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+      "area": "CONFIG",
+      "summary": "Configuration references an undefined id.",
+      "explanation": "Configuration references an undefined id. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration references an undefined id. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
-      "code": "POLYORCH_LOCK_MISMATCH",
+      "code": "POLYORCH_CONFIG_UNSUPPORTED_SCHEMA",
       "severity": "error",
-      "area": "LOCK",
-      "summary": "Portable lock does not match the resolved workspace.",
-      "explanation": "Portable lock does not match the resolved workspace. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Portable lock does not match the resolved workspace. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
-    },
-    {
-      "code": "POLYORCH_LOCK_INPUT_DIGEST_MISMATCH",
-      "severity": "error",
-      "area": "LOCK",
-      "summary": "Input digest differs from the portable lock.",
-      "explanation": "Input digest differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Input digest differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
-    },
-    {
-      "code": "POLYORCH_LOCK_TARGET_GRAPH_MISMATCH",
-      "severity": "error",
-      "area": "LOCK",
-      "summary": "Target graph differs from the portable lock.",
-      "explanation": "Target graph differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Target graph differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
-    },
-    {
-      "code": "POLYORCH_LOCK_ADAPTER_CONTRACT_MISMATCH",
-      "severity": "error",
-      "area": "LOCK",
-      "summary": "Adapter contract version differs from the portable lock.",
-      "explanation": "Adapter contract version differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Adapter contract version differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
-    },
-    {
-      "code": "POLYORCH_LOCK_PROVIDER_MISMATCH",
-      "severity": "error",
-      "area": "LOCK",
-      "summary": "Provider identity differs from the portable lock.",
-      "explanation": "Provider identity differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Provider identity differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
-    },
-    {
-      "code": "POLYORCH_LOCK_QUICKJS_VERSION_MISMATCH",
-      "severity": "error",
-      "area": "LOCK",
-      "summary": "Embedded QuickJS version differs from the portable lock.",
-      "explanation": "Embedded QuickJS version differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Embedded QuickJS version differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
-    },
-    {
-      "code": "POLYORCH_LOCK_QUICKJS_SNAPSHOT_MISMATCH",
-      "severity": "error",
-      "area": "LOCK",
-      "summary": "Embedded QuickJS snapshot digest differs from the portable lock.",
-      "explanation": "Embedded QuickJS snapshot digest differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Embedded QuickJS snapshot digest differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
-    },
-    {
-      "code": "POLYORCH_LOCK_HOST_PATH_FORBIDDEN",
-      "severity": "error",
-      "area": "LOCK",
-      "summary": "Portable lock contains a host-specific path.",
-      "explanation": "Portable lock contains a host-specific path. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Portable lock contains a host-specific path. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
-    },
-    {
-      "code": "POLYORCH_LOCK_OUTPUT_DIGEST_FORBIDDEN",
-      "severity": "error",
-      "area": "LOCK",
-      "summary": "Portable lock contains an output content digest.",
-      "explanation": "Portable lock contains an output content digest. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Portable lock contains an output content digest. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
-    },
-    {
-      "code": "POLYORCH_FROZEN_PROVIDER_NOT_VERIFIABLE",
-      "severity": "error",
-      "area": "FROZEN",
-      "summary": "Selected provider has no verifiable locked identity under --frozen.",
-      "explanation": "Selected provider has no verifiable locked identity under --frozen. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Selected provider has no verifiable locked identity under --frozen. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
-    },
-    {
-      "code": "POLYORCH_FROZEN_SYSTEM_SUBSTITUTION_REJECTED",
-      "severity": "error",
-      "area": "FROZEN",
-      "summary": "System provider cannot be silently substituted under locked/frozen mode.",
-      "explanation": "System provider cannot be silently substituted under locked/frozen mode. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
-      "help": "System provider cannot be silently substituted under locked/frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
+      "area": "CONFIG",
+      "summary": "Configuration schema version is not supported.",
+      "explanation": "Configuration schema version is not supported. Area: CONFIG. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configuration schema version is not supported. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
       "code": "POLYORCH_FROZEN_DEV_OVERRIDE_REJECTED",
@@ -248,14 +376,6 @@
       "summary": "Dev override is not allowed under locked/frozen mode.",
       "explanation": "Dev override is not allowed under locked/frozen mode. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
       "help": "Dev override is not allowed under locked/frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
-    },
-    {
-      "code": "POLYORCH_FROZEN_TOOL_MISSING",
-      "severity": "error",
-      "area": "FROZEN",
-      "summary": "Locked tool is not present on this host under frozen mode.",
-      "explanation": "Locked tool is not present on this host under frozen mode. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Locked tool is not present on this host under frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
     },
     {
       "code": "POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED",
@@ -274,44 +394,164 @@
       "help": "Operation requires network access under frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
     },
     {
-      "code": "POLYORCH_TOOL_MISSING",
+      "code": "POLYORCH_FROZEN_PROVIDER_NOT_VERIFIABLE",
       "severity": "error",
-      "area": "TOOL",
-      "summary": "Required tool was not found.",
-      "explanation": "Required tool was not found. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Required tool was not found. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+      "area": "FROZEN",
+      "summary": "Selected provider has no verifiable locked identity under --frozen.",
+      "explanation": "Selected provider has no verifiable locked identity under --frozen. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Selected provider has no verifiable locked identity under --frozen. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
     },
     {
-      "code": "POLYORCH_TOOL_VERSION_MISMATCH",
+      "code": "POLYORCH_FROZEN_SYSTEM_SUBSTITUTION_REJECTED",
       "severity": "error",
-      "area": "TOOL",
-      "summary": "Detected tool version does not match the locked version.",
-      "explanation": "Detected tool version does not match the locked version. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Detected tool version does not match the locked version. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+      "area": "FROZEN",
+      "summary": "System provider cannot be silently substituted under locked/frozen mode.",
+      "explanation": "System provider cannot be silently substituted under locked/frozen mode. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
+      "help": "System provider cannot be silently substituted under locked/frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
     },
     {
-      "code": "POLYORCH_TOOL_DIGEST_MISMATCH",
+      "code": "POLYORCH_FROZEN_TOOL_MISSING",
       "severity": "error",
-      "area": "TOOL",
-      "summary": "Tool or archive digest does not match the pinned digest.",
-      "explanation": "Tool or archive digest does not match the pinned digest. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Tool or archive digest does not match the pinned digest. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+      "area": "FROZEN",
+      "summary": "Locked tool is not present on this host under frozen mode.",
+      "explanation": "Locked tool is not present on this host under frozen mode. Area: FROZEN. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Locked tool is not present on this host under frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`."
     },
     {
-      "code": "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY",
+      "code": "POLYORCH_INTERNAL_IO_ERROR",
       "severity": "error",
-      "area": "TOOL",
-      "summary": "Archive contains an unsafe entry and was rejected.",
-      "explanation": "Archive contains an unsafe entry and was rejected. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Archive contains an unsafe entry and was rejected. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+      "area": "INTERNAL",
+      "summary": "Internal I/O error.",
+      "explanation": "Internal I/O error. Area: INTERNAL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Internal I/O error. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
     },
     {
-      "code": "POLYORCH_TOOL_ARCHIVE_TOO_LARGE",
+      "code": "POLYORCH_INTERNAL_PANIC",
       "severity": "error",
-      "area": "TOOL",
-      "summary": "Archive exceeds extraction limits and was rejected.",
-      "explanation": "Archive exceeds extraction limits and was rejected. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Archive exceeds extraction limits and was rejected. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+      "area": "INTERNAL",
+      "summary": "Internal panic was mapped to a stable diagnostic.",
+      "explanation": "Internal panic was mapped to a stable diagnostic. Area: INTERNAL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Internal panic was mapped to a stable diagnostic. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
+    },
+    {
+      "code": "POLYORCH_INTERNAL_UNSUPPORTED",
+      "severity": "error",
+      "area": "INTERNAL",
+      "summary": "Unsupported internal capability.",
+      "explanation": "Unsupported internal capability. Area: INTERNAL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Unsupported internal capability. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
+    },
+    {
+      "code": "POLYORCH_LOCAL_STATE_UNRECOGNIZED",
+      "severity": "error",
+      "area": "LOCAL",
+      "summary": "Existing local state has no valid PolyOrch ownership marker.",
+      "explanation": "An existing state path without a matching completion/ownership marker may be legacy or user data; PolyOrch refuses to overwrite or delete it automatically.",
+      "help": "Move or rename the legacy state path (or choose a new binding/toolchain id), then rerun default materialization; do not delete parent directories containing current toolchain children."
+    },
+    {
+      "code": "POLYORCH_LOCAL_STATE_UNSAFE_PATH",
+      "severity": "error",
+      "area": "LOCAL",
+      "summary": "A PolyOrch-owned local state path is a symlink or unsafe file type.",
+      "explanation": "Local state paths under `.polyorch` are treated as untrusted; symlink components, non-private activation cache files, and unsafe targets are refused before reads or writes.",
+      "help": "Remove or replace the symlink/unsafe path under `.polyorch` without touching the external target, then rerun the command or `polyorch doctor`."
+    },
+    {
+      "code": "POLYORCH_LOCK_ADAPTER_CONTRACT_MISMATCH",
+      "severity": "error",
+      "area": "LOCK",
+      "summary": "Adapter contract version differs from the portable lock.",
+      "explanation": "Adapter contract version differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Adapter contract version differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_HOST_PATH_FORBIDDEN",
+      "severity": "error",
+      "area": "LOCK",
+      "summary": "Portable lock contains a host-specific path.",
+      "explanation": "Portable lock contains a host-specific path. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Portable lock contains a host-specific path. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_INPUT_DIGEST_MISMATCH",
+      "severity": "error",
+      "area": "LOCK",
+      "summary": "Input digest differs from the portable lock.",
+      "explanation": "Input digest differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Input digest differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_MISMATCH",
+      "severity": "error",
+      "area": "LOCK",
+      "summary": "Portable lock does not match the resolved workspace.",
+      "explanation": "Portable lock does not match the resolved workspace. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Portable lock does not match the resolved workspace. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_MISSING",
+      "severity": "error",
+      "area": "LOCK",
+      "summary": "Portable lockfile is missing.",
+      "explanation": "Portable lockfile is missing. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Portable lockfile is missing. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_OUTPUT_DIGEST_FORBIDDEN",
+      "severity": "error",
+      "area": "LOCK",
+      "summary": "Portable lock contains an output content digest.",
+      "explanation": "Portable lock contains an output content digest. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Portable lock contains an output content digest. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_PROVIDER_MISMATCH",
+      "severity": "error",
+      "area": "LOCK",
+      "summary": "Provider identity differs from the portable lock.",
+      "explanation": "Provider identity differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Provider identity differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_QUICKJS_SNAPSHOT_MISMATCH",
+      "severity": "error",
+      "area": "LOCK",
+      "summary": "Embedded QuickJS snapshot digest differs from the portable lock.",
+      "explanation": "Embedded QuickJS snapshot digest differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Embedded QuickJS snapshot digest differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_QUICKJS_VERSION_MISMATCH",
+      "severity": "error",
+      "area": "LOCK",
+      "summary": "Embedded QuickJS version differs from the portable lock.",
+      "explanation": "Embedded QuickJS version differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Embedded QuickJS version differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_LOCK_TARGET_GRAPH_MISMATCH",
+      "severity": "error",
+      "area": "LOCK",
+      "summary": "Target graph differs from the portable lock.",
+      "explanation": "Target graph differs from the portable lock. Area: LOCK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Target graph differs from the portable lock. Fix the configuration/inputs or regenerate `polyorch.lock` in default mode (locked/frozen never rewrite locks); inspect with `polyorch plan`."
+    },
+    {
+      "code": "POLYORCH_PLATFORM_JOBSERVER_UNAVAILABLE",
+      "severity": "error",
+      "area": "PLATFORM",
+      "summary": "Shared parallel jobserver is unavailable.",
+      "explanation": "Shared parallel jobserver is unavailable. Area: PLATFORM. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Run with --jobs 1 for sequential execution, or use a supported Linux x64 environment where the FIFO jobserver can be created."
+    },
+    {
+      "code": "POLYORCH_PLATFORM_NON_ELF_REJECTED",
+      "severity": "error",
+      "area": "PLATFORM",
+      "summary": "Binary format is not ELF where ELF inspection was required.",
+      "explanation": "Binary format is not ELF where ELF inspection was required. Area: PLATFORM. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Binary format is not ELF where ELF inspection was required. Run on a host satisfying the declared platform prerequisites or adjust the target's capability/platform declaration."
     },
     {
       "code": "POLYORCH_PLATFORM_PREREQUISITE_UNSATISFIED",
@@ -330,132 +570,28 @@
       "help": "Requested work is valid but unsupported on this platform. Run on a host satisfying the declared platform prerequisites or adjust the target's capability/platform declaration."
     },
     {
-      "code": "POLYORCH_PLATFORM_NON_ELF_REJECTED",
+      "code": "POLYORCH_PROVENANCE_DIGEST_MISMATCH",
       "severity": "error",
-      "area": "PLATFORM",
-      "summary": "Binary format is not ELF where ELF inspection was required.",
-      "explanation": "Binary format is not ELF where ELF inspection was required. Area: PLATFORM. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Binary format is not ELF where ELF inspection was required. Run on a host satisfying the declared platform prerequisites or adjust the target's capability/platform declaration."
+      "area": "PROVENANCE",
+      "summary": "Recomputed digest differs from reported digest.",
+      "explanation": "Recomputed digest differs from reported digest. Area: PROVENANCE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Recomputed digest differs from reported digest. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
     },
     {
-      "code": "POLYORCH_ADAPTER_PROBE_NEEDS_CONFIGURE",
-      "severity": "error",
-      "area": "ADAPTER",
-      "summary": "Read-only probe cannot complete without an explicit configure step.",
-      "explanation": "Read-only probe cannot complete without an explicit configure step. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Read-only probe cannot complete without an explicit configure step. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
+      "code": "POLYORCH_PROVENANCE_SPOOFED_REPORT",
+      "severity": "warning",
+      "area": "PROVENANCE",
+      "summary": "Adapter or plugin reported digest was recomputed by core.",
+      "explanation": "Adapter or plugin reported digest was recomputed by core. Area: PROVENANCE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Adapter or plugin reported digest was recomputed by core. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
     },
     {
-      "code": "POLYORCH_ADAPTER_CMAKE_BINARY_DIR_IN_SOURCE",
+      "code": "POLYORCH_PROVENANCE_WRITE_FAILED",
       "severity": "error",
-      "area": "ADAPTER",
-      "summary": "CMake binaryDir resolves inside the source directory.",
-      "explanation": "CMake binaryDir resolves inside the source directory. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "CMake binaryDir resolves inside the source directory. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
-    },
-    {
-      "code": "POLYORCH_ADAPTER_CMAKE_CONFIGURE_FAILED",
-      "severity": "error",
-      "area": "ADAPTER",
-      "summary": "Native CMake configure failed.",
-      "explanation": "Native CMake configure failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Native CMake configure failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
-    },
-    {
-      "code": "POLYORCH_ADAPTER_CMAKE_BUILD_FAILED",
-      "severity": "error",
-      "area": "ADAPTER",
-      "summary": "Native CMake build failed.",
-      "explanation": "Native CMake build failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Native CMake build failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
-    },
-    {
-      "code": "POLYORCH_ADAPTER_CMAKE_PACK_EMPTY",
-      "severity": "error",
-      "area": "ADAPTER",
-      "summary": "CMake pack installed no files into the staging prefix.",
-      "explanation": "CMake pack installed no files into the staging prefix. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Declare at least one install() rule in the CMake project (or fix the preset's install rules) before running pack; PolyOrch refuses to report an empty staging directory as an artifact."
-    },
-    {
-      "code": "POLYORCH_ADAPTER_CARGO_METADATA_FAILED",
-      "severity": "error",
-      "area": "ADAPTER",
-      "summary": "cargo metadata failed.",
-      "explanation": "cargo metadata failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "cargo metadata failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
-    },
-    {
-      "code": "POLYORCH_ADAPTER_CARGO_BUILD_FAILED",
-      "severity": "error",
-      "area": "ADAPTER",
-      "summary": "Native Cargo build failed.",
-      "explanation": "Native Cargo build failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Native Cargo build failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
-    },
-    {
-      "code": "POLYORCH_ADAPTER_PROCESS_EXEC_FAILED",
-      "severity": "error",
-      "area": "ADAPTER",
-      "summary": "Process adapter command failed.",
-      "explanation": "Process adapter command failed. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Process adapter command failed. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
-    },
-    {
-      "code": "POLYORCH_ADAPTER_ARTIFACT_LOCATOR_INVALID",
-      "severity": "error",
-      "area": "ADAPTER",
-      "summary": "Artifact locator is invalid or unsafe.",
-      "explanation": "Artifact locator is invalid or unsafe. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Artifact locator is invalid or unsafe. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
-    },
-    {
-      "code": "POLYORCH_ADAPTER_CAPABILITY_UNAVAILABLE",
-      "severity": "error",
-      "area": "ADAPTER",
-      "summary": "Adapter does not support the requested verb.",
-      "explanation": "Adapter does not support the requested verb. Area: ADAPTER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Adapter does not support the requested verb. Inspect the native manifest/preset/command with `polyorch doctor`/`plan` and fix the adapter precondition or native tool failure."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_PIXI_MANIFEST_INVALID",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Pixi manifest is missing or invalid.",
-      "explanation": "Pixi manifest is missing or invalid. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Pixi manifest is missing or invalid. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_PIXI_LOCK_INVALID",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Pixi lockfile is missing or invalid.",
-      "explanation": "Pixi lockfile is missing or invalid. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Pixi lockfile is missing or invalid. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Pixi install/materialize command failed.",
-      "explanation": "Pixi install/materialize command failed. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Pixi install/materialize command failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Pixi locked environment verification failed.",
-      "explanation": "Pixi locked environment verification failed. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Pixi locked environment verification failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Providers produced conflicting contribution values.",
-      "explanation": "Providers produced conflicting contribution values. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Providers produced conflicting contribution values. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+      "area": "PROVENANCE",
+      "summary": "Failed to write provenance or artifact records.",
+      "explanation": "Failed to write provenance or artifact records. Area: PROVENANCE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Failed to write provenance or artifact records. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
     },
     {
       "code": "POLYORCH_PROVIDER_AMBIENT_ENV_FORBIDDEN",
@@ -466,20 +602,260 @@
       "help": "Ambient host environment is excluded unless explicitly allowed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
     },
     {
-      "code": "POLYORCH_TASK_FAILED",
+      "code": "POLYORCH_PROVIDER_CONAN_HOME_INVALID",
       "severity": "error",
-      "area": "TASK",
-      "summary": "Task failed.",
-      "explanation": "Task failed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Task failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+      "area": "PROVIDER",
+      "summary": "Conan home configuration is invalid.",
+      "explanation": "Conan home configuration is invalid. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Set deps.<id>.conan_home to a workspace-relative path or remove an invalid CONAN_HOME override, then rerun doctor."
     },
     {
-      "code": "POLYORCH_TASK_TIMEOUT",
+      "code": "POLYORCH_PROVIDER_CONAN_INSTALL_FAILED",
       "severity": "error",
-      "area": "TASK",
-      "summary": "Task exceeded its timeout.",
-      "explanation": "Task exceeded its timeout. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Task exceeded its timeout. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+      "area": "PROVIDER",
+      "summary": "Conan dependency materialization failed.",
+      "explanation": "The native conan install command failed while materializing locked dependencies.",
+      "help": "Check the Conan tool output, lockfile, and profile, then rerun materialization."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONAN_LOCK_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conan lockfile is missing or invalid.",
+      "explanation": "The Conan lockfile is missing, not valid JSON, lacks a version, or has malformed fields.",
+      "help": "Regenerate the Conan lockfile with the native tool and update deps.<id>.lockfile."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONAN_MANIFEST_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conan dependency manifest or profile is missing or invalid.",
+      "explanation": "The Conan manifest/profile is missing, empty, not valid UTF-8, or unreadable; native files remain authoritative.",
+      "help": "Fix the Conan manifest/profile paths or content, then rerun doctor."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONAN_VERIFY_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conan dependency verification failed.",
+      "explanation": "The Conan output folder or generated toolchain file is missing or failed locked/frozen verification.",
+      "help": "Run Conan materialization in default/--locked mode and ensure the toolchain file is generated before --frozen."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONDA_INSTALL_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conda environment materialization failed.",
+      "explanation": "The native conda env create/update command failed while materializing the environment.",
+      "help": "Check the conda tool output and manifest, then rerun materialization."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONDA_LOCK_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conda environment lockfile is missing or invalid.",
+      "explanation": "The optional Conda native lockfile is missing, empty, unreadable, or lacks lock metadata.",
+      "help": "Regenerate the Conda lockfile with the native tool or remove env.<id>.lockfile."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONDA_MANIFEST_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conda environment manifest is missing or invalid.",
+      "explanation": "The Conda environment manifest is missing, empty, unreadable, or lacks required top-level keys.",
+      "help": "Fix the environment.yml content or deps/env.<id>.manifest path, then rerun doctor."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Conda environment verification failed.",
+      "explanation": "The Conda prefix or conda-meta directory is missing or failed locked/frozen verification.",
+      "help": "Materialize the Conda environment in default/--locked mode before --frozen."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_CONTRIBUTION_CONFLICT",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Providers produced conflicting contribution values.",
+      "explanation": "Providers produced conflicting contribution values. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Providers produced conflicting contribution values. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_IMAGE_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Container execution image or digest binding is invalid.",
+      "explanation": "The container exec binding lacks a valid image reference, digest-pinned sha256 digest, explicit UID/GID, or valid network mode.",
+      "help": "Set exec.<id>.image, digest, uid, gid, and network using typed fields in polyorch.toml."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_MOUNT_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Container execution mount path is invalid.",
+      "explanation": "A container mount is outside the workspace or attempts to remount workspace root/protected paths.",
+      "help": "Use workspace-relative mounts that exclude the workspace root, .git, and .polyorch."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_RUN_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Container execution command could not be constructed or launched.",
+      "explanation": "The container runtime failed to launch or prepare the run invocation.",
+      "help": "Check the container runtime tool and binding configuration, then rerun."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_UID_MISMATCH",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Container UID/GID does not match workspace ownership.",
+      "explanation": "The configured container UID/GID differs from the workspace directory owner; bind-mounted writes would have mismatched ownership.",
+      "help": "Align exec.<id>.uid/gid with the workspace owner or change workspace ownership explicitly."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_EXEC_VERIFY_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Container image verification failed under --frozen.",
+      "explanation": "The digest-pinned image is not available locally or the verify-only inspect command failed.",
+      "help": "Make the pinned image available locally before using --frozen; never pull during frozen verification."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Provider native manifest, lockfile, or profile was modified during materialization.",
+      "explanation": "A dependency provider native file changed while PolyOrch materialized dependencies; native files must remain authoritative and untouched.",
+      "help": "Restore the native file and let only the native tool update it explicitly."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_PIXI_INSTALL_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Pixi install/materialize command failed.",
+      "explanation": "Pixi install/materialize command failed. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Pixi install/materialize command failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_PIXI_LOCK_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Pixi lockfile is missing or invalid.",
+      "explanation": "Pixi lockfile is missing or invalid. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Pixi lockfile is missing or invalid. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_PIXI_MANIFEST_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Pixi manifest is missing or invalid.",
+      "explanation": "Pixi manifest is missing or invalid. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Pixi manifest is missing or invalid. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_PIXI_VERIFY_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "Pixi locked environment verification failed.",
+      "explanation": "Pixi locked environment verification failed. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Pixi locked environment verification failed. Fix the provider manifest/lock/binding or conflicting contribution and rerun `polyorch env show`/`polyorch env install`."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_INSTALL_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "vcpkg dependency materialization failed.",
+      "explanation": "The native vcpkg command failed or could not create the install prefix.",
+      "help": "Check the vcpkg tool output and network/dependency state, then rerun materialization."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_MANIFEST_INVALID",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "vcpkg dependency manifest is missing or invalid.",
+      "explanation": "The vcpkg manifest is missing, not valid JSON, or lacks required manifest fields; native vcpkg manifests remain authoritative.",
+      "help": "Fix the vcpkg.json manifest fields or update deps.<id>.manifest, then rerun doctor."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_ROOT_MISSING",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "vcpkg root could not be resolved.",
+      "explanation": "vcpkg root could not be resolved. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Set VCPKG_ROOT in the selected toolchain env to a directory containing `.vcpkg-root`, provide `<env-prefix>/share/vcpkg`, or use the managed vcpkg bundle."
+    },
+    {
+      "code": "POLYORCH_PROVIDER_VCPKG_VERIFY_FAILED",
+      "severity": "error",
+      "area": "PROVIDER",
+      "summary": "vcpkg dependency verification failed.",
+      "explanation": "The vcpkg installed prefix is missing or failed locked/frozen verification.",
+      "help": "Materialize dependencies in default/--locked mode before verifying or using --frozen."
+    },
+    {
+      "code": "POLYORCH_RELEASE_DEV_OVERRIDE",
+      "severity": "warning",
+      "area": "RELEASE",
+      "summary": "Dev override is active; provenance will be marked dev.",
+      "explanation": "A CLI/environment/local dev override is active; default-mode runs proceed with dev provenance, while release origin and locked/frozen modes reject overrides. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Remove --source/POLYORCH_DEV_SOURCE/.polyorch.local.toml before producing release artifacts or using locked/frozen modes."
+    },
+    {
+      "code": "POLYORCH_RELEASE_DIRTY_WORKTREE",
+      "severity": "warning",
+      "area": "RELEASE",
+      "summary": "Worktree has uncommitted tracked changes; run proceeds with dev provenance.",
+      "explanation": "Worktree has uncommitted tracked changes; normal runs proceed with warning and dev provenance, while release origin requires a clean worktree. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Commit or stash changes before producing release artifacts; normal local runs continue and are recorded with origin dev."
+    },
+    {
+      "code": "POLYORCH_RELEASE_LOCK_MISMATCH",
+      "severity": "error",
+      "area": "RELEASE",
+      "summary": "Release guard detected a lock mismatch.",
+      "explanation": "Release guard detected a lock mismatch. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Release guard detected a lock mismatch. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+    },
+    {
+      "code": "POLYORCH_RELEASE_NOT_TAGGED",
+      "severity": "error",
+      "area": "RELEASE",
+      "summary": "Release requires an exact tagged commit.",
+      "explanation": "Release requires an exact tagged commit. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Release requires an exact tagged commit. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+    },
+    {
+      "code": "POLYORCH_RELEASE_NO_GIT",
+      "severity": "warning",
+      "area": "RELEASE",
+      "summary": "No git repository; provenance is marked unverified.",
+      "explanation": "No git repository; provenance is marked unverified. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "No git repository; provenance is marked unverified. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+    },
+    {
+      "code": "POLYORCH_RELEASE_SUBMODULE_DIRTY",
+      "severity": "warning",
+      "area": "RELEASE",
+      "summary": "A submodule has changes; run proceeds with dev provenance.",
+      "explanation": "A git submodule has modified or untracked content; normal runs proceed with warning and dev provenance, while release origin requires clean submodules. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Clean/commit submodule changes before producing release artifacts; normal local runs continue with origin dev."
+    },
+    {
+      "code": "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED",
+      "severity": "warning",
+      "area": "RELEASE",
+      "summary": "Tracked config/lock/script input changed; run proceeds with dev provenance.",
+      "explanation": "A tracked protected config, lock, or script input has local changes; normal runs proceed with warning and dev provenance, while release origin requires committed inputs (locked/frozen digest checks still apply). Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Commit/stash protected input changes before producing release artifacts; normal local runs continue with origin dev and locked/frozen modes still verify digests."
+    },
+    {
+      "code": "POLYORCH_RELEASE_UNTRACKED_FILE",
+      "severity": "warning",
+      "area": "RELEASE",
+      "summary": "Worktree has untracked non-ignored files; run proceeds with dev provenance.",
+      "explanation": "Worktree has untracked non-ignored files; normal runs proceed with warning and dev provenance, while release origin requires a clean worktree. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Add/ignore or remove untracked files before producing release artifacts; normal local runs continue with origin dev."
     },
     {
       "code": "POLYORCH_TASK_CANCELLED",
@@ -490,12 +866,84 @@
       "help": "Task was cancelled. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
-      "code": "POLYORCH_TASK_SKIPPED",
-      "severity": "warning",
+      "code": "POLYORCH_TASK_COPY_FAILED",
+      "severity": "error",
       "area": "TASK",
-      "summary": "Task was skipped.",
-      "explanation": "Task was skipped. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Task was skipped. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+      "summary": "Built-in copy operation failed.",
+      "explanation": "Built-in copy operation failed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Built-in copy operation failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FAILED",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Task failed.",
+      "explanation": "Task failed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Task failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Atomic replacement is not supported for this entry type.",
+      "explanation": "Atomic replacement is not supported for this entry type. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Atomic replacement is not supported for this entry type. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FS_ESCAPE",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Filesystem operation escapes the workspace sandbox.",
+      "explanation": "Filesystem operation escapes the workspace sandbox. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Filesystem operation escapes the workspace sandbox. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FS_MULTI_LINK",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Multi-link source file is not allowed.",
+      "explanation": "Multi-link source file is not allowed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Multi-link source file is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FS_NON_EMPTY_DIR",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Atomic replacement of a non-empty directory is not allowed.",
+      "explanation": "Atomic replacement of a non-empty directory is not allowed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Atomic replacement of a non-empty directory is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_FS_SPECIAL_FILE",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Special file is not allowed.",
+      "explanation": "Special file is not allowed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Special file is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_GLOB_ESCAPE",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Glob pattern escapes the workspace.",
+      "explanation": "Glob pattern escapes the workspace. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Glob pattern escapes the workspace. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_GLOB_INVALID",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Glob pattern is invalid.",
+      "explanation": "Glob pattern is invalid. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Glob pattern is invalid. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_LINK_FAILED",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Built-in link operation failed.",
+      "explanation": "Built-in link operation failed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Built-in link operation failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_LOG_LIMIT_EXCEEDED",
@@ -506,20 +954,44 @@
       "help": "Task log exceeded its configured buffer. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
-      "code": "POLYORCH_TASK_SECRET_MISSING",
-      "severity": "error",
-      "area": "TASK",
-      "summary": "A declared secret is not set.",
-      "explanation": "A declared secret is not set. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "A declared secret is not set. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
-    },
-    {
       "code": "POLYORCH_TASK_PASS_ENV_MISSING",
       "severity": "error",
       "area": "TASK",
       "summary": "A declared pass_env variable is not set.",
       "explanation": "A declared pass_env variable is not set. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
       "help": "A declared pass_env variable is not set. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+    },
+    {
+      "code": "POLYORCH_TASK_PROCESS_FAILED",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Host process capability request failed.",
+      "explanation": "Host process capability request failed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Check the program/argv, clean PATH/PASS env, cwd confinement, workspace outputs, and process request fields before rerunning the action."
+    },
+    {
+      "code": "POLYORCH_TASK_PROCESS_FORBIDDEN",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Script process capability was not granted.",
+      "explanation": "Script process capability was not granted. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Declare `permissions = [\"process\"]` on the action/script that needs to spawn native tools; argv-only process calls are denied by default."
+    },
+    {
+      "code": "POLYORCH_TASK_PROCESS_TIMEOUT",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "Spawned process exceeded its timeout and was killed.",
+      "explanation": "Spawned process exceeded its timeout and was killed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Increase the action timeout if the tool legitimately needs longer, or fix the hung native process; cancellation/timeout kills the child process group."
+    },
+    {
+      "code": "POLYORCH_TASK_SCRIPT_ERROR",
+      "severity": "error",
+      "area": "TASK",
+      "summary": "JavaScript task threw an error.",
+      "explanation": "JavaScript task threw an error. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "JavaScript task threw an error. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
       "code": "POLYORCH_TASK_SCRIPT_FAILED",
@@ -554,404 +1026,44 @@
       "help": "JavaScript host write outside declared outputs. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
-      "code": "POLYORCH_TASK_SCRIPT_ERROR",
+      "code": "POLYORCH_TASK_SECRET_MISSING",
       "severity": "error",
       "area": "TASK",
-      "summary": "JavaScript task threw an error.",
-      "explanation": "JavaScript task threw an error. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "JavaScript task threw an error. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
+      "summary": "A declared secret is not set.",
+      "explanation": "A declared secret is not set. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "A declared secret is not set. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
-      "code": "POLYORCH_TASK_COPY_FAILED",
-      "severity": "error",
-      "area": "TASK",
-      "summary": "Built-in copy operation failed.",
-      "explanation": "Built-in copy operation failed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Built-in copy operation failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
-    },
-    {
-      "code": "POLYORCH_TASK_LINK_FAILED",
-      "severity": "error",
-      "area": "TASK",
-      "summary": "Built-in link operation failed.",
-      "explanation": "Built-in link operation failed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Built-in link operation failed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
-    },
-    {
-      "code": "POLYORCH_TASK_FS_ESCAPE",
-      "severity": "error",
-      "area": "TASK",
-      "summary": "Filesystem operation escapes the workspace sandbox.",
-      "explanation": "Filesystem operation escapes the workspace sandbox. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Filesystem operation escapes the workspace sandbox. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
-    },
-    {
-      "code": "POLYORCH_TASK_FS_SPECIAL_FILE",
-      "severity": "error",
-      "area": "TASK",
-      "summary": "Special file is not allowed.",
-      "explanation": "Special file is not allowed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Special file is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
-    },
-    {
-      "code": "POLYORCH_TASK_FS_MULTI_LINK",
-      "severity": "error",
-      "area": "TASK",
-      "summary": "Multi-link source file is not allowed.",
-      "explanation": "Multi-link source file is not allowed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Multi-link source file is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
-    },
-    {
-      "code": "POLYORCH_TASK_FS_NON_EMPTY_DIR",
-      "severity": "error",
-      "area": "TASK",
-      "summary": "Atomic replacement of a non-empty directory is not allowed.",
-      "explanation": "Atomic replacement of a non-empty directory is not allowed. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Atomic replacement of a non-empty directory is not allowed. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
-    },
-    {
-      "code": "POLYORCH_TASK_FS_ATOMIC_REPLACE_UNSUPPORTED",
-      "severity": "error",
-      "area": "TASK",
-      "summary": "Atomic replacement is not supported for this entry type.",
-      "explanation": "Atomic replacement is not supported for this entry type. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Atomic replacement is not supported for this entry type. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
-    },
-    {
-      "code": "POLYORCH_TASK_GLOB_INVALID",
-      "severity": "error",
-      "area": "TASK",
-      "summary": "Glob pattern is invalid.",
-      "explanation": "Glob pattern is invalid. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Glob pattern is invalid. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
-    },
-    {
-      "code": "POLYORCH_TASK_GLOB_ESCAPE",
-      "severity": "error",
-      "area": "TASK",
-      "summary": "Glob pattern escapes the workspace.",
-      "explanation": "Glob pattern escapes the workspace. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Glob pattern escapes the workspace. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
-    },
-    {
-      "code": "POLYORCH_PROVENANCE_WRITE_FAILED",
-      "severity": "error",
-      "area": "PROVENANCE",
-      "summary": "Failed to write provenance or artifact records.",
-      "explanation": "Failed to write provenance or artifact records. Area: PROVENANCE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Failed to write provenance or artifact records. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
-    },
-    {
-      "code": "POLYORCH_PROVENANCE_DIGEST_MISMATCH",
-      "severity": "error",
-      "area": "PROVENANCE",
-      "summary": "Recomputed digest differs from reported digest.",
-      "explanation": "Recomputed digest differs from reported digest. Area: PROVENANCE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Recomputed digest differs from reported digest. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
-    },
-    {
-      "code": "POLYORCH_PROVENANCE_SPOOFED_REPORT",
+      "code": "POLYORCH_TASK_SKIPPED",
       "severity": "warning",
-      "area": "PROVENANCE",
-      "summary": "Adapter or plugin reported digest was recomputed by core.",
-      "explanation": "Adapter or plugin reported digest was recomputed by core. Area: PROVENANCE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Adapter or plugin reported digest was recomputed by core. Check `.polyorch/` run directory permissions/space and rerun; core digests are authoritative over adapter/plugin reports."
+      "area": "TASK",
+      "summary": "Task was skipped.",
+      "explanation": "Task was skipped. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Task was skipped. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
-      "code": "POLYORCH_RELEASE_DIRTY_WORKTREE",
+      "code": "POLYORCH_TASK_TIMEOUT",
       "severity": "error",
-      "area": "RELEASE",
-      "summary": "Release guard requires a clean git worktree.",
-      "explanation": "Release guard requires a clean git worktree. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Release guard requires a clean git worktree. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
+      "area": "TASK",
+      "summary": "Task exceeded its timeout.",
+      "explanation": "Task exceeded its timeout. Area: TASK. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Task exceeded its timeout. Fix the failing task configuration/runtime condition or its declared inputs/outputs and rerun the selector."
     },
     {
-      "code": "POLYORCH_RELEASE_UNTRACKED_FILE",
-      "severity": "error",
-      "area": "RELEASE",
-      "summary": "Release guard found an untracked non-ignored file.",
-      "explanation": "Release guard found an untracked non-ignored file. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Release guard found an untracked non-ignored file. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
-    },
-    {
-      "code": "POLYORCH_RELEASE_SUBMODULE_DIRTY",
-      "severity": "error",
-      "area": "RELEASE",
-      "summary": "Release guard found a modified or untracked submodule.",
-      "explanation": "Release guard found a modified or untracked submodule. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Release guard found a modified or untracked submodule. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
-    },
-    {
-      "code": "POLYORCH_RELEASE_DEV_OVERRIDE",
-      "severity": "error",
-      "area": "RELEASE",
-      "summary": "Release guard rejected a dev override.",
-      "explanation": "Release guard rejected a dev override. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Release guard rejected a dev override. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
-    },
-    {
-      "code": "POLYORCH_RELEASE_TRACKED_INPUT_CHANGED",
-      "severity": "error",
-      "area": "RELEASE",
-      "summary": "Release guard detected a tracked config/lock/script change.",
-      "explanation": "Release guard detected a tracked config/lock/script change. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Release guard detected a tracked config/lock/script change. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
-    },
-    {
-      "code": "POLYORCH_RELEASE_LOCK_MISMATCH",
-      "severity": "error",
-      "area": "RELEASE",
-      "summary": "Release guard detected a lock mismatch.",
-      "explanation": "Release guard detected a lock mismatch. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Release guard detected a lock mismatch. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
-    },
-    {
-      "code": "POLYORCH_RELEASE_NOT_TAGGED",
-      "severity": "error",
-      "area": "RELEASE",
-      "summary": "Release requires an exact tagged commit.",
-      "explanation": "Release requires an exact tagged commit. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Release requires an exact tagged commit. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
-    },
-    {
-      "code": "POLYORCH_RELEASE_NO_GIT",
-      "severity": "warning",
-      "area": "RELEASE",
-      "summary": "No git repository; provenance is marked unverified.",
-      "explanation": "No git repository; provenance is marked unverified. Area: RELEASE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "No git repository; provenance is marked unverified. Commit/stash dirty changes, remove dev overrides, keep tracked config/lock/scripts unchanged, and release only from a clean tagged commit."
-    },
-    {
-      "code": "POLYORCH_USAGE_UNKNOWN_COMMAND",
-      "severity": "error",
-      "area": "USAGE",
-      "summary": "Unknown CLI command.",
-      "explanation": "Unknown CLI command. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Unknown CLI command. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
-    },
-    {
-      "code": "POLYORCH_USAGE_INVALID_ARGUMENT",
-      "severity": "error",
-      "area": "USAGE",
-      "summary": "Invalid CLI argument.",
-      "explanation": "Invalid CLI argument. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Invalid CLI argument. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
-    },
-    {
-      "code": "POLYORCH_USAGE_CONFLICTING_FLAGS",
-      "severity": "error",
-      "area": "USAGE",
-      "summary": "Mutually exclusive CLI flags were combined.",
-      "explanation": "Mutually exclusive CLI flags were combined. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Mutually exclusive CLI flags were combined. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
-    },
-    {
-      "code": "POLYORCH_USAGE_MISSING_OPERAND",
-      "severity": "error",
-      "area": "USAGE",
-      "summary": "Required CLI operand is missing.",
-      "explanation": "Required CLI operand is missing. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Required CLI operand is missing. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
-    },
-    {
-      "code": "POLYORCH_USAGE_UNSUPPORTED_FLAG",
-      "severity": "error",
-      "area": "USAGE",
-      "summary": "CLI flag is not supported in this phase.",
-      "explanation": "CLI flag is not supported in this phase. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "CLI flag is not supported in this phase. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
-    },
-    {
-      "code": "POLYORCH_USAGE_MANIFEST_NOT_FOUND",
-      "severity": "error",
-      "area": "USAGE",
-      "summary": "polyorch.toml manifest was not found.",
-      "explanation": "polyorch.toml manifest was not found. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "polyorch.toml manifest was not found. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
-    },
-    {
-      "code": "POLYORCH_USAGE_UNKNOWN_SELECTOR",
-      "severity": "error",
-      "area": "USAGE",
-      "summary": "Selector does not match a target, task, or artifact.",
-      "explanation": "Selector does not match a target, task, or artifact. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Selector does not match a target, task, or artifact. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
-    },
-    {
-      "code": "POLYORCH_INTERNAL_PANIC",
-      "severity": "error",
-      "area": "INTERNAL",
-      "summary": "Internal panic was mapped to a stable diagnostic.",
-      "explanation": "Internal panic was mapped to a stable diagnostic. Area: INTERNAL. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Internal panic was mapped to a stable diagnostic. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
-    },
-    {
-      "code": "POLYORCH_INTERNAL_IO_ERROR",
-      "severity": "error",
-      "area": "INTERNAL",
-      "summary": "Internal I/O error.",
-      "explanation": "Internal I/O error. Area: INTERNAL. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Internal I/O error. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
-    },
-    {
-      "code": "POLYORCH_INTERNAL_UNSUPPORTED",
-      "severity": "error",
-      "area": "INTERNAL",
-      "summary": "Unsupported internal capability.",
-      "explanation": "Unsupported internal capability. Area: INTERNAL. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Unsupported internal capability. Inspect the diagnostic detail/logs and report the internal failure with reproduction steps."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_VCPKG_MANIFEST_INVALID",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "vcpkg dependency manifest is missing or invalid.",
-      "explanation": "The vcpkg manifest is missing, not valid JSON, or lacks required manifest fields; native vcpkg manifests remain authoritative.",
-      "help": "Fix the vcpkg.json manifest fields or update deps.<id>.manifest, then rerun doctor."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_VCPKG_INSTALL_FAILED",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "vcpkg dependency materialization failed.",
-      "explanation": "The native vcpkg command failed or could not create the install prefix.",
-      "help": "Check the vcpkg tool output and network/dependency state, then rerun materialization."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_VCPKG_VERIFY_FAILED",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "vcpkg dependency verification failed.",
-      "explanation": "The vcpkg installed prefix is missing or failed locked/frozen verification.",
-      "help": "Materialize dependencies in default/--locked mode before verifying or using --frozen."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_CONAN_MANIFEST_INVALID",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Conan dependency manifest or profile is missing or invalid.",
-      "explanation": "The Conan manifest/profile is missing, empty, not valid UTF-8, or unreadable; native files remain authoritative.",
-      "help": "Fix the Conan manifest/profile paths or content, then rerun doctor."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_CONAN_LOCK_INVALID",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Conan lockfile is missing or invalid.",
-      "explanation": "The Conan lockfile is missing, not valid JSON, lacks a version, or has malformed fields.",
-      "help": "Regenerate the Conan lockfile with the native tool and update deps.<id>.lockfile."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_CONAN_INSTALL_FAILED",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Conan dependency materialization failed.",
-      "explanation": "The native conan install command failed while materializing locked dependencies.",
-      "help": "Check the Conan tool output, lockfile, and profile, then rerun materialization."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_CONAN_VERIFY_FAILED",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Conan dependency verification failed.",
-      "explanation": "The Conan output folder or generated toolchain file is missing or failed locked/frozen verification.",
-      "help": "Run Conan materialization in default/--locked mode and ensure the toolchain file is generated before --frozen."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_NATIVE_FILE_MUTATED",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Provider native manifest, lockfile, or profile was modified during materialization.",
-      "explanation": "A dependency provider native file changed while PolyOrch materialized dependencies; native files must remain authoritative and untouched.",
-      "help": "Restore the native file and let only the native tool update it explicitly."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_CONDA_MANIFEST_INVALID",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Conda environment manifest is missing or invalid.",
-      "explanation": "The Conda environment manifest is missing, empty, unreadable, or lacks required top-level keys.",
-      "help": "Fix the environment.yml content or deps/env.<id>.manifest path, then rerun doctor."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_CONDA_LOCK_INVALID",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Conda environment lockfile is missing or invalid.",
-      "explanation": "The optional Conda native lockfile is missing, empty, unreadable, or lacks lock metadata.",
-      "help": "Regenerate the Conda lockfile with the native tool or remove env.<id>.lockfile."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_CONDA_INSTALL_FAILED",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Conda environment materialization failed.",
-      "explanation": "The native conda env create/update command failed while materializing the environment.",
-      "help": "Check the conda tool output and manifest, then rerun materialization."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_CONDA_VERIFY_FAILED",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Conda environment verification failed.",
-      "explanation": "The Conda prefix or conda-meta directory is missing or failed locked/frozen verification.",
-      "help": "Materialize the Conda environment in default/--locked mode before --frozen."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_EXEC_IMAGE_INVALID",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Container execution image or digest binding is invalid.",
-      "explanation": "The container exec binding lacks a valid image reference, digest-pinned sha256 digest, explicit UID/GID, or valid network mode.",
-      "help": "Set exec.<id>.image, digest, uid, gid, and network using typed fields in polyorch.toml."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_EXEC_MOUNT_INVALID",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Container execution mount path is invalid.",
-      "explanation": "A container mount is outside the workspace or attempts to remount workspace root/protected paths.",
-      "help": "Use workspace-relative mounts that exclude the workspace root, .git, and .polyorch."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_EXEC_UID_MISMATCH",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Container UID/GID does not match workspace ownership.",
-      "explanation": "The configured container UID/GID differs from the workspace directory owner; bind-mounted writes would have mismatched ownership.",
-      "help": "Align exec.<id>.uid/gid with the workspace owner or change workspace ownership explicitly."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_EXEC_RUN_FAILED",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Container execution command could not be constructed or launched.",
-      "explanation": "The container runtime failed to launch or prepare the run invocation.",
-      "help": "Check the container runtime tool and binding configuration, then rerun."
-    },
-    {
-      "code": "POLYORCH_PROVIDER_EXEC_VERIFY_FAILED",
-      "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Container image verification failed under --frozen.",
-      "explanation": "The digest-pinned image is not available locally or the verify-only inspect command failed.",
-      "help": "Make the pinned image available locally before using --frozen; never pull during frozen verification."
-    },
-    {
-      "code": "POLYORCH_CONFIG_MIGRATION_UNSUPPORTED",
-      "severity": "error",
-      "area": "CONFIG",
-      "summary": "No explicit config schema migration applies.",
-      "explanation": "The requested config schema migration has no registered explicit migration path, or the source/target pair is a no-op.",
-      "help": "Review polyorch.toml schema explicitly; polyorch migrate never rewrites files implicitly."
-    },
-    {
-      "code": "POLYORCH_TOOL_INSTALL_FORBIDDEN",
+      "code": "POLYORCH_TOOL_ARCHIVE_TOO_LARGE",
       "severity": "error",
       "area": "TOOL",
-      "summary": "Managed tool mutation is forbidden in this mode.",
-      "explanation": "Managed tool install/remove is an explicit default-mode operation and is rejected under --locked/--frozen.",
-      "help": "Run explicit tool install/remove without --locked/--frozen; use tool verify under locked/frozen."
+      "summary": "Archive exceeds extraction limits and was rejected.",
+      "explanation": "Archive exceeds extraction limits and was rejected. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Archive exceeds extraction limits and was rejected. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+    },
+    {
+      "code": "POLYORCH_TOOL_ARCHIVE_UNSAFE_ENTRY",
+      "severity": "error",
+      "area": "TOOL",
+      "summary": "Archive contains an unsafe entry and was rejected.",
+      "explanation": "Archive contains an unsafe entry and was rejected. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Archive contains an unsafe entry and was rejected. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
     },
     {
       "code": "POLYORCH_TOOL_CACHE_UNSAFE",
@@ -962,6 +1074,14 @@
       "help": "Use a private 0700 cache directory (POLYORCH_CACHE_DIR) and wait for the other tool operation to finish."
     },
     {
+      "code": "POLYORCH_TOOL_DIGEST_MISMATCH",
+      "severity": "error",
+      "area": "TOOL",
+      "summary": "Tool or archive digest does not match the pinned digest.",
+      "explanation": "Tool or archive digest does not match the pinned digest. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Tool or archive digest does not match the pinned digest. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
+    },
+    {
       "code": "POLYORCH_TOOL_DOWNLOAD_FAILED",
       "severity": "error",
       "area": "TOOL",
@@ -970,60 +1090,108 @@
       "help": "Ensure curl or wget is available and the official/mirror URL is reachable, then retry explicit install."
     },
     {
-      "code": "POLYORCH_ADAPTER_NATIVE_PROBE_FAILED",
+      "code": "POLYORCH_TOOL_INSTALL_FORBIDDEN",
       "severity": "error",
-      "area": "ADAPTER",
-      "summary": "Language adapter native manifest probe failed.",
-      "explanation": "The native manifest or lockfile could not be read or parsed by a built-in language adapter.",
-      "help": "Fix the native manifest syntax or missing file for the language adapter, then rerun `polyorch doctor` and `plan`."
+      "area": "TOOL",
+      "summary": "Managed tool mutation is forbidden in this mode.",
+      "explanation": "Managed tool install/remove is an explicit default-mode operation and is rejected under --locked/--frozen.",
+      "help": "Run explicit tool install/remove without --locked/--frozen; use tool verify under locked/frozen."
     },
     {
-      "code": "POLYORCH_ADAPTER_NATIVE_RUN_FAILED",
+      "code": "POLYORCH_TOOL_MISSING",
       "severity": "error",
-      "area": "ADAPTER",
-      "summary": "Language adapter native command failed.",
-      "explanation": "A built-in language adapter native build, test, pack, clean, or run command failed or could not be spawned.",
-      "help": "Run the same native command with `polyorch doctor`/`plan` to inspect flags, verify the toolchain is installed, and fix the project failure."
+      "area": "TOOL",
+      "summary": "Required tool was not found.",
+      "explanation": "Required tool was not found. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Required tool was not found. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
     },
     {
-      "code": "POLYORCH_ADAPTER_NATIVE_LOCK_INVALID",
+      "code": "POLYORCH_TOOL_VERSION_MISMATCH",
       "severity": "error",
-      "area": "ADAPTER",
-      "summary": "Native lockfile is missing or does not identify the project.",
-      "explanation": "A built-in language adapter requires a matching native lockfile and rejects missing, empty, or mismatched lock state under locked/frozen modes.",
-      "help": "Regenerate the native lockfile with the native package manager, commit it, and rerun with `--locked` or `--frozen`."
+      "area": "TOOL",
+      "summary": "Detected tool version does not match the locked version.",
+      "explanation": "Detected tool version does not match the locked version. Area: TOOL. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Detected tool version does not match the locked version. Install or pin the required tool/archive at the locked version/digest and rerun; never bypass the digest check."
     },
     {
-      "code": "POLYORCH_PROVIDER_VCPKG_ROOT_MISSING",
+      "code": "POLYORCH_USAGE_CONFLICTING_FLAGS",
       "severity": "error",
-      "area": "PROVIDER",
-      "summary": "vcpkg root could not be resolved.",
-      "explanation": "vcpkg root could not be resolved. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Set VCPKG_ROOT in the selected toolchain env to a directory containing `.vcpkg-root`, provide `<env-prefix>/share/vcpkg`, or use the managed vcpkg bundle."
+      "area": "USAGE",
+      "summary": "Mutually exclusive CLI flags were combined.",
+      "explanation": "Mutually exclusive CLI flags were combined. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Mutually exclusive CLI flags were combined. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
     },
     {
-      "code": "POLYORCH_PROVIDER_CONAN_HOME_INVALID",
+      "code": "POLYORCH_USAGE_INVALID_ARGUMENT",
       "severity": "error",
-      "area": "PROVIDER",
-      "summary": "Conan home configuration is invalid.",
-      "explanation": "Conan home configuration is invalid. Area: PROVIDER. This code is immutable once issued; messages/help are human-editable.",
-      "help": "Set deps.<id>.conan_home to a workspace-relative path or remove an invalid CONAN_HOME override, then rerun doctor."
+      "area": "USAGE",
+      "summary": "Invalid CLI argument.",
+      "explanation": "Invalid CLI argument. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Invalid CLI argument. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
     },
     {
-      "code": "POLYORCH_LOCAL_STATE_UNSAFE_PATH",
+      "code": "POLYORCH_USAGE_MANIFEST_NOT_FOUND",
       "severity": "error",
-      "area": "LOCAL",
-      "summary": "A PolyOrch-owned local state path is a symlink or unsafe file type.",
-      "explanation": "Local state paths under `.polyorch` are treated as untrusted; symlink components, non-private activation cache files, and unsafe targets are refused before reads or writes.",
-      "help": "Remove or replace the symlink/unsafe path under `.polyorch` without touching the external target, then rerun the command or `polyorch doctor`."
+      "area": "USAGE",
+      "summary": "polyorch.toml manifest was not found.",
+      "explanation": "polyorch.toml manifest was not found. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "polyorch.toml manifest was not found. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
     },
     {
-      "code": "POLYORCH_LOCAL_STATE_UNRECOGNIZED",
+      "code": "POLYORCH_USAGE_MISSING_OPERAND",
       "severity": "error",
-      "area": "LOCAL",
-      "summary": "Existing local state has no valid PolyOrch ownership marker.",
-      "explanation": "An existing state path without a matching completion/ownership marker may be legacy or user data; PolyOrch refuses to overwrite or delete it automatically.",
-      "help": "Move or rename the legacy state path (or choose a new binding/toolchain id), then rerun default materialization; do not delete parent directories containing current toolchain children."
+      "area": "USAGE",
+      "summary": "Required CLI operand is missing.",
+      "explanation": "Required CLI operand is missing. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Required CLI operand is missing. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
+    },
+    {
+      "code": "POLYORCH_USAGE_STAGING_CLEAN_CONFIRMATION_REQUIRED",
+      "severity": "error",
+      "area": "USAGE",
+      "summary": "Staging cleanup requires explicit confirmation.",
+      "explanation": "Staging cleanup requires explicit confirmation. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Re-run in an interactive terminal, pass --clear-stale-dist for non-interactive cleanup, or use --dry-run to preview."
+    },
+    {
+      "code": "POLYORCH_USAGE_STAGING_CLEAN_REFUSED",
+      "severity": "error",
+      "area": "USAGE",
+      "summary": "Staging cleanup was refused or cancelled safely.",
+      "explanation": "Staging cleanup was refused or cancelled safely. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Review the refused/cancelled reason; use --dry-run to preview, fix unknown/foreign entries manually, or confirm cleanup explicitly."
+    },
+    {
+      "code": "POLYORCH_USAGE_STAGING_LEGACY_LAYOUT",
+      "severity": "error",
+      "area": "USAGE",
+      "summary": "Known legacy staging layout entries block ordinary install.",
+      "explanation": "Known legacy staging layout entries block ordinary install. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Run `polyorch clean-staging-root --dry-run`, then confirm interactively or pass --clear-stale-dist to remove only known legacy entries; current target prefixes are preserved."
+    },
+    {
+      "code": "POLYORCH_USAGE_UNKNOWN_COMMAND",
+      "severity": "error",
+      "area": "USAGE",
+      "summary": "Unknown CLI command.",
+      "explanation": "Unknown CLI command. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Unknown CLI command. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
+    },
+    {
+      "code": "POLYORCH_USAGE_UNKNOWN_SELECTOR",
+      "severity": "error",
+      "area": "USAGE",
+      "summary": "Selector does not match a target, task, or artifact.",
+      "explanation": "Selector does not match a target, task, or artifact. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Selector does not match a target, task, or artifact. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
+    },
+    {
+      "code": "POLYORCH_USAGE_UNSUPPORTED_FLAG",
+      "severity": "error",
+      "area": "USAGE",
+      "summary": "CLI flag is not supported in this phase.",
+      "explanation": "CLI flag is not supported in this phase. Area: USAGE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "CLI flag is not supported in this phase. Correct the command/selector/flags shown by `polyorch --help` and rerun (unknown commands and conflicting flags exit 2)."
     }
   ]
 }

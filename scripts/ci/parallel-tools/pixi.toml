@@ -1,0 +1,11 @@
+[workspace]
+name = "parallel-tools"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+cmake = "*"
+ninja = "*"
+make = "*"
+c-compiler = "*"
+cxx-compiler = "*"

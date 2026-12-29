@@ -1,5 +1,7 @@
 # Local State Architecture Hardening Design (D96)
 
+> Note: `examples/cpp-deps` was later renamed to `examples/dependencies/`; commands below preserve the original path.
+
 > **Status: implemented locally 2026-12-25** (user-adjudicated one by one on
 > 2026-12-25, 8/8 A; implementation commit `18346c4`; evidence
 > [`../../governance/local-state-architecture-evidence.md`](../../governance/local-state-architecture-evidence.md)).

@@ -1,0 +1,1373 @@
+{
+  "cells": {
+    "root:self:build": {
+      "events": [
+        {
+          "command": "build",
+          "envBindings": [
+            "dev"
+          ],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "exec",
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "env-dev",
+          "text": "fake-pixi install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/env-dev.stdout.log",
+            ".polyorch/runs/<runId>/logs/env-dev.stderr.log"
+          ],
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 4,
+          "status": "success",
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "native",
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 5,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "build"
+        },
+        {
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 6,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"fake cargo warning success\",\"code\":null,\"rendered\":\"warning: fake cargo warning success\\n  --> src/main.rs:1:1\\n\",\"spans\":[{\"file_name\":\"src/main.rs\",\"is_primary\":true,\"line_start\":1,\"column_start\":1,\"line_end\":1,\"column_end\":2}]}}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 7,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "{\"reason\":\"compiler-artifact\",\"target\":{\"name\":\"polyorch\",\"kind\":[\"bin\"]},\"executable\":\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\",\"filenames\":[\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\"]}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 8,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "{\"reason\":\"build-finished\",\"success\":true}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 9,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "warning: fake cargo warning success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 10,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "  --> src/main.rs:1:1\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 11,
+          "stream": "stderr",
+          "taskId": "self",
+          "text": "fake-cargo build stderr failed\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "build"
+        },
+        {
+          "artifact": {
+            "classification": "core-computed",
+            "id": "artifact:self/polyorch",
+            "kind": "binary",
+            "locator": ".polyorch/build/self/linux-x64/cargo/debug/polyorch"
+          },
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 12,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskArtifact",
+          "verb": "build"
+        },
+        {
+          "artifactIds": [
+            "artifact:self/polyorch"
+          ],
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/self-build.stdout.log",
+            ".polyorch/runs/<runId>/logs/self-build.stderr.log"
+          ],
+          "ref": "target:self#build",
+          "schemaVersion": 1,
+          "seq": 13,
+          "status": "success",
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "build"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 0,
+            "skipped": 0,
+            "succeeded": 2,
+            "tasks": 2,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            }
+          ],
+          "exitCode": 0,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 14,
+          "status": "success",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "self#build",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "ref",
+          "label": "self#build",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "artifact",
+          "label": "artifact:self/polyorch",
+          "target": "artifact:.polyorch/build/self/linux-x64/cargo/debug/polyorch"
+        },
+        {
+          "kind": "ref",
+          "label": "self#build",
+          "target": "ref:target:self#build"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/self-build.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/self-build.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=build mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task env-dev start kind=exec",
+        "<ts> log env-dev stdout: fake-pixi install success",
+        "<ts> task env-dev success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task self#build start kind=native",
+        "<ts> log self stdout: {\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"fake cargo warning success\",\"code\":null,\"rendered\":\"warning: fake cargo warning success\\n  --> src/main.rs:1:1\\n\",\"spans\":[{\"file_name\":\"src/main.rs\",\"is_primary\":true,\"line_start\":1,\"column_start\":1,\"line_end\":1,\"column_end\":2}]}}",
+        "<ts> log self stdout: {\"reason\":\"compiler-artifact\",\"target\":{\"name\":\"polyorch\",\"kind\":[\"bin\"]},\"executable\":\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\",\"filenames\":[\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\"]}",
+        "<ts> log self stdout: {\"reason\":\"build-finished\",\"success\":true}",
+        "<ts> log self stdout: warning: fake cargo warning success",
+        "<ts> log self stdout:   --> src/main.rs:1:1",
+        "<ts> log self stderr: fake-cargo build stderr failed",
+        "<ts> artifact self#build artifact:self/polyorch",
+        "<ts> task self#build success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run success exitCode=0 tasks=2  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified"
+      ]
+    },
+    "root:self:clean": {
+      "events": [
+        {
+          "command": "clean",
+          "envBindings": [],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "native",
+          "ref": "target:self#clean",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "clean"
+        },
+        {
+          "ref": "target:self#clean",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "removed Cargo target directory `.polyorch/build/self/linux-x64/cargo`",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "clean"
+        },
+        {
+          "artifact": {
+            "classification": "core-computed",
+            "id": "artifact:self/.polyorch/build/self/linux-x64/cargo",
+            "kind": "file",
+            "locator": ".polyorch/build/self/linux-x64/cargo"
+          },
+          "ref": "target:self#clean",
+          "schemaVersion": 1,
+          "seq": 4,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskArtifact",
+          "verb": "clean"
+        },
+        {
+          "artifactIds": [
+            "artifact:self/.polyorch/build/self/linux-x64/cargo"
+          ],
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/self-clean.stdout.log",
+            ".polyorch/runs/<runId>/logs/self-clean.stderr.log"
+          ],
+          "ref": "target:self#clean",
+          "schemaVersion": 1,
+          "seq": 5,
+          "status": "success",
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "clean"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 0,
+            "skipped": 0,
+            "succeeded": 1,
+            "tasks": 1,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            }
+          ],
+          "exitCode": 0,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 6,
+          "status": "success",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "self#clean",
+          "target": "ref:target:self#clean"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#clean"
+        },
+        {
+          "kind": "ref",
+          "label": "self#clean",
+          "target": "ref:target:self#clean"
+        },
+        {
+          "kind": "artifact",
+          "label": "artifact:self/.polyorch/build/self/linux-x64/cargo",
+          "target": "artifact:.polyorch/build/self/linux-x64/cargo"
+        },
+        {
+          "kind": "ref",
+          "label": "self#clean",
+          "target": "ref:target:self#clean"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/self-clean.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/self-clean.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=clean mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task self#clean start kind=native",
+        "<ts> log self stdout: removed Cargo target directory `.polyorch/build/self/linux-x64/cargo`",
+        "<ts> artifact self#clean artifact:self/.polyorch/build/self/linux-x64/cargo",
+        "<ts> task self#clean success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run success exitCode=0 tasks=1  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified"
+      ]
+    },
+    "root:self:configure": {
+      "actionToolExecuted": false,
+      "enabled": false,
+      "kind": "capability",
+      "reason": "adapter does not support verb `configure`"
+    },
+    "root:self:deploy": {
+      "actionToolExecuted": false,
+      "enabled": false,
+      "kind": "capability",
+      "reason": "adapter does not support verb `deploy`"
+    },
+    "root:self:install": {
+      "actionToolExecuted": false,
+      "enabled": false,
+      "kind": "capability",
+      "reason": "adapter does not support verb `install`"
+    },
+    "root:self:pack": {
+      "events": [
+        {
+          "command": "pack",
+          "envBindings": [
+            "dev"
+          ],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "exec",
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "env-dev",
+          "text": "fake-pixi install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/env-dev.stdout.log",
+            ".polyorch/runs/<runId>/logs/env-dev.stderr.log"
+          ],
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 4,
+          "status": "success",
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "native",
+          "ref": "target:self#pack",
+          "schemaVersion": 1,
+          "seq": 5,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "pack"
+        },
+        {
+          "ref": "target:self#pack",
+          "schemaVersion": 1,
+          "seq": 6,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "fake-cargo package success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "pack"
+        },
+        {
+          "ref": "target:self#pack",
+          "schemaVersion": 1,
+          "seq": 7,
+          "stream": "stderr",
+          "taskId": "self",
+          "text": "fake-cargo-stderr failed\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "pack"
+        },
+        {
+          "artifact": {
+            "classification": "core-computed",
+            "id": "artifact:self/polyorch-0.1.0.crate",
+            "kind": "archive",
+            "locator": ".polyorch/build/self/linux-x64/cargo/package/polyorch-0.1.0.crate"
+          },
+          "ref": "target:self#pack",
+          "schemaVersion": 1,
+          "seq": 8,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskArtifact",
+          "verb": "pack"
+        },
+        {
+          "artifactIds": [
+            "artifact:self/polyorch-0.1.0.crate"
+          ],
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/self-pack.stdout.log",
+            ".polyorch/runs/<runId>/logs/self-pack.stderr.log"
+          ],
+          "ref": "target:self#pack",
+          "schemaVersion": 1,
+          "seq": 9,
+          "status": "success",
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "pack"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 0,
+            "skipped": 0,
+            "succeeded": 2,
+            "tasks": 2,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            }
+          ],
+          "exitCode": 0,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 10,
+          "status": "success",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "self#pack",
+          "target": "ref:target:self#pack"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#pack"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#pack"
+        },
+        {
+          "kind": "ref",
+          "label": "self#pack",
+          "target": "ref:target:self#pack"
+        },
+        {
+          "kind": "artifact",
+          "label": "artifact:self/polyorch-0.1.0.crate",
+          "target": "artifact:.polyorch/build/self/linux-x64/cargo/package/polyorch-0.1.0.crate"
+        },
+        {
+          "kind": "ref",
+          "label": "self#pack",
+          "target": "ref:target:self#pack"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/self-pack.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/self-pack.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=pack mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task env-dev start kind=exec",
+        "<ts> log env-dev stdout: fake-pixi install success",
+        "<ts> task env-dev success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task self#pack start kind=native",
+        "<ts> log self stdout: fake-cargo package success",
+        "<ts> log self stderr: fake-cargo-stderr failed",
+        "<ts> artifact self#pack artifact:self/polyorch-0.1.0.crate",
+        "<ts> task self#pack success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run success exitCode=0 tasks=2  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified"
+      ]
+    },
+    "root:self:run": {
+      "events": [
+        {
+          "command": "run",
+          "envBindings": [
+            "dev"
+          ],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "exec",
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "env-dev",
+          "text": "fake-pixi install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/env-dev.stdout.log",
+            ".polyorch/runs/<runId>/logs/env-dev.stderr.log"
+          ],
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 4,
+          "status": "success",
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "native",
+          "ref": "target:self#run",
+          "schemaVersion": 1,
+          "seq": 5,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "run"
+        },
+        {
+          "ref": "target:self#run",
+          "schemaVersion": 1,
+          "seq": 6,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"fake cargo warning success\",\"code\":null,\"rendered\":\"warning: fake cargo warning success\\n  --> src/main.rs:1:1\\n\",\"spans\":[{\"file_name\":\"src/main.rs\",\"is_primary\":true,\"line_start\":1,\"column_start\":1,\"line_end\":1,\"column_end\":2}]}}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "run"
+        },
+        {
+          "ref": "target:self#run",
+          "schemaVersion": 1,
+          "seq": 7,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "{\"reason\":\"compiler-artifact\",\"target\":{\"name\":\"polyorch\",\"kind\":[\"bin\"]},\"executable\":\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\",\"filenames\":[\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\"]}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "run"
+        },
+        {
+          "ref": "target:self#run",
+          "schemaVersion": 1,
+          "seq": 8,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "{\"reason\":\"build-finished\",\"success\":true}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "run"
+        },
+        {
+          "ref": "target:self#run",
+          "schemaVersion": 1,
+          "seq": 9,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "warning: fake cargo warning success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "run"
+        },
+        {
+          "ref": "target:self#run",
+          "schemaVersion": 1,
+          "seq": 10,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "  --> src/main.rs:1:1\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "run"
+        },
+        {
+          "ref": "target:self#run",
+          "schemaVersion": 1,
+          "seq": 11,
+          "stream": "stderr",
+          "taskId": "self",
+          "text": "fake-cargo run stderr failed\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "run"
+        },
+        {
+          "artifact": {
+            "classification": "core-computed",
+            "id": "artifact:self/polyorch",
+            "kind": "binary",
+            "locator": ".polyorch/build/self/linux-x64/cargo/debug/polyorch"
+          },
+          "ref": "target:self#run",
+          "schemaVersion": 1,
+          "seq": 12,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskArtifact",
+          "verb": "run"
+        },
+        {
+          "artifactIds": [
+            "artifact:self/polyorch"
+          ],
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/self-run.stdout.log",
+            ".polyorch/runs/<runId>/logs/self-run.stderr.log"
+          ],
+          "ref": "target:self#run",
+          "schemaVersion": 1,
+          "seq": 13,
+          "status": "success",
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "run"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 0,
+            "skipped": 0,
+            "succeeded": 2,
+            "tasks": 2,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            }
+          ],
+          "exitCode": 0,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 14,
+          "status": "success",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "self#run",
+          "target": "ref:target:self#run"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#run"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#run"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#run"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#run"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#run"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#run"
+        },
+        {
+          "kind": "ref",
+          "label": "self#run",
+          "target": "ref:target:self#run"
+        },
+        {
+          "kind": "artifact",
+          "label": "artifact:self/polyorch",
+          "target": "artifact:.polyorch/build/self/linux-x64/cargo/debug/polyorch"
+        },
+        {
+          "kind": "ref",
+          "label": "self#run",
+          "target": "ref:target:self#run"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/self-run.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/self-run.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=run mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task env-dev start kind=exec",
+        "<ts> log env-dev stdout: fake-pixi install success",
+        "<ts> task env-dev success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task self#run start kind=native",
+        "<ts> log self stdout: {\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"fake cargo warning success\",\"code\":null,\"rendered\":\"warning: fake cargo warning success\\n  --> src/main.rs:1:1\\n\",\"spans\":[{\"file_name\":\"src/main.rs\",\"is_primary\":true,\"line_start\":1,\"column_start\":1,\"line_end\":1,\"column_end\":2}]}}",
+        "<ts> log self stdout: {\"reason\":\"compiler-artifact\",\"target\":{\"name\":\"polyorch\",\"kind\":[\"bin\"]},\"executable\":\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\",\"filenames\":[\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\"]}",
+        "<ts> log self stdout: {\"reason\":\"build-finished\",\"success\":true}",
+        "<ts> log self stdout: warning: fake cargo warning success",
+        "<ts> log self stdout:   --> src/main.rs:1:1",
+        "<ts> log self stderr: fake-cargo run stderr failed",
+        "<ts> artifact self#run artifact:self/polyorch",
+        "<ts> task self#run success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run success exitCode=0 tasks=2  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified"
+      ]
+    },
+    "root:self:test": {
+      "events": [
+        {
+          "command": "test",
+          "envBindings": [
+            "dev"
+          ],
+          "mode": "default",
+          "parallel": {
+            "effectiveCpus": "<dynamic>",
+            "jobs": "<dynamic>",
+            "jobsSource": "auto",
+            "memoryGuard": {
+              "availableBytes": "<bytes>",
+              "guardAvailable": true,
+              "reserveBytes": "<bytes>",
+              "status": "ok",
+              "totalBytes": "<bytes>"
+            },
+            "workers": "<dynamic>",
+            "workersSource": "auto"
+          },
+          "platform": "linux-x64",
+          "runId": "<runId>",
+          "schemaVersion": 1,
+          "seq": 1,
+          "timestamp": "<ts>",
+          "type": "runStarted"
+        },
+        {
+          "kind": "exec",
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 2,
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskStarted"
+        },
+        {
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 3,
+          "stream": "stdout",
+          "taskId": "env-dev",
+          "text": "fake-pixi install success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog"
+        },
+        {
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/env-dev.stdout.log",
+            ".polyorch/runs/<runId>/logs/env-dev.stderr.log"
+          ],
+          "ref": "env:dev",
+          "schemaVersion": 1,
+          "seq": 4,
+          "status": "success",
+          "taskId": "env-dev",
+          "timestamp": "<ts>",
+          "type": "taskFinished"
+        },
+        {
+          "kind": "native",
+          "ref": "target:self#test",
+          "schemaVersion": 1,
+          "seq": 5,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskStarted",
+          "verb": "test"
+        },
+        {
+          "ref": "target:self#test",
+          "schemaVersion": 1,
+          "seq": 6,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"fake cargo warning success\",\"code\":null,\"rendered\":\"warning: fake cargo warning success\\n  --> src/main.rs:1:1\\n\",\"spans\":[{\"file_name\":\"src/main.rs\",\"is_primary\":true,\"line_start\":1,\"column_start\":1,\"line_end\":1,\"column_end\":2}]}}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "test"
+        },
+        {
+          "ref": "target:self#test",
+          "schemaVersion": 1,
+          "seq": 7,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "{\"reason\":\"compiler-artifact\",\"target\":{\"name\":\"polyorch\",\"kind\":[\"bin\"]},\"executable\":\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\",\"filenames\":[\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\"]}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "test"
+        },
+        {
+          "ref": "target:self#test",
+          "schemaVersion": 1,
+          "seq": 8,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "{\"reason\":\"build-finished\",\"success\":true}\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "test"
+        },
+        {
+          "ref": "target:self#test",
+          "schemaVersion": 1,
+          "seq": 9,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "warning: fake cargo warning success\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "test"
+        },
+        {
+          "ref": "target:self#test",
+          "schemaVersion": 1,
+          "seq": 10,
+          "stream": "stdout",
+          "taskId": "self",
+          "text": "  --> src/main.rs:1:1\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "test"
+        },
+        {
+          "ref": "target:self#test",
+          "schemaVersion": 1,
+          "seq": 11,
+          "stream": "stderr",
+          "taskId": "self",
+          "text": "fake-cargo test stderr failed\n",
+          "timestamp": "<ts>",
+          "type": "taskLog",
+          "verb": "test"
+        },
+        {
+          "artifact": {
+            "classification": "core-computed",
+            "id": "artifact:self/polyorch",
+            "kind": "binary",
+            "locator": ".polyorch/build/self/linux-x64/cargo/debug/polyorch"
+          },
+          "ref": "target:self#test",
+          "schemaVersion": 1,
+          "seq": 12,
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskArtifact",
+          "verb": "test"
+        },
+        {
+          "artifactIds": [
+            "artifact:self/polyorch"
+          ],
+          "exitCode": 0,
+          "logPaths": [
+            ".polyorch/runs/<runId>/logs/self-test.stdout.log",
+            ".polyorch/runs/<runId>/logs/self-test.stderr.log"
+          ],
+          "ref": "target:self#test",
+          "schemaVersion": 1,
+          "seq": 13,
+          "status": "success",
+          "taskId": "self",
+          "timestamp": "<ts>",
+          "type": "taskFinished",
+          "verb": "test"
+        },
+        {
+          "counts": {
+            "cancelled": 0,
+            "failed": 0,
+            "skipped": 0,
+            "succeeded": 2,
+            "tasks": 2,
+            "timedOut": 0
+          },
+          "diagnostics": [
+            {
+              "code": "POLYORCH_RELEASE_NO_GIT",
+              "message": "no git repository found; provenance is marked unverified",
+              "severity": "warning"
+            }
+          ],
+          "exitCode": 0,
+          "provenancePath": ".polyorch/runs/<runId>/provenance.json",
+          "runDir": ".polyorch/runs/<runId>",
+          "schemaVersion": 1,
+          "seq": 14,
+          "status": "success",
+          "timestamp": "<ts>",
+          "type": "runFinished"
+        }
+      ],
+      "kind": "execution",
+      "links": [
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "ref",
+          "label": "env-dev",
+          "target": "ref:env:dev"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/env-dev.stderr.log"
+        },
+        {
+          "kind": "ref",
+          "label": "self#test",
+          "target": "ref:target:self#test"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#test"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#test"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#test"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#test"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#test"
+        },
+        {
+          "kind": "ref",
+          "label": "self",
+          "target": "ref:target:self#test"
+        },
+        {
+          "kind": "ref",
+          "label": "self#test",
+          "target": "ref:target:self#test"
+        },
+        {
+          "kind": "artifact",
+          "label": "artifact:self/polyorch",
+          "target": "artifact:.polyorch/build/self/linux-x64/cargo/debug/polyorch"
+        },
+        {
+          "kind": "ref",
+          "label": "self#test",
+          "target": "ref:target:self#test"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stdout",
+          "target": "log:.polyorch/runs/<runId>/logs/self-test.stdout.log"
+        },
+        {
+          "kind": "log",
+          "label": "↗ stderr",
+          "target": "log:.polyorch/runs/<runId>/logs/self-test.stderr.log"
+        },
+        {
+          "kind": "run",
+          "label": "runDir",
+          "target": "run:.polyorch/runs/<runId>"
+        },
+        {
+          "kind": "provenance",
+          "label": "provenance",
+          "target": "provenance:.polyorch/runs/<runId>/provenance.json"
+        }
+      ],
+      "rendered": [
+        "<ts> run start command=test mode=default platform=linux-x64 runId=<runId>",
+        "<ts> task env-dev start kind=exec",
+        "<ts> log env-dev stdout: fake-pixi install success",
+        "<ts> task env-dev success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> task self#test start kind=native",
+        "<ts> log self stdout: {\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"message\":\"fake cargo warning success\",\"code\":null,\"rendered\":\"warning: fake cargo warning success\\n  --> src/main.rs:1:1\\n\",\"spans\":[{\"file_name\":\"src/main.rs\",\"is_primary\":true,\"line_start\":1,\"column_start\":1,\"line_end\":1,\"column_end\":2}]}}",
+        "<ts> log self stdout: {\"reason\":\"compiler-artifact\",\"target\":{\"name\":\"polyorch\",\"kind\":[\"bin\"]},\"executable\":\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\",\"filenames\":[\"<workspace>/.polyorch/build/self/linux-x64/cargo/debug/polyorch\"]}",
+        "<ts> log self stdout: {\"reason\":\"build-finished\",\"success\":true}",
+        "<ts> log self stdout: warning: fake cargo warning success",
+        "<ts> log self stdout:   --> src/main.rs:1:1",
+        "<ts> log self stderr: fake-cargo test stderr failed",
+        "<ts> artifact self#test artifact:self/polyorch",
+        "<ts> task self#test success exit=0 duration=<ms>  ↗ stdout  ↗ stderr",
+        "<ts> run success exitCode=0 tasks=2  runDir  provenance",
+        "<ts> diagnostic warning POLYORCH_RELEASE_NO_GIT: no git repository found; provenance is marked unverified"
+      ]
+    }
+  },
+  "failureCells": {},
+  "schemaVersion": 1
+}

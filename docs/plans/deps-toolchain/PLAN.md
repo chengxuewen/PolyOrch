@@ -1,5 +1,7 @@
 # vcpkg/Conan Tooling and Toolchain Integration Implementation Plan
 
+> Note: `examples/cpp-deps` was later renamed to `examples/dependencies/`; commands below preserve the original path.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use parallel-subagent-delivery (recommended, for multi-task dispatch) or executing-plans (inline) to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Integrate managed vcpkg tooling, explicit system/Pixi toolchain selection for vcpkg and Conan, lifecycle initialization/verification, and CLI/TUI visibility without implicit fallback.

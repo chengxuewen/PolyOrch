@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/../..
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: conan_smoke
+Description: PolyOrch Conan example library
+Version: 1.0.0
+Libs: -L${libdir} -lconan_smoke
+Cflags: -I${includedir}
