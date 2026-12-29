@@ -119,3 +119,4 @@
 | D99 | repeatable and overwrite install policy (2026-12-28, user-adjudicated one by one: 5/5) | [active](../decisions.md) |
 | D100 | bindings example post-H1 dist-structure rulings implemented locally (2026-12-29, user-adjudicated one by one: 12/12) | [active](../decisions.md) |
 | D101 | parallel build resource model adjudications (2026-12-29, user-adjudicated one by one: 4/4) | [active](../decisions.md) |
+| D102 | AgentsKit submodule rebased on upstream main and marker ownership split (2026-12-29) | [active](../decisions.md) |

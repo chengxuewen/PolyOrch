@@ -32,9 +32,9 @@ checks GNU Make/Ninja+CMake/Cargo real jobserver participation and upper/lower c
 bounds; `--self-test` is in the integration lane and the nightly workflow job
 `parallel-build-real-nightly` materializes `scripts/ci/parallel-tools/pixi.toml` (committed
 `pixi.lock`) and runs `all --require-all`. CI workloads run on the pinned `ubuntu-24.04` runner label with
-`submodules: recursive` checkout; because the approved AgentsKit carry policy keeps pin
-`8002e14` local-only, a fresh remote CI clone cannot fetch that commit until the pin is
-pushed (local lane evidence only; no CI-green claim).
+`submodules: recursive` checkout; AgentsKit pin `bff8b60` is pushed to the configured
+remote (2026-12-29) so fresh clones can fetch it (GitHub-hosted CI has not been run for
+this tree; local lane evidence only; no CI-green claim).
 
 ## Pins and policy
 

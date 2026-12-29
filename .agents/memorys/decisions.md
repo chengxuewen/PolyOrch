@@ -2305,3 +2305,45 @@ Real-tool implementation rulings:
    and full independent N110-N127 mutation campaign remain open; subset
    (N110/N113/N114/N119/N127 + real N115/N116/N124) observed red/green.
    Evidence `docs/governance/parallel-build-evidence.md`. No commit/push/release.
+
+## D102: AgentsKit submodule rebased on upstream main and marker ownership split (2026-12-29)
+
+User adopted the rebase recommendation and authorized a manual push. Local
+submodule `main` carried two RulesGate fixes (`a27213d`, `8002e14`) on old
+base `833fc3b` while upstream `origin/main` had advanced 35 commits to
+`649aecc` (upstream RulesGate still lacked the skip rules). Replayed both
+fixes onto `649aecc` adapting the new RulesGate/remote tests:
+`74eae8d` (hidden/vendor/nested repo dirs) and `bff8b60` (top-level tmp);
+commit bodies added for upstream commit-lint; fast-forward pushed
+`649aecc..bff8b60` to origin/main. Pin `bff8b60` is now fetchable;
+`docs/governance/agentskit-status.json` updated (`pin_in_remote=true`,
+empty `local_commits_not_on_remote`, historical carry policy superseded).
+
+Upstream integration rulings:
+1. **OpenCode v2 role cards:** upstream AgentsKit now renders native
+   OpenCode 2.x permissions arrays and omits v1 `tools`/`permission` maps;
+   regenerated the six `.opencode/agents/*.md` cards via sync and updated
+   `scripts/agents/test_agents.py`.
+2. **Root-doc marker ownership:** upstream now renders and drift-checks
+   `agents-skills`/`agents-memory`/`agents-mcp`; its full skills table and
+   memory excerpts made `AGENTS.md` 27,338 bytes (over C8 16 KiB cap). Split
+   ownership: PolyOrch keeps compact `polyorch-skills`/`polyorch-memory`
+   markers in `hubs-links.py`/`gate-memory-digest.sh`/conventions C7;
+   AgentsKit owns only `agents-mcp`. Trimmed redundant D64/D65 notes from
+   `AGENTS.md` to stay under C8 with the MCP guidance.
+3. **Sync rewrite semantics:** `agents-cli.py sync` passes upstream
+   `--force` to preserve the canonical full rewrite of unregistered host MCP
+   entries; test fixture copies upstream `templates/`.
+4. **C4 cache skip:** new AgentsKit sync materializes a localized usage
+   report under git-ignored `.cache/agents-kit/`; added `.cache` to the C4
+   scan skip set (with gate-i18n self-test) alongside existing generated
+   `.polyorch`/`dist` caches.
+
+Verification: AgentsKit governance gate tests 16 OK; full upstream suite
+292 passed / 4 failed / 1 error / 2 skipped with environmental failures
+(git 2.25 lacks `worktree list -z`; umask 0002 mode expectations; self-repo
+dry-run mode drift reproduced on unmodified `origin/main` baseline), not
+caused by the rebased rules. PolyOrch `agents-cli.py check`,
+`agents-cli.py sync`, `test_agents.py` (20 tests), `gate-memory-digest.sh`,
+`check-agentskit-boundary.py`, and `check.sh --strict` verified locally; no
+GitHub-hosted CI or PolyOrch remote push claimed.

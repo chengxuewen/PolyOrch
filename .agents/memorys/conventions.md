@@ -125,7 +125,7 @@ ALLOWED = "面向多语言 monorepo 的可扩展构建编排器。"
 # .superpowers is the subagent-dev scratch (git-ignored, holds Chinese plan-excerpt
 # briefs like .omo); SKIP excludes both.
 SKIP = {".git", "node_modules", ".omo", ".superpowers", "target", ".pixi", "book-to-skill",
-        ".codegraph", ".refinfo", ".npm-prefix", "__pycache__", "dist"}
+        ".codegraph", ".refinfo", ".npm-prefix", "__pycache__", ".cache", "dist"}
 # Nested git repositories (git submodules) are third-party checkouts: never edit or gate
 # their content here; skip every file under a directory containing .git.
 def in_nested_repo(p):
@@ -217,8 +217,9 @@ else echo "PASS"; fi
 ## C7: "Never hand-edit a generated layer; edit the source, then re-sync"
 
 `.agents/` is the single source for generated host layers: `AGENTS.md` marked regions
-(`agents-skills`, `agents-memory`), `CONSTRAINTS.md`, `SKILL.md`, `.mcp.json`, and
-`.opencode/opencode.json` `mcp{}`. Edit `.agents/`, then sync; check works on fresh trees without sync.
+(`polyorch-skills`, `polyorch-memory`), `CONSTRAINTS.md`, `SKILL.md`, `.mcp.json`,
+`.opencode/opencode.json` `mcp{}`, `.opencode/agents/*`, and the AgentsKit-owned
+`agents-mcp` region. Edit `.agents/`, then sync; check works on fresh trees without sync.
 
 ```bash
 python3 scripts/agents/agents-cli.py check

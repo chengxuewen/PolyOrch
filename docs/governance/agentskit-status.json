@@ -1,13 +1,10 @@
 {
-  "pin": "8002e1413b9cfe27a09216c792a642d4fd15e111",
+  "pin": "bff8b607536d15425de6bd409641b1d0d6ca624f",
   "upstream_remote": "https://gitee.com/chengxuewen/AgentsKit.git",
-  "upstream_remote_main": "833fc3bb94a85d83873b8ec69b986479fe7cb32c",
-  "local_commits_not_on_remote": [
-    "a27213d",
-    "8002e14"
-  ],
-  "pin_in_remote": false,
-  "fetch_check": "not remote-fetchable: pin 8002e14 is local-only (origin/main 833fc3b); covered by user-approved carry policy 2026-12-21",
+  "upstream_remote_main": "bff8b607536d15425de6bd409641b1d0d6ca624f",
+  "local_commits_not_on_remote": [],
+  "pin_in_remote": true,
+  "fetch_check": "pin bff8b60 is fetchable from origin/main (fast-forward pushed 2026-12-29; rebased on upstream 649aecc)",
   "license": "MIT (owner ruling 2026-12-22; same author)",
   "license_status": "confirmed",
   "public_distribution_allowed": true,
@@ -16,15 +13,15 @@
   "carry_policy": {
     "approved_by_user": true,
     "approved_date": "2026-12-21",
-    "record": "User instruction 2026-12-21: do not push; commit locally only. Local upstream commits a27213d/8002e14 and submodule pin 8002e14 are carried as an explicitly user-approved carry policy (no remote push)."
+    "record": "Historical local carry policy 2026-12-21 (no push) for commits a27213d/8002e14; superseded 2026-12-29 after user-authorized rebase onto upstream 649aecc and fast-forward push to origin main (pin bff8b60 now remote-fetchable)."
   },
   "open_items": [
     "future opt-in AgentsKit packs/template copies still require a new ruling and NOTICE/license review (pack_copy_allowed remains false)",
-    "Add upstream AgentsKit MIT LICENSE/pyproject/README license metadata when authorized (pin 8002e14 remains local-only carry; no push unless separately authorized)",
+    "revisit root-doc marker ownership if upstream AgentsKit adds compact/opt-out support (PolyOrch owns polyorch-skills/polyorch-memory; AgentsKit owns agents-mcp)",
     "later AgentsKit MCP launcher/catalog and codegraph 1.6.7 evaluation"
   ],
   "owner": "PolyOrch maintainer",
-  "checked": "2026-12-22",
+  "checked": "2026-12-29",
   "internal_use_allowed": true,
   "user_rulings": [
     {
@@ -41,6 +38,11 @@
       "date": "2026-12-22",
       "topic": "license",
       "ruling": "User adjudication 1 (A): same author, use MIT; public distribution and archiving allowed; pack/template copies remain a separate ruling"
+    },
+    {
+      "date": "2026-12-29",
+      "topic": "submodule sync",
+      "ruling": "Adopt rebase/reapply of the two local RulesGate fixes onto upstream main 649aecc and manually push; split root-doc marker ownership to preserve compact AGENTS hubs within the 16 KiB budget"
     }
   ],
   "allowed_pre_existing_overlap": {

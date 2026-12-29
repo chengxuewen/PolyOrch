@@ -86,7 +86,8 @@ def _agentskit_check():
 
 
 def _sync():
-    rc = _run_agentskit(["sync"])
+    # --force keeps the canonical full rewrite of generated host MCP configs.
+    rc = _run_agentskit(["sync", "--force"])
     return max(rc, _run(HUBS_LINKS, "sync"))
 
 

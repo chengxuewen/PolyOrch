@@ -43,7 +43,7 @@
 
 ## Open Items
 
-- [x] **AgentsKit license (T1B-1 release gate)**: same author, MIT confirmed 2026-12-22 (D71); public distribution/archiving allowed; `check-agentskit-boundary.py --release-gate` passes.
+- [x] **AgentsKit license (T1B-1 release gate)**: same author, MIT confirmed 2026-12-22 (D71); public distribution/archiving allowed; pin `bff8b60` rebased on upstream `649aecc` and pushed 2026-12-29 (fetchable); `check-agentskit-boundary.py --release-gate` passes.
 - [x] **G0a-G2a2** passed locally (D69-D74); evidence under `docs/governance/`; no remote push/release/CI claim.
 - [x] **G2b passed 2026-12-22 (D75)**: T2B-1..7 adapters + T2B-9 TUI; LR7 deferrals; evidence `docs/governance/g2b-evidence.md` + `g2b-review.md`.
 - [x] **Phase 2c local scope (D76/D77)**: prerequisites/ELF/exit matrix, artifact ELF import + T2C-4 IDE adapter; evidence `docs/governance/t2c-local-evidence.md`; G2c pending.

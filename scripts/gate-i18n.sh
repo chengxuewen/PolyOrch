@@ -13,7 +13,7 @@ import os, pathlib, re, sys, tempfile
 CJK = re.compile(r"[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]")
 ALLOWED = "面向多语言 monorepo 的可扩展构建编排器。"  # c1:allow:trigger
 SKIP = {".git", "node_modules", ".omo", ".superpowers", "target", ".pixi", "book-to-skill",
-        ".codegraph", ".refinfo", ".npm-prefix", "__pycache__", ".polyorch", "dist"}
+        ".codegraph", ".refinfo", ".npm-prefix", "__pycache__", ".polyorch", ".cache", "dist"}
 ALLOW_FILES = {"README_zh.md", "package-lock.json"}
 
 def triggers_only(line, path):
@@ -98,6 +98,12 @@ if "--self-test" in sys.argv:
         (local / "header.h").write_text("// \u4e2d\u6587\n", encoding="utf-8")
         if scan(t):
             print("gate-i18n self-test: generated .polyorch content not exempt")
+            sys.exit(1)
+        cache = t / ".cache/agents-kit/tools"
+        cache.mkdir(parents=True)
+        (cache / "report.py").write_text("# \u4e2d\u6587\n", encoding="utf-8")
+        if scan(t):
+            print("gate-i18n self-test: generated .cache content not exempt")
             sys.exit(1)
         dist = t / "dist/install/upstream"
         dist.mkdir(parents=True)

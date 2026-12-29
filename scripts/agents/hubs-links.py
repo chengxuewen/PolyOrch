@@ -2,8 +2,9 @@
 """Generate / verify the hub files and marked regions from `.agents/` (D236/C4).
 
 Owned surface:
-  - AGENTS.md marked regions `agents-skills` (skill frontmatter) and `agents-memory`
-    (decision archive compact digest); narrative outside the markers is hand-authored;
+  - AGENTS.md marked regions `polyorch-skills` (skill frontmatter) and
+    `polyorch-memory` (decision archive compact digest); narrative outside the
+    markers is hand-authored; AgentsKit owns the separate `agents-mcp` region;
   - CONSTRAINTS.md full file from `.agents/templates/CONSTRAINTS.md` + `scripts/check.sh --list`;
   - SKILL.md full file from `.agents/templates/SKILL.md` + `.agents/skills/*/SKILL.md`.
 
@@ -31,10 +32,10 @@ import decisions_archive  # noqa: E402
 
 PREFIX = "GATE-HUBS"
 
-AGENTS_SKILLS_BEGIN = "<!-- BEGIN:agents-skills -->"
-AGENTS_SKILLS_END = "<!-- END:agents-skills -->"
-AGENTS_MEMORY_BEGIN = "<!-- BEGIN:agents-memory -->"
-AGENTS_MEMORY_END = "<!-- END:agents-memory -->"
+AGENTS_SKILLS_BEGIN = "<!-- BEGIN:polyorch-skills -->"
+AGENTS_SKILLS_END = "<!-- END:polyorch-skills -->"
+AGENTS_MEMORY_BEGIN = "<!-- BEGIN:polyorch-memory -->"
+AGENTS_MEMORY_END = "<!-- END:polyorch-memory -->"
 CONSTRAINTS_BEGIN = "<!-- BEGIN:check-legs -->"
 CONSTRAINTS_END = "<!-- END:check-legs -->"
 SKILLS_BEGIN = "<!-- BEGIN:skill-registry -->"

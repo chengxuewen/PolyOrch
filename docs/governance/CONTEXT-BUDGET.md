@@ -7,10 +7,10 @@
 
 | Surface | Current | Cap | Rule |
 |---|---|---|---|
-| `instructions[]` total | 53327 | 65536 (64 KiB) | hard cap; only essential core mounted |
-| `.agents/memorys/status.md` | 7587 | 8000 | resident digest cap |
-| `AGENTS.md` | 16340 | 16384 (16 KiB) | compact entry map + generated digest |
-| active `.agents/memorys/decisions.md` | 159621 | 256000 | append ledger tail |
+| `instructions[]` total | 53100 | 65536 (64 KiB) | hard cap; only essential core mounted |
+| `.agents/memorys/status.md` | 7666 | 8000 | resident digest cap |
+| `AGENTS.md` | 15957 | 16384 (16 KiB) | compact entry map + generated digest |
+| active `.agents/memorys/decisions.md` | 162215 | 256000 | append ledger tail |
 | decision chunks | 1 chunks | each <= 256000 B, <= 64 entries | verbatim history under `.agents/memorys/decisions/` |
 | `docs/architecture.md` | 44378 | 65536 | design baseline |
 | other `docs/**/*.md` | - | 131072 (128 KiB); plans 262144 | split oversized docs |
@@ -19,9 +19,9 @@
 
 | Path | Bytes | State | Owner |
 |---|---|---|---|
-| `AGENTS.md` | 16340 | always-on | maintainer |
-| `.agents/memorys/status.md` | 7587 | always-on | maintainer |
-| `.agents/memorys/conventions.md` | 14912 | always-on | maintainer |
+| `AGENTS.md` | 15957 | always-on | maintainer |
+| `.agents/memorys/status.md` | 7666 | always-on | maintainer |
+| `.agents/memorys/conventions.md` | 14989 | always-on | maintainer |
 | `.agents/rules/common/constraints.md` | 5647 | always-on | maintainer |
 | `.agents/rules/common/security.md` | 1659 | always-on | maintainer |
 | `.agents/rules/common/edit-safety.md` | 3409 | always-on | maintainer |

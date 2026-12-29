@@ -27,7 +27,7 @@ for f in "$repo_root/.agents/memorys/decisions"/D*-D*.md; do
     [ -f "$f" ] && ledger_files+=("$f")
 done
 last_ledger="$(grep -hoE '^## D[0-9]+' "${ledger_files[@]}" | grep -oE '[0-9]+' | sort -n | tail -1)"
-digest_last="$(sed -n '/BEGIN:agents-memory/,/END:agents-memory/p' "$agents_md" \
+digest_last="$(sed -n '/BEGIN:polyorch-memory/,/END:polyorch-memory/p' "$agents_md" \
     | grep -oE '^- D[0-9]+' | head -1 | grep -oE '[0-9]+')"
 
 if [ -z "$last_ledger" ]; then

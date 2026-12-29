@@ -1,6 +1,6 @@
 # PROJECT KNOWLEDGE BASE
 
-**Updated:** 2026-12-23
+**Updated:** 2026-12-29
 
 ## OVERVIEW
 
@@ -159,21 +159,10 @@ duplicate them here. `bash scripts/check.sh --list` is the single leg census.
   network); runner is resource/fault isolation not OS sandbox; Boa rejected; Starlark
   backlog. Native tools/toolchains environment-provided (Pixi typed binding + explicit
   system; Phase 2a-2 managed store pixi/uv).
-- **Phase gates (D64 #13):** 0a decisions/basis -> 0b schema/protocol freeze gate; 1a core
-  slice -> 1b release/adoption (init/doctor/dependents/logs/cache-key descriptor/old-glibc
-  smoke/benchmark baseline); 2a-1 protocol+four-face fixtures -> 2a-2 providers/store/
-  parallel/attestations/SARIF+JUnit exporters; MCP then TUI then IDE; Phase 3 opt-in
-  exported metrics + ruling.
-- **Contributor bootstrap (D65):** new-line root `bootstrap.sh` only (v1 Linux x64):
-  `-h`/`--help` zero side effects; A+ `CC` compile+link probe, interactive default-Y
-  distro package install/`--install-compiler`, `--no-install-compiler`, invocation-scoped
-  `--mirror cn`; reuse virtual env; commit `rust-toolchain.toml`/`Cargo.lock`/MSRV;
-  no default Zig/Pixi/Nix; old governance bootstrap not carried; `init`/`doctor` are
-  product commands; runtime `--frozen` unaffected.
 - **`.agents/rules/` + `.agents/skills/` are ported toolchain, not project opinions**; see
   `SKILL.md` 2a registry; vendored xmake skills reference-only since D31.
 
-<!-- BEGIN:agents-skills -->
+<!-- BEGIN:polyorch-skills -->
 ## SKILL DIRECTORY (38 skills; triggers in .agents/skills/TRIGGERS.md)
 
 | Skill | Purpose |
@@ -216,12 +205,20 @@ duplicate them here. `bash scripts/check.sh --list` is the single leg census.
 | `test-driven-development` | Red-green-refactor for this engine: write the failing test first, make it pass minimall... |
 | `think-before-act` | Meta-constraint: investigate before acting, present options for user approval, do not a... |
 | `writing-plans` | Write implementation plans a fresh engineer could execute without seeing the codebase o... |
-<!-- END:agents-skills -->
+<!-- END:polyorch-skills -->
 
-<!-- BEGIN:agents-memory -->
+<!-- BEGIN:polyorch-memory -->
 ## MEMORY DIGEST (generated summary; full text on demand)
 
-- D101: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
-- Corpus: 105 D entries (D1-D101); 1 verbatim chunks (D1-D51) + active tail D52-D101; full history via `.agents/memorys/decisions/INDEX.md`.
+- D102: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 106 D entries (D1-D102); 1 verbatim chunks (D1-D51) + active tail D52-D102; full history via `.agents/memorys/decisions/INDEX.md`.
 - Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
-<!-- END:agents-memory -->
+<!-- END:polyorch-memory -->
+
+<!-- BEGIN:agents-mcp -->
+### MCP Server Guidance
+
+- Use enabled MCP servers when available; otherwise fall back to native tools.
+- `local-codegraph`: use `local-codegraph_codegraph_explore` (Code Mode: `tools["local-codegraph"].codegraph_explore`) before broad grep/read; fallback: rg/read.
+- `local-playwright`: use Playwright MCP (`local-playwright_*`; Code Mode: `tools["local-playwright"]`) for browser verification; fallback: project tests.
+<!-- END:agents-mcp -->
