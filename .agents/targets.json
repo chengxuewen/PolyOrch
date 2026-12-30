@@ -4,6 +4,30 @@
   "source": ".agents",
   "locale": "en",
   "packs": [],
+  "memory": {
+    "backend": "basic-memory",
+    "command": [
+      "bash",
+      "scripts/agents/mcp-launch.sh",
+      "local-memory-basic-memory"
+    ]
+  },
+  "root_docs": {
+    "managed": [
+      "memory",
+      "mcp"
+    ]
+  },
+  "memory_lint": {
+    "profile": "structured",
+    "allow_ids": [
+      "D3",
+      "D49",
+      "PIT-84",
+      "PIT-120",
+      "PIT-199"
+    ]
+  },
   "hosts": [
     {
       "label": "opencode",

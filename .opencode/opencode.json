@@ -201,6 +201,23 @@
         "scripts/agents/mcp-launch.sh",
         "local-serena"
       ]
+    },
+    "local-memory-basic-memory": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "bash",
+        "scripts/agents/mcp-launch.sh",
+        "local-memory-basic-memory"
+      ],
+      "environment": {
+        "BASIC_MEMORY_CONFIG_DIR": ".cache/agents-kit/memory/basic-memory/state",
+        "BASIC_MEMORY_HOME": ".cache/agents-kit/memory/basic-memory/notes",
+        "BASIC_MEMORY_DEFAULT_PROJECT": "main",
+        "BASIC_MEMORY_MCP_PROJECT": "main",
+        "BASIC_MEMORY_READ_ONLY": "true",
+        "FASTMCP_CHECK_FOR_UPDATES": "off"
+      }
     }
   }
 }

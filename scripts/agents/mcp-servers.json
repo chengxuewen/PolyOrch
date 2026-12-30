@@ -29,5 +29,16 @@
       "--version"
     ],
     "probe_mode": "version"
+  },
+  "local-memory-basic-memory": {
+    "kind": "pixi",
+    "pixi_env": "default",
+    "task": "mcp-memory",
+    "version": "1.1.0",
+    "probe": [
+      "basic-memory",
+      "--version"
+    ],
+    "probe_mode": "version"
   }
 }

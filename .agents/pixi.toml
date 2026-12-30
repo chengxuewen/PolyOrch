@@ -14,12 +14,16 @@ rust-analyzer = ">=2025"
 [feature.base.pypi-dependencies]
 cmake-language-server = "*"
 pygls = ">=1.1.1,<2"
+basic-memory = "==1.1.0"
+socksio = ">=1.0.0, <2"
 
 [tasks]
 agents = "python3 ../scripts/agents/agents-cli.py"
 gate-agents = "python3 ../scripts/agents/agents-cli.py check"
 gate-mcp = "python3 ../scripts/agents/gate-mcp.py"
 mcp = "python3 ../scripts/agents/mcp_cli.py"
+mcp-memory = "cd .. && basic-memory mcp"
+memory-index = "cd .. && BASIC_MEMORY_CONFIG_DIR=.cache/agents-kit/memory/basic-memory/state BASIC_MEMORY_HOME=.cache/agents-kit/memory/basic-memory/notes BASIC_MEMORY_DEFAULT_PROJECT=main BASIC_MEMORY_MCP_PROJECT=main BASIC_MEMORY_READ_ONLY=true FASTMCP_CHECK_FOR_UPDATES=off basic-memory project index main"
 hooks-install = "bash ../scripts/install-hooks.sh"
 ci = "bash ../scripts/check.sh"
 
