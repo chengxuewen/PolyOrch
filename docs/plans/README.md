@@ -96,6 +96,14 @@
 > `parallel-build-real-nightly`, exact schema/provenance/diagnostic/TUI gate
 > artifacts, fallback policy, adapter×verb eligibility table and executable
 > N110-N127; local implementation verified (822 tests, real parallel smoke 11/11 PASS); full N110-N127 mutation campaign and runtime old-tool probe remain honest limits; no commit/push/release.
+> [`agentskit-upstream-feedback/PLAN.md`](./agentskit-upstream-feedback/PLAN.md)
+> is **adjudicated 2026-12-29; revised after review 2026-12-29; implementation
+> not started** (7/7 user-adjudicated one by one, all A; no upstream
+> change/push/release claim):
+> phased feedback batches for root-doc ownership/budgets, adapter field-loss
+> diagnostics, optional structured memory, skill trigger/reference checks,
+> rule reference and mount/MCP locks, lightweight governance checks/templates,
+> and PolyOrch LR-4 pilot close-out.
 
 ## Plan Status
 
@@ -120,6 +128,7 @@
 | [Target Action Model, TUI State, and Audit Remediation](./target-actions/PLAN.md) | **Core action model implemented locally 2026-12-25; TUI state + audit remediation + example/action follow-up F1-F5 implemented locally 2026-12-27** | Shared action graph/prerequisites, configure, test, pack/SDK/install/deploy/run/clean, capability display, controlled JS actions, typed action config, SDK bundle composition; per-action TUI state and P0/P1 audit fixes; F1-F5 tutorial SDK/install-prefix/Cargo-clean/skipped-events/Rust-pack follow-ups; final N1-N21 negative-proof campaign + blocked external smoke follow-ups | Design in [`target-actions/DESIGN.md`](./target-actions/DESIGN.md); consolidated plan in [`target-actions/PLAN.md`](./target-actions/PLAN.md); evidence in [`../governance/target-actions-evidence.md`](../governance/target-actions-evidence.md); F1-F5 N22-N26 observed red/green |
 | D79 Front Door (`polyorch.sh cli\|tui`) | **Completed** (no separate `PLAN.md`) | Thin self-host wrapper with static `-h`, binary lookup, exec passthrough | Prerequisite for `./polyorch.sh tui`; recorded in `.agents/memorys/decisions.md` D79 and committed as `4652643` |
 | [AgentsKit Governance Refactor](./agentskit-governance-refactor/PLAN.md) | **Completed** (22/22 steps) | Governance migration onto pinned AgentsKit submodule | Historical/implemented governance record; independent of product TUI/examples |
+| [AgentsKit Upstream Feedback and Optimization](./agentskit-upstream-feedback/PLAN.md) | **Adjudicated 2026-12-29; revised after review 2026-12-29; Tasks 1-6 local commits landed; push/pin pending authorization** (7/7 user-adjudicated one by one, all A) | Upstream AgentsKit feedback: root-doc ownership/budgets, adapter field-loss diagnostics, optional structured memory, skill trigger/reference checks, rule reference and mount/MCP locks, lightweight role/team/generated checks plus templates, PolyOrch pilot rollout | Plan in [`agentskit-upstream-feedback/PLAN.md`](./agentskit-upstream-feedback/PLAN.md); local commits only; no upstream push/release; each upstream batch needs separate authorization |
 | [Agent Governance Port](./agent-governance-port/PLAN.md) | **Historical record** | 2026-12-18 governance-port plan of record | Historical governance context; independent of product TUI/examples |
 
 ## Reading Rule
