@@ -7,10 +7,10 @@
 
 | Surface | Current | Cap | Rule |
 |---|---|---|---|
-| `instructions[]` total | 53424 | 65536 (64 KiB) | hard cap; only essential core mounted |
-| `.agents/memorys/status.md` | 7666 | 8000 | resident digest cap |
-| `AGENTS.md` | 16281 | 16384 (16 KiB) | compact entry map + generated digest |
-| active `.agents/memorys/decisions.md` | 162215 | 256000 | append ledger tail |
+| `instructions[]` total | 54967 | 65536 (64 KiB) | hard cap; only essential core mounted |
+| `.agents/memorys/status.md` | 7851 | 8000 | resident digest cap |
+| `AGENTS.md` | 15853 | 16384 (16 KiB) | compact entry map + generated digest |
+| active `.agents/memorys/decisions.md` | 164834 | 256000 | append ledger tail |
 | decision chunks | 1 chunks | each <= 256000 B, <= 64 entries | verbatim history under `.agents/memorys/decisions/` |
 | `docs/architecture.md` | 44378 | 65536 | design baseline |
 | other `docs/**/*.md` | - | 131072 (128 KiB); plans 262144 | split oversized docs |
@@ -19,13 +19,13 @@
 
 | Path | Bytes | State | Owner |
 |---|---|---|---|
-| `AGENTS.md` | 16281 | always-on | maintainer |
-| `.agents/memorys/status.md` | 7666 | always-on | maintainer |
-| `.agents/memorys/conventions.md` | 14989 | always-on | maintainer |
+| `AGENTS.md` | 15853 | always-on | maintainer |
+| `.agents/memorys/status.md` | 7851 | always-on | maintainer |
+| `.agents/memorys/conventions.md` | 15008 | always-on | maintainer |
 | `.agents/rules/common/constraints.md` | 5647 | always-on | maintainer |
 | `.agents/rules/common/security.md` | 1659 | always-on | maintainer |
 | `.agents/rules/common/edit-safety.md` | 3409 | always-on | maintainer |
-| `.agents/rules/common/tool-routing.md` | 1911 | always-on | maintainer |
+| `.agents/rules/common/tool-routing.md` | 3678 | always-on | maintainer |
 | `.agents/rules/common/communication.md` | 854 | always-on | maintainer |
 | `.agents/rules/rust/hooks.md` | 1008 | always-on | maintainer |
 
@@ -34,7 +34,7 @@
 | Path | Bytes | State | Owner |
 |---|---|---|---|
 | `.agents/rules/README.md` | 4182 | on-demand | maintainer |
-| `.agents/rules/common/agents.md` | 4084 | on-demand | maintainer |
+| `.agents/rules/common/agents.md` | 4383 | on-demand | maintainer |
 | `.agents/rules/common/code-review.md` | 4266 | on-demand | maintainer |
 | `.agents/rules/common/coding-style.md` | 7470 | on-demand | maintainer |
 | `.agents/rules/common/communication.md` | 854 | always-on | maintainer |
@@ -43,12 +43,12 @@
 | `.agents/rules/common/docker.md` | 1506 | on-demand | maintainer |
 | `.agents/rules/common/edit-safety.md` | 3409 | always-on | maintainer |
 | `.agents/rules/common/hooks.md` | 1402 | on-demand | maintainer |
-| `.agents/rules/common/lesson-memory.md` | 4509 | on-demand | maintainer |
+| `.agents/rules/common/lesson-memory.md` | 4981 | on-demand | maintainer |
 | `.agents/rules/common/patterns.md` | 1301 | on-demand | maintainer |
 | `.agents/rules/common/performance.md` | 1243 | on-demand | maintainer |
 | `.agents/rules/common/security.md` | 1659 | always-on | maintainer |
 | `.agents/rules/common/testing.md` | 1742 | on-demand | maintainer |
-| `.agents/rules/common/tool-routing.md` | 1911 | always-on | maintainer |
+| `.agents/rules/common/tool-routing.md` | 3678 | always-on | maintainer |
 | `.agents/rules/cpp/coding-style.md` | 1229 | on-demand | maintainer |
 | `.agents/rules/cpp/hooks.md` | 734 | on-demand | maintainer |
 | `.agents/rules/cpp/patterns.md` | 1332 | on-demand | maintainer |
@@ -143,6 +143,7 @@
 | `incremental-implementation` | `incremental-implementation` | on-demand (TRIGGERS owner row) | maintainer |
 | `lesson-review` | `lesson-review` | on-demand (TRIGGERS owner row) | maintainer |
 | `mechanism-porting` | `mechanism-porting` | on-demand (TRIGGERS owner row) | maintainer |
+| `memory-curation` | `memory-curation` | on-demand (TRIGGERS owner row) | maintainer |
 | `observability-and-instrumentation` | `observability-and-instrumentation` | on-demand (TRIGGERS owner row) | maintainer |
 | `parallel-subagent-delivery` | `parallel-subagent-delivery` | on-demand (TRIGGERS owner row) | maintainer |
 | `plan-brief` | `plan-brief` | on-demand (TRIGGERS owner row) | maintainer |

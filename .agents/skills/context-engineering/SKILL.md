@@ -17,6 +17,7 @@ notes: "assemble the right context before acting"
 | New module/package being created | Establishes correct context boundaries |
 | FFI/SDK work (napi-rs, cbindgen, FlatBuffers, bindings of any kind) | Multi-language contract, not single-lang |
 | Web/dashboard work | HTML/CSS/JS + backend, different rulesets |
+| Prior decisions/pitfalls may affect routing | Search read-only memory MCP first (fallback grep `.agents/memorys/**/*.md`); after canonical memory edits run `sync` then `memory-index`; memory MCP is not indexed by `sync` alone |
 | Code review spanning modules | Each module needs its own rule set applied |
 
 ## Scope → Language → Ruleset Routing

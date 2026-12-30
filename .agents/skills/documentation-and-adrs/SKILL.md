@@ -28,7 +28,7 @@ notes: "docs and ADR discipline"
 
 1. **Decide if it is a real decision** (affects future behavior / is hard to reverse). If yes,
    continue; if it is a trivial choice, don't record it.
-2. **Write the D-entry** in `.agents/memorys/decisions.md`:
+2. **Query and write the D-entry** in `.agents/memorys/decisions.md` (search read-only memory MCP or canonical `.agents/memorys/**/*.md` first to dedupe; D entries are append-only with supersedes/amends notes; run secret precheck; never store secrets; after canonical edits run `agents sync` then `memory-index`):
    ```
    ## D<N>: <title> (YYYY-MM-DD)
 

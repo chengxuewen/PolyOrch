@@ -219,7 +219,8 @@ else echo "PASS"; fi
 `.agents/` is the single source for generated host layers: `AGENTS.md` marked regions
 (`polyorch-skills`, `polyorch-memory`), `CONSTRAINTS.md`, `SKILL.md`, `.mcp.json`,
 `.opencode/opencode.json` `mcp{}`, `.opencode/agents/*`, and the AgentsKit-owned
-`agents-mcp` region. Edit `.agents/`, then sync; check works on fresh trees without sync.
+`agents-memory` + `agents-mcp` regions. Edit `.agents/`, then sync; check works on fresh
+trees without sync.
 
 ```bash
 python3 scripts/agents/agents-cli.py check

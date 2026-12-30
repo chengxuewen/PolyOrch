@@ -13,7 +13,7 @@ When the user asks to "update memory" or the session produces significant archit
 | `.agents/memorys/decisions.md` | Key architectural decisions, trade-offs |
 | `.agents/memorys/pitfalls.md` | Bugs encountered, gotchas, orphan rule issues |
 
-This path is configured in `.opencode/opencode.json`. Do NOT use memory_create_entities/relations tools — they go to a different system.
+This path is configured in `.opencode/opencode.json`. Memory MCP (`local-memory-basic-memory`) is read-only search; write canonical files via guarded edits, append-only decisions with supersedes/amends notes, secret precheck, then `sync` + `memory-index` (see `tool-routing.md` hard rules and `docs/governance/memory-mcp-runbook.md`). The numeric cap below stays 3 for `.agents/mcp.json` (the derived memory server is not counted there).
 
 ## Available Agents
 

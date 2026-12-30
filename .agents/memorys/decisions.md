@@ -2347,3 +2347,39 @@ caused by the rebased rules. PolyOrch `agents-cli.py check`,
 `agents-cli.py sync`, `test_agents.py` (20 tests), `gate-memory-digest.sh`,
 `check-agentskit-boundary.py`, and `check.sh --strict` verified locally; no
 GitHub-hosted CI or PolyOrch remote push claimed.
+
+## D103: proactive memory MCP workflow, descriptor/env policy, recursive mirror, and adapted memory-curation (2026-12-30, plan-adjudicated 30/30)
+
+Context: the basic-memory MCP was enabled but low-use/incomplete; the generated
+`agents-memory` marker said "Propose durable memory; do not rewrite canonical files
+directly", the mirror skipped `.agents/memorys/decisions/`, derived-memory gate coverage
+and env/path isolation were missing, and memory-curation had no local activation row.
+
+Decision (supersedes/amends D102's marker-ownership item only; old D entries stay
+verbatim):
+- Marker ownership: AgentsKit owns generated `agents-memory` and `agents-mcp` markers
+  (EN + zh-CN); PolyOrch owns `polyorch-skills`/`polyorch-memory` and `.agents/targets.json`
+  keeps `root_docs.managed=["memory","mcp"]`.
+- Write scope (PolyOrch current basic-memory workflow): MCP is read-only search; write
+  durable memory directly to canonical `.agents/memorys/**/*.md` via guarded edits;
+  decisions/lessons append-only with supersedes/amends notes; secret precheck before
+  writing; speculation stays in chat/plans; after edits run `sync` (recursive mirror)
+  then explicit `memory-index` (`sync` never indexes). Upstream `sqlite-fts5`
+  staging/`memory_propose` contract stays unchanged; `reme`/`sqlite-fts5` are
+  unsupported/fail-closed in the PolyOrch descriptor pending a separate ruling.
+- Milestone 2 implementation: upstream AgentsKit descriptor API + recursive mirror +
+  quiet/local-only basic-memory env flags + marker wording + ADR-0058; PolyOrch single
+  env policy (`scripts/agents/memory-env-policy.json`), Python descriptor/wrapper, exact
+  literal allowlist/forced values, Pixi `task.env` + `scripts/agents/memory_task.py`
+  subcommands, explicit long `--probe-mode --probe-root <dir>` launcher/wrapper channel,
+  derived-memory two-way gate route, read-only freshness status, deterministic
+  `test_memory_mcp.py` gate vs optional real probe, adapted `memory-curation` (source
+  `tools/AgentsKit/.agents/skills/memory-curation/SKILL.md` commit `e786258`, MIT, same
+  author; attribution + changes note in `THIRD_PARTY_NOTICES`), exact TRIGGERS row,
+  budget/context regeneration, governance runbook, and evidence record.
+
+Consequences / Status: implementation local-verified; upstream generic wrapper launcher
+follow-up tracked (A20 C, including Windows isolation); new ADR allocation upstream
+ADR-0058; `mcp usage` report algorithm caveats deferred in the memory plan open items;
+no call-count CI gate. Evidence in `docs/governance/memory-mcp-proactive-evidence.md`
+and `docs/governance/memory-mcp-runbook.md`.

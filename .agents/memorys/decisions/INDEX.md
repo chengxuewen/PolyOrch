@@ -120,3 +120,4 @@
 | D100 | bindings example post-H1 dist-structure rulings implemented locally (2026-12-29, user-adjudicated one by one: 12/12) | [active](../decisions.md) |
 | D101 | parallel build resource model adjudications (2026-12-29, user-adjudicated one by one: 4/4) | [active](../decisions.md) |
 | D102 | AgentsKit submodule rebased on upstream main and marker ownership split (2026-12-29) | [active](../decisions.md) |
+| D103 | proactive memory MCP workflow, descriptor/env policy, recursive mirror, and adapted memory-curation (2026-12-30, plan-adjudicated 30/30) | [active](../decisions.md) |

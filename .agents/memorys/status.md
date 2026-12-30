@@ -20,7 +20,7 @@
 
 ## Phase
 
-**G2b local 2026-12-22 (D75); Phase 2c local (D76); D78-D96 examples/TUI/toolchain/state; D97 target-action remediation + TUI state + Phase F F1-F5; D98 logging contract + F1/F2; D99 install lifecycle + dependencies example; D100 bindings post-H1 12 rulings; D101 parallel resource model implemented locally 2026-12-29 (real smoke 11/11 PASS; full N mutation campaign/open limits).** G0a-G2b passed locally: `cargo test --workspace --locked` rc=0 (822 tests), `check.sh --strict` 38 legs clean tree, clippy clean; protocol v1.0 frozen (23 cases), schemas 6/86 fixtures/7 JSON, diagnostics 149 codes; v0.1.0 unpublished. T2B-8/T2B-10 deferred (LR7); T3-0 basis (D77/D84), T3-9 landed (D85); T3-1..8 pending. Evidence lives under `docs/governance/`.
+**G2b local 2026-12-22 (D75); Phase 2c local (D76); D78-D96 examples/TUI/toolchain/state; D97 target-action remediation + TUI state + Phase F F1-F5; D98 logging contract + F1/F2; D99 install lifecycle + dependencies example; D100 bindings post-H1 12 rulings; D101 parallel resource model implemented locally 2026-12-29 (real smoke 11/11 PASS; full N mutation campaign/open limits); D102-D103 memory MCP governance alignment implemented 2026-12-30 (proactive guidance/descriptor/recursive mirror/launcher policy/runbook/probe; local pin carry, upstream push pending).** G0a-G2b passed locally: `cargo test --workspace --locked` rc=0 (822 tests), `check.sh --strict` 38 legs clean tree, clippy clean; protocol v1.0 frozen (23 cases), schemas 6/86 fixtures/7 JSON, diagnostics 149 codes; v0.1.0 unpublished. T2B-8/T2B-10 deferred (LR7); T3-0 basis (D77/D84), T3-9 landed (D85); T3-1..8 pending. Evidence lives under `docs/governance/`.
 
 ## Modules (Target vs Current)
 

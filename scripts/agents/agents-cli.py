@@ -5,8 +5,9 @@ Subcommands: sync | check [--staged] | status (read-only).
 Exit codes: 0 clean, 1 findings (check), 2 guard (a write into the canonical tree).
 
 Single source: <repo>/.agents (rules, skills, memorys, templates, targets.json, mcp.json).
-AgentsKit owns `.mcp.json`, `.opencode/opencode.json` mcp{}, and `.opencode/agents/*`;
-PolyOrch owns AGENTS.md marked regions, SKILL.md, and CONSTRAINTS.md.
+AgentsKit owns `.mcp.json`, `.opencode/opencode.json` mcp{}, `.opencode/agents/*`, and the
+`agents-memory`/`agents-mcp` AGENTS.md markers; PolyOrch owns `polyorch-skills`/`polyorch-memory`
+marked regions, SKILL.md, and CONSTRAINTS.md.
 
 `check --staged` materializes the staged index into a temp directory and runs the checks
 there; AgentsKit comes from the real checkout so pre-commit never rewrites the worktree.
@@ -19,7 +20,8 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
 SKILLS_LINKS = os.path.join(ROOT, "scripts", "agents", "skills-links.py")
 HUBS_LINKS = os.path.join(ROOT, "scripts", "agents", "hubs-links.py")
 AGENT_LINT = os.path.join(ROOT, "scripts", "agents", "agent-lint.py")
@@ -85,10 +87,141 @@ def _agentskit_check():
     return 0
 
 
+def memory_freshness(canonical_dir, mirror_dir, index_file):
+    """Read-only freshness comparison; no engine/sqlite/DB access or writes."""
+    def hashes(base):
+        out = {}
+        if not os.path.isdir(base):
+            return out
+        for dirpath, _dirs, files in os.walk(base):
+            for filename in sorted(files):
+                if not filename.endswith(".md"):
+                    continue
+                full = os.path.join(dirpath, filename)
+                rel = os.path.relpath(full, base).replace(os.sep, "/")
+                try:
+                    with open(full, "rb") as handle:
+                        data = handle.read()
+                except OSError:
+                    continue
+                import hashlib
+
+                out[rel] = (hashlib.sha256(data).hexdigest(), len(data))
+        return out
+
+    canon = hashes(canonical_dir)
+    mirror = hashes(mirror_dir)
+    missing = sorted(set(canon) - set(mirror))
+    extra = sorted(set(mirror) - set(canon))
+    changed = sorted(
+        rel for rel in set(canon) & set(mirror) if canon[rel][0] != mirror[rel][0]
+    )
+    state = "fresh"
+    if not canon:
+        state = "missing"
+    elif missing or extra or changed:
+        state = "stale"
+    index_stat = None
+    try:
+        index_stat = os.stat(index_file)
+    except OSError:
+        index_stat = None
+    if state == "fresh":
+        if index_stat is None:
+            state = "index-behind"
+        else:
+            newest_mirror = 0.0
+            for dirpath, _dirs, files in os.walk(mirror_dir):
+                for filename in files:
+                    if filename.endswith(".md"):
+                        try:
+                            newest_mirror = max(newest_mirror, os.stat(os.path.join(dirpath, filename)).st_mtime)
+                        except OSError:
+                            pass
+            if newest_mirror > index_stat.st_mtime:
+                state = "index-behind"
+    canonical_bytes = sum(size for _digest, size in canon.values())
+    decisions_bytes = sum(size for rel, (_d, size) in canon.items() if rel.startswith("decisions/"))
+    warnings = []
+    if decisions_bytes > 100000:
+        warnings.append("decisions/ exceeds 100000 bytes; consider archiving per C8")
+    return {
+        "state": state,
+        "canonical": sorted(canon),
+        "missing": missing,
+        "extra": extra,
+        "changed": changed,
+        "canonical_files": len(canon),
+        "mirror_files": len(mirror),
+        "canonical_bytes": canonical_bytes,
+        "decisions_bytes": decisions_bytes,
+        "index_present": index_stat is not None,
+        "warnings": warnings,
+    }
+
+
+def _memory_status_block():
+    try:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import memory_descriptor
+
+        desc = memory_descriptor.resolve(ROOT)
+        if desc.get("fail_closed"):
+            return ["memory freshness: disabled/fail-closed (%s)" % "; ".join(desc["problems"])]
+        if desc.get("backend") != "basic-memory" or not desc.get("mcp_enabled"):
+            return ["memory freshness: disabled (backend=%s)" % desc.get("backend")]
+        workspace = (desc.get("policy") or {}).get("path_defaults", {}).get(
+            "workspace", ".cache/agents-kit/memory/basic-memory"
+        )
+        ws = os.path.join(ROOT, *workspace.split("/"))
+        info = memory_freshness(
+            os.path.join(ROOT, ".agents", "memorys"),
+            os.path.join(ws, "notes"),
+            os.path.join(ws, "state", "memory.db"),
+        )
+    except Exception as exc:  # advisory only
+        return ["memory freshness: unavailable (%s)" % exc]
+    lines = [
+        "memory freshness: %s (canonical=%d files/%d B, mirror=%d files, index=%s)"
+        % (
+            info["state"],
+            info["canonical_files"],
+            info["canonical_bytes"],
+            info["mirror_files"],
+            "present" if info["index_present"] else "missing",
+        )
+    ]
+    if info["missing"]:
+        lines.append("  missing in mirror: %s" % ", ".join(info["missing"]))
+    if info["extra"]:
+        lines.append("  extra in mirror: %s" % ", ".join(info["extra"]))
+    if info["changed"]:
+        lines.append("  changed in mirror: %s" % ", ".join(info["changed"]))
+    for warning in info["warnings"]:
+        lines.append("  advisory: %s" % warning)
+    lines.append(
+        "  refresh: python3 scripts/agents/agents-cli.py sync && "
+        "pixi run --manifest-path .agents/pixi.toml -e default memory-index"
+    )
+    return lines
+
+
 def _sync():
     # --force keeps the canonical full rewrite of generated host MCP configs.
     rc = _run_agentskit(["sync", "--force"])
-    return max(rc, _run(HUBS_LINKS, "sync"))
+    rc = max(rc, _run(HUBS_LINKS, "sync"))
+    try:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import memory_descriptor
+
+        desc = memory_descriptor.resolve(ROOT)
+        if desc.get("backend") == "basic-memory" and desc.get("mcp_enabled") and not desc.get("fail_closed"):
+            print("[memory] mirror refreshed; next: pixi run --manifest-path .agents/pixi.toml -e default memory-index")
+    except Exception:
+        pass
+    return rc
 
 
 def _check():
@@ -103,6 +236,8 @@ def _status():
     rc = _run_agentskit(["status"])
     rc = max(rc, _run(SKILLS_LINKS, "status"))
     rc = max(rc, _run(HUBS_LINKS, "status"))
+    for line in _memory_status_block():
+        print("== " + line)
     return rc
 
 

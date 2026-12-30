@@ -17,7 +17,7 @@ Especially triggered when failure modes are abnormal: silent failure, runtime er
 ## Decision Gate (ask yourself before every operation)
 
 1. **"What does the official recommendation say?"** → Look it up if you don't know, don't guess.
-2. **"Has this project encountered this before?"** → Check the project knowledge base (.agents/memorys/ / git log).
+2. **"Has this project encountered this before?"** → Search read-only memory MCP (`tools["local-memory-basic-memory"].bm_search` when configured/tools visible; memory MCP is search-only, verify against canonical files) and fallback grep `.agents/memorys/**/*.md` / git log. Use `memory-curation` for write/refresh workflow.
 3. **"Has anyone in the community solved this?"** → Search issues / forums / StackOverflow (search the exact error message).
 4. **"Does the user approve this approach?"** → Present options and wait for approval, don't change directly.
 5. **"Why did the last attempt fail?"** → If you can't explain it, don't try the next one.

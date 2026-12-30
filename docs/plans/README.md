@@ -104,7 +104,6 @@
 > diagnostics, optional structured memory, skill trigger/reference checks,
 > rule reference and mount/MCP locks, lightweight governance checks/templates,
 > and PolyOrch LR-4 pilot close-out.
-
 > [`mcp-usage-cli/PLAN.md`](./mcp-usage-cli/PLAN.md) is **adjudicated
 > 2026-12-30 (24/24 user-adjudicated one by one; revised after first
 > expert-panel review and second expert-panel re-review 2026-12-30);
@@ -114,6 +113,22 @@
 > forwarded by PolyOrch (`./polyorch.sh mcp usage`); second/third-level
 > `-h/--help` required; cache integrity/subprocess/watch/error/help/test-matrix
 > hardening frozen; no daemon/OTel/real-time reader or `mcp top` alias.
+> [`memory-mcp-proactive-use/PLAN.md`](./memory-mcp-proactive-use/PLAN.md) is
+> **adjudicated 2026-12-30 (30/30 user-adjudicated one by one: 9 initial +
+> 5 post-second-panel + 1 freshness follow-up + 5 post-third-panel + 6
+> post-first-re-review + 4 final-re-review; revised after five expert panels;
+> final re-review 4/4 approve); implemented locally 2026-12-30 (local commits,
+> local pin carry, no upstream push)**: proactive read-only memory MCP routing/write
+> model/ownership alignment, backend-aware upstream descriptor API + PolyOrch
+> machine-readable env policy, derived-memory gate coverage, exact fail-closed
+> env allowlist/local-only routing + Pixi `task.env` fixed flags/wrapper +
+> non-ambient `--probe-mode --probe-root` probe channel, split deterministic
+> Python gate vs optional real probe, recursive `.agents/memorys/**` mirror,
+> sync->memory-index governance runbook/governance doc + fastembed cache/offline
+> note, read-only freshness status, adapted `memory-curation` skill/TRIGGERS
+> with attribution/description triggers, always-on minimal write rules + budget
+> trim/regeneration, separate memory trial record, and ADR-0046-floor
+> measurement policy.
 
 ## Plan Status
 
@@ -140,6 +155,7 @@
 | [AgentsKit Governance Refactor](./agentskit-governance-refactor/PLAN.md) | **Completed** (22/22 steps) | Governance migration onto pinned AgentsKit submodule | Historical/implemented governance record; independent of product TUI/examples |
 | [AgentsKit Upstream Feedback and Optimization](./agentskit-upstream-feedback/PLAN.md) | **Adjudicated 2026-12-29; revised after review 2026-12-29; Tasks 1-6 local commits landed; push/pin pending authorization** (7/7 user-adjudicated one by one, all A) | Upstream AgentsKit feedback: root-doc ownership/budgets, adapter field-loss diagnostics, optional structured memory, skill trigger/reference checks, rule reference and mount/MCP locks, lightweight role/team/generated checks plus templates, PolyOrch pilot rollout | Plan in [`agentskit-upstream-feedback/PLAN.md`](./agentskit-upstream-feedback/PLAN.md); local commits only; no upstream push/release; each upstream batch needs separate authorization |
 | [MCP Usage Status and Watch CLI](./mcp-usage-cli/PLAN.md) | **Adjudicated 2026-12-30 (24/24 user-adjudicated one by one); revised after first expert-panel review and second expert-panel re-review; implemented in local commits 2026-12-30 (no push/pin bump)** | Read-only `mcp usage` (usage-only schema 1) with opt-in snapshot watch (30s default/min 5s, in-place redraw, hybrid error classification, POSIX-only watch); AgentsKit upstream owns `agents-kit mcp usage`, `scripts/agents/mcp_cli.py` thin-forwards `./polyorch.sh mcp usage` with signal/TTY-transparent exec chain, explicit `--repo` override, TOCTOU-safe cache integrity/private temp/subprocess/env/P-mode/`--db`/argparse error protocol/source-synced error+warning codes/help/test-matrix/security hardening frozen | Plan in [`mcp-usage-cli/PLAN.md`](./mcp-usage-cli/PLAN.md); push/pin bump needs separate authorization |
+| [Proactive Memory MCP Use and Governance Alignment](./memory-mcp-proactive-use/PLAN.md) | **Adjudicated 2026-12-30 (30/30 user-adjudicated one by one: 9 initial + 5 post-second-panel + 1 freshness follow-up + 5 post-third-panel + 6 post-first-re-review + 4 final-re-review); final re-review 4/4 approve; implemented locally 2026-12-30 (local commits, local pin carry, no upstream push)** | Evidence-grounded diagnosis (activation smoke baseline, pre-existing pin drift/dirty worktree/isolation); always-on minimal write/secret/append-only rules + routing row; backend-aware upstream descriptor API + PolyOrch machine policy JSON; canonical direct-write scope basic-memory + ownership addendum; exact basic-memory 1.1.0 pin + 11-tool allowlist; forced quiet/no-write/local-only env flags + literal Linux allowlist + Pixi `task.env` fixed flags/wrapper + non-ambient `--probe-mode --probe-root` probe channel; deterministic Python gate vs optional real search-only/text probe + hidden-write rejection/version drift; recursive `.agents/memorys/**/*.md` mirror; README + governance runbook + docs map + sync->memory-index hints + fastembed offline policy; read-only freshness status; adapted `memory-curation` attribution/description triggers + `skills-links --self-test`; budget trim + context-budget regeneration; separate memory trial record linked to untouched ADR-0046 rollout record; no call-count CI gate; prerequisite mcp-usage commit ordering + clean-clone strict expectations; tracked upstream generic wrapper follow-up | Plan in [`memory-mcp-proactive-use/PLAN.md`](./memory-mcp-proactive-use/PLAN.md); evidence in [`memory-mcp-proactive-evidence.md`](../governance/memory-mcp-proactive-evidence.md); upstream push/pin publication needs separate authorization |
 | [Agent Governance Port](./agent-governance-port/PLAN.md) | **Historical record** | 2026-12-18 governance-port plan of record | Historical governance context; independent of product TUI/examples |
 
 ## Reading Rule

@@ -25,6 +25,9 @@ except ModuleNotFoundError:
     import agent_common as ac
 
 PREFIX = "GATE-SKILLS"
+# Existing descriptions predate TRIGGERS rows; enforce phrase alignment only
+# for new/opt-in skills (Adjudication 27/30 scope).
+DESCRIPTION_TRIGGER_SKILLS = {"memory-curation"}
 # Slash-command references allowed because they live outside .agents/skills (host/plugin
 # commands or documented compatibility aliases), not project skill dirs.
 _SLASH_ALLOW = {"ponytail-audit", "ponytail-review", "review-hardcode"}
@@ -114,20 +117,86 @@ def _strict_errors(text):
     return errors
 
 
-def _triggers_owners(text):
-    """Extract the owning skill of each TRIGGERS table row (the backticked cell before the hand-off)."""
-    owners = []
+def _triggers_rows(text):
+    """Return [(owner, [phrases])] for TRIGGERS table rows."""
+    rows = []
     for line in text.splitlines():
         if not line.startswith("|"):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) < 3:
             continue
-        # owning skill is the 3rd cell (Intent | Trigger phrases | Owning skill | Hand-off)
-        m = re.search(r"`([a-z0-9-]+)`", cells[2])
-        if m:
-            owners.append(m.group(1))
-    return owners
+        # Intent | Trigger phrases | Owning skill | Hand-off
+        owner_match = re.search(r"`([a-z0-9-]+)`", cells[2])
+        if not owner_match:
+            continue
+        phrases = re.findall(r"`([^`]+)`", cells[1])
+        rows.append((owner_match.group(1), phrases))
+    return rows
+
+
+def _triggers_owners(text):
+    return [owner for owner, _phrases in _triggers_rows(text)]
+
+
+def _trigger_findings(trig_text, descriptions):
+    """Table-wide duplicate phrase scan + scoped description alignment."""
+    findings = []
+    seen = {}
+    for owner, phrases in _triggers_rows(trig_text):
+        for phrase in phrases:
+            key = phrase.strip().lower()
+            if not key:
+                continue
+            if key in seen:
+                findings.append(
+                    "duplicate trigger phrase `%s` in `%s` and `%s`" % (phrase, seen[key], owner)
+                )
+            else:
+                seen[key] = owner
+    for owner in sorted(DESCRIPTION_TRIGGER_SKILLS):
+        if owner not in descriptions:
+            continue
+        phrases = [
+            phrase for row_owner, row_phrases in _triggers_rows(trig_text)
+            if row_owner == owner for phrase in row_phrases
+        ]
+        desc = descriptions[owner]
+        lowered = desc.lower()
+        for phrase in phrases:
+            if phrase.lower() not in lowered:
+                findings.append(
+                    "skill `%s` description lacks frozen trigger phrase `%s`" % (owner, phrase)
+                )
+        if owner == "memory-curation" and any(word in lowered for word in ("propose", "staging")):
+            findings.append("skill `memory-curation` description must not mention propose/staging")
+    return findings
+
+
+def _self_test():
+    sample = (
+        "| IntentA | `alpha one`, `alpha two` | `memory-curation` | handoff |\n"
+        "| IntentB | `beta` | `think-before-act` | handoff |\n"
+    )
+    good_desc = {"memory-curation": "Use for alpha one and alpha two curation."}
+    failures = []
+    if _trigger_findings(sample, good_desc):
+        failures.append("good fixture unexpectedly failed")
+    dup = sample + "| IntentC | `alpha one` | `skill-router` | handoff |\n"
+    if not any("duplicate trigger phrase" in f for f in _trigger_findings(dup, good_desc)):
+        failures.append("duplicate phrase not rejected")
+    missing = {"memory-curation": "Use for alpha one only."}
+    if not any("lacks frozen trigger phrase" in f for f in _trigger_findings(sample, missing)):
+        failures.append("missing description trigger not rejected")
+    propose = {"memory-curation": "alpha one alpha two propose staging"}
+    if not any("must not mention propose/staging" in f for f in _trigger_findings(sample, propose)):
+        failures.append("propose/staging wording not rejected")
+    if failures:
+        for item in failures:
+            print("%s self-test FAIL: %s" % (PREFIX, item))
+        return 1
+    print("%s self-test ok" % PREFIX)
+    return 0
 
 
 MAX_DESC = 1024
@@ -182,6 +251,11 @@ def _check(cfg):
             elif owners.count(name) > 1:
                 print("%s: skill `%s` owns %d rows (one intent per row)" % (PREFIX, name, owners.count(name)))
                 findings += 1
+        descriptions = {name: _frontmatter(os.path.join(root, name, "SKILL.md")).get("description", "")
+                        for name in names}
+        for finding in _trigger_findings(trig_text, descriptions):
+            print("%s: %s" % (PREFIX, finding))
+            findings += 1
     elif names:
         print("%s: skills present but TRIGGERS.md missing" % PREFIX); findings += 1
 
@@ -193,13 +267,15 @@ def _check(cfg):
 
 
 def main(argv):
-    cfg = ac.load_targets()
     cmd = argv[1] if len(argv) > 1 else "check"
-    if cmd in ("check", "sync", "status"):
-        rc = _check(cfg)
-        return 0 if cmd == "status" else rc
-    print("usage: skills-links.py check|sync|status")
-    return 1
+    if cmd == "--self-test":
+        return _self_test()
+    if cmd not in ("check", "sync", "status"):
+        print("usage: skills-links.py check|sync|status|--self-test")
+        return 1
+    cfg = ac.load_targets()
+    rc = _check(cfg)
+    return 0 if cmd == "status" else rc
 
 
 if __name__ == "__main__":

@@ -58,6 +58,8 @@ For each finding, complete each item:
 
 ### Step 3: Write
 
+Before writing, search read-only memory MCP / canonical `.agents/memorys/**/*.md` to dedupe. Write durable lessons directly to canonical files via guarded edits (decisions/lessons append-only with supersedes/amends note; run secret precheck; never store secrets); after edits run `python3 scripts/agents/agents-cli.py sync` then `pixi run --manifest-path .agents/pixi.toml -e default memory-index` (see `docs/governance/memory-mcp-runbook.md`).
+
 Write using the target file's template format.
 
 - Important lessons → full template (symptom + root cause + solution, three elements)

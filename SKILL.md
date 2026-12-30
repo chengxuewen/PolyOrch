@@ -36,6 +36,7 @@ Loaded by the plugins declared in `.opencode/opencode.json` → `plugin`:
 | `incremental-implementation` | Thin vertical slice methodology — implement→test→verify→commit per slice, each leaving the workspace compil... |
 | `lesson-review` | Batch session review: systematically extract lessons learned and write them to project memory. |
 | `mechanism-porting` | Execute a user-ruled adoption of an external mechanism: verify the source, extract the mechanism (not the p... |
+| `memory-curation` | Curate or look up durable project memory across canonical Markdown and read-only MCP search. |
 | `observability-and-instrumentation` | Add useful diagnostics to PolyOrch helpers and scripts: clear STATUS/error messages, structured test logs,... |
 | `parallel-subagent-delivery` | Dispatch a multi-task plan to subagents: one fresh implementer per task, a spec-and-quality review after ea... |
 | `plan-brief` | Compress one plan document into a browsable brief: status card, condensed ruling ledger, ASCII task graph,... |

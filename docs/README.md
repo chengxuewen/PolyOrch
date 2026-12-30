@@ -38,6 +38,7 @@
 | [Project Outline](./derived/outline.md) | Goals/non-goals, architecture summary, roadmap summary linked to the tracked plan |
 | [Reference Profiles](./reference/README.md) | Externally-sourced profiles of 12 related projects (research zone, C2 sourcing rule) |
 | [Reuse-First: Supplier](./governance/reuse-first-supplier.md) | Supplier-side projection of the workspace reuse-first charter: face intake procedure, inventory pointer, managed-region contract, guardrails |
+| [Memory MCP Runbook](./governance/memory-mcp-runbook.md) | Local operational runbook for the derived read-only basic-memory MCP: update workflow, sync + memory-index refresh, FastEmbed cache/offline, probe lanes, failure handling, owner |
 | [Agent Governance Port Plan](./plans/agent-governance-port/PLAN.md) | Tracked plan for porting the agent-governance system: adjudicated scope, target architecture, phases, acceptance, and rollback |
 | [Next-Generation Whitepaper](./plans/next-gen-orchestrator/WHITEPAPER.md) | History, decision path, replacement rationale, and D56-D65 adjudication records |
 | [Next-Generation Architecture](./plans/next-gen-orchestrator/ARCHITECTURE.md) | Target architecture: four extension faces, coupling rules, lock/provenance, platform and script policy |
@@ -51,7 +52,8 @@ The directory a document lives in states its class: `derived/` is the working pr
 surface, `modules/` together with `architecture.md` is the design baseline (target
 architecture D56-D65; invariants and empirically verified findings), `reference/` is
 externally sourced, `governance/` holds projections of workspace charters (the normative
-source lives in the parent workspace docs tree), and `plans/` holds tracked implementation
+source lives in the parent workspace docs tree) plus local operational runbooks/evidence
+records, and `plans/` holds tracked implementation
 plans. This directory's root holds four anchors: this hub, the record, the design
 baseline, and the learning path ([Tutorials](./tutorials.md)). **Every document must
 source its external facts** -- see `.agents/memorys/conventions.md` C2.

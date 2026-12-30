@@ -1,6 +1,12 @@
 # Lesson Memory & Self-Correction Rule
 
 > When AI encounters mistakes, new problems, or new lessons, **proactively** write the lessons into the project memory and rule files.
+>
+> Always-on minimum is in `.agents/rules/common/tool-routing.md` Memory Hard Rules. Canonical
+> memory is `.agents/memorys/**/*.md`; write directly via guarded edits (MCP is read-only search).
+> Decisions/lessons are append-only with supersedes/amends notes; run a secret precheck
+> (`MIRROR_SECRET_PATTERNS` / repo secret scan) and never store secrets. After canonical edits run
+> `agents-cli.py sync` then `memory-index` (see `docs/governance/memory-mcp-runbook.md`).
 
 ## Triggers (any one triggers)
 

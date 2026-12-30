@@ -43,3 +43,4 @@
 | Keep gates honest / constraint-driven | `constraint`, `gate placement`, `anti-gaming` | `constraint-driven-development` | Gate implementation -> agent-infra role |
 | Browser / Playwright verification | `browser test`, `playwright`, `console errors` | `browser-testing` | Debug -> debugging-and-error-recovery |
 | CI pipeline changes / verification | `ci`, `pipeline`, `github actions`, `pre-merge` | `ci-cd-automation` | Release -> shipping-and-launch |
+| Curate or look up durable project memory | `memory curation`, `curate memory`, `consolidate memory`, `memory lookup` | `memory-curation` | One-off lesson writes -> `lesson-review`; decision records -> `documentation-and-adrs`; broad routing -> `skill-router` |

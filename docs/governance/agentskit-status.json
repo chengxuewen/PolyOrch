@@ -1,10 +1,23 @@
 {
-  "pin": "bff8b607536d15425de6bd409641b1d0d6ca624f",
+  "pin": "b980d8588e571aa8be00f838bc12d4dc28ae592a",
   "upstream_remote": "https://gitee.com/chengxuewen/AgentsKit.git",
   "upstream_remote_main": "bff8b607536d15425de6bd409641b1d0d6ca624f",
-  "local_commits_not_on_remote": [],
-  "pin_in_remote": true,
-  "fetch_check": "pin bff8b60 is fetchable from origin/main (fast-forward pushed 2026-12-29; rebased on upstream 649aecc)",
+  "local_commits_not_on_remote": [
+    "1356c62",
+    "f15bea2",
+    "9912cfe",
+    "9793486",
+    "621535e",
+    "b668fef",
+    "5df9feb",
+    "5424d71",
+    "f0ba2d3",
+    "2f4183e",
+    "e786258",
+    "b980d85"
+  ],
+  "pin_in_remote": false,
+  "fetch_check": "local carry pin b980d85 includes local commits after origin/main bff8b60; upstream push/pin publication requires separate authorization",
   "license": "MIT (owner ruling 2026-12-22; same author)",
   "license_status": "confirmed",
   "public_distribution_allowed": true,
@@ -16,9 +29,10 @@
     "record": "Historical local carry policy 2026-12-21 (no push) for commits a27213d/8002e14; superseded 2026-12-29 after user-authorized rebase onto upstream 649aecc and fast-forward push to origin main (pin bff8b60 now remote-fetchable)."
   },
   "open_items": [
-    "future opt-in AgentsKit packs/template copies still require a new ruling and NOTICE/license review (pack_copy_allowed remains false)",
-    "revisit root-doc marker ownership if upstream AgentsKit adds compact/opt-out support (PolyOrch owns polyorch-skills/polyorch-memory; AgentsKit owns agents-mcp)",
-    "later AgentsKit MCP launcher/catalog and codegraph 1.6.7 evaluation"
+    "future opt-in AgentsKit packs/template copies still require a new ruling and THIRD_PARTY_NOTICES/license review (pack_copy_allowed remains false)",
+    "root-doc marker ownership ratified 2026-12-30 (D103): PolyOrch owns polyorch-skills/polyorch-memory; AgentsKit owns agents-memory/agents-mcp",
+    "later AgentsKit MCP launcher/catalog and codegraph 1.6.7 evaluation",
+    "upstream AgentsKit generic memory wrapper launcher follow-up (Adjudication 20 C); PolyOrch local modified memory-curation adaptation recorded in THIRD_PARTY_NOTICES, compare tied to AgentsKit pin bumps"
   ],
   "owner": "PolyOrch maintainer",
   "checked": "2026-12-29",

@@ -29,6 +29,11 @@ GitHub 托管 CI 尚未声明。旧 CMake 辅助面仅保留在旧线，按 D61/
 | 日常治理入口 | `./polyorch.sh`（`version`、`init`、`agents sync|check|status`、`mcp status|pins|setup|sync|index|usage`、`check [--strict]`、`ci`、`gate`；其余任务在 `POLYORCH_TOOLCHAIN=auto|pixi|native` 下转发到 `.agents/pixi.toml`） |
 | 门禁 | `bash scripts/check.sh --strict`（单一 census：`bash scripts/check.sh --list`）；当前旧线产品套件基线仍按环境条件记录在 `.agents/memorys/status.md` |
 
+记忆 MCP 工作流：MCP 仅只读检索；持久记忆用受控编辑直接写入规范 `.agents/memorys/**/*.md`
+（决策仅追加、写前密钥预检），然后运行 `./polyorch.sh agents sync` 与
+`pixi run --manifest-path .agents/pixi.toml -e default memory-index`
+（详见 [`docs/governance/memory-mcp-runbook.md`](./docs/governance/memory-mcp-runbook.md)）。
+
 关键目标裁决：
 
 - **原生工具负责构建，PolyOrch 负责编排。** `polyorch.toml` 只含静态连接/编排事实；跨 target 边用显式
@@ -77,7 +82,7 @@ docs/                                 文档枢纽 —— 从 docs/README.md 开
   derived/                            工作用产品面：adapters、cli、environment、naming、competitive-analysis、outline
   modules/                            目标内部参考：契约、工作流、错误、测试、surface 清单、第三方扩展面
   reference/                          外部来源的相关项目画像（研究区）
-  governance/                         生成的上下文预算与 reuse-first 投影
+  governance/                         上下文预算、reuse-first 投影、本地记忆操作手册/证据
   plans/agent-governance-port/        已跟踪的治理移植计划
   plans/next-gen-orchestrator/        下一代白皮书、架构、设计与计划
 cmake/                                旧线 CMake 辅助面（仅维护；随 D16/D61 切换退役）

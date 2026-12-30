@@ -4,7 +4,8 @@
 Owned surface:
   - AGENTS.md marked regions `polyorch-skills` (skill frontmatter) and
     `polyorch-memory` (decision archive compact digest); narrative outside the
-    markers is hand-authored; AgentsKit owns the separate `agents-mcp` region;
+    markers is hand-authored; AgentsKit owns the separate `agents-memory` and
+    `agents-mcp` regions;
   - CONSTRAINTS.md full file from `.agents/templates/CONSTRAINTS.md` + `scripts/check.sh --list`;
   - SKILL.md full file from `.agents/templates/SKILL.md` + `.agents/skills/*/SKILL.md`.
 

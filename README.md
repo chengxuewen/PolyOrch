@@ -38,6 +38,11 @@ ruled 90-day post-v0.1.0 window (LR2); old-line details remain in git history.
 | Repository entry | `./polyorch.sh` (self-host `cli`/`tui`; governance `agents sync|check|status`, `mcp status|pins|setup|sync|index|usage`, `check [--strict]`, `ci`) |
 | Gates | `bash scripts/check.sh --strict` (single leg census: `bash scripts/check.sh --list`); CI lanes `scripts/ci/run-lane.sh <lane>` in `.agents/memorys/status.md` |
 
+Memory MCP workflow: MCP is read-only search; write durable memory directly to canonical
+`.agents/memorys/**/*.md` via guarded edits (decisions append-only, secret precheck), then run
+`./polyorch.sh agents sync` and `pixi run --manifest-path .agents/pixi.toml -e default memory-index`
+(see [`docs/governance/memory-mcp-runbook.md`](./docs/governance/memory-mcp-runbook.md)).
+
 Key target decisions:
 
 - **Native tools own builds; PolyOrch owns orchestration.** `polyorch.toml` is static
@@ -104,7 +109,7 @@ docs/                                 documentation hub — start at docs/README
   derived/                            working product surface: adapters, cli, environment, naming, competitive-analysis, outline
   modules/                            target internals reference: contract, workflow, errors, tests, surface inventory, third-party face
   reference/                          externally sourced profiles of related projects (research zone)
-  governance/                         generated context budget + reuse-first projection
+  governance/                         context budget, reuse-first projection, local memory runbook/evidence
   plans/agent-governance-port/        tracked governance port plan
   plans/next-gen-orchestrator/        whitepaper, architecture, design, plan (D56-D65) for the replacement line
 crates/                               Rust workspace crates (config/core/lock/script/adapters/providers/cli)

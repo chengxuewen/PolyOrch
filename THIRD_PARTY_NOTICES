@@ -80,3 +80,17 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+
+## Adapted: `memory-curation` skill
+
+Source: `tools/AgentsKit/.agents/skills/memory-curation/SKILL.md` (AgentsKit submodule,
+commit `e7862589037af74b5deaa6082da4935044c473d3`, MIT license; same author).
+Local adaptation: `.agents/skills/memory-curation/SKILL.md` in PolyOrch is a modified
+adaptation authorized by the memory MCP governance plan (Adjudications 8 + 26): it
+removes propose/staging/inbox requirements for the PolyOrch current basic-memory
+workflow, adds read-only MCP search + guarded direct canonical writes + append-only
+decision rules + secret precheck + `sync` then `memory-index` refresh, links the local
+runbook, and marks `reme`/`sqlite-fts5` unsupported/fail-closed pending separate ruling.
+The adapted file differs from upstream bytes; compare/update it whenever the AgentsKit
+pin bumps. Upstream `sqlite-fts5` staging/`memory_propose` semantics are untouched.
