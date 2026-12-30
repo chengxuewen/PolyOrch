@@ -323,6 +323,195 @@
       "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_CONFIG_UNSUPPORTED_SCHEMA"
     },
     {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_ADDRESS_REQUIRED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_ADDRESS_REQUIRED"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_ALREADY_EXISTS",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_ALREADY_EXISTS"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_AMBIGUOUS",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_AMBIGUOUS"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_APP_NOT_RUNNING",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_APP_NOT_RUNNING"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_ARTIFACT_AMBIGUOUS",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_ARTIFACT_AMBIGUOUS"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_ARTIFACT_MISMATCH",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_ARTIFACT_MISMATCH"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_ARTIFACT_NOT_FOUND",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_ARTIFACT_NOT_FOUND"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_BOOT_TIMEOUT",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_BOOT_TIMEOUT"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_CONFIRMATION_REQUIRED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_CONFIRMATION_REQUIRED"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_DEVICE_RUNNING",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_DEVICE_RUNNING"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_DISCONNECTED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_DISCONNECTED"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_ERASE_PARTIAL",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_ERASE_PARTIAL"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_FORWARD_CONFLICT",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_FORWARD_CONFLICT"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_FROZEN_UNSUPPORTED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_FROZEN_UNSUPPORTED"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_LOCKED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_LOCKED"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_NOT_FOUND",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_NOT_FOUND"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_NOT_READY",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_NOT_READY"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_OFFLINE",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_OFFLINE"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_OPERATION_FAILED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_OPERATION_FAILED"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_PAIR_TTY_REQUIRED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_PAIR_TTY_REQUIRED"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_SIGNING_REQUIRED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_SIGNING_REQUIRED"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_TOOL_MISSING",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_TOOL_MISSING"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_UNAUTHORIZED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_UNAUTHORIZED"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_UNPAIRED",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_UNPAIRED"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_UNSUPPORTED_HOST",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_UNSUPPORTED_HOST"
+    },
+    {
+      "area": "DEVICE",
+      "code": "POLYORCH_DEVICE_UNSUPPORTED_SELECTOR",
+      "ownerTask": "T1A-6",
+      "severity": "error",
+      "test": "tests/fixtures/diagnostics/sample-objects.json#POLYORCH_DEVICE_UNSUPPORTED_SELECTOR"
+    },
+    {
       "area": "FROZEN",
       "code": "POLYORCH_FROZEN_DEV_OVERRIDE_REJECTED",
       "ownerTask": "T1A-3",

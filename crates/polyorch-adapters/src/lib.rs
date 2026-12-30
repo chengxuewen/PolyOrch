@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod cargo;
 pub mod cmake;
+pub mod device;
 pub mod language;
 pub mod process;
 

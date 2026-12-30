@@ -6,6 +6,10 @@
 #![allow(clippy::result_large_err)]
 
 pub mod archive;
+pub mod device;
+pub mod device_artifact;
+pub mod device_lock;
+pub mod device_spawn;
 pub mod diag;
 pub mod digest;
 pub mod elf;

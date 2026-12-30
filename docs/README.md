@@ -28,6 +28,7 @@
 | [Plans Index](./plans/README.md) | Index of tracked implementation plans: completed D81 TUI usability/mouse/Workspace Outline plan, D80 full-screen TUI and D78/D79 workstreams, governance history, and the master roadmap |
 | [Module Reference](./modules/00-overview.md) | Target module/crate internals reference: contracts, dependency workflow, error model, testing strategy, planned surface inventory, external providers/third-party face |
 | [Adapters and Providers](./derived/adapters.md) | Working product surface: four extension faces, v1/Phase 2 adapters/providers, built-in ops vs native packaging |
+| [Device and Simulator Lifecycle](./derived/devices.md) | Built-in device face: profiles/env/sdk paths, device CLI commands, safety tiers, platform capability matrix, diagnostics and limits |
 | [Environment, Platforms, Dependencies](./derived/environment.md) | Embedded QuickJS script stack, Pixi/host-first tool discovery, narrow managed store, contributor bootstrap/onboarding, platform IDs + structured prerequisites, Linux binary compatibility, DependencyProvider |
 | [CLI and Configuration](./derived/cli.md) | `polyorch` command surface, `polyorch.toml` schema/rules/tasks, lock/frozen modes, log paths, diagnostics/exit codes |
 | [Metrics and Opt-in Export](./derived/metrics.md) | T3-0 formula-version-1 metrics over archived run ledgers, no silent telemetry, validation fixtures |

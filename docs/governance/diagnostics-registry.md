@@ -2,7 +2,7 @@
 
 > Generated from `schemas/diagnostics.json` by `scripts/ci/check-diagnostics.py --write`. Do not hand-edit.
 
-Registry schemaVersion: 1; entries: 149.
+Registry schemaVersion: 1; entries: 176.
 
 | Code | Severity | Area | Summary | Help |
 |---|---|---|---|---|
@@ -52,6 +52,33 @@ Registry schemaVersion: 1; entries: 149.
 | `POLYORCH_CONFIG_UNKNOWN_PLATFORM` | error | CONFIG | Platform id is not a canonical PolyOrch platform. | Platform id is not a canonical PolyOrch platform. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
 | `POLYORCH_CONFIG_UNKNOWN_REF` | error | CONFIG | Configuration references an undefined id. | Configuration references an undefined id. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
 | `POLYORCH_CONFIG_UNSUPPORTED_SCHEMA` | error | CONFIG | Configuration schema version is not supported. | Configuration schema version is not supported. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`. |
+| `POLYORCH_DEVICE_ADDRESS_REQUIRED` | error | DEVICE | The Android wireless profile requires an address for pair/connect. | Set `address = "host:port"` on the Android physical device profile. |
+| `POLYORCH_DEVICE_ALREADY_EXISTS` | error | DEVICE | The device object already exists. | Choose a new device name or delete the existing device object first. |
+| `POLYORCH_DEVICE_AMBIGUOUS` | error | DEVICE | The device profile match resolved to multiple devices. | Use an exact selector or `--device` with a unique declared profile. |
+| `POLYORCH_DEVICE_APP_NOT_RUNNING` | error | DEVICE | The requested app is not running on the device. | Start the app on the device and retry. |
+| `POLYORCH_DEVICE_ARTIFACT_AMBIGUOUS` | error | DEVICE | The declared device artifact ref matched multiple artifacts. | Use a full artifact:<target>/<id> ref that matches exactly one artifact. |
+| `POLYORCH_DEVICE_ARTIFACT_MISMATCH` | error | DEVICE | The selected artifact does not match the declared kind/provider. | Match apk artifacts to Android devices and .app bundles to iOS devices, and verify the artifact kind. |
+| `POLYORCH_DEVICE_ARTIFACT_NOT_FOUND` | error | DEVICE | The declared device artifact was not produced by the selected verb. | Build/pack the target with the declared artifact verb and check the artifact ref. |
+| `POLYORCH_DEVICE_BOOT_TIMEOUT` | error | DEVICE | The device did not finish booting within the configured timeout. | Increase timeout_secs or run `polyorch device start` again; the device may still be booting. |
+| `POLYORCH_DEVICE_CONFIRMATION_REQUIRED` | error | DEVICE | This destructive device operation requires explicit --confirm confirmation. | Re-run with --confirm or confirm in the TUI. |
+| `POLYORCH_DEVICE_DEVICE_RUNNING` | error | DEVICE | The device must be stopped for this operation. | Stop the device with `polyorch device stop` and retry. |
+| `POLYORCH_DEVICE_DISCONNECTED` | error | DEVICE | The device disconnected while the operation was running. | Reconnect/restart the device and retry; no automatic retry was attempted. |
+| `POLYORCH_DEVICE_ERASE_PARTIAL` | error | DEVICE | Android device erase did not complete cleanly. | Check the device state and stop it with `polyorch device stop`; erase may be partial. |
+| `POLYORCH_DEVICE_FORWARD_CONFLICT` | error | DEVICE | The port forward conflicts with an existing local port mapping. | Remove the conflicting forward or choose another local port. |
+| `POLYORCH_DEVICE_FROZEN_UNSUPPORTED` | error | DEVICE | Device commands are not allowed under --frozen. | Run without --frozen; --frozen rejects all device commands. |
+| `POLYORCH_DEVICE_LOCKED` | error | DEVICE | The device lease is held by another PolyOrch operation. | Wait for the other operation or cancel it; raise --device-lock-timeout if appropriate. |
+| `POLYORCH_DEVICE_NOT_FOUND` | error | DEVICE | The requested device was not found. | Check the selector/AVD/UDID or connect the device, then run `polyorch device list`. |
+| `POLYORCH_DEVICE_NOT_READY` | error | DEVICE | The device is not ready for the requested app operation. | Start the emulator/simulator with `polyorch device start` or wait until it is ready. |
+| `POLYORCH_DEVICE_OFFLINE` | error | DEVICE | The device is offline. | Reconnect the device or restart the emulator/simulator, then retry. |
+| `POLYORCH_DEVICE_OPERATION_FAILED` | error | DEVICE | The native device operation failed. | Inspect the run log and native tool output for the failing install/launch/stop command. |
+| `POLYORCH_DEVICE_PAIR_TTY_REQUIRED` | error | DEVICE | Interactive pairing requires a terminal. | Run `polyorch device pair` from an interactive terminal or use explicit --pair-code-stdin. |
+| `POLYORCH_DEVICE_SIGNING_REQUIRED` | error | DEVICE | The app is not signed or provisioned for this device. | Configure signing/teams/provisions in Xcode or your Gradle project and rebuild the artifact. |
+| `POLYORCH_DEVICE_TOOL_MISSING` | error | DEVICE | A required native device tool was not found in the selected env binding PATH. | Install the Android SDK tools or Xcode command-line tools and select an env binding that exposes them (for example a declared system env). |
+| `POLYORCH_DEVICE_UNAUTHORIZED` | error | DEVICE | The device is unauthorized for debugging. | Unlock the device, accept the USB debugging authorization prompt, and retry. |
+| `POLYORCH_DEVICE_UNPAIRED` | error | DEVICE | The iOS device is not paired/trusted. | Unlock the device, pair it with Xcode/Device Hub or `polyorch device pair`, and retry. |
+| `POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY` | error | DEVICE | Device capability is not supported by the selected provider/profile. | Use a supported device kind/provider or a native tool; physical device power operations are unsupported. |
+| `POLYORCH_DEVICE_UNSUPPORTED_HOST` | error | DEVICE | Device host is unsupported. | Run the iOS provider only on a macOS host, or configure an Android profile for this host. |
+| `POLYORCH_DEVICE_UNSUPPORTED_SELECTOR` | error | DEVICE | The selector is not supported for a device command. | Use a declared device id or target selector accepted by device commands. |
 | `POLYORCH_FROZEN_DEV_OVERRIDE_REJECTED` | error | FROZEN | Dev override is not allowed under locked/frozen mode. | Dev override is not allowed under locked/frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`. |
 | `POLYORCH_FROZEN_ENVIRONMENT_NOT_MATERIALIZED` | error | FROZEN | Locked environment is not materialized under frozen mode. | Locked environment is not materialized under frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`. |
 | `POLYORCH_FROZEN_NETWORK_FORBIDDEN` | error | FROZEN | Operation requires network access under frozen mode. | Operation requires network access under frozen mode. Provision/verify the locked tool or environment in default/`--locked` mode (or remove the dev override) before rerunning with `--frozen`. |

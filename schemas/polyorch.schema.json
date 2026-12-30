@@ -205,6 +205,9 @@
             "additionalProperties": {
               "$ref": "#/$defs/targetActionBinding"
             }
+          },
+          "device": {
+            "$ref": "#/$defs/targetDeviceBinding"
           }
         },
         "additionalProperties": false,
@@ -1257,6 +1260,15 @@
         }
       },
       "additionalProperties": false
+    },
+    "devices": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/deviceProfile"
+      }
     }
   },
   "$defs": {
@@ -1392,6 +1404,218 @@
         "log_buffer": {
           "type": "string",
           "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+        }
+      }
+    },
+    "deviceSelectorMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_. +()-]{0,127}$"
+        },
+        "api_level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_. +()-]{0,127}$"
+        },
+        "runtime": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "os_version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+        }
+      }
+    },
+    "deviceSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "avd": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "serial": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:\\[\\]-]{0,63}$"
+        },
+        "udid": {
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"
+        },
+        "match": {
+          "$ref": "#/$defs/deviceSelectorMatch"
+        }
+      }
+    },
+    "deviceProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "kind",
+        "selector"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "emulator",
+            "simulator",
+            "physical"
+          ]
+        },
+        "selector": {
+          "$ref": "#/$defs/deviceSelector"
+        },
+        "env": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "boot_args": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "-no-window",
+              "-no-boot-anim",
+              "-no-snapshot",
+              "-no-snapshot-save",
+              "-no-snapshot-load",
+              "-no-audio"
+            ]
+          }
+        },
+        "timeout_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "requires_host": {
+          "type": "string",
+          "enum": [
+            "linux-x64",
+            "linux-arm64",
+            "macos-x64",
+            "macos-arm64",
+            "windows-x64",
+            "android-arm64",
+            "ios-arm64"
+          ]
+        },
+        "sdk_root": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00-\\x1f\\x7f]*$"
+        },
+        "developer_dir": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00-\\x1f\\x7f]*$"
+        },
+        "address": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.\\[\\]:-]+:[0-9]{1,5}$"
+        },
+        "provision": {
+          "$ref": "#/$defs/deviceProvision"
+        }
+      }
+    },
+    "deviceArtifactBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "verb",
+        "ref"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "apk",
+            "app"
+          ]
+        },
+        "verb": {
+          "type": "string",
+          "enum": [
+            "build",
+            "pack"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(artifact:[a-z][a-z0-9_-]*/)?[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$"
+        }
+      }
+    },
+    "targetDeviceBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact",
+        "app_id"
+      ],
+      "properties": {
+        "device": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "artifact": {
+          "$ref": "#/$defs/deviceArtifactBinding"
+        },
+        "app_id": {
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$"
+        },
+        "activity": {
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^(\\.[A-Za-z_][A-Za-z0-9_$]*(\\.[A-Za-z_][A-Za-z0-9_$]*)*|[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+/[A-Za-z_][A-Za-z0-9_$]*(\\.[A-Za-z_][A-Za-z0-9_$]*)*)$"
+        }
+      }
+    },
+    "deviceProvision": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "device": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "system_image": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._;:-]{0,127}$"
+        },
+        "device_type": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,127}$"
+        },
+        "runtime": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
         }
       }
     }

@@ -370,6 +370,222 @@
       "help": "Configuration schema version is not supported. Edit `polyorch.toml` to satisfy `schemas/polyorch.schema.json` for this rule, then rerun `polyorch doctor`."
     },
     {
+      "code": "POLYORCH_DEVICE_ADDRESS_REQUIRED",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The Android wireless profile requires an address for pair/connect.",
+      "explanation": "The Android wireless profile requires an address for pair/connect. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Set `address = \"host:port\"` on the Android physical device profile."
+    },
+    {
+      "code": "POLYORCH_DEVICE_ALREADY_EXISTS",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The device object already exists.",
+      "explanation": "The device object already exists. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Choose a new device name or delete the existing device object first."
+    },
+    {
+      "code": "POLYORCH_DEVICE_AMBIGUOUS",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The device profile match resolved to multiple devices.",
+      "explanation": "The device profile match resolved to multiple devices. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Use an exact selector or `--device` with a unique declared profile."
+    },
+    {
+      "code": "POLYORCH_DEVICE_APP_NOT_RUNNING",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The requested app is not running on the device.",
+      "explanation": "The requested app is not running on the device. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Start the app on the device and retry."
+    },
+    {
+      "code": "POLYORCH_DEVICE_ARTIFACT_AMBIGUOUS",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The declared device artifact ref matched multiple artifacts.",
+      "explanation": "The declared device artifact ref matched multiple artifacts. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Use a full artifact:<target>/<id> ref that matches exactly one artifact."
+    },
+    {
+      "code": "POLYORCH_DEVICE_ARTIFACT_MISMATCH",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The selected artifact does not match the declared kind/provider.",
+      "explanation": "The selected artifact does not match the declared kind/provider. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Match apk artifacts to Android devices and .app bundles to iOS devices, and verify the artifact kind."
+    },
+    {
+      "code": "POLYORCH_DEVICE_ARTIFACT_NOT_FOUND",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The declared device artifact was not produced by the selected verb.",
+      "explanation": "The declared device artifact was not produced by the selected verb. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Build/pack the target with the declared artifact verb and check the artifact ref."
+    },
+    {
+      "code": "POLYORCH_DEVICE_BOOT_TIMEOUT",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The device did not finish booting within the configured timeout.",
+      "explanation": "The device did not finish booting within the configured timeout. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Increase timeout_secs or run `polyorch device start` again; the device may still be booting."
+    },
+    {
+      "code": "POLYORCH_DEVICE_CONFIRMATION_REQUIRED",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "This destructive device operation requires explicit --confirm confirmation.",
+      "explanation": "This destructive device operation requires explicit --confirm confirmation. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Re-run with --confirm or confirm in the TUI."
+    },
+    {
+      "code": "POLYORCH_DEVICE_DEVICE_RUNNING",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The device must be stopped for this operation.",
+      "explanation": "The device must be stopped for this operation. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Stop the device with `polyorch device stop` and retry."
+    },
+    {
+      "code": "POLYORCH_DEVICE_DISCONNECTED",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The device disconnected while the operation was running.",
+      "explanation": "The device disconnected while the operation was running. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Reconnect/restart the device and retry; no automatic retry was attempted."
+    },
+    {
+      "code": "POLYORCH_DEVICE_ERASE_PARTIAL",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "Android device erase did not complete cleanly.",
+      "explanation": "Android device erase did not complete cleanly. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Check the device state and stop it with `polyorch device stop`; erase may be partial."
+    },
+    {
+      "code": "POLYORCH_DEVICE_FORWARD_CONFLICT",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The port forward conflicts with an existing local port mapping.",
+      "explanation": "The port forward conflicts with an existing local port mapping. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Remove the conflicting forward or choose another local port."
+    },
+    {
+      "code": "POLYORCH_DEVICE_FROZEN_UNSUPPORTED",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "Device commands are not allowed under --frozen.",
+      "explanation": "Device commands are not allowed under --frozen. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Run without --frozen; --frozen rejects all device commands."
+    },
+    {
+      "code": "POLYORCH_DEVICE_LOCKED",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The device lease is held by another PolyOrch operation.",
+      "explanation": "The device lease is held by another PolyOrch operation. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Wait for the other operation or cancel it; raise --device-lock-timeout if appropriate."
+    },
+    {
+      "code": "POLYORCH_DEVICE_NOT_FOUND",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The requested device was not found.",
+      "explanation": "The requested device was not found. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Check the selector/AVD/UDID or connect the device, then run `polyorch device list`."
+    },
+    {
+      "code": "POLYORCH_DEVICE_NOT_READY",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The device is not ready for the requested app operation.",
+      "explanation": "The device is not ready for the requested app operation. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Start the emulator/simulator with `polyorch device start` or wait until it is ready."
+    },
+    {
+      "code": "POLYORCH_DEVICE_OFFLINE",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The device is offline.",
+      "explanation": "The device is offline. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Reconnect the device or restart the emulator/simulator, then retry."
+    },
+    {
+      "code": "POLYORCH_DEVICE_OPERATION_FAILED",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The native device operation failed.",
+      "explanation": "The native device operation failed. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Inspect the run log and native tool output for the failing install/launch/stop command."
+    },
+    {
+      "code": "POLYORCH_DEVICE_PAIR_TTY_REQUIRED",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "Interactive pairing requires a terminal.",
+      "explanation": "Interactive pairing requires a terminal. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Run `polyorch device pair` from an interactive terminal or use explicit --pair-code-stdin."
+    },
+    {
+      "code": "POLYORCH_DEVICE_SIGNING_REQUIRED",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The app is not signed or provisioned for this device.",
+      "explanation": "The app is not signed or provisioned for this device. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Configure signing/teams/provisions in Xcode or your Gradle project and rebuild the artifact."
+    },
+    {
+      "code": "POLYORCH_DEVICE_TOOL_MISSING",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "A required native device tool was not found in the selected env binding PATH.",
+      "explanation": "A required native device tool was not found in the selected env binding PATH. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Install the Android SDK tools or Xcode command-line tools and select an env binding that exposes them (for example a declared system env)."
+    },
+    {
+      "code": "POLYORCH_DEVICE_UNAUTHORIZED",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The device is unauthorized for debugging.",
+      "explanation": "The device is unauthorized for debugging. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Unlock the device, accept the USB debugging authorization prompt, and retry."
+    },
+    {
+      "code": "POLYORCH_DEVICE_UNPAIRED",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The iOS device is not paired/trusted.",
+      "explanation": "The iOS device is not paired/trusted. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Unlock the device, pair it with Xcode/Device Hub or `polyorch device pair`, and retry."
+    },
+    {
+      "code": "POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "Device capability is not supported by the selected provider/profile.",
+      "explanation": "Device capability is not supported by the selected provider/profile. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Use a supported device kind/provider or a native tool; physical device power operations are unsupported."
+    },
+    {
+      "code": "POLYORCH_DEVICE_UNSUPPORTED_HOST",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "Device host is unsupported.",
+      "explanation": "Device host is unsupported. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Run the iOS provider only on a macOS host, or configure an Android profile for this host."
+    },
+    {
+      "code": "POLYORCH_DEVICE_UNSUPPORTED_SELECTOR",
+      "severity": "error",
+      "area": "DEVICE",
+      "summary": "The selector is not supported for a device command.",
+      "explanation": "The selector is not supported for a device command. Area: DEVICE. This code is immutable once issued; messages/help are human-editable.",
+      "help": "Use a declared device id or target selector accepted by device commands."
+    },
+    {
       "code": "POLYORCH_FROZEN_DEV_OVERRIDE_REJECTED",
       "severity": "error",
       "area": "FROZEN",

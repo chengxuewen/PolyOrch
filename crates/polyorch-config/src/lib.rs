@@ -251,6 +251,91 @@ impl PlatformPrerequisites {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct DeviceSelectorMatch {
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub api_level: Option<u32>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub runtime: Option<String>,
+    #[serde(default)]
+    pub os_version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceSelector {
+    #[serde(default)]
+    pub avd: Option<String>,
+    #[serde(default)]
+    pub serial: Option<String>,
+    #[serde(default)]
+    pub udid: Option<String>,
+    #[serde(default, rename = "match")]
+    pub match_: Option<DeviceSelectorMatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceProvision {
+    #[serde(default)]
+    pub device: Option<String>,
+    #[serde(default)]
+    pub system_image: Option<String>,
+    #[serde(default)]
+    pub device_type: Option<String>,
+    #[serde(default)]
+    pub runtime: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceProfile {
+    pub provider: String,
+    pub kind: String,
+    pub selector: DeviceSelector,
+    #[serde(default)]
+    pub env: Option<String>,
+    #[serde(default)]
+    pub boot_args: Vec<String>,
+    #[serde(default)]
+    pub timeout_secs: Option<u32>,
+    #[serde(default)]
+    pub requires_host: Option<String>,
+    #[serde(default)]
+    pub sdk_root: Option<String>,
+    #[serde(default)]
+    pub developer_dir: Option<String>,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub provision: Option<DeviceProvision>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceArtifactBinding {
+    pub kind: String,
+    pub verb: String,
+    #[serde(rename = "ref")]
+    pub ref_: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TargetDeviceBinding {
+    #[serde(default)]
+    pub device: Option<String>,
+    pub artifact: DeviceArtifactBinding,
+    pub app_id: String,
+    #[serde(default)]
+    pub activity: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Target {
     pub adapter: String,
     pub manifest: String,
@@ -292,6 +377,8 @@ pub struct Target {
     pub labels: Vec<String>,
     #[serde(default)]
     pub actions: BTreeMap<String, TargetActionBinding>,
+    #[serde(default)]
+    pub device: Option<TargetDeviceBinding>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -863,6 +950,8 @@ pub struct Config {
     pub actions: BTreeMap<String, ActionDecl>,
     #[serde(default)]
     pub bundles: BTreeMap<String, Bundle>,
+    #[serde(default)]
+    pub devices: BTreeMap<String, DeviceProfile>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1445,10 +1534,14 @@ impl Config {
         for id in self.bundles.keys() {
             validate_id("bundles id", id)?;
         }
+        for id in self.devices.keys() {
+            validate_id("devices id", id)?;
+        }
 
         validate_defaults(self)?;
         validate_parallel(&self.parallel)?;
         validate_bindings(self)?;
+        validate_devices(self)?;
         validate_platform_sets(self)?;
         validate_plugins(self)?;
         validate_actions(self)?;
@@ -1750,6 +1843,534 @@ fn validate_defaults(config: &Config) -> Result<(), ConfigError> {
             return Err(unknown_ref(format!(
                 "defaults.platform_set references unknown platform_set `{id}`"
             )));
+        }
+    }
+    Ok(())
+}
+
+const DEVICE_BOOT_ARGS_ALLOWLIST: [&str; 6] = [
+    "-no-window",
+    "-no-boot-anim",
+    "-no-snapshot",
+    "-no-snapshot-save",
+    "-no-snapshot-load",
+    "-no-audio",
+];
+
+fn is_device_avd(s: &str) -> bool {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphanumeric() => {}
+        _ => return false,
+    }
+    s.len() <= 64
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+fn is_android_serial(s: &str) -> bool {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphanumeric() => {}
+        _ => return false,
+    }
+    s.len() <= 64
+        && chars.all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '[' | ']' | '-')
+        })
+}
+
+fn is_uuid(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 36 {
+        return false;
+    }
+    for (i, ch) in b.iter().enumerate() {
+        if matches!(i, 8 | 13 | 18 | 23) {
+            if *ch != b'-' {
+                return false;
+            }
+        } else if !ch.is_ascii_hexdigit() {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_device_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphanumeric() => {}
+        _ => return false,
+    }
+    s.len() <= 128
+        && chars.all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ' ' | '+' | '(' | ')' | '-')
+        })
+}
+
+fn is_runtime_id(s: &str) -> bool {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphanumeric() => {}
+        _ => return false,
+    }
+    s.len() <= 128 && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+fn is_os_version(s: &str) -> bool {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphanumeric() => {}
+        _ => return false,
+    }
+    s.len() <= 32 && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+fn is_android_app_id(s: &str) -> bool {
+    if s.is_empty() || s.len() > 255 {
+        return false;
+    }
+    let parts: Vec<&str> = s.split('.').collect();
+    if parts.len() < 2 {
+        return false;
+    }
+    parts.iter().all(|part| {
+        let mut chars = part.chars();
+        match chars.next() {
+            Some(c) if c.is_ascii_alphabetic() => {}
+            _ => return false,
+        }
+        chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+fn is_android_activity(app_id: &str, s: &str) -> bool {
+    if s.is_empty() || s.len() > 255 {
+        return false;
+    }
+    let component_ok = |part: &str| {
+        !part.is_empty()
+            && part.split('.').all(|seg| {
+                let mut chars = seg.chars();
+                match chars.next() {
+                    Some(c) if c.is_ascii_alphabetic() || c == '_' || c == '$' => {}
+                    _ => return false,
+                }
+                chars.all(|c| {
+                    c.is_ascii_alphanumeric() || c == '_' || c == '$'
+                })
+            })
+    };
+    if let Some(rest) = s.strip_prefix('.') {
+        return component_ok(rest);
+    }
+    match s.split_once('/') {
+        Some((pkg, component)) => pkg == app_id && component_ok(component),
+        None => false,
+    }
+}
+
+fn is_device_artifact_ref(target_id: &str, s: &str) -> bool {
+    let artifact = match s.strip_prefix("artifact:") {
+        Some(rest) => match rest.split_once('/') {
+            Some((target, id)) => {
+                if target != target_id {
+                    return false;
+                }
+                id
+            }
+            None => return false,
+        },
+        None => s,
+    };
+    if artifact.is_empty() {
+        return false;
+    }
+    artifact.split('/').all(|seg| {
+        !seg.is_empty()
+            && seg != "."
+            && seg != ".."
+            && !seg.starts_with('-')
+            && seg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    })
+}
+
+fn validate_abs_host_path(field: &str, value: &str) -> Result<(), ConfigError> {
+    if value.is_empty()
+        || value.len() > 4096
+        || !value.starts_with('/')
+        || value
+            .chars()
+            .any(|c| c.is_control() || c == '\0')
+        || value.split('/').any(|seg| seg == "..")
+    {
+        return Err(invalid_path(format!(
+            "`{field}` must be an absolute host path without `..` or control characters: `{value}`"
+        )));
+    }
+    Ok(())
+}
+
+fn is_host_port(s: &str) -> bool {
+    if s.is_empty() || s.len() > 255 || s.starts_with('-') || s.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    let (host, port) = match s.rsplit_once(':') {
+        Some((h, p)) => (h, p),
+        None => return false,
+    };
+    if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let Ok(port_num) = port.parse::<u32>() else { return false };
+    if !(1..=65535).contains(&port_num) || host.is_empty() || host.starts_with('-') {
+        return false;
+    }
+    host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'[' | b']' | b':'))
+}
+
+fn is_provision_device(s: &str) -> bool {
+    let mut c = s.chars();
+    match c.next() { Some(ch) if ch.is_ascii_alphanumeric() => {}, _ => return false }
+    s.len() <= 64 && c.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+}
+
+fn is_provision_image(s: &str) -> bool {
+    let mut c = s.chars();
+    match c.next() { Some(ch) if ch.is_ascii_alphanumeric() => {}, _ => return false }
+    s.len() <= 128 && c.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | ';' | ':' | '-'))
+}
+
+fn validate_device_selector(
+    profile: &DeviceProfile,
+    field: &str,
+) -> Result<(), ConfigError> {
+    let sel = &profile.selector;
+    let exact = sel.avd.is_some() as u8
+        + sel.serial.is_some() as u8
+        + sel.udid.is_some() as u8
+        + sel.match_.is_some() as u8;
+    if exact != 1 {
+        return Err(invalid_value(format!(
+            "{field}.selector must declare exactly one of avd/serial/udid/match"
+        )));
+    }
+    let allowed_match = match (profile.provider.as_str(), profile.kind.as_str()) {
+        ("android", "emulator") => {
+            if let Some(avd) = &sel.avd {
+                if !is_device_avd(avd) {
+                    return Err(invalid_value(format!(
+                        "{field}.selector.avd is invalid: `{avd}`"
+                    )));
+                }
+            } else {
+                return Err(invalid_value(format!(
+                    "{field}.selector for android emulator must use avd"
+                )));
+            }
+            None
+        }
+        ("android", "physical") => {
+            if let Some(serial) = &sel.serial {
+                if !is_android_serial(serial) {
+                    return Err(invalid_value(format!(
+                        "{field}.selector.serial is invalid: `{serial}`"
+                    )));
+                }
+            }
+            Some(("model", "api_level"))
+        }
+        ("ios", "simulator") => {
+            if let Some(udid) = &sel.udid {
+                if !is_uuid(udid) {
+                    return Err(invalid_value(format!(
+                        "{field}.selector.udid is not a UUID: `{udid}`"
+                    )));
+                }
+            }
+            Some(("name", "runtime"))
+        }
+        ("ios", "physical") => {
+            if let Some(udid) = &sel.udid {
+                if !is_uuid(udid) {
+                    return Err(invalid_value(format!(
+                        "{field}.selector.udid is not a UUID: `{udid}`"
+                    )));
+                }
+            }
+            Some(("name", "os_version"))
+        }
+        _ => {
+            return Err(invalid_value(format!(
+                "{field} has unsupported provider/kind pair `{}/{}`",
+                profile.provider, profile.kind
+            )))
+        }
+    };
+    if let Some(m) = &sel.match_ {
+        if sel.avd.is_some() || sel.serial.is_some() || sel.udid.is_some() {
+            return Err(invalid_value(format!(
+                "{field}.selector cannot mix exact fields with match"
+            )));
+        }
+        let allowed = allowed_match.ok_or_else(|| {
+            invalid_value(format!(
+                "{field}.selector.match is not allowed for {}/{}",
+                profile.provider, profile.kind
+            ))
+        })?;
+        let has_any = m.model.is_some()
+            || m.api_level.is_some()
+            || m.name.is_some()
+            || m.runtime.is_some()
+            || m.os_version.is_some();
+        if !has_any {
+            return Err(invalid_value(format!(
+                "{field}.selector.match must contain at least one field"
+            )));
+        }
+        let field_allowed = |name: &str| allowed.0 == name || allowed.1 == name;
+        if (m.model.is_some() && !field_allowed("model"))
+            || (m.api_level.is_some() && !field_allowed("api_level"))
+            || (m.name.is_some() && !field_allowed("name"))
+            || (m.runtime.is_some() && !field_allowed("runtime"))
+            || (m.os_version.is_some() && !field_allowed("os_version"))
+        {
+            return Err(invalid_value(format!(
+                "{field}.selector.match has a field not allowed for {}/{}",
+                profile.provider, profile.kind
+            )));
+        }
+        if let Some(model) = &m.model {
+            if !is_device_name(model) {
+                return Err(invalid_value(format!(
+                    "{field}.selector.match.model is invalid: `{model}`"
+                )));
+            }
+        }
+        if let Some(api) = m.api_level {
+            if !(1..=100).contains(&api) {
+                return Err(invalid_value(format!(
+                    "{field}.selector.match.api_level must be 1..=100"
+                )));
+            }
+        }
+        if let Some(name) = &m.name {
+            if !is_device_name(name) {
+                return Err(invalid_value(format!(
+                    "{field}.selector.match.name is invalid: `{name}`"
+                )));
+            }
+        }
+        if let Some(runtime) = &m.runtime {
+            if !is_runtime_id(runtime) {
+                return Err(invalid_value(format!(
+                    "{field}.selector.match.runtime is invalid: `{runtime}`"
+                )));
+            }
+        }
+        if let Some(os) = &m.os_version {
+            if !is_os_version(os) {
+                return Err(invalid_value(format!(
+                    "{field}.selector.match.os_version is invalid: `{os}`"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_devices(config: &Config) -> Result<(), ConfigError> {
+    for (id, profile) in &config.devices {
+        let field = format!("devices.{id}");
+        if !matches!(profile.provider.as_str(), "android" | "ios") {
+            return Err(invalid_value(format!(
+                "{field}.provider must be `android` or `ios`, got `{}`",
+                profile.provider
+            )));
+        }
+        validate_device_selector(profile, &field)?;
+        resolve_required_binding(
+            &format!("{field}.env"),
+            profile.env.as_deref(),
+            config.defaults.env.as_deref(),
+            &config.env,
+        )?;
+        if let Some(host) = &profile.requires_host {
+            if !is_platform(host) {
+                return Err(ConfigError::new(
+                    "POLYORCH_CONFIG_UNKNOWN_PLATFORM",
+                    format!("{field}.requires_host is not canonical: `{host}`"),
+                ));
+            }
+        }
+        if let Some(timeout) = profile.timeout_secs {
+            if !(1..=3600).contains(&timeout) {
+                return Err(invalid_value(format!(
+                    "{field}.timeout_secs must be 1..=3600"
+                )));
+            }
+        }
+        if let Some(root) = &profile.sdk_root {
+            if profile.provider != "android" {
+                return Err(invalid_value(format!(
+                    "{field}.sdk_root is only allowed for android profiles"
+                )));
+            }
+            validate_abs_host_path(&format!("{field}.sdk_root"), root)?;
+        }
+        if let Some(dir) = &profile.developer_dir {
+            if profile.provider != "ios" {
+                return Err(invalid_value(format!(
+                    "{field}.developer_dir is only allowed for ios profiles"
+                )));
+            }
+            validate_abs_host_path(&format!("{field}.developer_dir"), dir)?;
+        }
+        if let Some(addr) = &profile.address {
+            if profile.provider != "android" || profile.kind != "physical" {
+                return Err(invalid_value(format!(
+                    "{field}.address is only allowed for android physical profiles"
+                )));
+            }
+            if !is_host_port(addr) {
+                return Err(invalid_value(format!(
+                    "{field}.address must be host:port, got `{addr}`"
+                )));
+            }
+        }
+        if let Some(prov) = &profile.provision {
+            let (provider, kind) = (profile.provider.as_str(), profile.kind.as_str());
+            let valid = match (provider, kind) {
+                ("android", "emulator") => {
+                    prov.device.is_some()
+                        && prov.system_image.is_some()
+                        && prov.device_type.is_none()
+                        && prov.runtime.is_none()
+                        && prov
+                            .device
+                            .as_deref()
+                            .map(is_provision_device)
+                            .unwrap_or(false)
+                        && prov
+                            .system_image
+                            .as_deref()
+                            .map(is_provision_image)
+                            .unwrap_or(false)
+                }
+                ("ios", "simulator") => {
+                    prov.device_type.is_some()
+                        && prov.runtime.is_some()
+                        && prov.device.is_none()
+                        && prov.system_image.is_none()
+                        && prov
+                            .device_type
+                            .as_deref()
+                            .map(is_device_name)
+                            .unwrap_or(false)
+                        && prov
+                            .runtime
+                            .as_deref()
+                            .map(is_runtime_id)
+                            .unwrap_or(false)
+                }
+                _ => false,
+            };
+            if !valid {
+                return Err(invalid_value(format!(
+                    "{field}.provision is invalid for {provider}/{kind}"
+                )));
+            }
+        }
+        if !profile.boot_args.is_empty() {
+            if !(profile.provider == "android" && profile.kind == "emulator") {
+                return Err(invalid_value(format!(
+                    "{field}.boot_args is only allowed for android emulator profiles"
+                )));
+            }
+            if profile.boot_args.len() > 8 {
+                return Err(invalid_value(format!(
+                    "{field}.boot_args allows at most 8 entries"
+                )));
+            }
+            let mut seen = BTreeSet::new();
+            for arg in &profile.boot_args {
+                if !DEVICE_BOOT_ARGS_ALLOWLIST.contains(&arg.as_str()) {
+                    return Err(invalid_value(format!(
+                        "{field}.boot_args contains unsupported flag: `{arg}`"
+                    )));
+                }
+                if !seen.insert(arg) {
+                    return Err(invalid_value(format!(
+                        "{field}.boot_args contains duplicate flag: `{arg}`"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_target_device(
+    config: &Config,
+    target_id: &str,
+    binding: &TargetDeviceBinding,
+) -> Result<(), ConfigError> {
+    let field = format!("targets.{target_id}.device");
+    if let Some(device_id) = &binding.device {
+        validate_id(&format!("{field}.device"), device_id)?;
+        if !config.devices.contains_key(device_id) {
+            return Err(unknown_ref(format!(
+                "{field}.device references unknown device `{device_id}`"
+            )));
+        }
+    }
+    if !matches!(binding.artifact.kind.as_str(), "apk" | "app") {
+        return Err(invalid_value(format!(
+            "{field}.artifact.kind must be `apk` or `app`"
+        )));
+    }
+    if !matches!(binding.artifact.verb.as_str(), "build" | "pack") {
+        return Err(invalid_value(format!(
+            "{field}.artifact.verb must be `build` or `pack`"
+        )));
+    }
+    if !is_device_artifact_ref(target_id, &binding.artifact.ref_) {
+        return Err(invalid_value(format!(
+            "{field}.artifact.ref is invalid: `{}`",
+            binding.artifact.ref_
+        )));
+    }
+    if !is_android_app_id(&binding.app_id) {
+        return Err(invalid_value(format!(
+            "{field}.app_id is invalid: `{}`",
+            binding.app_id
+        )));
+    }
+    if let Some(activity) = &binding.activity {
+        if !is_android_activity(&binding.app_id, activity) {
+            return Err(invalid_value(format!(
+                "{field}.activity is invalid: `{activity}`"
+            )));
+        }
+    }
+    if let Some(device_id) = &binding.device {
+        if let Some(profile) = config.devices.get(device_id) {
+            let compatible = (binding.artifact.kind == "apk" && profile.provider == "android")
+                || (binding.artifact.kind == "app" && profile.provider == "ios");
+            if !compatible {
+                return Err(invalid_value(format!(
+                    "{field}.artifact.kind `{}` is incompatible with device `{device_id}` provider `{}`",
+                    binding.artifact.kind, profile.provider
+                )));
+            }
+            if profile.provider == "ios" && binding.activity.is_some() {
+                return Err(invalid_value(format!(
+                    "{field}.activity is only valid for Android devices"
+                )));
+            }
         }
     }
     Ok(())
@@ -2124,6 +2745,11 @@ fn validate_target(
         }
     }
     validate_target_action_cycles(config, target, node)?;
+
+    if let Some(binding) = &target.device {
+        let target_id = node.strip_prefix("target:").unwrap_or(node);
+        validate_target_device(config, target_id, binding)?;
+    }
 
     validate_needs(config, &target.needs, &format!("target `{node}`"))
 }

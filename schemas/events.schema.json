@@ -212,6 +212,7 @@
         "kind": {
           "enum": [
             "native",
+          "device",
             "copy",
             "link",
             "exec",
@@ -601,7 +602,7 @@
       "properties": {
         "code": {
           "type": "string",
-          "pattern": "^POLYORCH_(CONFIG|LOCK|FROZEN|TOOL|PLATFORM|ADAPTER|PROVIDER|TASK|PROVENANCE|RELEASE|USAGE|INTERNAL|LOCAL)_[A-Z0-9_]+$"
+          "pattern": "^POLYORCH_(CONFIG|LOCK|FROZEN|TOOL|PLATFORM|ADAPTER|PROVIDER|TASK|PROVENANCE|RELEASE|USAGE|INTERNAL|LOCAL|DEVICE)_[A-Z0-9_]+$"
         },
         "severity": {
           "enum": [

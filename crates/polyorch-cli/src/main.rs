@@ -2,6 +2,7 @@
 #![allow(clippy::result_large_err)]
 //! PolyOrch CLI vertical slice (Phase 1a).
 
+mod device;
 mod env_select;
 mod exporters;
 mod ide;
@@ -74,6 +75,14 @@ pub(crate) struct Flags {
     pub(crate) clear_stale_dist: bool,
     pub(crate) run_args: Vec<String>,
     pub(crate) args: Vec<String>,
+    pub(crate) device: Option<String>,
+    pub(crate) device_lock_timeout: Option<u64>,
+    pub(crate) pair_code_stdin: bool,
+    pub(crate) follow: bool,
+    pub(crate) lines: Option<u32>,
+    pub(crate) local_port: Option<u16>,
+    pub(crate) remote_port: Option<u16>,
+    pub(crate) devices: bool,
 }
 
 fn usage() -> &'static str {
@@ -97,6 +106,9 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
             "--keep-going" => f.keep_going = true,
             "--confirm" => f.confirm = true,
             "--clear-stale-dist" => f.clear_stale_dist = true,
+            "--pair-code-stdin" => f.pair_code_stdin = true,
+            "--follow" => f.follow = true,
+            "--devices" => f.devices = true,
             "--" => {
                 f.run_args = argv[i + 1..].to_vec();
                 break;
@@ -117,7 +129,12 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
             | "--from"
             | "--to"
             | "--mode"
-            | "--exclude" => {
+            | "--exclude"
+            | "--device"
+            | "--device-lock-timeout"
+            | "--lines"
+            | "--local"
+            | "--remote" => {
                 i += 1;
                 let v = argv
                     .get(i)
@@ -131,6 +148,35 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
                     "--out-dir" => f.out_dir = Some(v.clone()),
                     "--prefix" => f.prefix = Some(v.clone()),
                     "--destination" => f.destination = Some(v.clone()),
+                    "--device" => f.device = Some(v.clone()),
+                    "--device-lock-timeout" => {
+                        let n: u64 = v.parse().map_err(|_| {
+                            usage_err("--device-lock-timeout must be an integer 0..=3600")
+                        })?;
+                        if n > 3600 {
+                            return Err(usage_err(
+                                "--device-lock-timeout must be an integer 0..=3600",
+                            ));
+                        }
+                        f.device_lock_timeout = Some(n);
+                    }
+                    "--lines" => {
+                        let n: u32 = v.parse().map_err(|_| usage_err("--lines must be 1..=10000"))?;
+                        if !(1..=10000).contains(&n) {
+                            return Err(usage_err("--lines must be 1..=10000"));
+                        }
+                        f.lines = Some(n);
+                    }
+                    "--local" => {
+                        let n: u16 = v.parse().map_err(|_| usage_err("--local must be 1..=65535"))?;
+                        if n == 0 { return Err(usage_err("--local must be 1..=65535")); }
+                        f.local_port = Some(n);
+                    }
+                    "--remote" => {
+                        let n: u16 = v.parse().map_err(|_| usage_err("--remote must be 1..=65535"))?;
+                        if n == 0 { return Err(usage_err("--remote must be 1..=65535")); }
+                        f.remote_port = Some(n);
+                    }
                     "--jobs" => f.jobs = Some(parallel_policy::parse_cli_setting("--jobs", v)?),
                     "--workers" => {
                         f.workers = Some(parallel_policy::parse_cli_setting("--workers", v)?)
@@ -499,7 +545,12 @@ fn query_command_intent(argv: &[String]) -> Option<String> {
             | "--from"
             | "--to"
             | "--mode"
-            | "--exclude" => {
+            | "--exclude"
+            | "--device"
+            | "--device-lock-timeout"
+            | "--lines"
+            | "--local"
+            | "--remote" => {
                 i += 1;
             }
             _ if a.starts_with("--") => {}
@@ -3273,6 +3324,10 @@ fn main() {
             }
         }
         ide::serve(&flags)
+    } else if cmd == "device" {
+        device::cmd_device(&flags)
+    } else if cmd == "doctor" && flags.devices {
+        device::cmd_doctor_devices(&flags)
     } else if cmd == "tool" {
         cmd_tool(&flags)
     } else if cmd == "migrate" {
