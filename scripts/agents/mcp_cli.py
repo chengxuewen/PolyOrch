@@ -129,6 +129,35 @@ def _pixi_installed(spec):
     return bool(_pixi_env_dir(spec))
 
 
+def _pixi_ready(spec):
+    """Return (ready, detail) by probing the pixi env for the pinned version."""
+    env_dir = _pixi_env_dir(spec)
+    if not env_dir:
+        return False, "env absent"
+    pixi = _pixi()
+    if not pixi:
+        return False, "pixi absent"
+    probe = [str(item) for item in (spec.get("probe") or [])]
+    if not probe:
+        return True, "installed"
+    env = spec.get("pixi_env", "")
+    cmd = [pixi, "run", "-e", env, "--manifest-path", PIXI_MANIFEST] + probe
+    try:
+        proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=120)
+    except Exception as exc:  # noqa: BLE001
+        return False, "probe failed: %s" % exc
+    output = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if proc.returncode != 0:
+        tail = lines[-1] if lines else "exit %d" % proc.returncode
+        return False, "probe failed: %s" % tail
+    expected = str(spec.get("version", "") or "")
+    if expected and expected not in output:
+        return False, "version mismatch (expected %s, got %s)" % (
+            expected, lines[-1] if lines else "?")
+    return True, (lines[-1] if lines else "ok")
+
+
 def _browsers_dir():
     override = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
     if override and override != "0":
@@ -233,7 +262,11 @@ def _resolve(spec):
     if kind == "pixi":
         env = spec.get("pixi_env", "-")
         env_dir = _pixi_env_dir(spec)
-        state = ("installed at %s" % _rel(env_dir)) if env_dir else "env absent (run: mcp setup)"
+        ok, detail = _pixi_ready(spec)
+        state = (
+            "installed at %s" % _rel(env_dir)
+            if ok else "not ready: %s (run: mcp setup)" % detail
+        )
         return "pin pixi env %s task %s -> %s (version %s)" % (
             env, spec.get("task", "-"), state, spec.get("version", "?"))
     return kind
@@ -368,13 +401,14 @@ def cmd_setup(argv):
                 unavailable += 1
                 continue
             env_dir = _pixi_env_dir(spec)
-            if not forced and env_dir:
-                print("%s %-16s already at pin pixi env %s (%s; task %s)"
-                      % (PREFIX, name, env, _rel(env_dir), spec.get("task", "-")))
+            ok, detail = _pixi_ready(spec)
+            if not forced and ok:
+                print("%s %-16s already at pin pixi env %s (%s; task %s; %s)"
+                      % (PREFIX, name, env, _rel(env_dir), spec.get("task", "-"), detail))
                 present += 1
                 ready += 1
                 continue
-            verb = "reinstalling" if forced and env_dir else "installing"
+            verb = "reinstalling" if forced and env_dir else ("updating" if env_dir else "installing")
             print("%s %-16s %s pixi env '%s' ..." % (PREFIX, name, verb, env), flush=True)
             r = subprocess.run([pixi, "install", "-e", env, "--manifest-path", PIXI_MANIFEST],
                                cwd=ROOT)
@@ -391,8 +425,15 @@ def cmd_setup(argv):
                 failed += 1
                 rc = max(rc, SKIP_RC)
                 continue
-            print("%s %-16s resolved pixi env %s (%s; task %s)"
-                  % (PREFIX, name, env, _rel(env_dir), spec.get("task", "-")))
+            ok, detail = _pixi_ready(spec)
+            if not ok:
+                print("%s %-16s FAILED: pixi env %s not ready after install (%s)"
+                      % (PREFIX, name, env, detail), file=sys.stderr)
+                failed += 1
+                rc = max(rc, 1)
+                continue
+            print("%s %-16s resolved pixi env %s (%s; task %s; %s)"
+                  % (PREFIX, name, env, _rel(env_dir), spec.get("task", "-"), detail))
             ready += 1
             changed += 1
         else:
@@ -407,6 +448,11 @@ def cmd_setup(argv):
           % (PREFIX, action, ready, total, changed, present, failed, unavailable))
     if rc == 0:
         print("%s PATH hint: %s" % (PREFIX, _rel(os.path.join(NPX_PREFIX, "node_modules", ".bin"))))
+        for name, spec in registry.items():
+            index_task = spec.get("index_task")
+            if index_task and spec.get("kind") == "pixi":
+                print("%s %-16s index hint: pixi run --manifest-path %s -e %s %s"
+                      % (PREFIX, name, _rel(PIXI_MANIFEST), spec.get("pixi_env", ""), index_task))
         print("%s verify: ./polyorch.sh mcp status && ./polyorch.sh check mcp-probe" % PREFIX)
     return rc
 

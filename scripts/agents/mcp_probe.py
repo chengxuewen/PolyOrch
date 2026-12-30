@@ -4,7 +4,8 @@
 initialize -> notifications/initialized -> then:
   - local-playwright: tools/call browser_navigate(about:blank) and assert the
     response carries a page snapshot (proves a browser actually launches);
-  - any other server: tools/list and assert a non-empty tool list.
+  - any other server: tools/list and assert a non-empty tool list; read-only
+    memory servers must not expose write tools (env loaded from .mcp.json).
 
 Usage: python3 scripts/agents/mcp_probe.py [server]   (default: local-playwright)
 Exit: 0 on success; 1 otherwise.
@@ -19,6 +20,19 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+READ_ONLY_MEMORY_WRITE_TOOLS = {
+    "bm_write", "bm_edit", "bm_delete", "bm_move",
+    "bm_project_create", "bm_project_delete",
+}
+
+
+def _entry(server):
+    try:
+        data = json.load(open(os.path.join(ROOT, ".mcp.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    entry = (data.get("mcpServers") or {}).get(server)
+    return entry if isinstance(entry, dict) else {}
 
 
 def send(proc, payload):
@@ -52,9 +66,18 @@ def read_response(proc, want_id, deadline):
 
 def main():
     server = sys.argv[1] if len(sys.argv) > 1 else "local-playwright"
+    entry = _entry(server)
+    command = entry.get("command")
+    args = entry.get("args")
+    if isinstance(command, str) and command and isinstance(args, list):
+        cmd = [command] + [str(item) for item in args]
+    else:
+        cmd = ["bash", os.path.join("scripts", "agents", "mcp-launch.sh"), server]
+    env = dict(os.environ)
+    for key, value in (entry.get("env") or {}).items():
+        env[str(key)] = str(value)
     proc = subprocess.Popen(
-        ["bash", os.path.join("scripts", "agents", "mcp-launch.sh"), server],
-        cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        cmd, cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
     try:
@@ -104,8 +127,14 @@ def main():
         if not tools:
             print("PROBE FAIL: server returned no tools")
             return 1
-        print("PROBE OK: %s tools=%d (%s)" % (
-            server, len(tools), ", ".join(sorted(t.get("name", "?") for t in tools)[:6])))
+        names = sorted(t.get("name", "?") for t in tools)
+        readonly_memory = (entry.get("env") or {}).get("BASIC_MEMORY_READ_ONLY") == "true"
+        if readonly_memory:
+            exposed = sorted(set(names) & READ_ONLY_MEMORY_WRITE_TOOLS)
+            if exposed:
+                print("PROBE FAIL: read-only memory server exposed write tools: " + ", ".join(exposed))
+                return 1
+        print("PROBE OK: %s tools=%d (%s)" % (server, len(tools), ", ".join(names[:6])))
         return 0
     finally:
         try:
