@@ -13,8 +13,11 @@
 > registry, host lease/detached spawn, Android/iOS providers, device list/start/
 > stop/install/run/stop-app/logs/uninstall/forward/create/delete/erase/pair/connect
 > CLI, run records/provenance, doctor --devices, derived devices doc; fake-tool CLI
-> tests incl. P2/P3 integration and iOS fake-xcrun; remaining P1/P2/P3 contract
-> hardening/tests and TUI tasks pending).** This plan
+> tests incl. P2/P3 integration and iOS fake-xcrun; TUI slice A landed locally:
+> device exec request/argv (`--device`/`--confirm`), NDJSON device events, device
+> action registry/palette + target-scoped session override + Run on device PTY
+> success/cancel; remaining TUI slices B/C, P1/P2/P3 contract hardening/tests
+> pending).** This plan
 > records the diagnosis, research, owner rulings, panel remediation, detailed
 > contracts, phase boundaries and implementation tasks for local-device deployment,
 > run and lifecycle operations. No product code, schema, config, CLI/TUI behavior,

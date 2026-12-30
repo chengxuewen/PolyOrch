@@ -2873,7 +2873,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("Targets (3)", Duration::from_secs(5));
         session.expect_screen_for("selector: target:app", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
         session.expect_screen_for("Configure target", Duration::from_secs(5));
         session.send("q/j/r");
         session.expect_screen_for("> q/j/r_", Duration::from_secs(5));
@@ -2889,14 +2889,14 @@ manifest = "alpha.toml"
         );
         session.send("\x15");
         session.send("refresh");
-        session.expect_screen_for("Actions (1/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (2/51)", Duration::from_secs(5));
         session.expect_screen_for("Refresh workspace", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("refreshed", Duration::from_secs(5));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
         session.send(":");
-        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
         session.send("follow");
         session.send("\r");
         session.expect_screen_for("[paused]", Duration::from_secs(5));
@@ -2910,7 +2910,7 @@ manifest = "alpha.toml"
         session.send("cancel");
         session.expect_screen_for("(disabled: no running execution)", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (1/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/51)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_for(
             "action disabled: no running execution",
@@ -2918,10 +2918,10 @@ manifest = "alpha.toml"
         );
         session.send("\x10");
         session.send("zz");
-        session.expect_screen_for("Actions (0/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/51)", Duration::from_secs(5));
         session.expect_screen_for("No matching actions", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (0/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/51)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
@@ -2937,7 +2937,7 @@ manifest = "alpha.toml"
 
         // Click outside the palette closes it without selecting the outline row underneath.
         session.send("\x10");
-        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
@@ -2946,7 +2946,7 @@ manifest = "alpha.toml"
         // Click the first filtered action row (popup inner row 1 -> y=7 in 100x30).
         session.send("\x10");
         session.send("refresh");
-        session.expect_screen_for("Actions (1/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (2/51)", Duration::from_secs(5));
         session.send(&mouse_down(14, 7));
         session.send(&mouse_up(14, 7));
         session.expect_screen_for("refreshed", Duration::from_secs(5));
@@ -2961,7 +2961,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("selector: task:prep", Duration::from_secs(5));
         session.send("\x10");
         session.send("run task");
-        session.expect_screen_for("Actions (1/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/51)", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("run task:prep exited 0", Duration::from_secs(15));
         session.expect_screen_for("prep [ok]", Duration::from_secs(5));
@@ -2976,11 +2976,11 @@ manifest = "alpha.toml"
         let mut session = spawn_tui(&ws, &["tui", "--no-mouse"], &[]);
         session.expect_screen_for("Targets (2)", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
         session.expect_screen_for("mouse:off (--no-mouse)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
-        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
         session.send("\x15");
         session.send("refresh");
         session.send("\r");
@@ -3048,7 +3048,7 @@ manifest = "alpha.toml"
         );
 
         session.send(":");
-        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
         session.send("\x03");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
         assert!(
@@ -4306,7 +4306,7 @@ triplet = "x64-linux"
 
         // Open Parallel settings, then Esc cancels without writing config.
         session.send("\x10");
-        session.expect_screen_for("Actions (45/45)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
         session.send("parallel");
         session.send("\r");
         session.expect_screen_for(
@@ -4370,6 +4370,170 @@ triplet = "x64-linux"
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
         assert_eq!(fs::read(&manifest).unwrap(), before);
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    fn write_device_workspace(ws: &Path, adb_script: &str, emulator_script: &str) -> PathBuf {
+        fs::write(
+            ws.join("app.toml"),
+            "[build]\ncommand = [\"/bin/true\"]\n[test]\ncommand = [\"/bin/true\"]\n[pack]\ncommand = [\"/bin/true\"]\n[run]\ncommand = [\"/bin/true\"]\n[clean]\ncommand = [\"/bin/true\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            ws.join("polyorch.toml"),
+            r#"[workspace]
+name = "device-tui"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[devices.pixel_avd]
+provider = "android"
+kind = "emulator"
+selector = { avd = "Pixel_8_API_35" }
+timeout_secs = 1
+
+[targets.app]
+adapter = "process"
+manifest = "app.toml"
+
+[targets.app.device]
+device = "pixel_avd"
+artifact = { kind = "apk", verb = "build", ref = "artifact:app/app-debug.apk" }
+app_id = "com.example.app"
+activity = ".MainActivity"
+"#,
+        )
+        .unwrap();
+        fs::write(ws.join("app-debug.apk"), b"fake-apk").unwrap();
+        let bin = ws.join("fakebin");
+        write_executable(&bin.join("adb"), adb_script);
+        write_executable(&bin.join("emulator"), emulator_script);
+        bin
+    }
+
+    fn android_scripts(log: &Path) -> (String, String) {
+        let log = shell_quote(log);
+        let adb = format!(
+            r#"#!/bin/sh
+echo "adb $@" >> {log}
+case "$*" in
+  "devices -l") printf 'List of devices attached\nemulator-5554\tdevice product:sdk model:Pixel_8 device:emu\n' ;;
+  "-s emulator-5554 emu avd name") printf 'Pixel_8_API_35\nOK\n' ;;
+  "-s emulator-5554 shell getprop sys.boot_completed") printf '1\n' ;;
+  *"install -r"*) printf 'Success\n' ;;
+  *"am start"*) printf 'Starting: Intent\n' ;;
+  *) exit 0 ;;
+esac
+"#
+        );
+        let emulator = format!(
+            r#"#!/bin/sh
+echo "emulator $@" >> {log}
+case "$1" in
+  -list-avds) printf 'Pixel_8_API_35\n' ;;
+  *) exit 0 ;;
+esac
+"#
+        );
+        (adb, emulator)
+    }
+
+    #[test]
+    fn tty_fullscreen_run_on_device_palette_executes_cli_and_renders_events() {
+        let ws = temp_ws("device-run");
+        let log = ws.join("calls.log");
+        let (adb, emulator) = android_scripts(&log);
+        let bin = write_device_workspace(&ws, &adb, &emulator);
+        let path_env = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.expect_screen_for("selector: target:app", Duration::from_secs(5));
+        session.send("\x10");
+        session.send("Run on device");
+        session.expect_screen_for("Actions (1/51)", Duration::from_secs(5));
+        session.expect_screen_for("Run on device", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("device-run target:app exited 0", Duration::from_secs(15));
+        session.expect_screen_for("kind=device", Duration::from_secs(5));
+        session.expect_screen_for("run success exitCode=0 tasks=3", Duration::from_secs(5));
+        let calls = fs::read_to_string(&log).unwrap_or_default();
+        assert!(calls.contains("adb -s emulator-5554 install -r"), "{calls}");
+        assert!(
+            calls.contains(
+                "adb -s emulator-5554 shell am start -W -S -n com.example.app/.MainActivity"
+            ),
+            "{calls}"
+        );
+        let runs = ws.join(".polyorch/runs");
+        let events = fs::read_dir(&runs)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path().join("events.ndjson"))
+            .find(|path| path.is_file())
+            .map(|path| fs::read_to_string(path).unwrap())
+            .expect("device run record");
+        assert!(events.contains("\"kind\":\"device\""), "{events}");
+        assert!(events.contains("\"type\":\"runFinished\""), "{events}");
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(!ws.join("polyorch.lock").exists());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_run_on_device_cancel_stays_usable() {
+        let ws = temp_ws("device-cancel");
+        let log = ws.join("calls.log");
+        let log_s = shell_quote(&log);
+        let adb = format!(
+            r#"#!/bin/sh
+echo "adb $@" >> {log_s}
+case "$*" in
+  "devices -l") sleep 30 ;;
+  *) exit 0 ;;
+esac
+"#
+        );
+        let emulator = "#!/bin/sh\nexit 0\n".to_string();
+        let bin = write_device_workspace(&ws, &adb, &emulator);
+        let path_env = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Targets (1)", Duration::from_secs(5));
+        session.send("\x10");
+        session.send("Run on device");
+        session.expect_screen_for("Actions (1/51)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("running device-run target:app", Duration::from_secs(5));
+        session.send("x");
+        session.expect_screen_for("cancelled", Duration::from_secs(10));
+        session.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        session.send("?");
+        session.expect_screen_for("Keybindings", Duration::from_secs(5));
+        session.send("?");
+        session.expect_screen_not_for("Keybindings", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
         let _ = fs::remove_dir_all(&ws);
     }
 }

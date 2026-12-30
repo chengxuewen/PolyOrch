@@ -98,6 +98,8 @@ pub(crate) fn cancel_running_child() -> bool {
 pub(crate) struct TuiExecRequest {
     pub(crate) verb: String,
     pub(crate) selector: String,
+    pub(crate) device: Option<String>,
+    pub(crate) confirm: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -146,7 +148,22 @@ pub(crate) fn parse_exec_request(
     Ok(TuiExecRequest {
         verb: verb.to_string(),
         selector: selector.to_string(),
+        device: None,
+        confirm: false,
     })
+}
+
+pub(crate) fn device_subcommand(verb: &str) -> Option<&'static str> {
+    match verb {
+        "device-run" => Some("run"),
+        "device-install" => Some("install"),
+        "device-stop-app" => Some("stop-app"),
+        "device-stop" => Some("stop"),
+        "device-start" => Some("start"),
+        "device-uninstall" => Some("uninstall"),
+        "device-logs" => Some("logs"),
+        _ => None,
+    }
 }
 
 pub(crate) fn disabled_reason_for(
@@ -248,12 +265,73 @@ pub(crate) fn classify_line(line: &str, flags: &Flags, disabled: Option<&str>) -
     }
 }
 
+fn valid_device_id(device: &str) -> bool {
+    !device.is_empty()
+        && !device.starts_with('-')
+        && !device.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+fn device_child_args(
+    request: &TuiExecRequest,
+    flags: &Flags,
+    sub: &str,
+) -> Result<Vec<String>, String> {
+    if flags.frozen {
+        return Err("frozen disables device actions".to_string());
+    }
+    if request.selector.trim().is_empty() {
+        return Err("selector is required".to_string());
+    }
+    let mut args = vec![
+        "device".to_string(),
+        sub.to_string(),
+        request.selector.clone(),
+    ];
+    if matches!(sub, "run" | "install" | "stop-app" | "uninstall" | "logs") {
+        if let Some(device) = &request.device {
+            if !valid_device_id(device) {
+                return Err("invalid device id".to_string());
+            }
+            args.push("--device".to_string());
+            args.push(device.clone());
+        }
+    } else if let Some(device) = &request.device {
+        if !valid_device_id(device) {
+            return Err("invalid device id".to_string());
+        }
+    }
+    args.push("--json".to_string());
+    if let Some(manifest) = &flags.manifest {
+        args.push("--manifest".to_string());
+        args.push(manifest.clone());
+    }
+    if let Some(platform) = &flags.platform {
+        args.push("--platform".to_string());
+        args.push(platform.clone());
+    }
+    if let Some(env_id) = &flags.env {
+        args.push("--env".to_string());
+        args.push(env_id.clone());
+    }
+    if let Some(toolchain) = &flags.toolchain {
+        args.push("--toolchain".to_string());
+        args.push(toolchain.clone());
+    }
+    if request.confirm {
+        args.push("--confirm".to_string());
+    }
+    Ok(args)
+}
+
 pub(crate) fn child_args(request: &TuiExecRequest, flags: &Flags) -> Result<Vec<String>, String> {
     if flags.locked && flags.frozen {
         return Err("--locked and --frozen are mutually exclusive".to_string());
     }
     if flags.dry_run {
         return Err("dry-run execution is disabled".to_string());
+    }
+    if let Some(sub) = device_subcommand(&request.verb) {
+        return device_child_args(request, flags, sub);
     }
     let deps_verify = request.verb == "deps-verify";
     let mut args = if request.verb == "deps-install" || deps_verify {
@@ -1115,6 +1193,8 @@ mod tests {
         TuiExecRequest {
             verb: verb.to_string(),
             selector: selector.to_string(),
+            device: None,
+            confirm: false,
         }
     }
 
@@ -1293,6 +1373,8 @@ mod tests {
         let install = TuiExecRequest {
             verb: "deps-install".to_string(),
             selector: "dv".into(),
+            device: None,
+            confirm: false,
         };
         assert_eq!(
             child_args(&install, &flags).unwrap(),
@@ -1309,6 +1391,8 @@ mod tests {
         let verify = TuiExecRequest {
             verb: "deps-verify".to_string(),
             selector: "dv".into(),
+            device: None,
+            confirm: false,
         };
         assert_eq!(
             child_args(&verify, &flags).unwrap(),
@@ -1484,7 +1568,9 @@ mod tests {
             classify_line("run task:hello", &flags, None),
             TuiAction::Exec(TuiExecRequest {
                 verb: "run".to_string(),
-                selector: "task:hello".into()
+                selector: "task:hello".into(),
+                device: None,
+                confirm: false,
             })
         );
         assert!(matches!(
@@ -1924,6 +2010,76 @@ mod tests {
             "error run: execution disabled (dry-run)\n"
         );
     }
+    #[test]
+    fn child_args_device_commands_forward_device_json_and_confirm() {
+        let mut run = request("device-run", "target:app");
+        run.device = Some("pixel_avd".into());
+        assert_eq!(
+            child_args(&run, &Flags::default()).unwrap(),
+            vec![
+                "device",
+                "run",
+                "target:app",
+                "--device",
+                "pixel_avd",
+                "--json"
+            ]
+        );
+        run.confirm = true;
+        assert_eq!(
+            child_args(&run, &Flags::default()).unwrap(),
+            vec![
+                "device",
+                "run",
+                "target:app",
+                "--device",
+                "pixel_avd",
+                "--json",
+                "--confirm"
+            ]
+        );
+        let mut stop = request("device-stop", "pixel_avd");
+        stop.confirm = true;
+        assert_eq!(
+            child_args(&stop, &Flags::default()).unwrap(),
+            vec!["device", "stop", "pixel_avd", "--json", "--confirm"]
+        );
+        let install = request("device-install", "target:app");
+        let flags = Flags {
+            frozen: true,
+            ..Flags::default()
+        };
+        assert_eq!(
+            child_args(&install, &flags).unwrap_err(),
+            "frozen disables device actions"
+        );
+        let mut bad = request("device-run", "target:app");
+        bad.device = Some("-evil".into());
+        assert_eq!(
+            child_args(&bad, &Flags::default()).unwrap_err(),
+            "invalid device id"
+        );
+    }
+
+    #[test]
+    fn render_event_line_parses_device_kind_events() {
+        let ts = "2026-12-30T12:00:00Z";
+        let started = render_event_line(
+            &json!({"schemaVersion":1,"seq":1,"type":"taskStarted","timestamp":ts,"taskId":"device-install","kind":"device","ref":"target:app#device-run"}).to_string(),
+        );
+        assert_eq!(len_one(&started), 1);
+        assert!(started[0].contains("kind=device"), "{started:?}");
+        let finished = render_event_line(
+            &json!({"schemaVersion":1,"seq":2,"type":"taskFinished","timestamp":ts,"taskId":"device-install","status":"success","exitCode":0,"durationMs":0,"ref":"target:app#device-run"}).to_string(),
+        );
+        assert_eq!(len_one(&finished), 1);
+        assert!(finished[0].contains("success"), "{finished:?}");
+    }
+
+    fn len_one(lines: &[String]) -> usize {
+        lines.len()
+    }
+
     #[test]
     fn child_args_deploy_confirm_and_action_option_overrides() {
         let flags = Flags {

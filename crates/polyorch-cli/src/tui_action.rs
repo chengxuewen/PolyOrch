@@ -336,6 +336,42 @@ static NON_TARGET_ACTIONS: &[ActionDef] = &[
         shortcut: None,
         footer_label: "Logs",
     },
+    ActionDef {
+        id: "device.run",
+        title: "Run on device",
+        shortcut: None,
+        footer_label: "Run on device",
+    },
+    ActionDef {
+        id: "device.install",
+        title: "Install on device",
+        shortcut: None,
+        footer_label: "Install on device",
+    },
+    ActionDef {
+        id: "device.stop_app",
+        title: "Stop app",
+        shortcut: None,
+        footer_label: "Stop app",
+    },
+    ActionDef {
+        id: "device.change",
+        title: "Change device",
+        shortcut: None,
+        footer_label: "Change device",
+    },
+    ActionDef {
+        id: "device.refresh",
+        title: "Refresh device inventory",
+        shortcut: None,
+        footer_label: "Refresh devices",
+    },
+    ActionDef {
+        id: "device.pair",
+        title: "Pair device",
+        shortcut: None,
+        footer_label: "Pair device",
+    },
 ];
 
 static FOCUS_FILES_ACTION: ActionDef = ActionDef {

@@ -199,11 +199,7 @@ fn binding_context(
     (target_id.to_string(), binding.clone(), profile)
 }
 
-fn device_profile(
-    cfg: &Config,
-    flags: &Flags,
-    id: &str,
-) -> DeviceProfile {
+fn device_profile(cfg: &Config, flags: &Flags, id: &str) -> DeviceProfile {
     cfg.devices.get(id).cloned().unwrap_or_else(|| {
         exit_error(
             flags,
@@ -226,7 +222,26 @@ fn raw_log_path(root: &Path, prefix: &str) -> PathBuf {
         .join("device-detached.raw.log")
 }
 
+fn device_task_ids(op: &str) -> Vec<&'static str> {
+    match op {
+        "run" => vec!["device-resolve", "device-install", "device-launch"],
+        "install" => vec!["device-resolve", "device-install"],
+        "stop-app" => vec!["device-resolve", "device-stop-app"],
+        "start" => vec!["device-resolve", "device-start"],
+        "stop" => vec!["device-resolve", "device-stop"],
+        "uninstall" => vec!["device-resolve", "device-uninstall"],
+        "forward-add" | "forward-remove" => vec!["device-forward"],
+        "create" => vec!["device-create"],
+        "delete" => vec!["device-delete"],
+        "erase" => vec!["device-erase"],
+        "pair" => vec!["device-pair"],
+        "connect" => vec!["device-connect"],
+        _ => vec!["device-resolve"],
+    }
+}
+
 fn record_device_run(
+    flags: &Flags,
     root: &Path,
     op: &str,
     profile_id: &str,
@@ -244,19 +259,67 @@ fn record_device_run(
     if std::fs::create_dir_all(&logs).is_err() {
         return;
     }
-    let ts = "1970-01-01T00:00:00Z";
-    let task_id = format!("device-{op}");
+    let ts = crate::util::now_rfc3339();
+    let mode = if flags.frozen {
+        "frozen"
+    } else if flags.locked {
+        "locked"
+    } else {
+        "default"
+    };
+    let platform = polyorch_core::platform::host_platform_id();
     let plan_digest = {
         use polyorch_core::digest::digest_bytes;
         digest_bytes(format!("device:{op}:{profile_id}:{}", target_id.unwrap_or("")).as_bytes())
     };
-    let events = [
-        serde_json::json!({"schemaVersion":1,"type":"runStarted","seq":1,"timestamp":ts,"runId":run_id,"command":format!("device-{op}"),"planDigest":plan_digest,"mode":"execute"}),
-        serde_json::json!({"schemaVersion":1,"type":"taskStarted","seq":2,"timestamp":ts,"runId":run_id,"taskId":task_id,"kind":"device","verb":op}),
-        serde_json::json!({"schemaVersion":1,"type":"taskFinished","seq":3,"timestamp":ts,"runId":run_id,"taskId":task_id,"kind":"device","status":if outcome=="ok" {"ok"} else {"failed"}}),
-        serde_json::json!({"schemaVersion":1,"type":"runFinished","seq":4,"timestamp":ts,"runId":run_id,"exitCode":if outcome=="ok" {0} else {1}}),
-    ];
-    let body = events.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n") + "\n";
+    let ok = outcome == "ok";
+    let status = if ok { "success" } else { "failed" };
+    let exit_code = if ok { 0 } else { 1 };
+    let ref_ = match target_id {
+        Some(target) => format!("target:{target}#device-{op}"),
+        None => format!("device:{profile_id}#{op}"),
+    };
+    let task_ids = device_task_ids(op);
+    let mut events = Vec::new();
+    let mut seq = 1u64;
+    events.push(serde_json::json!({
+        "schemaVersion": 1, "seq": seq, "type": "runStarted", "timestamp": ts,
+        "command": format!("device-{op}"), "mode": mode, "platform": platform,
+        "runId": run_id, "planDigest": plan_digest,
+    }));
+    seq += 1;
+    for task_id in &task_ids {
+        events.push(serde_json::json!({
+            "schemaVersion": 1, "seq": seq, "type": "taskStarted", "timestamp": ts,
+            "taskId": task_id, "kind": "device", "ref": ref_,
+        }));
+        seq += 1;
+        events.push(serde_json::json!({
+            "schemaVersion": 1, "seq": seq, "type": "taskFinished", "timestamp": ts,
+            "taskId": task_id, "status": status, "exitCode": exit_code,
+            "durationMs": 0, "ref": ref_,
+        }));
+        seq += 1;
+    }
+    let tasks = task_ids.len();
+    events.push(serde_json::json!({
+        "schemaVersion": 1, "seq": seq, "type": "runFinished", "timestamp": ts,
+        "status": status, "exitCode": exit_code,
+        "counts": {
+            "tasks": tasks, "succeeded": if ok { tasks } else { 0 },
+            "failed": if ok { 0 } else { 1 }, "skipped": 0,
+            "cancelled": 0, "timedOut": 0,
+        },
+        "diagnostics": [],
+        "runDir": format!(".polyorch/runs/{run_id}"),
+        "provenancePath": format!(".polyorch/runs/{run_id}/provenance.json"),
+    }));
+    let body = events
+        .iter()
+        .map(|e| e.to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
     let _ = std::fs::write(dir.join("events.ndjson"), body);
     let prov = serde_json::json!({
         "origin": "polyorch",
@@ -271,6 +334,11 @@ fn record_device_run(
         "artifacts": [],
     });
     let _ = std::fs::write(dir.join("provenance.json"), prov.to_string());
+    if flags.json {
+        for event in &events {
+            println!("{}", event);
+        }
+    }
 }
 
 fn run_device(flags: &Flags) -> i32 {
@@ -470,15 +538,11 @@ fn run_device(flags: &Flags) -> i32 {
             };
             match res {
                 Ok(v) => {
-                    if flags.json {
-                        println!(
-                            "{}",
-                            json!({"schemaVersion": 1, "command": format!("device-{sub}"), "data": v})
-                        );
-                    } else {
+                    if !flags.json {
                         println!("device {sub} ok: {id}");
                     }
-                    record_device_run(&root, sub, id, None, None, "ok");
+                    let _ = &v;
+                    record_device_run(flags, &root, sub, id, None, None, "ok");
                     0
                 }
                 Err(err) => device_error(flags, err),
@@ -660,15 +724,18 @@ fn run_device(flags: &Flags) -> i32 {
             };
             match res {
                 Ok(()) => {
-                    if flags.json {
-                        println!(
-                            "{}",
-                            json!({"schemaVersion": 1, "command": format!("device-{sub}"), "data": {"targetId": target_id, "profileId": device_id, "appId": binding.app_id}})
-                        );
-                    } else {
+                    if !flags.json {
                         println!("device {sub} ok: {target_id} on {device_id}");
                     }
-                    record_device_run(&root, sub, &device_id, Some(&target_id), Some(&binding.app_id), "ok");
+                    record_device_run(
+                        flags,
+                        &root,
+                        sub,
+                        &device_id,
+                        Some(&target_id),
+                        Some(&binding.app_id),
+                        "ok",
+                    );
                     0
                 }
                 Err(err) => device_error(flags, err),
@@ -713,7 +780,10 @@ fn run_device(flags: &Flags) -> i32 {
                 Ok(text) => {
                     if !text.is_empty() {
                         if flags.json {
-                            println!("{}", json!({"schemaVersion": 1, "command": "device-logs", "data": {"logs": text}}));
+                            println!(
+                                "{}",
+                                json!({"schemaVersion": 1, "command": "device-logs", "data": {"logs": text}})
+                            );
                         } else {
                             print!("{text}");
                             if !text.ends_with('\n') {
@@ -761,12 +831,18 @@ fn run_device(flags: &Flags) -> i32 {
             let _lease = acquire_lease(flags, &format!("profile:{device_id}"));
             match device::uninstall_app(&profile, &ctx, &binding.app_id) {
                 Ok(()) => {
-                    if flags.json {
-                        println!("{}", json!({"schemaVersion": 1, "command": "device-uninstall", "data": {"targetId": target_id, "profileId": device_id, "appId": binding.app_id}}));
-                    } else {
+                    if !flags.json {
                         println!("device uninstall ok: {target_id} on {device_id}");
                     }
-                    record_device_run(&root, "uninstall", &device_id, Some(&target_id), Some(&binding.app_id), "ok");
+                    record_device_run(
+                        flags,
+                        &root,
+                        "uninstall",
+                        &device_id,
+                        Some(&target_id),
+                        Some(&binding.app_id),
+                        "ok",
+                    );
                     0
                 }
                 Err(err) => device_error(flags, err),
@@ -775,15 +851,26 @@ fn run_device(flags: &Flags) -> i32 {
         "forward" => {
             let action = match args.get(2) {
                 Some(v) if !v.starts_with("--") => v.as_str(),
-                _ => pre_run_error(flags, "device", &usage_err("device forward requires add|remove|list")),
+                _ => pre_run_error(
+                    flags,
+                    "device",
+                    &usage_err("device forward requires add|remove|list"),
+                ),
             };
             let id = match args.get(3) {
                 Some(v) if !v.starts_with("--") => v.as_str(),
-                _ => pre_run_error(flags, "device", &usage_err("device forward requires a <device-id>")),
+                _ => pre_run_error(
+                    flags,
+                    "device",
+                    &usage_err("device forward requires a <device-id>"),
+                ),
             };
             let profile = device_profile(&cfg, flags, id);
             if flags.dry_run {
-                println!("{}", json!({"schemaVersion": 1, "command": format!("device-forward-{action}"), "profileId": id, "deviceState": "queried-at-execution"}));
+                println!(
+                    "{}",
+                    json!({"schemaVersion": 1, "command": format!("device-forward-{action}"), "profileId": id, "deviceState": "queried-at-execution"})
+                );
                 return 0;
             }
             let ctx = build_context(&cfg, &root, &profile)
@@ -792,7 +879,10 @@ fn run_device(flags: &Flags) -> i32 {
                 "list" => match device::forward_list(&profile, &ctx) {
                     Ok(list) => {
                         if flags.json {
-                            println!("{}", json!({"schemaVersion": 1, "command": "device-forward-list", "data": {"rules": list.iter().map(|(l, r)| json!({"local": l, "remote": r})).collect::<Vec<_>>()}}));
+                            println!(
+                                "{}",
+                                json!({"schemaVersion": 1, "command": "device-forward-list", "data": {"rules": list.iter().map(|(l, r)| json!({"local": l, "remote": r})).collect::<Vec<_>>()}})
+                            );
                         } else {
                             for (l, r) in list {
                                 println!("tcp:{l} -> tcp:{r}");
@@ -804,38 +894,74 @@ fn run_device(flags: &Flags) -> i32 {
                 },
                 "add" => {
                     let (Some(local), Some(remote)) = (flags.local_port, flags.remote_port) else {
-                        pre_run_error(flags, "device", &usage_err("device forward add requires --local and --remote"));
+                        pre_run_error(
+                            flags,
+                            "device",
+                            &usage_err("device forward add requires --local and --remote"),
+                        );
                     };
                     let _lease = acquire_lease(flags, &format!("profile:{id}"));
                     match device::forward_add(&profile, &ctx, local, remote) {
-                        Ok(()) => { println!("forward add ok: {local} -> {remote}"); record_device_run(&root, "forward-add", id, None, None, "ok"); 0 }
+                        Ok(()) => {
+                            if !flags.json {
+                                println!("forward add ok: {local} -> {remote}");
+                            }
+                            record_device_run(flags, &root, "forward-add", id, None, None, "ok");
+                            0
+                        }
                         Err(err) => device_error(flags, err),
                     }
                 }
                 "remove" => {
                     let Some(local) = flags.local_port else {
-                        pre_run_error(flags, "device", &usage_err("device forward remove requires --local"));
+                        pre_run_error(
+                            flags,
+                            "device",
+                            &usage_err("device forward remove requires --local"),
+                        );
                     };
                     let _lease = acquire_lease(flags, &format!("profile:{id}"));
                     match device::forward_remove(&profile, &ctx, local) {
-                        Ok(()) => { println!("forward remove ok: {local}"); record_device_run(&root, "forward-remove", id, None, None, "ok"); 0 }
+                        Ok(()) => {
+                            if !flags.json {
+                                println!("forward remove ok: {local}");
+                            }
+                            record_device_run(flags, &root, "forward-remove", id, None, None, "ok");
+                            0
+                        }
                         Err(err) => device_error(flags, err),
                     }
                 }
-                other => pre_run_error(flags, "device", &usage_err(format!("unknown forward action `{other}`"))),
+                other => pre_run_error(
+                    flags,
+                    "device",
+                    &usage_err(format!("unknown forward action `{other}`")),
+                ),
             }
         }
         "create" | "delete" | "erase" | "pair" | "connect" => {
             let id = match args.get(2) {
                 Some(v) if !v.starts_with("--") => v.as_str(),
-                _ => pre_run_error(flags, "device", &usage_err(format!("device {sub} requires a <device-id>"))),
+                _ => pre_run_error(
+                    flags,
+                    "device",
+                    &usage_err(format!("device {sub} requires a <device-id>")),
+                ),
             };
             let profile = device_profile(&cfg, flags, id);
             if matches!(sub, "delete" | "erase") && !flags.confirm {
-                exit_error(flags, "device", "POLYORCH_DEVICE_CONFIRMATION_REQUIRED", format!("device {sub} requires explicit --confirm"));
+                exit_error(
+                    flags,
+                    "device",
+                    "POLYORCH_DEVICE_CONFIRMATION_REQUIRED",
+                    format!("device {sub} requires explicit --confirm"),
+                );
             }
             if flags.dry_run {
-                println!("{}", json!({"schemaVersion": 1, "command": format!("device-{sub}"), "profileId": id, "deviceState": "queried-at-execution"}));
+                println!(
+                    "{}",
+                    json!({"schemaVersion": 1, "command": format!("device-{sub}"), "profileId": id, "deviceState": "queried-at-execution"})
+                );
                 return 0;
             }
             let ctx = build_context(&cfg, &root, &profile)
@@ -854,12 +980,11 @@ fn run_device(flags: &Flags) -> i32 {
             };
             match res {
                 Ok(extra) => {
-                    if flags.json {
-                        println!("{}", json!({"schemaVersion": 1, "command": format!("device-{sub}"), "data": {"profileId": id, "identity": extra}}));
-                    } else {
+                    if !flags.json {
                         println!("device {sub} ok: {id}");
                     }
-                    record_device_run(&root, sub, id, None, None, "ok");
+                    let _ = extra;
+                    record_device_run(flags, &root, sub, id, None, None, "ok");
                     0
                 }
                 Err(err) => device_error(flags, err),
@@ -892,7 +1017,8 @@ pub(crate) fn cmd_doctor_devices(flags: &Flags) -> i32 {
     };
     let mut rows = Vec::new();
     for (id, profile) in &cfg.devices {
-        let ctx = build_context(&cfg, &root, profile).unwrap_or_else(|e| pre_run_error(flags, "doctor", &e));
+        let ctx = build_context(&cfg, &root, profile)
+            .unwrap_or_else(|e| pre_run_error(flags, "doctor", &e));
         let (ok, detail) = match device::inventory_for(profile, &ctx) {
             Ok(inv) => (true, format!("{} device(s) visible", inv.len())),
             Err(err) => (false, err.code),
@@ -900,10 +1026,22 @@ pub(crate) fn cmd_doctor_devices(flags: &Flags) -> i32 {
         rows.push(json!({"profileId": id, "provider": profile.provider, "kind": profile.kind, "ok": ok, "detail": detail}));
     }
     if flags.json {
-        println!("{}", json!({"schemaVersion": 1, "command": "doctor-devices", "profiles": rows}));
+        println!(
+            "{}",
+            json!({"schemaVersion": 1, "command": "doctor-devices", "profiles": rows})
+        );
     } else {
         for r in rows {
-            println!("{}: {} ({})", r["profileId"].as_str().unwrap_or(""), if r["ok"].as_bool().unwrap_or(false) {"ok"} else {"error"}, r["detail"].as_str().unwrap_or(""));
+            println!(
+                "{}: {} ({})",
+                r["profileId"].as_str().unwrap_or(""),
+                if r["ok"].as_bool().unwrap_or(false) {
+                    "ok"
+                } else {
+                    "error"
+                },
+                r["detail"].as_str().unwrap_or("")
+            );
         }
     }
     0

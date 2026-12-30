@@ -2594,6 +2594,7 @@ struct App {
     model: WorkspaceModel,
     disabled: Option<&'static str>,
     session_override: Option<String>,
+    session_devices: HashMap<String, String>,
     startup_env: Option<String>,
     startup_toolchain: Option<String>,
     parallel_override: Option<(
@@ -2739,6 +2740,7 @@ impl App {
             model,
             disabled: crate::tui_exec::disabled_reason(flags),
             session_override: None,
+            session_devices: HashMap::new(),
             startup_env: flags.env.clone(),
             startup_toolchain: flags.toolchain.clone(),
             parallel_override: None,
@@ -3281,6 +3283,30 @@ impl App {
                     Ok(())
                 }
             }
+            "device.run" | "device.install" | "device.stop_app" | "device.change" => {
+                if let Some(reason) = self.disabled {
+                    Err(reason.to_string())
+                } else if running {
+                    Err("execution already running".to_string())
+                } else {
+                    let selection = execution_context(self).map_err(str::to_string)?;
+                    if selection_parent_target(&selection).is_some() {
+                        Ok(())
+                    } else {
+                        Err("no target selected".to_string())
+                    }
+                }
+            }
+            "device.refresh" => {
+                if let Some(reason) = self.disabled {
+                    Err(reason.to_string())
+                } else if running {
+                    Err("execution already running".to_string())
+                } else {
+                    Ok(())
+                }
+            }
+            "device.pair" => Err("requires interactive terminal; use CLI".to_string()),
             "files.open" => match self.selected_file_row() {
                 Some(row) => match row.kind {
                     FileRowKind::File => Ok(()),
@@ -3548,6 +3574,13 @@ impl App {
                 }
             }
             "view.refresh" => self.refresh(flags),
+            "device.run" | "device.install" | "device.stop_app" => {
+                let _ = self.request_device_action(action_id, flags, now_ms);
+            }
+            "device.change" => {
+                self.set_status_info("device selection is target-scoped (session)");
+            }
+            "device.refresh" => self.refresh(flags),
             "view.filter" => self.open_filter(),
             "view.focus_files" => {
                 if self.current_layout_mode() == LayoutMode::Ide {
@@ -4891,6 +4924,8 @@ impl App {
                     verb: verb.to_string(),
                     selector: key.selector(),
                     node: key.clone(),
+                    device: None,
+                    confirm: false,
                 }),
                 NodeKind::Task => Err("task supports run only (r)".to_string()),
                 NodeKind::Env | NodeKind::Deps | NodeKind::Exec => {
@@ -4902,6 +4937,8 @@ impl App {
                         verb: verb.to_string(),
                         selector: key.selector(),
                         node: key.clone(),
+                        device: None,
+                        confirm: false,
                     })
                 }
             },
@@ -4964,6 +5001,8 @@ impl App {
             verb,
             selector,
             node,
+            device,
+            confirm,
         } = plan;
         let queued_ref = format!("{selector}#{verb}");
         self.mark_action_ref(&queued_ref, Some(&verb), ActionState::Queued, None);
@@ -4976,6 +5015,8 @@ impl App {
                 let request = TuiExecRequest {
                     verb: worker_verb.clone(),
                     selector: worker_selector.clone(),
+                    device: device.clone(),
+                    confirm,
                 };
                 let mut writer = EventWriter::new(tx.clone());
                 let event_tx = tx.clone();
@@ -6064,6 +6105,104 @@ impl App {
         KeyOutcome::Continue
     }
 
+    fn request_device_action(
+        &mut self,
+        action_id: &str,
+        flags: &Flags,
+        _now_ms: u64,
+    ) -> KeyOutcome {
+        if let Some(reason) = self.disabled {
+            self.set_status_error(format!("action disabled: {reason}"));
+            return KeyOutcome::Continue;
+        }
+        if flags.frozen {
+            self.set_status_error("action disabled: frozen");
+            return KeyOutcome::Continue;
+        }
+        if self.running.is_some() {
+            self.set_status_error("action disabled: execution already running");
+            return KeyOutcome::Continue;
+        }
+        if !self.guard_edit(PendingAction::ExecutionStart(action_id.to_string())) {
+            return KeyOutcome::Continue;
+        }
+        let selection = match execution_context(self) {
+            Ok(selection) => selection,
+            Err(reason) => {
+                self.set_status_error(format!("action disabled: {reason}"));
+                return KeyOutcome::Continue;
+            }
+        };
+        let Some(target_key) = selection_parent_target(&selection).cloned() else {
+            self.set_status_error("action disabled: no target selected");
+            return KeyOutcome::Continue;
+        };
+        let effective = self.effective_flags(flags);
+        let (_root, _manifest, cfg) = match crate::load_config(&effective) {
+            Ok(value) => value,
+            Err(error) => {
+                self.set_status_error(format!(
+                    "device action failed: {}",
+                    sanitize_terminal_text(&error.diagnostic.message)
+                ));
+                return KeyOutcome::Continue;
+            }
+        };
+        let target_id = target_key.id.clone();
+        let Some(target) = cfg.targets.get(&target_id) else {
+            self.set_status_error(format!(
+                "action disabled: unknown target `{}`",
+                sanitize_terminal_text(&target_id)
+            ));
+            return KeyOutcome::Continue;
+        };
+        let Some(binding) = &target.device else {
+            self.set_status_error("action disabled: no device binding");
+            return KeyOutcome::Continue;
+        };
+        let device_id = self
+            .session_devices
+            .get(&target_id)
+            .cloned()
+            .or_else(|| binding.device.clone());
+        let Some(device_id) = device_id else {
+            self.set_status_error("action disabled: no device selected");
+            return KeyOutcome::Continue;
+        };
+        let Some(profile) = cfg.devices.get(&device_id) else {
+            self.set_status_error(format!(
+                "action disabled: unknown device profile `{}`",
+                sanitize_terminal_text(&device_id)
+            ));
+            return KeyOutcome::Continue;
+        };
+        if !polyorch_core::device::artifact_kind_compatible(
+            &binding.artifact.kind,
+            &profile.provider,
+        ) {
+            self.set_status_error(format!(
+                "action disabled: artifact mismatch for device `{}`",
+                sanitize_terminal_text(&device_id)
+            ));
+            return KeyOutcome::Continue;
+        }
+        let verb = match action_id {
+            "device.run" => "device-run",
+            "device.install" => "device-install",
+            "device.stop_app" => "device-stop-app",
+            _ => return KeyOutcome::Continue,
+        };
+        let plan = ExecPlan {
+            verb: verb.to_string(),
+            selector: target_key.selector(),
+            node: target_key,
+            device: Some(device_id),
+            confirm: false,
+        };
+        self.spawn_execution(plan, flags);
+        KeyOutcome::Continue
+    }
+
     fn request_deps_action(&mut self, action_id: &str, flags: &Flags) -> KeyOutcome {
         if let Some(reason) = self.disabled {
             self.set_status_error(format!("action disabled: {reason}"));
@@ -6100,6 +6239,8 @@ impl App {
             verb: verb.to_string(),
             selector: key.id.clone(),
             node: key,
+            device: None,
+            confirm: false,
         };
         self.spawn_execution(plan, flags);
         KeyOutcome::Continue
@@ -6413,6 +6554,8 @@ struct ExecPlan {
     verb: String,
     selector: String,
     node: NodeKey,
+    device: Option<String>,
+    confirm: bool,
 }
 
 fn help_content() -> Vec<&'static str> {

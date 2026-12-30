@@ -6237,7 +6237,7 @@ fn action_registry_covers_40_actions_and_derives_target_verbs() {
     assert_eq!(focus.title, "Focus Files");
     assert_eq!(focus.shortcut, None);
     assert_eq!(focus.footer_label, "Files");
-    assert_eq!(actions.len(), 45);
+    assert_eq!(actions.len(), 51);
     let expected_ids = [
         "target.configure",
         "target.build",
@@ -6283,6 +6283,12 @@ fn action_registry_covers_40_actions_and_derives_target_verbs() {
         "view.toggle_pane_collapse",
         "view.toggle_sidebar",
         "view.toggle_logs",
+        "device.run",
+        "device.install",
+        "device.stop_app",
+        "device.change",
+        "device.refresh",
+        "device.pair",
         "view.focus_files",
     ];
     let ids: Vec<&str> = actions.iter().map(|action| action.id).collect();
@@ -6318,6 +6324,15 @@ fn action_registry_covers_40_actions_and_derives_target_verbs() {
     );
     assert_eq!(app.palette_action_enabled("view.refresh"), Ok(()));
     assert_eq!(app.palette_action_enabled("view.filter"), Ok(()));
+    assert_eq!(app.palette_action_enabled("device.run"), Ok(()));
+    assert_eq!(app.palette_action_enabled("device.install"), Ok(()));
+    assert_eq!(app.palette_action_enabled("device.stop_app"), Ok(()));
+    assert_eq!(app.palette_action_enabled("device.change"), Ok(()));
+    assert_eq!(app.palette_action_enabled("device.refresh"), Ok(()));
+    assert_eq!(
+        app.palette_action_enabled("device.pair"),
+        Err("requires interactive terminal; use CLI".to_string())
+    );
     assert_eq!(
         app.palette_action_enabled("logs.clear"),
         Err("no logs to clear".to_string())
@@ -6467,6 +6482,14 @@ fn action_registry_covers_40_actions_and_derives_target_verbs() {
         app.palette_action_enabled("view.refresh"),
         Err("execution already running".to_string())
     );
+    assert_eq!(
+        app.palette_action_enabled("device.run"),
+        Err("execution already running".to_string())
+    );
+    assert_eq!(
+        app.palette_action_enabled("device.refresh"),
+        Err("execution already running".to_string())
+    );
     assert_eq!(app.palette_action_enabled("view.filter"), Ok(()));
 
     // Empty workspace.
@@ -6497,14 +6520,14 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     assert_eq!(app.input_mode(), InputMode::Palette);
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (45/45)"), "{text}");
+    assert!(text.contains("Actions (51/51)"), "{text}");
     assert!(text.contains("Build target"), "{text}");
     assert!(text.contains("[b]"), "{text}");
     assert!(!text.contains("No matching actions"));
     type_text(&mut app, &flags, "refresh");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (1/45)"), "{text}");
+    assert!(text.contains("Actions (2/51)"), "{text}");
     assert!(text.contains("Refresh workspace"), "{text}");
     let _ = handle_key(
         &mut app,
@@ -6521,7 +6544,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     let text = buffer_text(&terminal);
     assert!(text.contains("Run task"), "{text}");
     assert!(text.contains("(disabled: select a task)"), "{text}");
-    assert!(text.contains("Actions (1/45)"), "{text}");
+    assert!(text.contains("Actions (1/51)"), "{text}");
     let _ = handle_key(
         &mut app,
         key_event(KeyCode::Enter, KeyModifiers::NONE),
@@ -6543,7 +6566,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     type_text(&mut app, &flags, "zzzz");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (0/45)"), "{text}");
+    assert!(text.contains("Actions (0/51)"), "{text}");
     assert!(text.contains("No matching actions"), "{text}");
     let before_status = app.status.clone();
     let _ = handle_key(
@@ -6577,7 +6600,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     type_text(&mut app, &flags, "F5");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (1/45)"), "{text}");
+    assert!(text.contains("Actions (1/51)"), "{text}");
     assert!(text.contains("Refresh workspace"), "{text}");
     let _ = handle_key(
         &mut app,
@@ -11041,6 +11064,8 @@ fn ide_env_actions_link_session_override_and_reset() {
         &crate::tui_exec::TuiExecRequest {
             verb: "build".to_string(),
             selector: "target:alpha".into(),
+            device: None,
+            confirm: false,
         },
         &effective,
     )
@@ -13350,6 +13375,8 @@ fn parallel_settings_modal_cancel_reset_errors_and_worker_args() {
     let request = crate::tui_exec::TuiExecRequest {
         verb: "build".into(),
         selector: "target:alpha".into(),
+        device: None,
+        confirm: false,
     };
     let args = crate::tui_exec::child_args(&request, &effective).unwrap();
     assert!(args.windows(2).any(|w| w == ["--jobs", "4"]), "{args:?}");
