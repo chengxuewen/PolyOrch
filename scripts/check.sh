@@ -108,7 +108,7 @@ run_leg() {
     gate-i18n) leg_run_cmd "C4 i18n check" bash scripts/gate-i18n.sh ;;
     i18n-selftest) leg_run_cmd "i18n self-test" bash scripts/gate-i18n.sh --self-test ;;
     skill-lint) leg_run_cmd "skills activation check" python3 scripts/agents/skills-links.py check ;;
-    gate-agents) leg_run_cmd "agent layer checks" bash -c 'python3 scripts/agents/agents-cli.py check && python3 scripts/agents/agent-lint.py && python3 scripts/agents/test_agents.py' ;;
+    gate-agents) leg_run_cmd "agent layer checks" bash -c 'python3 scripts/agents/agents-cli.py check && python3 scripts/agents/agent-lint.py && python3 scripts/agents/test_agents.py && python3 scripts/agents/test_mcp_usage_cli.py' ;;
     gate-mcp) leg_run_cmd "MCP server/rule lock" python3 scripts/agents/gate-mcp.py ;;
     numbering) leg_run_cmd "memory numbering" bash scripts/check-numbering.sh ;;
     context-budget) leg_run_cmd "context budget" bash scripts/gate-context-budget.sh ;;

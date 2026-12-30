@@ -105,6 +105,16 @@
 > rule reference and mount/MCP locks, lightweight governance checks/templates,
 > and PolyOrch LR-4 pilot close-out.
 
+> [`mcp-usage-cli/PLAN.md`](./mcp-usage-cli/PLAN.md) is **adjudicated
+> 2026-12-30 (24/24 user-adjudicated one by one; revised after first
+> expert-panel review and second expert-panel re-review 2026-12-30);
+> implemented in local commits 2026-12-30 (no push/pin bump)**: read-only
+> `mcp usage` view with opt-in snapshot
+> watch, owned by AgentsKit upstream (`agents-kit mcp usage`) and thinly
+> forwarded by PolyOrch (`./polyorch.sh mcp usage`); second/third-level
+> `-h/--help` required; cache integrity/subprocess/watch/error/help/test-matrix
+> hardening frozen; no daemon/OTel/real-time reader or `mcp top` alias.
+
 ## Plan Status
 
 | Plan | Status | Scope | Relationship / next action |
@@ -129,6 +139,7 @@
 | D79 Front Door (`polyorch.sh cli\|tui`) | **Completed** (no separate `PLAN.md`) | Thin self-host wrapper with static `-h`, binary lookup, exec passthrough | Prerequisite for `./polyorch.sh tui`; recorded in `.agents/memorys/decisions.md` D79 and committed as `4652643` |
 | [AgentsKit Governance Refactor](./agentskit-governance-refactor/PLAN.md) | **Completed** (22/22 steps) | Governance migration onto pinned AgentsKit submodule | Historical/implemented governance record; independent of product TUI/examples |
 | [AgentsKit Upstream Feedback and Optimization](./agentskit-upstream-feedback/PLAN.md) | **Adjudicated 2026-12-29; revised after review 2026-12-29; Tasks 1-6 local commits landed; push/pin pending authorization** (7/7 user-adjudicated one by one, all A) | Upstream AgentsKit feedback: root-doc ownership/budgets, adapter field-loss diagnostics, optional structured memory, skill trigger/reference checks, rule reference and mount/MCP locks, lightweight role/team/generated checks plus templates, PolyOrch pilot rollout | Plan in [`agentskit-upstream-feedback/PLAN.md`](./agentskit-upstream-feedback/PLAN.md); local commits only; no upstream push/release; each upstream batch needs separate authorization |
+| [MCP Usage Status and Watch CLI](./mcp-usage-cli/PLAN.md) | **Adjudicated 2026-12-30 (24/24 user-adjudicated one by one); revised after first expert-panel review and second expert-panel re-review; implemented in local commits 2026-12-30 (no push/pin bump)** | Read-only `mcp usage` (usage-only schema 1) with opt-in snapshot watch (30s default/min 5s, in-place redraw, hybrid error classification, POSIX-only watch); AgentsKit upstream owns `agents-kit mcp usage`, `scripts/agents/mcp_cli.py` thin-forwards `./polyorch.sh mcp usage` with signal/TTY-transparent exec chain, explicit `--repo` override, TOCTOU-safe cache integrity/private temp/subprocess/env/P-mode/`--db`/argparse error protocol/source-synced error+warning codes/help/test-matrix/security hardening frozen | Plan in [`mcp-usage-cli/PLAN.md`](./mcp-usage-cli/PLAN.md); push/pin bump needs separate authorization |
 | [Agent Governance Port](./agent-governance-port/PLAN.md) | **Historical record** | 2026-12-18 governance-port plan of record | Historical governance context; independent of product TUI/examples |
 
 ## Reading Rule

@@ -5,7 +5,7 @@
 #   ./polyorch.sh cli [args...]  self-host/example product CLI from repo root
 #   ./polyorch.sh tui [args...]  self-host/example full-screen TUI from repo root
 #   ./polyorch.sh agents <sub>   agent layer generator: sync | check | status
-#   ./polyorch.sh mcp <sub>      MCP registry: status | pins | setup | sync | index
+#   ./polyorch.sh mcp <sub>      MCP registry: status | pins | setup | sync | index | usage
 #   ./polyorch.sh check [legs]   local gate (single census: scripts/check.sh)
 #   ./polyorch.sh ci [legs]      alias of check
 #
@@ -25,7 +25,7 @@ commands:
   cli [args...]       run product CLI against repo-root dogfood config
   tui [args...]       run full-screen TUI (or --plain line mode) on repo-root config
   agents <sub>        agent layer generator: sync | check [--staged] | status
-  mcp <sub>           MCP registry: status | pins | setup [--force] | sync | index
+  mcp <sub>           MCP registry: status | pins | setup [--force] | sync | index | usage
   check [legs...]     local governance/CI gate (single census: scripts/check.sh)
   ci [legs...]        alias of check
 
@@ -198,7 +198,7 @@ case "${1:-}" in
     ;;
   mcp)
     shift
-    exec python3 scripts/agents/mcp_cli.py "${@:-status}"
+    POLYORCH_INVOKED_PWD="$INVOKED_PWD" exec python3 scripts/agents/mcp_cli.py "${@:-status}"
     ;;
   check|ci)
     shift

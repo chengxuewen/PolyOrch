@@ -26,7 +26,7 @@ GitHub 托管 CI 尚未声明。旧 CMake 辅助面仅保留在旧线，按 D61/
 | 目标技术栈（v0.1.0） | Rust CLI + 闭合静态 TOML schema；Linux x64 + Pixi；内置 CMake/Cargo/process 适配器与能力卡；内嵌官方 Bellard QuickJS `2026-06-04` 与最小 JS 宿主 API；可移植 per-platform lock + 本机状态/provenance；fd 相对限制文件安全层；四个正交扩展面 + Phase 2a-1 四面插件协议；核心自算 provenance/产物/诊断；阶段门 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
 | 决策记录 | `.agents/memorys/decisions.md` 的 D56-D81；架构基线 `docs/architecture.md`；详细契约 `docs/plans/next-gen-orchestrator/DESIGN.md` |
 | 文档入口 | 从 [`docs/README.md`](./docs/README.md) 开始（英文为主，`README_zh.md` 为中文镜像） |
-| 日常治理入口 | `./polyorch.sh`（`version`、`init`、`agents sync|check|status`、`mcp status|pins|setup|sync|index`、`check [--strict]`、`ci`、`gate`；其余任务在 `POLYORCH_TOOLCHAIN=auto|pixi|native` 下转发到 `.agents/pixi.toml`） |
+| 日常治理入口 | `./polyorch.sh`（`version`、`init`、`agents sync|check|status`、`mcp status|pins|setup|sync|index|usage`、`check [--strict]`、`ci`、`gate`；其余任务在 `POLYORCH_TOOLCHAIN=auto|pixi|native` 下转发到 `.agents/pixi.toml`） |
 | 门禁 | `bash scripts/check.sh --strict`（单一 census：`bash scripts/check.sh --list`）；当前旧线产品套件基线仍按环境条件记录在 `.agents/memorys/status.md` |
 
 关键目标裁决：

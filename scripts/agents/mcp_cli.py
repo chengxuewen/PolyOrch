@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mcp_cli.py -- MCP registry lifecycle (status | pins | setup | sync | index).
+"""mcp_cli.py -- MCP registry lifecycle (status | pins | setup | sync | index | usage).
 
 status   read-only: per pinned server, resolvability, installed version, browser and
          canonical host entry. Always exit 0.
@@ -11,6 +11,12 @@ setup    npm servers -> project-local prefix (.npm-prefix, gitignored, no -g);
          A missing toolchain is a visible SKIP (exit 3), never a silent no-op.
 sync     alias of setup until an incremental cache exists.
 index    build the codegraph index; SKIP/3 when the bin is absent.
+usage    thin forwarder to the pinned AgentsKit helper: read-only usage report
+         (one-shot or watch mode). Default repo is this checkout; explicit --repo
+         PATH overrides it. Missing/invalid helper prints a fixed error and exits
+         1 (even when JSON output is requested); upstream exit codes/help are
+         propagated unchanged. POLYORCH_AGENTSKIT_DEV is the explicit local
+         dev/test helper override.
 
 npm and node live inside the pixi env (.agents/.pixi/envs/*/bin) and are NOT on the
 GUI-host PATH, so every npm/bin invocation prepends their dirs to PATH (R2/S2 rule).
@@ -20,6 +26,7 @@ import glob
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -457,6 +464,48 @@ def cmd_setup(argv):
     return rc
 
 
+def _usage_helper():
+    override = os.environ.get("POLYORCH_AGENTSKIT_DEV")
+    path = override or os.path.join(ROOT, "tools", "AgentsKit", "scripts", "dev.py")
+    if not os.path.isabs(path):
+        base = os.environ.get("POLYORCH_INVOKED_PWD") or os.getcwd()
+        path = os.path.abspath(os.path.join(base, path))
+    return path
+
+
+def _valid_regular_file(path):
+    try:
+        if os.path.islink(path) or not os.path.isfile(path):
+            return False
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def cmd_usage(rest):
+    helper = _usage_helper()
+    if not _valid_regular_file(helper):
+        print(
+            "%s: usage: missing or invalid AgentsKit dev helper (%s); restore tools/AgentsKit or set POLYORCH_AGENTSKIT_DEV"
+            % (PREFIX, helper),
+            file=sys.stderr,
+        )
+        return 1
+    invoked = os.environ.get("POLYORCH_INVOKED_PWD")
+    if invoked and os.path.isdir(invoked):
+        try:
+            os.chdir(invoked)
+        except OSError:
+            pass
+    argv = [sys.executable, helper, "--repo", ROOT, "mcp", "usage"] + list(rest)
+    if os.name != "nt":
+        os.execv(sys.executable, argv)
+    try:
+        return subprocess.run(argv).returncode
+    except KeyboardInterrupt:
+        return 130
+
+
 def cmd_index():
     binname = "codegraph"
     binpath = os.path.join(NPX_PREFIX, "node_modules", ".bin", binname)
@@ -486,7 +535,9 @@ def main(argv):
         return cmd_setup(rest)
     if cmd == "index":
         return cmd_index()
-    print("usage: mcp_cli.py status|pins|setup [--force]|sync|index", file=sys.stderr)
+    if cmd == "usage":
+        return cmd_usage(rest)
+    print("usage: mcp_cli.py status|pins|setup [--force]|sync|index|usage", file=sys.stderr)
     return 2
 
 
