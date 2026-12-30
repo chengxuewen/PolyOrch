@@ -49,9 +49,18 @@
   ownership", project="main", mode="text")` returned historical `decisions/INDEX.md` and
   `decisions.md` hits; fixed wrapper project env bug found during smoke (project keys must
   stay `main`, not be joined to repo root).
-- Fresh host session: tool catalog refresh exposed `local-memory-basic-memory` with 11
-  tools in this session; full OpenCode restart/reload smoke remains an operator follow-up
-  because the already-running host server may hold the pre-fix env.
+- Fresh-process production launcher smoke (2026-12-30): a newly spawned launcher process
+  via `bash scripts/agents/mcp-launch.sh local-memory-basic-memory` initialized JSON-RPC,
+  exposed the 11-tool surface, and `bm_search(query="D103 proactive memory", project="main",
+  mode="text")` returned hits in `status.md`, `decisions/INDEX.md`, and `decisions.md`
+  (`FRESH_PROBE_OK`). This proves the deployed launcher/env chain works in a fresh process.
+- Host session note: the already-running OpenCode host server still returned
+  `Project not found: '/home/ubuntu/Documents/PolyOrch/main'` when called from the current
+  session (it was started before the wrapper project-env fix and holds the old env). Tool
+  catalog refresh exposed the 11 memory tools but the host process itself must be fully
+  restarted/reloaded by the operator to pick up the new launcher env; record that
+  restart+sprint smoke when done. The fresh-process launcher smoke above already validates
+  the fixed env and canonical D103 search.
 
 ## Trial
 
