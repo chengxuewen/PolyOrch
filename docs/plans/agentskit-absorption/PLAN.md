@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 and P3 complete locally; P4-1 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2 and P3 complete locally; P4-1 and P4-2 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -415,7 +415,7 @@ are listed in Open Items with reason; never silently deleted or marked done.
   upstream selected 23 tests OK; host removes `memory_freshness`, rewires
   status block; host 35+6+11 tests OK; planted mtime/mirror red/green proofs;
   local carry pin recorded; census 38).
-- [ ] P4-2: Upstream generic env-policy/descriptor mechanics absorbing
+- [x] P4-2: Upstream generic env-policy/descriptor mechanics absorbing
   `memory_descriptor.py` and policy schema of `memory-env-policy.json` (values
   stay host data); adapt `mcp_probe.py` imports/calls that load
   `memory_descriptor`/`memory_task`; rewrite `scripts/check.sh:103`'s
@@ -423,6 +423,11 @@ are listed in Open Items with reason; never silently deleted or marked done.
   silent `|| true` probe drop); adapt/retire `test_memory_mcp_probe.py` and
   `test_memory_mcp.py` descriptor usage; migrate tests, delete script after
   parity.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P4-2 (upstream local commit `fdfbdc0`: `memory_policy` schema/resolver/CLI +
+  tests/docs; upstream selected 26 tests OK; host script deleted and all callers
+  rewired; `check.sh` probe drop removed; host 35+6+11 tests OK and optional
+  probe 2 OK; planted version-pin red/green proof; census 38).
 - [ ] P4-3: Upstream generic memory task wrapper absorbing `memory_task.py`;
   pixi tasks stay host entries pointing to upstream command; adapt
   `mcp_probe.py` usages; migrate/retire `test_memory_mcp.py`/`test_memory_mcp_probe.py`;

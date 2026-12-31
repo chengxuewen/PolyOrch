@@ -767,3 +767,63 @@ Verification (Linux x86_64, bash 5.0.17):
   advisory unchanged.
 - Census: `bash scripts/check.sh --list` remains 38 legs; `check.sh --strict`
   rc=0 `ok=38 skip=0 fail=0`; staged/pre-commit/doc gates green.
+
+### P4-2 upstream env-policy schema and descriptor resolver
+
+Upstream AgentsKit change landed locally in `tools/AgentsKit` commit
+`fdfbdc0c8afd4b490a1bc088cfaf0c80f8472fe0` (`feat(memory): add env policy
+schema and descriptor resolver`; local submodule commit, **not pushed**; host
+pin/status records local carry policy for `9b4d540` + `007b725` + `3e864ad` +
+`6aa1ceb` + `fdfbdc0`; upstream push needs explicit authorization).
+
+Upstream implementation:
+
+- Added `agents_kit/memory_policy.py`: closed memory env policy schema
+  validation (`schema=1`, `backend=basic-memory`, version/registry_alias/server,
+  forced_env/allow_env/path_defaults, optional fastembed/probe; unknown/duplicate/
+  invalid fields fail closed), `memory_spec_from_repo`, `resolve_memory_descriptor`
+  (version pin, supported backend, exact read-only tool allowlist, registry alias,
+  non-MCP/unsupported diagnostics, fail-closed result shape), and read-only module
+  CLI `python3 -m agents_kit.memory_policy --repo PATH --policy FILE [--json|--server]`.
+- Added upstream `tests/test_memory_policy.py` (schema rejection matrix; default/
+  custom/markdown/none/reme/sqlite-fts5 resolution; version/alias/tool-allowlist
+  drift with patched upstream allowlist; CLI server/json/fail-closed/usage errors)
+  and updated EN + zh-CN `docs/10-memory-architecture.md`.
+
+Host migration:
+
+- Deleted `scripts/agents/memory_descriptor.py`; `scripts/agents/agents-cli.py`
+  resolves descriptors via upstream `resolve_memory_descriptor` with host policy
+  path `scripts/agents/memory-env-policy.json` for status/sync hints;
+  `scripts/agents/mcp_probe.py` imports upstream `memory_policy` and resolves via
+  the same host policy path.
+- `scripts/check.sh` `mcp-probe` leg now calls
+  `PYTHONPATH="$PWD/tools/AgentsKit" python3 -m agents_kit.memory_policy --repo
+  "$PWD" --policy scripts/agents/memory-env-policy.json --server` and fails the leg
+  on non-zero exit (removed silent `2>/dev/null || true` probe drop).
+- `scripts/agents/test_memory_mcp.py` uses upstream `memory_policy`
+  (`resolve_descriptor` helper + `load_memory_env_policy`), asserts the host script
+  is deleted, and keeps host policy value assertions plus mutated schema/missing
+  key rejection checks; `scripts/agents/test_memory_mcp_probe.py` invokes the
+  upstream module CLI with `PYTHONPATH=tools/AgentsKit`.
+- Updated operator runbook (`docs/governance/memory-mcp-runbook.md`) policy owner
+  and probe command; host values remain in `scripts/agents/memory-env-policy.json`.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- Upstream selected suites (`test_memory_policy`, `test_memory_descriptor`,
+  `test_memory_integration`, `test_memory_lint`, `test_memory_security`):
+  26 tests OK; upstream self-check `dev.py --repo . check --json` rc=0
+  (`ok=true errors=0 warnings=0`); upstream `check-doc-links.py`: OK
+  (links/parity/style).
+- Negative proof: planted disabled version-pin check in upstream
+  `memory_policy.resolve_memory_descriptor` -> `MemoryPolicyTest` failed
+  (`1 != 0`); restored -> 3 tests OK. Host tests also exercise mutated schema=2
+  and missing `forced_env` policy copies raising `MemoryPolicyError`.
+- Host tests: `test_agents.py` 35 OK; `test_mcp_usage_cli.py` 6 OK;
+  `test_memory_mcp.py` 11 OK; optional `test_memory_mcp_probe.py` 2 OK;
+  `agents-cli.py status` freshness output unchanged; upstream CLI prints
+  `local-memory-basic-memory` (exit 0); `check-agentskit-boundary.py` ok (local
+  carry pin `fdfbdc0` recorded).
+- Census: `bash scripts/check.sh --list` remains 38 legs; `check.sh --strict`
+  rc=0 `ok=38 skip=0 optional_skip=0 fail=0`; staged/pre-commit/doc gates green.

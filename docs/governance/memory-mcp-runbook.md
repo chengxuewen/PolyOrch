@@ -7,9 +7,11 @@
 ## Prerequisites
 
 - `basic-memory == 1.1.0` provisioned by `.agents/pixi.toml` (`pixi run --manifest-path
-  .agents/pixi.toml -e default memory-version` should report `1.1.0`); exact pin and the
-  11-tool read-only allowlist are descriptor constants (`scripts/agents/memory-env-policy.json`,
-  `tools/AgentsKit/agents_kit/memory.py`). Unknown versions/tool drift fail closed.
+  .agents/pixi.toml -e default memory-version` should report `1.1.0`); host values live in
+  `scripts/agents/memory-env-policy.json` (validated by upstream
+  `tools/AgentsKit/agents_kit/memory_policy.py`), and the 11-tool read-only allowlist is
+  the descriptor constant (`tools/AgentsKit/agents_kit/memory.py`). Unknown versions/tool
+  drift fail closed.
 - `.agents/targets.json` `memory` is `basic-memory` with `command` pointing at
   `bash scripts/agents/mcp-launch.sh local-memory-basic-memory` (project-local launcher).
 - `.agents/pixi.toml` tasks use `task.env` fixed security values; the Python wrapper
@@ -58,7 +60,8 @@
   policy/descriptor/rules/freshness/path/launcher-static tests; no Node, Pixi, basic-memory,
   network, repo cache, or DB.
 - Optional real probe (`scripts/check.sh mcp-probe` / `python3 scripts/agents/mcp_probe.py
-  "$(python3 scripts/agents/memory_descriptor.py --server)"`) creates a private temp root and
+  "$(PYTHONPATH=tools/AgentsKit python3 -m agents_kit.memory_policy --repo . --policy
+  scripts/agents/memory-env-policy.json --server)"`) creates a private temp root and
   invokes the real launcher chain via explicit `--probe-mode --probe-root <dir>`; seeds a note,
   runs search-only pre-index, verifies exact 11-tool allowlist, annotation regression signal,
   hidden `bm_write` rejection, text search, temp-root immutability, and unchanged canonical +

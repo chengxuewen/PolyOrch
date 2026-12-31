@@ -65,8 +65,12 @@ leg_mcp_probe() {
   if [ -n "$missing" ]; then
     gate_skip "MCP servers not provisioned on this host:$missing" "run: ./polyorch.sh mcp setup"
   fi
-  local memory_server
-  memory_server="$(python3 scripts/agents/memory_descriptor.py --server 2>/dev/null || true)"
+  local memory_server memory_rc
+  memory_server="$(PYTHONPATH="$PWD/tools/AgentsKit" python3 -m agents_kit.memory_policy --repo "$PWD" --policy scripts/agents/memory-env-policy.json --server)"
+  memory_rc=$?
+  if [ "$memory_rc" -ne 0 ]; then
+    gate_fail "memory descriptor resolution failed (exit $memory_rc)"
+  fi
   leg_run_cmd "MCP server handshakes + browser probe" bash -c "python3 scripts/agents/mcp_probe.py local-codegraph && python3 scripts/agents/mcp_probe.py local-serena && python3 scripts/agents/mcp_probe.py local-playwright && if [ -n '$memory_server' ]; then python3 scripts/agents/mcp_probe.py '$memory_server'; fi"
 }
 

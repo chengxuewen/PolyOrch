@@ -49,9 +49,16 @@ class MemoryProbeOptionalTest(unittest.TestCase):
         if not os.access(binary, os.X_OK):
             print("PROBE SKIP: basic-memory not provisioned (optional lane)")
             return
+        env = dict(os.environ)
+        env["PYTHONPATH"] = os.path.join(ROOT, "tools", "AgentsKit")
         desc = subprocess.run(
-            [sys.executable, os.path.join(HERE, "memory_descriptor.py"), "--server"],
-            cwd=ROOT, capture_output=True, text=True,
+            [
+                sys.executable, "-m", "agents_kit.memory_policy",
+                "--repo", ROOT,
+                "--policy", os.path.join(HERE, "memory-env-policy.json"),
+                "--server",
+            ],
+            cwd=ROOT, capture_output=True, text=True, env=env,
         )
         self.assertEqual(desc.returncode, 0, desc.stderr)
         server = desc.stdout.strip()

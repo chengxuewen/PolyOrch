@@ -26,8 +26,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-import memory_descriptor  # noqa: E402
+KIT = os.path.join(ROOT, "tools", "AgentsKit")
+if KIT not in sys.path:
+    sys.path.insert(0, KIT)
+from agents_kit import memory_policy as upstream_memory_policy  # noqa: E402
 import memory_task  # noqa: E402
+
+POLICY_PATH = os.path.join(HERE, "memory-env-policy.json")
+
+
+def _resolve_memory_descriptor():
+    return upstream_memory_policy.resolve_memory_descriptor(ROOT, policy_path=POLICY_PATH)
 
 READ_ONLY_MEMORY_WRITE_TOOLS = {
     "bm_write", "bm_edit", "bm_delete", "bm_move",
@@ -139,7 +148,7 @@ def _repo_cache_snapshot():
 
 def _probe_memory(server, explicit_root):
     try:
-        desc = memory_descriptor.resolve(ROOT)
+        desc = _resolve_memory_descriptor()
     except Exception as exc:
         print("PROBE FAIL: memory descriptor: %s" % exc)
         return 1
@@ -317,7 +326,7 @@ def main(argv=None):
         return 2
     server = positional[0] if positional else "local-playwright"
     try:
-        desc = memory_descriptor.resolve(ROOT)
+        desc = _resolve_memory_descriptor()
     except Exception:
         desc = {}
     memory_names = {"local-memory-basic-memory"}

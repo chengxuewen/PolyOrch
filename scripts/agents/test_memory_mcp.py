@@ -28,7 +28,14 @@ KIT = os.path.join(ROOT, "tools", "AgentsKit")
 if KIT not in sys.path:
     sys.path.insert(0, KIT)
 
+from agents_kit import memory_policy  # noqa: E402
 from agents_kit.memory import memory_freshness  # noqa: E402
+
+POLICY_PATH = os.path.join(HERE, "memory-env-policy.json")
+
+
+def resolve_descriptor(repo_root):
+    return memory_policy.resolve_memory_descriptor(repo_root, policy_path=POLICY_PATH)
 
 
 def _load(name, filename):
@@ -40,15 +47,13 @@ def _load(name, filename):
 
 
 memory_task = _load("memory_task", "memory_task.py")
-memory_descriptor = _load("memory_descriptor", "memory_descriptor.py")
 mcp_probe = _load("mcp_probe", "mcp_probe.py")
 agents_cli = _load("agents_cli", "agents-cli.py")
 
 
 class PolicyAndDescriptorTest(unittest.TestCase):
     def test_policy_schema_literal_keys_and_forced_values(self):
-        with open(os.path.join(HERE, "memory-env-policy.json"), encoding="utf-8") as handle:
-            policy = json.load(handle)
+        policy = memory_policy.load_memory_env_policy(POLICY_PATH)
         self.assertEqual(policy["schema"], 1)
         self.assertEqual(policy["backend"], "basic-memory")
         self.assertEqual(policy["version"], "1.1.0")
@@ -73,9 +78,23 @@ class PolicyAndDescriptorTest(unittest.TestCase):
         self.assertNotIn("USERPROFILE", allow)
         self.assertNotIn("BASIC_MEMORY_CLOUD_API_KEY", allow)
         self.assertEqual(policy["path_defaults"]["workspace"], ".cache/agents-kit/memory/basic-memory")
+        self.assertFalse(os.path.exists(os.path.join(HERE, "memory_descriptor.py")))
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = os.path.join(tmp, "policy.json")
+            mutated = dict(policy, schema=2)
+            with open(bad, "w", encoding="utf-8") as handle:
+                json.dump(mutated, handle)
+            with self.assertRaises(memory_policy.MemoryPolicyError):
+                memory_policy.load_memory_env_policy(bad)
+            mutated = dict(policy)
+            mutated.pop("forced_env")
+            with open(bad, "w", encoding="utf-8") as handle:
+                json.dump(mutated, handle)
+            with self.assertRaises(memory_policy.MemoryPolicyError):
+                memory_policy.load_memory_env_policy(bad)
 
     def test_descriptor_default_custom_override_and_unsupported_backends(self):
-        desc = memory_descriptor.resolve(ROOT)
+        desc = resolve_descriptor(ROOT)
         self.assertFalse(desc["fail_closed"])
         self.assertEqual(desc["backend"], "basic-memory")
         self.assertEqual(desc["server_name"], "local-memory-basic-memory")
@@ -95,7 +114,7 @@ class PolicyAndDescriptorTest(unittest.TestCase):
             ):
                 with open(targets, "w", encoding="utf-8") as handle:
                     json.dump({"schema": 3, "memory": value}, handle)
-                d = memory_descriptor.resolve(tmp)
+                d = resolve_descriptor(tmp)
                 if check == "custom":
                     self.assertEqual(d["server_name"], "custom-memory")
                     self.assertEqual(d["registry_alias"], "local-memory-basic-memory")
@@ -115,7 +134,7 @@ class PolicyAndDescriptorTest(unittest.TestCase):
             name for name, spec in mcp_cfg.get("servers", {}).items()
             if isinstance(spec, dict) and spec.get("enabled")
         }
-        desc = memory_descriptor.resolve(ROOT)
+        desc = resolve_descriptor(ROOT)
         self.assertFalse(desc["fail_closed"])
         self.assertEqual(desc["backend"], "basic-memory")
         allowed = set(servers)

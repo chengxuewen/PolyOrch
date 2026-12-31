@@ -142,22 +142,32 @@ def _run_agentskit(args):
     return subprocess.run([sys.executable, dev, "--repo", ROOT] + list(args), cwd=ROOT).returncode
 
 
-def _upstream_memory():
+def _upstream_kit():
     kit = os.path.dirname(os.path.dirname(_agentskit_dev()))
     if kit not in sys.path:
         sys.path.insert(0, kit)
+    return kit
+
+
+def _upstream_memory():
+    _upstream_kit()
     from agents_kit import memory as upstream_memory
 
     return upstream_memory
 
 
+def _resolve_memory_descriptor():
+    _upstream_kit()
+    from agents_kit import memory_policy
+
+    return memory_policy.resolve_memory_descriptor(
+        ROOT, policy_path=os.path.join(HERE, "memory-env-policy.json")
+    )
+
+
 def _memory_status_block():
     try:
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        import memory_descriptor
-
-        desc = memory_descriptor.resolve(ROOT)
+        desc = _resolve_memory_descriptor()
         if desc.get("fail_closed"):
             return ["memory freshness: disabled/fail-closed (%s)" % "; ".join(desc["problems"])]
         if desc.get("backend") != "basic-memory" or not desc.get("mcp_enabled"):
@@ -205,11 +215,7 @@ def _sync():
     # --force keeps the canonical full rewrite of generated host MCP configs.
     rc = _run_agentskit(["sync", "--force"])
     try:
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        import memory_descriptor
-
-        desc = memory_descriptor.resolve(ROOT)
+        desc = _resolve_memory_descriptor()
         if desc.get("backend") == "basic-memory" and desc.get("mcp_enabled") and not desc.get("fail_closed"):
             print("[memory] mirror refreshed; next: pixi run --manifest-path .agents/pixi.toml -e default memory-index")
     except Exception:
