@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
 """Unified agent-config CLI: one entry for every generated host layer.
 
-Subcommands: sync | check [--staged] | status (read-only).
-Exit codes: 0 clean, 1 findings (check), 2 guard (a write into the canonical tree).
+Subcommands: sync [--fetch] | check [--staged] | status (read-only).
+Exit codes: 0 clean, 1 findings/guard failure (check), 2 usage/guard (a write into
+the canonical tree or bad flags).
+
+Guard: the in-repo submodule marker and its commit pin (from
+docs/governance/agentskit-status.json) are verified on every call; read commands
+fail closed offline with a bootstrap hint. Write commands auto-initialize a
+missing submodule; `--fetch` (write commands only) forces the pinned update.
+POLYORCH_AGENTSKIT_DEV is a test-only override that skips the pin check;
+AGENTS_KIT_FORBID_DEV=1 refuses that override. POLYORCH_AGENTSKIT_ROOT (or the
+staged transport variable) points the guard at a strict pin-checked repo root.
 
 Single source: <repo>/.agents (rules, skills, memorys, templates, targets.json, mcp.json).
 AgentsKit owns `.mcp.json`, `.opencode/opencode.json` mcp{}, `.opencode/agents/*`, and the
@@ -26,15 +35,96 @@ SKILLS_LINKS = os.path.join(ROOT, "scripts", "agents", "skills-links.py")
 HUBS_LINKS = os.path.join(ROOT, "scripts", "agents", "hubs-links.py")
 AGENT_LINT = os.path.join(ROOT, "scripts", "agents", "agent-lint.py")
 AGENTSKIT_DEV_ENV = "POLYORCH_AGENTSKIT_DEV"
+AGENTSKIT_ROOT_ENV = "POLYORCH_AGENTSKIT_ROOT"
+AGENTSKIT_STAGED_ROOT_ENV = "POLYORCH_AGENTSKIT_STAGED_ROOT"
+AGENTSKIT_FORBID_DEV_ENV = "AGENTS_KIT_FORBID_DEV"
+BOOTSTRAP_HINT = "run ./polyorch.sh agents sync or git submodule update --init --recursive"
 
 SUBCOMMANDS = ("sync", "check", "status")
+
+
+def _guard_root():
+    return (os.environ.get(AGENTSKIT_ROOT_ENV)
+            or os.environ.get(AGENTSKIT_STAGED_ROOT_ENV) or ROOT)
 
 
 def _agentskit_dev():
     override = os.environ.get(AGENTSKIT_DEV_ENV)
     if override:
         return override
-    return os.path.join(ROOT, "tools", "AgentsKit", "scripts", "dev.py")
+    return os.path.join(_guard_root(), "tools", "AgentsKit", "scripts", "dev.py")
+
+
+def _pin_check():
+    """Return (ok, message). Strict pin check unless test-only dev override."""
+    override = os.environ.get(AGENTSKIT_DEV_ENV)
+    if override:
+        if os.environ.get(AGENTSKIT_FORBID_DEV_ENV) == "1":
+            return False, ("AgentsKit dev override refused (%s=1): unset %s"
+                           % (AGENTSKIT_FORBID_DEV_ENV, AGENTSKIT_DEV_ENV))
+        return True, ""
+    dev = _agentskit_dev()
+    if not os.path.exists(dev):
+        return False, ("missing required AgentsKit dev helper (%s); %s"
+                       % (dev, BOOTSTRAP_HINT))
+    status = os.path.join(_guard_root(), "docs", "governance", "agentskit-status.json")
+    try:
+        with open(status, encoding="utf-8") as fh:
+            pin = (json.load(fh) or {}).get("pin")
+    except (OSError, ValueError) as exc:
+        return False, "missing/invalid AgentsKit pin record (%s): %s" % (status, exc)
+    if not isinstance(pin, str) or not pin:
+        return False, "missing/invalid AgentsKit pin record (%s): empty pin" % status
+    kit = os.path.join(_guard_root(), "tools", "AgentsKit")
+    proc = subprocess.run(["git", "-C", kit, "rev-parse", "HEAD"],
+                          capture_output=True, text=True)
+    head = proc.stdout.strip()
+    if proc.returncode != 0 or not head:
+        return False, ("cannot verify AgentsKit pin (git rev-parse HEAD failed in %s); %s"
+                       % (kit, BOOTSTRAP_HINT))
+    if head != pin:
+        return False, ("AgentsKit pin mismatch: HEAD %s != pin %s; "
+                       "run ./polyorch.sh agents sync --fetch" % (head, pin))
+    return True, ""
+
+
+def _submodule_init(fetch):
+    args = ["git", "-C", _guard_root(), "submodule", "update",
+            "--init", "--recursive"]
+    if fetch:
+        args.append("--force")
+    proc = subprocess.run(args, capture_output=True, text=True)
+    if proc.returncode != 0:
+        print("== agents-cli: FAIL submodule initialization failed ==")
+        detail = (proc.stdout + proc.stderr).strip()
+        if detail:
+            print(detail)
+        return False
+    return True
+
+
+def _guard(command, args):
+    """Return None to proceed, else an exit code. Mutates args to strip --fetch."""
+    is_write = command == "sync"
+    fetch = "--fetch" in args
+    while "--fetch" in args:
+        args.remove("--fetch")
+    if fetch and not is_write:
+        print("== agents-cli: FAIL --fetch is accepted only on write commands "
+              "(use: agents sync --fetch) ==")
+        return 2
+    ok, message = _pin_check()
+    if ok:
+        return None
+    missing_marker = message.startswith("missing required AgentsKit dev helper")
+    if is_write and (missing_marker or fetch):
+        if not _submodule_init(fetch):
+            return 1
+        ok, message = _pin_check()
+        if ok:
+            return None
+    print("== agents-cli: FAIL " + message)
+    return 1
 
 
 def _run(script, command=None):
@@ -257,7 +347,7 @@ def _check_staged():
             print("== agents-cli: FAIL staged index lacks scripts/agents/agents-cli.py ==")
             return 1
         env = dict(os.environ)
-        env[AGENTSKIT_DEV_ENV] = _agentskit_dev()
+        env[AGENTSKIT_STAGED_ROOT_ENV] = ROOT
         return subprocess.run([sys.executable, cli, "check"], cwd=tmp, env=env).returncode
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -271,7 +361,11 @@ def main(argv):
     if command not in SUBCOMMANDS:
         print(__doc__.strip())
         return 0
-    if command == "check" and "--staged" in argv[2:]:
+    rest = list(argv[2:])
+    guard = _guard(command, rest)
+    if guard is not None:
+        return guard
+    if command == "check" and "--staged" in rest:
         return _check_staged()
     if command == "sync":
         return _sync()

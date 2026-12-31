@@ -286,7 +286,7 @@ are listed in Open Items with reason; never silently deleted or marked done.
 
 ## Phase P1 - Entry plumbing, agents forwarding, CLI contract
 
-- [ ] P1-1: Marker/pin guard + write-only auto-init + `--fetch`; define "real
+- [x] P1-1: Marker/pin guard + write-only auto-init + `--fetch`; define "real
   in-repo path" predicate (temp fixture / override exempt), repo-root override
   seam for negative tests, staged transport variable (real checkout, still
   pin-checked) distinct from test-only `POLYORCH_AGENTSKIT_DEV`; align with

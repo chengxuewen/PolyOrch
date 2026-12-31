@@ -73,7 +73,18 @@ class GeneratorTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def _env(self):
+        # Temp fixtures have no git/pin record: the documented test-only
+        # POLYORCH_AGENTSKIT_DEV override skips the in-repo pin comparison.
+        env = dict(os.environ)
+        env["POLYORCH_AGENTSKIT_DEV"] = os.path.join(
+            self.tmp, "tools", "AgentsKit", "scripts", "dev.py")
+        env.pop("POLYORCH_AGENTSKIT_ROOT", None)
+        env.pop("POLYORCH_AGENTSKIT_STAGED_ROOT", None)
+        return env
+
     def _cli(self, *args, **kw):
+        kw.setdefault("env", self._env())
         return subprocess.run(
             [sys.executable, os.path.join(self.tmp, "scripts", "agents", "agents-cli.py"), *args],
             cwd=self.tmp, capture_output=True, text=True, **kw)
@@ -436,7 +447,7 @@ class GeneratorTest(unittest.TestCase):
         staged = self._cli("check", "--staged")
         self.assertEqual(staged.returncode, 0, "clean index must pass:\n" + staged.stdout)
         hook = subprocess.run(["sh", os.path.join(self.tmp, "scripts", "hooks", "pre-commit")],
-                              cwd=self.tmp, capture_output=True, text=True)
+                              cwd=self.tmp, capture_output=True, text=True, env=self._env())
         self.assertEqual(hook.returncode, 0, "clean tree pre-commit must pass:\n" + hook.stdout)
         # stage a hand-edit in a generated file: hook must fail and must not rewrite worktree
         original = self._read("CONSTRAINTS.md")
@@ -447,7 +458,7 @@ class GeneratorTest(unittest.TestCase):
         staged = self._cli("check", "--staged")
         self.assertEqual(staged.returncode, 1, "staged drift must be red:\n" + staged.stdout)
         hook = subprocess.run(["sh", os.path.join(self.tmp, "scripts", "hooks", "pre-commit")],
-                              cwd=self.tmp, capture_output=True, text=True)
+                              cwd=self.tmp, capture_output=True, text=True, env=self._env())
         self.assertNotEqual(hook.returncode, 0, "staged drift must fail pre-commit")
         self.assertEqual(self._read("CONSTRAINTS.md"), broken,
                          "pre-commit must not rewrite the worktree")
@@ -479,6 +490,125 @@ class GeneratorTest(unittest.TestCase):
         self._write(".opencode/agents/code-reviewer.md", original)
         self.assertEqual(self._git("add", ".opencode/agents/code-reviewer.md").returncode, 0)
         self.assertEqual(self._cli("check", "--staged").returncode, 0)
+
+
+class GuardContractTest(unittest.TestCase):
+    """P1-1 guard contract: offline read fail-closed, strict pin check, overrides."""
+
+    def setUp(self):
+        import importlib.util
+        self.tmp = tempfile.mkdtemp(prefix="polyorch-guard-")
+        agents_dir = os.path.join(self.tmp, "scripts", "agents")
+        os.makedirs(agents_dir)
+        cli_src = os.path.join(REPO, "scripts", "agents", "agents-cli.py")
+        self.cli = os.path.join(agents_dir, "agents-cli.py")
+        shutil.copy2(cli_src, self.cli)
+        self.kit = os.path.join(self.tmp, "tools", "AgentsKit")
+        os.makedirs(os.path.join(self.kit, "scripts"))
+        self.dev = os.path.join(self.kit, "scripts", "dev.py")
+        self._write(self.dev, "print('dev')\n")
+        self._git("init", "-q")
+        self._git("add", "-A")
+        self._git("-c", "user.name=t", "-c", "user.email=t@example.com",
+                  "commit", "-q", "-m", "init")
+        self.head = self._git("rev-parse", "HEAD").stdout.strip()
+        self.status = os.path.join(self.tmp, "docs", "governance", "agentskit-status.json")
+        os.makedirs(os.path.dirname(self.status))
+        self._write(self.status, json.dumps({"pin": self.head}))
+        spec = importlib.util.spec_from_file_location("agents_cli_guard", self.cli)
+        self.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mod)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _git(self, *args):
+        return subprocess.run(["git", "-C", self.tmp, *args],
+                              capture_output=True, text=True)
+
+    def _write(self, path, text):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def _env(self, **extra):
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("POLYORCH_AGENTSKIT_", "AGENTS_KIT_FORBID_DEV"))}
+        env.update(extra)
+        return env
+
+    def test_pin_matching_and_mismatch_fail_closed(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, self._env(), clear=True):
+            self.assertEqual(self.mod._pin_check(), (True, ""))
+            self._write(self.status, json.dumps({"pin": "0" * 40}))
+            ok, msg = self.mod._pin_check()
+            self.assertFalse(ok)
+            self.assertIn("pin mismatch", msg)
+            self.assertEqual(self.mod._guard("check", []), 1)
+            self.assertEqual(self.mod._guard("check", ["--fetch"]), 2)
+
+    def test_missing_marker_read_fails_closed_without_write(self):
+        from unittest import mock
+        os.rename(self.dev, self.dev + ".off")
+        with mock.patch.dict(os.environ, self._env(), clear=True):
+            ok, msg = self.mod._pin_check()
+            self.assertFalse(ok)
+            self.assertIn("missing required AgentsKit", msg)
+            self.assertIn("git submodule update --init --recursive", msg)
+            self.assertEqual(self.mod._guard("check", []), 1)
+            self.assertEqual(self.mod._guard("status", []), 1)
+        self.assertFalse(os.path.exists(self.dev), "read guard must not create marker")
+
+    def test_dev_override_test_only_and_forbid_switch(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, self._env(
+                POLYORCH_AGENTSKIT_DEV=self.dev), clear=True):
+            self.assertEqual(self.mod._pin_check(), (True, ""))
+        with mock.patch.dict(os.environ, self._env(
+                POLYORCH_AGENTSKIT_DEV=self.dev, AGENTS_KIT_FORBID_DEV="1"), clear=True):
+            ok, msg = self.mod._pin_check()
+            self.assertFalse(ok)
+            self.assertIn("refused", msg)
+
+    def test_staged_transport_root_is_strict_pin_checked(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, self._env(
+                POLYORCH_AGENTSKIT_STAGED_ROOT=self.tmp), clear=True):
+            self.assertEqual(self.mod._pin_check(), (True, ""))
+            self._write(self.status, json.dumps({"pin": "f" * 40}))
+            ok, msg = self.mod._pin_check()
+            self.assertFalse(ok)
+            self.assertIn("pin mismatch", msg)
+
+    def test_write_auto_init_and_fetch_use_git_submodule_update(self):
+        from unittest import mock
+        bindir = os.path.join(self.tmp, "fakebin")
+        os.makedirs(bindir)
+        log = os.path.join(self.tmp, "git.log")
+        git_shim = os.path.join(bindir, "git")
+        self._write(git_shim, "#!/bin/sh\necho \"$@\" >> %s\n"
+                                "if [ \"$1 $2 $3 $4\" = \"-C %s rev-parse HEAD\" ]; then echo %s; fi\n"
+                    % (log, self.kit, self.head))
+        os.chmod(git_shim, 0o755)
+        base_env = self._env(PATH=bindir + os.pathsep + os.environ.get("PATH", ""))
+        # missing marker + write -> attempts submodule update (no --force)
+        os.rename(self.dev, self.dev + ".off")
+        with mock.patch.dict(os.environ, base_env, clear=True):
+            self.assertEqual(self.mod._guard("sync", []), 1)
+        with open(log, encoding="utf-8") as fh:
+            calls = fh.read().splitlines()
+        self.assertTrue(any("submodule update --init --recursive" in c for c in calls), calls)
+        self.assertFalse(any("--force" in c for c in calls), calls)
+        self.assertFalse(os.path.exists(self.dev), "fake git does not create marker")
+        # marker present but pin mismatch + --fetch -> forced update
+        os.rename(self.dev + ".off", self.dev)
+        self._write(self.status, json.dumps({"pin": "a" * 40}))
+        os.remove(log)
+        with mock.patch.dict(os.environ, base_env, clear=True):
+            self.assertEqual(self.mod._guard("sync", ["--fetch"]), 1)
+        with open(log, encoding="utf-8") as fh:
+            calls = fh.read().splitlines()
+        self.assertTrue(any("--force" in c for c in calls), calls)
 
 
 if __name__ == "__main__":

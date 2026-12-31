@@ -17,6 +17,16 @@ The contributor bootstrap honors `CC`, installs only the pinned `rustup-init`
 (version + SHA-256 in `scripts/ci/pins.json`), and never writes shell rc or Cargo config
 files. Released-binary users do not need Rust or a C compiler.
 
+Agent governance tooling lives in the `tools/AgentsKit` git submodule. `bootstrap.sh`
+does not fetch it (its contract stays unchanged); initialize it once with either:
+```bash
+./polyorch.sh agents sync      # write command auto-initializes the submodule
+git submodule update --init --recursive
+```
+Read-only commands (`agents check|status`, pre-commit hooks) fail closed offline when
+the submodule is missing and print this hint; `agents sync --fetch` forces the pinned
+submodule update.
+
 ## Verification before opening a change
 
 Run the same gates CI uses:
