@@ -660,3 +660,27 @@
 - **Solution**: `verify_packages` inspects wheel/nupkg/tgz file lists and web required files/licenses; `--self-test` plants missing wheel core, missing nupkg RID native, missing Node native, and missing web index and asserts red; real smoke extracts/runs consumers and verifies release tree.
 - **Verification**: `python3 examples/bindings/packaging/build_release.py --self-test`; real smoke `bindings:release:*` cells; N105-N109 in `docs/governance/bindings-example-evidence.md`.
 - **Forbidden**: treating `manifest.json`/`checksums.sha256`/SBOM generation as proof of package completeness; removing per-ecosystem package-content checks or consumer smoke while claiming publishable packages.
+
+## PIT-79: `DeviceError::with_detail` matched lowercase keywords against an uppercased string, disabling signing/auth classification (2026-12-31)
+
+- **Symptom**: a fake `xcrun devicectl` physical launch failing with `not signed` exited 1 with `POLYORCH_DEVICE_OPERATION_FAILED` instead of exit 2 `POLYORCH_DEVICE_SIGNING_REQUIRED`.
+- **Root cause**: `with_detail` converted detail to `upper` then tested lowercase literals (`"not signed"`, `"signing"`, `"unauthorized"`, `"not found"`); only the uppercase `INSTALL_FAILED_*` branch could ever match. Happy-path provider tests never exercised a failing detail.
+- **Solution**: compare lowercase-transformed detail for lowercase patterns (or uppercase both sides); add a fake-`xcrun` physical failure test asserting exit 2 and the mapped code; keep capability branches separate.
+- **Verification**: `cargo test -p polyorch-cli --locked --test device_cli_p2 ios_physical_capabilities_and_signing_error_with_fake_xcrun` returns exit 2 with `POLYORCH_DEVICE_SIGNING_REQUIRED`; reverting to the lowercase patterns against `upper` turns it back to exit 1.
+- **Forbidden**: case-mixing transformed strings with pattern literals in error/classification matchers; relying on happy-path tests to cover error-code mapping.
+
+## PIT-80: TUI execution workers require the NDJSON `runFinished` contract; ad-hoc JSON and non-schema run records break streaming (2026-12-31)
+
+- **Symptom**: `polyorch device run --json` printed only a result JSON object; the TUI worker treated it as an untyped event, rendered raw `event: {...}`, then reported `child ended without runFinished` and exited 1. Generated device events/provenance were also schema-invalid (missing `ref`/required fields, status `ok`).
+- **Root cause**: the TUI exec pipeline only marks success on a `runFinished` event, and run records must match `schemas/events.schema.json` plus `schemas/provenance.schema.json` (`taskStarted.kind=device`, `ref`, `counts`, `diagnostics`, `ProvenanceBuilder` required fields).
+- **Solution**: device commands emit full `runStarted`/`taskStarted`/`taskFinished`/`runFinished` NDJSON under `--json` with task kind `device` and refs `target:<id>#device-<op>` or `device:<profile>#<op>`; build provenance with `ProvenanceBuilder` plus the `device` block; add schema fixtures/goldens and validate generated files. PTY tests assert rendered events and `run success exitCode=0 tasks=...`.
+- **Verification**: `cargo test -p polyorch-cli --locked --test tui_exec tty_fullscreen_run_on_device` and `cargo test -p polyorch-cli --locked --test device_cli_p2 device_output_bounds_control_escaping_and_redaction_sentinel`; `python3 scripts/ci/check-schema-golden.py`; validate generated `events.ndjson`/`provenance.json` against the schemas.
+- **Forbidden**: printing ad-hoc result JSON as `--json` child output for TUI-executed commands; hand-writing provenance outside `ProvenanceBuilder`/schema; suppressing the missing-`runFinished` check in the TUI.
+
+## PIT-81: PTY status-token waits can pass on a stale screen; poll side effects for repeated actions (2026-12-31)
+
+- **Symptom**: after F5 in the device chooser showed `devices refreshed`, sending Ctrl-R and immediately waiting for `devices refreshed` matched the previous frame before the TUI processed Ctrl-R; the call-log assertion failed. Separately, asserting stderr for `--json` CLI errors found empty stderr because machine failures are emitted to stdout as `runFinished` JSON.
+- **Root cause**: `expect_screen_for` inspects accumulated terminal state, so an unchanged status string does not prove a new action ran; PTY input/redraw is asynchronous. `emit_terminal_error` chooses the JSON runFinished envelope on stdout when `--json` is set.
+- **Solution**: for repeated PTY actions wait on an independent side effect (call-log line count growth/file existence) with a timeout before asserting screen state; for `--json` failure tests inspect combined stdout+stderr or parse the `runFinished` diagnostics instead of stderr alone.
+- **Verification**: `tty_fullscreen_device_chooser_f5_keeps_pending_action` polls `calls.log` line count after Ctrl-R; `device_output_bounds_control_escaping_and_redaction_sentinel` asserts combined streams; both pass.
+- **Forbidden**: treating an unchanged status token as proof a second identical action executed; asserting only stderr for CLI commands invoked with `--json`.

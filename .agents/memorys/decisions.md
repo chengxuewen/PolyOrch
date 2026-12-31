@@ -2383,3 +2383,24 @@ follow-up tracked (A20 C, including Windows isolation); new ADR allocation upstr
 ADR-0058; `mcp usage` report algorithm caveats deferred in the memory plan open items;
 no call-count CI gate. Evidence in `docs/governance/memory-mcp-proactive-evidence.md`
 and `docs/governance/memory-mcp-runbook.md`.
+
+## D104: local device lifecycle P1-P3 and TUI device UX implemented locally (2026-12-31)
+
+Implemented the 22-ruling device lifecycle plan (`docs/plans/device-lifecycle/PLAN.md`) locally
+without push/release: closed `[devices.<id>]` / `[targets.<id>.device]` config with artifact
+mapping and `.app` bundle bounds; device model/diagnostics (DEVICE area, 176 codes total);
+host-wide per-device flock lease and detached spawn; Android/iOS official-tool providers for
+P1-P3 (`list/start/stop/install/run/stop-app/logs/uninstall/forward/create/delete/erase/pair/
+connect`, pairing CLI-only with no code capture); `device` CLI + `doctor --devices`; run
+records/NDJSON events using `ProvenanceBuilder` and schema-valid device/provenance/query
+fixtures; TUI slices A-C (device exec/actions, Devices section and target Device Details,
+session-only target-scoped device override, static compatibility chooser, refresh scoping,
+confirm + revalidation + `--confirm`, disabled `device pair`, frozen/plain behavior); output
+bounds/control escaping/registered-secret redaction; fake-tool/PTY coverage plus opt-in
+real-device read-only lane (locally `BLOCKED`, no adb/xcrun).
+
+Verification: `cargo test --workspace --locked` rc=0; `bash scripts/check.sh --strict`
+`ok=38 skip=0 optional_skip=0 fail=0`; schema fixtures 91 with golden fresh; diagnostics 176.
+Local commits `c3e191d`, `954fac8`, `dbb08ad`, `55ce2f4`. Remaining: real-device/Xcode host
+execution, raw identity/state-transition fields in device provenance, residual P1-P3
+hardening/tests.
