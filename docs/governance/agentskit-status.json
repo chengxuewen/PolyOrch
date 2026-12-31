@@ -1,5 +1,5 @@
 {
-  "pin": "dbb7aa4114e9812435054a2eb318cd5cc19ee8bf",
+  "pin": "cb3b2238e68b769c36f6f951919c744572c2f606",
   "upstream_remote": "https://gitee.com/chengxuewen/AgentsKit.git",
   "upstream_remote_main": "b980d8588e571aa8be00f838bc12d4dc28ae592a",
   "local_commits_not_on_remote": [
@@ -9,10 +9,11 @@
     "6aa1ceb7e5bbb6cf3c864ec629b31b55c7a53caa",
     "fdfbdc0c8afd4b490a1bc088cfaf0c80f8472fe0",
     "ab61c734d25343c768c862d3a8da97fd543a8fe3",
-    "dbb7aa4114e9812435054a2eb318cd5cc19ee8bf"
+    "dbb7aa4114e9812435054a2eb318cd5cc19ee8bf",
+    "cb3b2238e68b769c36f6f951919c744572c2f606"
   ],
   "pin_in_remote": false,
-  "fetch_check": "pin dbb7aa4 is a local AgentsKit commit (P5-1 pin registry/lifecycle commands; including P3-2 9b4d540, P3-3 007b725, P3-4 3e864ad, P4-1 6aa1ceb, P4-2 fdfbdc0, P4-3 ab61c73) not yet pushed to origin/main; upstream push requires explicit authorization (checked 2026-12-31)",
+  "fetch_check": "pin cb3b223 is a local AgentsKit commit (P5-2 lifecycle provisioning hardening; including P3-2..P5-1 local commits 9b4d540, 007b725, 3e864ad, 6aa1ceb, fdfbdc0, ab61c73, dbb7aa4) not yet pushed to origin/main; upstream push requires explicit authorization (checked 2026-12-31)",
   "license": "MIT (owner ruling 2026-12-22; same author)",
   "license_status": "confirmed",
   "public_distribution_allowed": true,
@@ -21,7 +22,7 @@
   "carry_policy": {
     "approved_by_user": true,
     "approved_date": "2026-12-31",
-    "record": "P3-2 repo_templates/decision_archive, P3-3 inventory/quota lint, P3-4 budget_lint, P4-1 memory_freshness, P4-2 memory_policy, P4-3 memory_task and P5-1 mcp pin registry/lifecycle commands committed locally on tools/AgentsKit main (9b4d540, 007b725, 3e864ad, 6aa1ceb, fdfbdc0, ab61c73, dbb7aa4); not pushed; host pin carried locally pending explicit upstream push authorization (user approved P3-2/P3-3/P3-4 implementation and P4-1/P4-2/P4-3/P5-1 start 2026-12-31)."
+    "record": "P3-2 repo_templates/decision_archive, P3-3 inventory/quota lint, P3-4 budget_lint, P4-1 memory_freshness, P4-2 memory_policy, P4-3 memory_task, P5-1 mcp pin registry/lifecycle commands and P5-2 provisioning hardening committed locally on tools/AgentsKit main (9b4d540, 007b725, 3e864ad, 6aa1ceb, fdfbdc0, ab61c73, dbb7aa4, cb3b223); not pushed; host pin carried locally pending explicit upstream push authorization (user approved through P5-2 start 2026-12-31)."
   },
   "open_items": [
     "future opt-in AgentsKit packs/template copies still require a new ruling and THIRD_PARTY_NOTICES/license review (pack_copy_allowed remains false)",

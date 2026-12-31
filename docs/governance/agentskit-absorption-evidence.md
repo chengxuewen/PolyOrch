@@ -1044,3 +1044,44 @@ Verification (Linux x86_64, bash 5.0.17):
   `test_memory_mcp.py` 11 OK; `check-agentskit-boundary.py` ok; `check.sh
   --strict` rc=0 `ok=38 skip=0 optional_skip=0 fail=0`; doc gates/scripts-lint
   green; working tree clean before close-out.
+
+### P5-2 upstream project-local provisioning hardening
+
+Upstream AgentsKit change landed locally in `tools/AgentsKit` commit
+`cb3b2238e68b769c36f6f951919c744572c2f606` (`feat(mcp): harden lifecycle
+provisioning safety`; local submodule commit, **not pushed**; host pin/status
+records local carry policy for all prior local commits + `cb3b223`; upstream
+push needs explicit authorization).
+
+Upstream hardening:
+
+- Pin registry rejects non-token values in server names/`pkg`/`bin`/`version`/
+  `pixi_env`/`task` (whitespace, control characters, leading `-`) in addition
+  to unknown fields/`latest`/empty version/type errors; `npm install` now passes
+  an explicit `--` before the package spec so specs cannot be parsed as flags.
+- Minimal child env allowlist expanded only with platform-neutral runtime keys
+  (TEMP/TMP/SYSTEMROOT/WINDIR/COMSPEC/PATHEXT) while still dropping ambient
+  secrets; documented exact allowlist and atomically written install state
+  schema (`{"schema":1,"servers":{...}}` at
+  `.cache/agents-kit/mcp/install-state.json`); corrupt state is ignored and
+  reprovisioned.
+- Added upstream tests for no `-g`/`--global`, project-local prefix, `--`
+  guard, clean env on npm/pixi/Playwright child processes, mixed ready+missing
+  toolchain SKIP exit 3 parity, install-state schema/path/corrupt recovery, pin
+  token rejection, and proof that read-only commands (`pins`/`list`/`status`)
+  and `index` never invoke npm/pixi. Updated EN + zh-CN CLI reference docs.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- Upstream `tests.test_mcp_lifecycle`: 9 tests OK; selected CLI/MCP suites
+  (`test_mcp_lifecycle tests.test_mcp tests.test_mcp_usage_cli
+  tests.test_mcp_migration tests.test_json_contracts`): 70 tests OK; upstream
+  self-check `dev.py --repo . check --json`: `ok=true errors=0 warnings=0`;
+  upstream `check-doc-links.py`: OK (links/parity/style).
+- Negative proof: planted ambient-env leak (`env = dict(os.environ)`) in
+  upstream `_clean_env` -> clean-env setup test failed (`1 != 0`); restored ->
+  OK.
+- Host tests: `test_agents.py` 36 OK; `test_mcp_usage_cli.py` 6 OK;
+  `check-agentskit-boundary.py` ok (local carry pin `cb3b223`); `check.sh
+  --strict` rc=0 `ok=38 skip=0 optional_skip=0 fail=0`; doc gates/scripts-lint
+  green.

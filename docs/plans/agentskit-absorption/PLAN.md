@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 through P4 complete locally; P5-1 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2 through P4 complete locally; P5-1 and P5-2 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -466,9 +466,14 @@ are listed in Open Items with reason; never silently deleted or marked done.
   setup/sync/index/enable/disable CLI, enable/disable config-only writes,
   probe/launch not CLI actions; upstream selected 68 tests OK; planted `-g`
   red/green proof; local carry pin recorded; census 38).
-- [ ] P5-2: Upstream project-local provisioning: npm/pixi/Playwright installs
+- [x] P5-2: Upstream project-local provisioning: npm/pixi/Playwright installs
   only project-locally (no `-g`), explicit command required for network, clean
   child env, SKIP exit 3 parity, install-state path; tests + docs.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P5-2 (upstream local commit `cb3b223`: token validation, `--` guard, clean
+  env/install-state/mixed-SKIP/read-only-no-provision tests, docs; upstream
+  selected 70 tests OK; planted env-leak red/green proof; local carry pin
+  recorded; census 38).
 - [ ] P5-3: Upstream probe + offline launcher: pixi-env node discovery,
   `POLYORCH_AGENT_ROOT`, `--probe-mode --probe-root` protocol, serena/memory
   entries, index command; launcher default must be offline
