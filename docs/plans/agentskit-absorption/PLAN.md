@@ -308,9 +308,13 @@ are listed in Open Items with reason; never silently deleted or marked done.
   assertions, `test_mcp_usage_cli.py` help assertions; clean stale references
   (`memory-curation` SKILL, `skill-authoring` SKILL, `README_zh.md` command list).
   MCP read/write commands stay as-is until P5.
-- [ ] P1-4: Verify: host wrapper/contract tests, `agents-cli.py check`,
-  `check.sh --strict` (38 legs or recorded census change) green; docs gates per
-  matrix.
+- [x] P1-4: Verify (recorded in
+  [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)):
+  host wrapper/contract tests, `agents-cli.py check`, doc gates and available
+  local legs green; `check.sh --strict` (38 legs) and
+  `cargo test --workspace --locked` are environment-blocked on this macOS host
+  (bash 3.2 `local -A`, macOS `mode_t` type errors) and must be re-run on Linux
+  before claiming end-to-end P1 completion.
 
 ## Phase P2 - Read-only checks to upstream
 
