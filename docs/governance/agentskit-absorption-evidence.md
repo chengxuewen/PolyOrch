@@ -676,3 +676,40 @@ Verification (Linux x86_64, bash 5.0.17):
 - `scripts/ci/check-agentskit-boundary.py`: ok (local carry pins recorded);
   `bash scripts/check.sh --strict` -> `ok=38 skip=0 fail=0`; staged/pre-commit
   and doc gates green; census 38 legs.
+
+### P3-5 phase-end verification
+
+Phase P3 complete locally on Linux x86_64 (bash 5.0.17); all items migrated to
+upstream config/mechanisms with host policy data and negative proofs recorded
+above (P3-1 root-doc ownership/budget, P3-2 repo templates/decision archive,
+P3-3 inventory/quota lint, P3-4 budget lint/inventory).
+
+- `cargo test --workspace --locked`: rc=0, 67 test binaries, 862 passed,
+  0 failed, 0 ignored.
+- `bash scripts/check.sh --strict`: rc=0, `mode=strict ok=38 skip=0
+  optional_skip=0 fail=0`; `bash scripts/check.sh --list`: 38 legs (census
+  unchanged since P1).
+- Sync idempotence: `python3 tools/AgentsKit/scripts/dev.py --repo . sync
+  --dry-run --diff` rc=0 with no planned changes; `agents-cli.py sync` leaves
+  `git status --porcelain` byte-identical (no generated drift).
+- Check read-only: `agents-cli.py check` leaves `git status --porcelain`
+  identical; `agents-cli.py check --staged` and `sh scripts/hooks/pre-commit`
+  rc=0.
+- Upstream selected suites (`tests.test_budget tests.test_inventory_quota
+  tests.test_root_docs tests.test_repo_templates tests.test_memory_lint
+  tests.test_governance_lint tests.test_json_contracts`): 24 tests OK; upstream
+  self-check `dev.py --repo . check --json`: `ok=true errors=0 warnings=0`;
+  upstream `check-doc-links.py`: OK (links/parity/style).
+- Doc/static gates: `check-docs-links.py`, `check-promises.py`,
+  `check-doc-recon.py`, `check-agents-links.py`, `scripts_lint.py` all green;
+  `check-agentskit-boundary.py`: ok (local carry pins `9b4d540`, `007b725`,
+  `3e864ad` recorded; upstream push pending explicit authorization).
+- Residual scan: no active references to deleted P3 scripts
+  (`hubs-links.py`, `check-inventory.py`, `check-quotas.py`,
+  `context-budget-check.py`) in `scripts/agents`, `scripts/check.sh`,
+  `.agents/skills`, `.agents/rules`, `.agents/templates`, `.agents/pixi.toml`,
+  root docs, or `docs/derived`; only `rule_lint.allow_paths` intentionally
+  retains historical `check-inventory.py`/`check-quotas.py` tokens for
+  append-only memory citations. `scripts/decisions_archive.py` forwarding shim
+  disposition recorded in P3-4.
+- P3-5 status: complete; ready for P4-1 after explicit authorization.
