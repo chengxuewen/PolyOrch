@@ -31,7 +31,6 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-HUBS_LINKS = os.path.join(ROOT, "scripts", "agents", "hubs-links.py")
 AGENTSKIT_DEV_ENV = "POLYORCH_AGENTSKIT_DEV"
 AGENTSKIT_ROOT_ENV = "POLYORCH_AGENTSKIT_ROOT"
 AGENTSKIT_STAGED_ROOT_ENV = "POLYORCH_AGENTSKIT_STAGED_ROOT"
@@ -266,7 +265,6 @@ def _memory_status_block():
 def _sync():
     # --force keeps the canonical full rewrite of generated host MCP configs.
     rc = _run_agentskit(["sync", "--force"])
-    rc = max(rc, _run(HUBS_LINKS, "sync"))
     try:
         if HERE not in sys.path:
             sys.path.insert(0, HERE)
@@ -282,13 +280,11 @@ def _sync():
 
 def _check():
     rc = _run_agentskit(["check"])
-    rc = max(rc, _run(HUBS_LINKS, "check"))
     return rc
 
 
 def _status():
     rc = _run_agentskit(["status"])
-    rc = max(rc, _run(HUBS_LINKS, "status"))
     for line in _memory_status_block():
         print("== " + line)
     return rc

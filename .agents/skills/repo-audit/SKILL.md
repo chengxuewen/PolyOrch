@@ -223,7 +223,7 @@ classes: the six asset classes plus experts (roles) and teams.
 |---|---|---|---|
 | skills | `.agents/skills/*` | skill-lint (AgentsKit `skill_lint` strict, incl. TRIGGERS coverage), gate-agents SKILLS-INDEX | duplicate? promote or retire? |
 | rules | `.agents/rules/**` | AgentsKit rule_lint, gate-i18n, agents-links, gate-agents | semantic dup? stale? |
-| constraints | `CONSTRAINTS.md` (generated from `.agents/templates/CONSTRAINTS.md` + `scripts/check.sh --list`) | gate-agents (`hubs-links.py` check) | bypassable? |
+| constraints | `CONSTRAINTS.md` (generated from `.agents/templates/CONSTRAINTS.md` + `scripts/check.sh --list`) | gate-agents (`repo_templates` drift check) | bypassable? |
 | config | `.agents/targets.json` / `.agents/mcp.json` / `scripts/agents/mcp-servers.json` / `.opencode/opencode.json` | gate-agents (single source + projection), AgentsKit rule_lint/mcp check | over-configured? |
 | scripts | `scripts/**` + `polyorch.sh` | scripts-lint (`bash -n`/ast.parse), scripts/** self-tests | merge? missing gate? |
 | MCP | `.agents/mcp.json` + pins + `.mcp.json` | AgentsKit rule_lint/mcp gate, agents-cli check, mcp-probe (handshake/browser) | worth installing? permission scope? |

@@ -1,10 +1,12 @@
 {
-  "pin": "b980d8588e571aa8be00f838bc12d4dc28ae592a",
+  "pin": "9b4d54016702c660072c70bb17dabb882aeb6a81",
   "upstream_remote": "https://gitee.com/chengxuewen/AgentsKit.git",
   "upstream_remote_main": "b980d8588e571aa8be00f838bc12d4dc28ae592a",
-  "local_commits_not_on_remote": [],
-  "pin_in_remote": true,
-  "fetch_check": "pin b980d85 matches local refs/remotes/origin/main (fetchable); checked 2026-12-30",
+  "local_commits_not_on_remote": [
+    "9b4d54016702c660072c70bb17dabb882aeb6a81"
+  ],
+  "pin_in_remote": false,
+  "fetch_check": "pin 9b4d540 is a local AgentsKit commit (P3-2 repo_templates) not yet pushed to origin/main; upstream push requires explicit authorization (checked 2026-12-31)",
   "license": "MIT (owner ruling 2026-12-22; same author)",
   "license_status": "confirmed",
   "public_distribution_allowed": true,
@@ -12,8 +14,8 @@
   "pack_copy_allowed": false,
   "carry_policy": {
     "approved_by_user": true,
-    "approved_date": "2026-12-21",
-    "record": "Historical local carry policy 2026-12-21 (no push) for commits a27213d/8002e14; superseded 2026-12-29 after user-authorized rebase onto upstream 649aecc and fast-forward push to origin main (pin bff8b60 now remote-fetchable)."
+    "approved_date": "2026-12-31",
+    "record": "P3-2 repo_templates/decision_archive upstream implementation committed locally on tools/AgentsKit main (9b4d540); not pushed; host pin carried locally pending explicit upstream push authorization (user approved P3-2 implementation 2026-12-31)."
   },
   "open_items": [
     "future opt-in AgentsKit packs/template copies still require a new ruling and THIRD_PARTY_NOTICES/license review (pack_copy_allowed remains false)",
@@ -22,7 +24,7 @@
     "upstream AgentsKit generic memory wrapper launcher follow-up (Adjudication 20 C); PolyOrch local modified memory-curation adaptation recorded in THIRD_PARTY_NOTICES, compare tied to AgentsKit pin bumps"
   ],
   "owner": "PolyOrch maintainer",
-  "checked": "2026-12-30",
+  "checked": "2026-12-31",
   "internal_use_allowed": true,
   "user_rulings": [
     {

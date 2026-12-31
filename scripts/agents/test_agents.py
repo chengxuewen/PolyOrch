@@ -269,7 +269,7 @@ class GeneratorTest(unittest.TestCase):
     def test_fresh_clone_check_without_sync(self):
         out = self._cli("check")
         self.assertEqual(out.returncode, 0, "fresh clone must check green:\n" + out.stdout)
-        self.assertIn("AGENTS regions, CONSTRAINTS.md, SKILL.md ok", out.stdout)
+        self.assertNotIn("TEMPLATE_DOC_DRIFT", out.stdout)
 
     def test_drift_then_sync_repairs(self):
         # baseline: green on the copied tree (no sync ran)
@@ -294,10 +294,10 @@ class GeneratorTest(unittest.TestCase):
         cur = m.group(1)
         prev = "D%d" % (int(cur[1:]) - 1)
         cases = [
-            ("AGENTS.md", "| `skill-router` |", "| `skill-router` | drifted |", "AGENTS.md skills directory"),
-            ("AGENTS.md", "- %s: latest decision" % cur, "- %s: latest decision" % prev, "AGENTS.md memory digest"),
-            ("CONSTRAINTS.md", "gate-i18n,", "gate-i18n-drift,", "CONSTRAINTS.md drift"),
-            ("SKILL.md", "| `skill-router` |", "| `skill-router` | drifted |", "SKILL.md drift"),
+            ("AGENTS.md", "| `skill-router` |", "| `skill-router` | drifted |", "TEMPLATE_DOC_DRIFT AGENTS.md"),
+            ("AGENTS.md", "- %s: latest decision" % cur, "- %s: latest decision" % prev, "TEMPLATE_DOC_DRIFT AGENTS.md"),
+            ("CONSTRAINTS.md", "gate-i18n,", "gate-i18n-drift,", "TEMPLATE_DOC_DRIFT CONSTRAINTS.md"),
+            ("SKILL.md", "| `skill-router` |", "| `skill-router` | drifted |", "TEMPLATE_DOC_DRIFT SKILL.md"),
             (".mcp.json", '"local-codegraph": {', '"local-ghost": {', "MCP_DRIFT .mcp.json"),
             (".opencode/opencode.json", '"local-codegraph": {', '"ghost-server": {"type": "local", "enabled": true, "command": ["true"]}, "local-codegraph": {', "MCP_DRIFT .opencode/opencode.json"),
             (".opencode/agents/code-reviewer.md", "My acceptance:", "My acceptance: drifted", "ADAPTER_DRIFT .opencode/agents/code-reviewer.md"),
@@ -322,8 +322,8 @@ class GeneratorTest(unittest.TestCase):
         self._write(skill, broken)
         out = self._cli("check")
         self.assertEqual(out.returncode, 1, "source drift must be red before sync:\n" + out.stdout)
-        self.assertIn("AGENTS.md skills directory stale", out.stdout)
-        self.assertIn("SKILL.md drift", out.stdout)
+        self.assertIn("TEMPLATE_DOC_DRIFT AGENTS.md", out.stdout)
+        self.assertIn("TEMPLATE_DOC_DRIFT SKILL.md", out.stdout)
         self.assertEqual(self._cli("sync").returncode, 0)
         self.assertEqual(self._cli("check").returncode, 0)
         self._write(skill, original)
@@ -419,17 +419,6 @@ class GeneratorTest(unittest.TestCase):
                 self.assertEqual(self._cli("check").returncode, 0)
 
     def test_missing_delegate_generator_is_red(self):
-        for name in ("hubs-links.py",):
-            with self.subTest(name=name):
-                path = os.path.join(self.tmp, "scripts", "agents", name)
-                os.rename(path, path + ".off")
-                try:
-                    out = self._cli("check")
-                    self.assertEqual(out.returncode, 1, "missing %s must fail" % name)
-                    self.assertIn("missing required delegate script", out.stdout)
-                finally:
-                    os.rename(path + ".off", path)
-                self.assertEqual(self._cli("check").returncode, 0)
         dev = os.path.join(self.tmp, "tools", "AgentsKit", "scripts", "dev.py")
         os.rename(dev, dev + ".off")
         try:
@@ -577,10 +566,13 @@ class GeneratorTest(unittest.TestCase):
     def test_root_docs_ownership_budget_and_memory_digest_parity(self):
         agents_rel = "AGENTS.md"
         original = self._read(agents_rel)
-        # Project-owned polyorch-memory stays under hubs-links/gate-memory-digest;
-        # upstream must not treat it as a managed marker region.
+        # polyorch-memory is rendered by repo_templates and checked by upstream drift;
+        # it is not a root_docs managed marker region.
         digest_gate = os.path.join(self.tmp, "scripts", "gate-memory-digest.sh")
-        ok = subprocess.run(["bash", digest_gate], cwd=self.tmp, capture_output=True, text=True)
+        env = self._env()
+        ok = subprocess.run(
+            ["bash", digest_gate], cwd=self.tmp, capture_output=True, text=True, env=env
+        )
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
         begin = original.index("<!-- BEGIN:polyorch-memory -->")
         end = original.index("<!-- END:polyorch-memory -->", begin)
@@ -590,13 +582,16 @@ class GeneratorTest(unittest.TestCase):
         self._write(agents_rel, broken)
         out = self._cli("check")
         self.assertEqual(out.returncode, 1, "stale project digest must be red:\n" + out.stdout)
+        self.assertIn("TEMPLATE_DOC_DRIFT AGENTS.md", out.stdout)
         self.assertNotIn("DRIFT_MARKER_CONTENT", out.stdout,
-                         "upstream must leave project-owned polyorch-memory unmanaged")
-        bad = subprocess.run(["bash", digest_gate], cwd=self.tmp, capture_output=True, text=True)
+                         "polyorch-memory is owned by repo_templates, not root_docs managed markers")
+        bad = subprocess.run(
+            ["bash", digest_gate], cwd=self.tmp, capture_output=True, text=True, env=env
+        )
         self.assertNotEqual(bad.returncode, 0, "gate-memory-digest must red stale digest")
         self._write(agents_rel, original)
         self.assertEqual(self._cli("check").returncode, 0)
-        # Project-owned polyorch-skills stays under hubs-links; upstream ignores it.
+        # polyorch-skills is rendered by repo_templates and checked by upstream drift.
         skill_begin = original.index("<!-- BEGIN:polyorch-skills -->")
         skill_end = original.index("<!-- END:polyorch-skills -->", skill_begin)
         stale_skills = (
@@ -605,8 +600,9 @@ class GeneratorTest(unittest.TestCase):
         self._write(agents_rel, stale_skills)
         out = self._cli("check")
         self.assertEqual(out.returncode, 1, "stale project skills region must be red:\n" + out.stdout)
+        self.assertIn("TEMPLATE_DOC_DRIFT AGENTS.md", out.stdout)
         self.assertNotIn("DRIFT_MARKER_CONTENT", out.stdout,
-                         "upstream must leave project-owned polyorch-skills unmanaged")
+                         "polyorch-skills is owned by repo_templates, not root_docs managed markers")
         self._write(agents_rel, original)
         self.assertEqual(self._cli("check").returncode, 0)
         # Managed upstream marker regions remain drift-checked.

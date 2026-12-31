@@ -472,3 +472,74 @@ Verification (Linux x86_64, bash 5.0.17):
   optional_skip=0 fail=0`; `agents-cli.py check --staged` and
   `sh scripts/hooks/pre-commit` rc=0; doc gates + `scripts-lint` +
   `context-budget-check.py` green; census 38 legs unchanged.
+
+### P3-2 upstream template-driven repository documents
+
+Upstream AgentsKit change landed locally in `tools/AgentsKit` commit
+`9b4d54016702c660072c70bb17dabb882aeb6a81` (`feat(templates): add template-driven
+repository documents`; local submodule commit, **not pushed**; host pin/status
+records local carry policy; upstream push needs explicit authorization).
+
+Upstream implementation:
+
+- Added optional `targets.json.repo_templates` config validation
+  (`agents_kit/config.py`/`model.py`): destination -> template file and/or
+  marker renderers (`lines`, `skills`, `decisions`) with fail-closed path/field
+  validation.
+- Added `agents_kit/repo_templates.py` rendering:
+  - `lines` from a configured line source (join + word wrap);
+  - `skills` rows from `.agents/skills/*/SKILL.md` (summary policies/limit);
+  - `decisions` from active ledger + chunk archive digest values;
+  - template placeholders and paired marker replacement preserving narrative
+    for marker-only destinations.
+- Wired rendering into `desired.py` sync (guarded/transactional planned files),
+  `gates/drift.py` read-only `check` (`TEMPLATE_DOC_DRIFT`,
+  `TEMPLATE_DOC_MISSING`, `TEMPLATE_DOC_INVALID`), and status config output.
+- Re-homed the decision archive mechanism as
+  `agents_kit/decision_archive.py` (parse/chunk/index/digest helpers); host
+  `scripts/decisions_archive.py` is now a thin forwarding shim.
+- Added upstream `tests/test_repo_templates.py` (2 tests: config validation,
+  render/sync/check + planted stale/source/missing/invalid red-green proofs) and
+  updated EN/zh-CN config/CLI docs.
+
+Host migration:
+
+- `.agents/targets.json` `repo_templates` now drives: `CONSTRAINTS.md`
+  (`.agents/templates/CONSTRAINTS.md` + `.agents/check-legs.txt` lines, join
+  `", "` wrap 88), `SKILL.md` (`.agents/templates/SKILL.md` + skill registry
+  rows template), and `AGENTS.md` markers `polyorch-skills` + `polyorch-memory`
+  (new `.agents/templates/agents-skills.md`, `memory-digest.md`; memory digest
+  values from active ledger + chunk archive). Rendered outputs are byte-identical
+  to the previous host output.
+- Leg census moved to data source `.agents/check-legs.txt`; `scripts/check.sh`
+  loads it (38 legs output unchanged; missing file fails exit 2).
+- Deleted `scripts/agents/hubs-links.py`; removed delegate from
+  `scripts/agents/agents-cli.py` sync/check/status and updated skill references
+  (`constraint-driven-development`, `repo-audit`). `gate-memory-digest.sh`
+  rewired to call `agents-cli.py check` (upstream template drift validates the
+  `polyorch-memory` region against the decisions ledger/template).
+- `scripts/agents/test_agents.py` updated for `TEMPLATE_DOC_DRIFT` output, the
+  `gate-memory-digest.sh` env, and repo-template ownership assertions;
+  `decisions_archive.py` forwarding shim keeps its CLI/library contract.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- Upstream selected suites: `tests.test_repo_templates tests.test_root_docs
+  tests.test_memory_lint tests.test_json_contracts` -> 15 tests OK.
+  (Known environmental baseline `tests.test_cli` worktrees tests still fail on
+  this host's old git lacking `worktree list -z`; unrelated to P3-2.)
+- `python3 tools/AgentsKit/scripts/dev.py --repo . check --json`: rc=0,
+  `ok=true errors=0 warnings=8`; `sync --dry-run --diff`: no planned changes.
+- `python3 scripts/agents/agents-cli.py sync`: rc=0 (no generated drift).
+- `python3 scripts/agents/agents-cli.py check`: rc=0 (8 warnings).
+- `python3 scripts/agents/test_agents.py`: 33 tests OK;
+  `python3 scripts/agents/test_memory_mcp.py`: 11 tests OK.
+- `bash scripts/gate-memory-digest.sh`: ok (upstream repo_templates digest
+  marker check); `bash scripts/check.sh --list`: 38 legs.
+- Negative proofs: upstream test plants stale generated doc, changed source,
+  missing destination, missing template -> red (`TEMPLATE_DOC_DRIFT`,
+  `TEMPLATE_DOC_MISSING`, `TEMPLATE_DOC_INVALID`) then sync/restore green; host
+  `test_agents.py` planted drift for AGENTS.md/SKILL.md/CONSTRAINTS.md yields
+  `TEMPLATE_DOC_DRIFT` red then sync repairs green.
+- `scripts/ci/check-agentskit-boundary.py`: ok (local carry pin recorded);
+  `docs/governance/CONTEXT-BUDGET.md`/doc gates refreshed as needed.

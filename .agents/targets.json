@@ -48,7 +48,6 @@
       "./x.md",
       "scripts/agents/",
       "scripts/agents/agent_common.py",
-      "scripts/agents/hubs-links.py",
       "scripts/agents/mcp-servers.json",
       "scripts/check-agents-links.py",
       "scripts/check-entry.sh",
@@ -130,6 +129,50 @@
       ".opencode/agents/evidence-critic.md",
       ".opencode/agents/release-captain.md"
     ]
+  },
+  "repo_templates": {
+    "CONSTRAINTS.md": {
+      "template": ".agents/templates/CONSTRAINTS.md",
+      "markers": {
+        "check-legs": {
+          "kind": "lines",
+          "file": ".agents/check-legs.txt",
+          "join": ", ",
+          "width": 88
+        }
+      }
+    },
+    "SKILL.md": {
+      "template": ".agents/templates/SKILL.md",
+      "markers": {
+        "skill-registry": {
+          "kind": "skills",
+          "limit": 110,
+          "links": false,
+          "first_sentence": true,
+          "strip_cjk": true,
+          "template": ".agents/templates/skill-registry.md"
+        }
+      }
+    },
+    "AGENTS.md": {
+      "markers": {
+        "polyorch-skills": {
+          "kind": "skills",
+          "limit": 90,
+          "links": false,
+          "first_sentence": true,
+          "strip_cjk": true,
+          "template": ".agents/templates/agents-skills.md"
+        },
+        "polyorch-memory": {
+          "kind": "decisions",
+          "template": ".agents/templates/memory-digest.md",
+          "active": ".agents/memorys/decisions.md",
+          "archive": ".agents/memorys/decisions"
+        }
+      }
+    }
   },
   "hosts": [
     {

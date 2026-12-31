@@ -10,7 +10,7 @@ notes: "turn constraints into executable checks"
 ## Overview
 
 - **Single source of truth** = `CONSTRAINTS.md`. Its gate list is generated from
-  `.agents/templates/CONSTRAINTS.md` + `scripts/check.sh --list` by `scripts/agents/hubs-links.py`
+  `.agents/templates/CONSTRAINTS.md` + `scripts/check.sh --list` by AgentsKit `repo_templates`
   (do not hand-edit the generated region; `agents-cli.py check` asserts it matches).
 - `bash scripts/check.sh --strict` is the full local governance gate (`./polyorch.sh check --strict`
   is the front-door alias); `bash scripts/gate.sh` is the product gate (C1-C6 + suites).
@@ -74,5 +74,5 @@ notes: "turn constraints into executable checks"
 - `CONSTRAINTS.md` -- anti-gaming rules + generated gate list.
 - `.agents/templates/CONSTRAINTS.md` -- template + generated-region source.
 - `scripts/check.sh` -- the single gate census (`--list`).
-- `.agents/templates/` and `scripts/agents/hubs-links.py` -- generated-layer mechanics.
+- `.agents/templates/` and AgentsKit `repo_templates` -- generated-layer mechanics.
 - `.agents/rules/common/testing.md` -- test surface and gate placement.

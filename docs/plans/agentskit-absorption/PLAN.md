@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 complete locally; P3-1 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2 complete locally; P3-1/P3-2 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -367,11 +367,17 @@ are listed in Open Items with reason; never silently deleted or marked done.
   upstream `test_root_docs` 6 tests OK; host 33+11 tests OK; project markers
   unmanaged + gate-memory-digest input + budget red/green proofs; hubs-links
   retained).
-- [ ] P3-2: Upstream template-driven `CONSTRAINTS.md`, `SKILL.md` and memory
+- [x] P3-2: Upstream template-driven `CONSTRAINTS.md`, `SKILL.md` and memory
   digest generation from `.agents/templates/` + command-list data source;
   rewire `gate-memory-digest.sh`/tasks, migrate tests, then delete `hubs-links.py`;
   resolve `decisions_archive.py` disposition (re-home mechanism upstream or
   keep as host memory-policy helper).
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P3-2 (upstream local commit `9b4d540`: `repo_templates` + decision archive
+  re-home; upstream selected 15 tests OK; host 33+11 tests OK; byte-identical
+  rendered outputs; planted drift/source/missing/invalid red/green proofs;
+  `hubs-links.py` deleted; `gate-memory-digest.sh` rewired; local carry pin
+  recorded pending upstream push).
 - [ ] P3-3: Upstream inventory/quotas checks absorbing `check-inventory.py` and
   `check-quotas.py`; trim `test_memory_mcp.py`'s quotas usage; migrate tests,
   delete scripts, rewire legs.

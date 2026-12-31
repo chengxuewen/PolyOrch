@@ -6,46 +6,12 @@ cd "$(dirname "$0")/.." || exit 2
 source scripts/lib/gate-protocol.sh
 source scripts/lib/gate-runner.sh
 
-LEGS=(
-  gate-i18n
-  i18n-selftest
-  skill-lint
-  gate-agents
-  gate-mcp
-  numbering
-  context-budget
-  memory-digest
-  doc-links
-  check-promises
-  scripts-lint
-  generated-tracked
-  manifest
-  tree-hygiene
-  commit-shape
-  gate-selftest
-  rule-ref-lint
-  inventory
-  ruling-evidence
-  agents-links
-  quotas
-  doc-recon
-  entry
-  conventions
-  ci-workflows
-  quarantine
-  gate-evidence
-  tests-layout
-  licenses
-  schema-drafts
-  schema-golden
-  diagnostics
-  doc-examples
-  protocol-fixtures
-  workspace-fixtures
-  quickjs
-  agentskit-boundary
-  mcp-probe
-)
+LEGS_FILE=".agents/check-legs.txt"
+if [ ! -f "$LEGS_FILE" ]; then
+  echo "check.sh: missing leg census file: $LEGS_FILE" >&2
+  exit 2
+fi
+mapfile -t LEGS < <(sed 's/#.*//' "$LEGS_FILE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$')
 OPTIONAL_LEGS=(
   "mcp-probe|MCP servers not provisioned on this host|maintainer|run: ./polyorch.sh mcp setup"
 )
