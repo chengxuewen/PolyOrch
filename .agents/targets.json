@@ -91,6 +91,8 @@
       "examples/rust-bindings",
       "examples/rust-link-c",
       "scripts/.gate-c1c6.tmp.sh",
+      "scripts/agents/check-inventory.py",
+      "scripts/agents/check-quotas.py",
       "scripts/bootstrap.sh",
       "scripts/ctest.sh",
       "scripts/gate-gen.py",
@@ -128,6 +130,37 @@
       ".opencode/agents/code-reviewer.md",
       ".opencode/agents/evidence-critic.md",
       ".opencode/agents/release-captain.md"
+    ]
+  },
+  "inventory_lint": {
+    "profile": "strict",
+    "structure": {
+      "file": "AGENTS.md",
+      "section": "STRUCTURE"
+    },
+    "directories": [
+      {
+        "readme": ".agents/rules/README.md",
+        "root": ".agents/rules",
+        "flat_sections": [
+          "common",
+          "on-demand"
+        ],
+        "placeholders": [
+          "xxx.md"
+        ]
+      }
+    ]
+  },
+  "quota_lint": {
+    "profile": "strict",
+    "caps_file": ".agents/rules/common/agents.md",
+    "caps_section": "Role Roster and Quotas",
+    "roles_dir": ".agents/agents",
+    "mcp_file": ".agents/mcp.json",
+    "teams_dir": ".agents/teams",
+    "teams_ignore": [
+      "routing.md"
     ]
   },
   "repo_templates": {

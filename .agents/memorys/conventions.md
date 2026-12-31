@@ -254,6 +254,6 @@ printf 'feat(governance): add gate registry\n' | bash scripts/check-commit-shape
 tracked root/tests paths stay inside their allowlists with no whitespace in path names.
 
 ```bash
-python3 scripts/agents/check-inventory.py --self-test && python3 scripts/agents/check-inventory.py
+python3 scripts/agents/agents-cli.py check
 python3 scripts/check-tree-hygiene.py --self-test && python3 scripts/check-tree-hygiene.py
 ```

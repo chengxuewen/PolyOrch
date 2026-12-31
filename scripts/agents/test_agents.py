@@ -82,13 +82,10 @@ class GeneratorTest(unittest.TestCase):
             dst = os.path.join(scripts_dir, entry)
             if not os.path.exists(dst):
                 os.symlink(src, dst)
-        # generated_tracked requires a git index; stage only the generated paths so
-        # tests that exercise untracked/ignored behavior can mutate them freely.
+        # git-backed checks (generated_tracked, inventory_lint) need the fixture
+        # files in the index so tests can mutate them freely.
         self._git("init", "-q")
-        self._git(
-            "add", "AGENTS.md", "CONSTRAINTS.md", "SKILL.md", ".mcp.json",
-            ".opencode/opencode.json", ".opencode/agents",
-        )
+        self._git("add", "-A")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -189,6 +186,15 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(root_docs["managed"], ["memory", "mcp"])
         self.assertEqual(root_docs["skills_summary"], "compact")
         self.assertEqual(root_docs["max_bytes"], 16384)
+        inventory_lint = targets["inventory_lint"]
+        self.assertEqual(inventory_lint["profile"], "strict")
+        self.assertEqual(inventory_lint["structure"], {"file": "AGENTS.md", "section": "STRUCTURE"})
+        self.assertEqual(inventory_lint["directories"][0]["root"], ".agents/rules")
+        quota_lint = targets["quota_lint"]
+        self.assertEqual(quota_lint["profile"], "strict")
+        self.assertEqual(quota_lint["caps_file"], ".agents/rules/common/agents.md")
+        self.assertEqual(quota_lint["mcp_file"], ".agents/mcp.json")
+        self.assertEqual(quota_lint["teams_ignore"], ["routing.md"])
         rule_lint = targets["rule_lint"]
         self.assertEqual(rule_lint["profile"], "strict")
         self.assertEqual(rule_lint["mcp_router_rule"], "rules/common/tool-routing.md")
@@ -624,6 +630,26 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn("ROOT_DOC_BUDGET_EXCEEDED", out.stdout)
         self.assertIn("AGENTS.md", out.stdout)
         self._write(agents_rel, original)
+        self.assertEqual(self._cli("check").returncode, 0)
+
+    def test_inventory_and_quota_lint_are_red(self):
+        readme_rel = ".agents/rules/README.md"
+        readme = self._read(readme_rel)
+        self.assertIn("security.md", readme)
+        self._write(readme_rel, readme.replace("security.md", "renamed.md"))
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "rules README drift must be red:\n" + out.stdout)
+        self.assertIn("INVENTORY_OMITS_FILE", out.stdout)
+        self._write(readme_rel, readme)
+        self.assertEqual(self._cli("check").returncode, 0)
+        caps_rel = ".agents/rules/common/agents.md"
+        caps = self._read(caps_rel)
+        self.assertIn("| role files | 6 |", caps)
+        self._write(caps_rel, caps.replace("| role files | 6 |", "| role files | 1 |", 1))
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "quota over-cap must be red:\n" + out.stdout)
+        self.assertIn("QUOTA_ROLES_EXCEEDED", out.stdout)
+        self._write(caps_rel, caps)
         self.assertEqual(self._cli("check").returncode, 0)
 
     def test_manifest_and_gitignore_truthful(self):

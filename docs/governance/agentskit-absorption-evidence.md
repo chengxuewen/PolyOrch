@@ -543,3 +543,69 @@ Verification (Linux x86_64, bash 5.0.17):
   `TEMPLATE_DOC_DRIFT` red then sync repairs green.
 - `scripts/ci/check-agentskit-boundary.py`: ok (local carry pin recorded);
   `docs/governance/CONTEXT-BUDGET.md`/doc gates refreshed as needed.
+
+### P3-3 upstream inventory and quota checks
+
+Upstream AgentsKit change landed locally in `tools/AgentsKit` commit
+`007b7258668d0be1ecba505cb3797a3d8f2404a4` (`feat(governance): add inventory
+and quota lint checks`; local submodule commit, **not pushed**; host pin/status
+records local carry policy for `9b4d540` + `007b725`; upstream push needs
+explicit authorization).
+
+Upstream implementation:
+
+- Added optional `inventory_lint` validation (`config.py`/`model.py`) and
+  `agents_kit/inventory.py`: structure-doc fenced-tree coverage of tracked
+  top-level paths (`INVENTORY_STRUCTURE_MISSING`/`INVENTORY_STRUCTURE_OMITS`),
+  directory README completeness/absence checks
+  (`INVENTORY_README_MISSING`/`INVENTORY_OMITS_FILE`/`INVENTORY_OMITS_DIR`/
+  `INVENTORY_ABSENT_FILE`), and `INVENTORY_UNAVAILABLE` for non-git trees.
+- Added optional `quota_lint` validation and Markdown-table cap parsing for
+  roles/MCP/team members (`QUOTA_CONFIG_MISSING`/`QUOTA_CONFIG_INVALID`/
+  `QUOTA_ROLES_EXCEEDED`/`QUOTA_MCP_EXCEEDED`/`QUOTA_TEAM_MEMBERS_EXCEEDED`).
+- Wired both into `GovernanceGate` (independently of `governance_lint`),
+  exposed parsed config in `status --json`, added upstream
+  `tests/test_inventory_quota.py` (3 tests with planted red-green proofs), and
+  updated EN/zh-CN configuration/CLI docs. Default behavior remains off.
+
+Host migration:
+
+- `.agents/targets.json` adds host policy data:
+  - `inventory_lint`: `AGENTS.md` `STRUCTURE` section; `.agents/rules/README.md`
+    inventory over `.agents/rules` with `common`/`on-demand` flat sections and
+    `xxx.md` placeholder;
+  - `quota_lint`: `.agents/rules/common/agents.md` `Role Roster and Quotas` caps;
+    roles `.agents/agents`, MCP `.agents/mcp.json`, teams `.agents/teams`
+    ignoring `routing.md`.
+- Deleted `scripts/agents/check-inventory.py` and
+  `scripts/agents/check-quotas.py`; rewired `check.sh` `inventory`/`quotas`
+  legs to `agents-cli.py check` (leg names/38 census unchanged).
+- Trimmed `test_memory_mcp.py`'s `check-quotas.py` test; added host
+  `test_agents.py` canonical config assertions and
+  `test_inventory_and_quota_lint_are_red` (rules README drift ->
+  `INVENTORY_OMITS_FILE`, role cap lowered -> `QUOTA_ROLES_EXCEEDED`, restore
+  -> green). Fixture git index now stages the full fixture tree for
+  inventory_lint.
+- Updated `.agents/memorys/conventions.md` C10 repairable command and added
+  historical `scripts/agents/check-inventory.py`/`check-quotas.py` tokens to
+  `rule_lint.allow_paths` (append-only memory citations); refreshed
+  `docs/governance/CONTEXT-BUDGET.md`.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- Upstream selected suites: `tests.test_inventory_quota tests.test_governance_lint
+  tests.test_root_docs tests.test_repo_templates tests.test_json_contracts`
+  -> 17 tests OK; upstream self-check `dev.py --repo . check --json` rc=0.
+- `python3 tools/AgentsKit/scripts/dev.py --repo . check --json`: rc=0,
+  `ok=true errors=0 warnings=8`.
+- `python3 scripts/agents/agents-cli.py check`: rc=0 (8 warnings).
+- `python3 scripts/agents/test_agents.py`: 34 tests OK;
+  `python3 scripts/agents/test_memory_mcp.py`: 10 tests OK.
+- Negative proofs: upstream inventory tests cover missing structure/rules
+  files/dirs, absent listed file, missing git (`INVENTORY_*`); quota tests cover
+  roles/MCP/team over-cap and missing table (`QUOTA_*`) red then repaired green;
+  host `test_inventory_and_quota_lint_are_red` covers real fixture red -> restore
+  green.
+- `scripts/ci/check-agentskit-boundary.py`: ok (local carry pins recorded);
+  `bash scripts/check.sh --strict` -> `ok=38 skip=0 fail=0`; staged/pre-commit
+  and doc gates green; census 38 legs.

@@ -390,12 +390,6 @@ class FreshnessAndRulesTest(unittest.TestCase):
         self.assertNotIn("--probe-mode", json.dumps(probes))
         self.assertNotIn("--probe-root", json.dumps(probes))
 
-    def test_quota_parser_real_repo_passes(self):
-        quota = subprocess.run(
-            [sys.executable, os.path.join(ROOT, "scripts/agents/check-quotas.py")],
-            cwd=ROOT, capture_output=True, text=True,
-        )
-        self.assertEqual(quota.returncode, 0, quota.stdout + quota.stderr)
 
 
 if __name__ == "__main__":

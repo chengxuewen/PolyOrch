@@ -90,10 +90,10 @@ run_leg() {
     commit-shape) leg_commit_shape ;;
     gate-selftest) leg_run_cmd "gate protocol selftest" bash scripts/gate-selftest.sh ;;
     rule-ref-lint) leg_run_cmd "rule reference lint" python3 scripts/agents/agents-cli.py check ;;
-    inventory) leg_run_cmd "governance inventory drift" bash -c 'python3 scripts/agents/check-inventory.py --self-test && python3 scripts/agents/check-inventory.py' ;;
+    inventory) leg_run_cmd "governance inventory drift" python3 scripts/agents/agents-cli.py check ;;
     ruling-evidence) leg_run_cmd "decision evidence floor" bash scripts/gate-ruling-evidence.sh ;;
     agents-links) leg_run_cmd "agent local paths and links" bash -c 'python3 scripts/check-agents-links.py --self-test && python3 scripts/check-agents-links.py' ;;
-    quotas) leg_run_cmd "role/team/MCP quotas" bash -c 'python3 scripts/agents/check-quotas.py --self-test && python3 scripts/agents/check-quotas.py' ;;
+    quotas) leg_run_cmd "role/team/MCP quotas" python3 scripts/agents/agents-cli.py check ;;
     doc-recon) leg_run_cmd "doc stale-copy recon" bash scripts/gate-doc-recon.sh ;;
     entry) leg_run_cmd "entry front door contract" bash scripts/check-entry.sh ;;
     mcp-probe) leg_mcp_probe ;;
