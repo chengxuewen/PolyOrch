@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 complete locally; P3-1 through P3-3 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2 complete locally; P3-1 through P3-4 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -386,10 +386,15 @@ are listed in Open Items with reason; never silently deleted or marked done.
   upstream selected 17 tests OK; host 34+10 tests OK; planted inventory/quota
   red/green proofs; both scripts deleted, legs rewired, census unchanged at 38;
   local carry pin recorded pending upstream push).
-- [ ] P3-4: Upstream generic budget gate absorbing reusable mechanism of
+- [x] P3-4: Upstream generic budget gate absorbing reusable mechanism of
   `context-budget-check.py` (host budget numbers stay data); rewire
   `gate-context-budget.sh`, resolve `decisions_archive.py` consumer, delete host
   implementation after parity.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P3-4 (upstream local commit `3e864ad`: `budget_lint` + inventory sync/check;
+  upstream selected 24 tests OK; host 35+10 tests OK; planted budget/inventory
+  red/green proofs; host script deleted, leg rewired, decisions_archive shim
+  disposition recorded, census unchanged at 38; local carry pin recorded).
 - [ ] P3-5: Verify each item and phase end per matrix; sync byte-identical,
   check read-only, negative proofs recorded.
 

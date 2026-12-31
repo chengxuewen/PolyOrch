@@ -22,6 +22,6 @@
   adding any MCP server beyond the current three; verify licence and run security gate + English adapt.
 - [ ] **Memory size/staleness report** (repo-audit 3D): trigger when `pitfalls.md`,
   `history-archive.md`, or a decision chunk exceeds ~100 KB; report-only (append-only rule), landing
-  `scripts/context-budget-check.py`, reuse `context-budget` leg.
+  AgentsKit `budget_lint`, reuse `context-budget` leg.
 - [ ] **CodeGraph pin upgrade** (1.6.2 -> 1.6.7 available): trigger at next host tooling refresh;
   update `scripts/agents/mcp-servers.json` + lockfile and rerun `./polyorch.sh mcp setup`/`mcp-probe`.

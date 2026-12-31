@@ -233,9 +233,9 @@ Always-on instructions <= 64 KiB; `status.md` < 8,000 B; `AGENTS.md` <= 16 KiB; 
 verbatim with generated index; docs caps and generated `docs/governance/CONTEXT-BUDGET.md` stay fresh.
 
 ```bash
-python3 scripts/context-budget-check.py
 bash scripts/gate-context-budget.sh
-# repair inventory/chunks: python3 scripts/context-budget-check.py --write
+# repair inventory: python3 scripts/agents/agents-cli.py sync
+# repair chunks index: python3 scripts/decisions_archive.py --write-index
 ```
 
 ## C9: "Commit shape for new commits"

@@ -1,13 +1,14 @@
 {
-  "pin": "007b7258668d0be1ecba505cb3797a3d8f2404a4",
+  "pin": "3e864ad70cb350eb0240d8fc028ce9af15755e2d",
   "upstream_remote": "https://gitee.com/chengxuewen/AgentsKit.git",
   "upstream_remote_main": "b980d8588e571aa8be00f838bc12d4dc28ae592a",
   "local_commits_not_on_remote": [
     "9b4d54016702c660072c70bb17dabb882aeb6a81",
-    "007b7258668d0be1ecba505cb3797a3d8f2404a4"
+    "007b7258668d0be1ecba505cb3797a3d8f2404a4",
+    "3e864ad70cb350eb0240d8fc028ce9af15755e2d"
   ],
   "pin_in_remote": false,
-  "fetch_check": "pin 007b725 is a local AgentsKit commit (P3-3 inventory/quota lint; including earlier local P3-2 9b4d540) not yet pushed to origin/main; upstream push requires explicit authorization (checked 2026-12-31)",
+  "fetch_check": "pin 3e864ad is a local AgentsKit commit (P3-4 budget_lint; including P3-2 9b4d540 and P3-3 007b725) not yet pushed to origin/main; upstream push requires explicit authorization (checked 2026-12-31)",
   "license": "MIT (owner ruling 2026-12-22; same author)",
   "license_status": "confirmed",
   "public_distribution_allowed": true,
@@ -16,7 +17,7 @@
   "carry_policy": {
     "approved_by_user": true,
     "approved_date": "2026-12-31",
-    "record": "P3-2 repo_templates/decision_archive and P3-3 inventory/quota lint committed locally on tools/AgentsKit main (9b4d540, 007b725); not pushed; host pin carried locally pending explicit upstream push authorization (user approved P3-2/P3-3 implementation 2026-12-31)."
+    "record": "P3-2 repo_templates/decision_archive, P3-3 inventory/quota lint and P3-4 budget_lint committed locally on tools/AgentsKit main (9b4d540, 007b725, 3e864ad); not pushed; host pin carried locally pending explicit upstream push authorization (user approved P3-2/P3-3/P3-4 implementation 2026-12-31)."
   },
   "open_items": [
     "future opt-in AgentsKit packs/template copies still require a new ruling and THIRD_PARTY_NOTICES/license review (pack_copy_allowed remains false)",

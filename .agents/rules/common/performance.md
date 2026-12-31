@@ -5,7 +5,7 @@
 - Avoid spending the last 20% of context on large cross-cutting refactors or long debugging
   sessions; split work into reviewable slices.
 - Keep resident instructions under the context budget enforced by
-  `python3 scripts/context-budget-check.py`.
+  `bash scripts/gate-context-budget.sh`.
 - Model/tier routing notes live in `.opencode/agent-model-tiers.md`; do not duplicate provider
   aliases in rules or skills.
 

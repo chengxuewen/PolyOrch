@@ -163,6 +163,50 @@
       "routing.md"
     ]
   },
+  "budget_lint": {
+    "profile": "strict",
+    "instructions": {
+      "file": ".opencode/opencode.json",
+      "max_total_bytes": 65536
+    },
+    "files": [
+      {
+        "path": ".agents/memorys/status.md",
+        "max_bytes": 8000
+      },
+      {
+        "path": "AGENTS.md",
+        "max_bytes": 16384
+      }
+    ],
+    "docs": {
+      "root": "docs",
+      "default_max_bytes": 131072,
+      "file_caps": [
+        {
+          "path": "docs/architecture.md",
+          "max_bytes": 65536
+        }
+      ],
+      "prefix_caps": [
+        {
+          "prefix": "docs/plans/",
+          "max_bytes": 262144
+        }
+      ]
+    },
+    "decisions": {
+      "active_max_bytes": 256000,
+      "chunk_max_bytes": 256000,
+      "chunk_max_entries": 64
+    },
+    "inventory": {
+      "path": "docs/governance/CONTEXT-BUDGET.md",
+      "template": ".agents/templates/CONTEXT-BUDGET.md",
+      "rules_dir": ".agents/rules",
+      "skills_dir": ".agents/skills"
+    }
+  },
   "repo_templates": {
     "CONSTRAINTS.md": {
       "template": ".agents/templates/CONSTRAINTS.md",

@@ -609,3 +609,70 @@ Verification (Linux x86_64, bash 5.0.17):
 - `scripts/ci/check-agentskit-boundary.py`: ok (local carry pins recorded);
   `bash scripts/check.sh --strict` -> `ok=38 skip=0 fail=0`; staged/pre-commit
   and doc gates green; census 38 legs.
+
+### P3-4 upstream context budget gate and generated inventory
+
+Upstream AgentsKit change landed locally in `tools/AgentsKit` commit
+`3e864ad70cb350eb0240d8fc028ce9af15755e2d` (`feat(governance): add context
+budget lint and inventory`; local submodule commit, **not pushed**; host
+pin/status records local carry policy for `9b4d540` + `007b725` + `3e864ad`;
+upstream push needs explicit authorization).
+
+Upstream implementation:
+
+- Added optional `budget_lint` config validation (`config.py`/`model.py`) and
+  `agents_kit/budget.py`: instructions JSON list existence/total byte cap,
+  per-file caps, docs default/prefix/exact caps, canonical decisions active/chunk
+  caps + chunk entry cap/range/contiguity + INDEX freshness + active-tail order,
+  and generated inventory render/check from a configured template.
+- Wired `budget_findings` into `GovernanceGate`; status config exposes
+  `budget_lint`; `desired.py` plans the generated inventory through the guarded
+  transaction (sync writes it using planned-file size overrides so repair is
+  consistent in one pass). Updated decision archive INDEX header generation.
+- Added upstream `tests/test_budget.py` (2 tests: config validation; sync/check
+  inventory + planted red/green proofs for status/doc/instructions/inventory/
+  decisions) and EN/zh-CN configuration/CLI docs. Default behavior off.
+
+Host migration:
+
+- `.agents/targets.json` `budget_lint` carries all host budget numbers/paths as
+  data (instructions 65536; status 8000; AGENTS 16384; active/chunk 256000/64;
+  architecture 65536; docs 131072; plans 262144; inventory
+  `docs/governance/CONTEXT-BUDGET.md`).
+- Added `.agents/templates/CONTEXT-BUDGET.md` with size/cap and row placeholders;
+  upstream `sync` regenerated `docs/governance/CONTEXT-BUDGET.md` (header now
+  points to AgentsKit `budget_lint`), byte-identical data.
+- Deleted `scripts/context-budget-check.py`; rewired `gate-context-budget.sh` to
+  `agents-cli.py check` (leg name/38 census unchanged). Updated
+  `.agents/memorys/conventions.md` C8 repair commands, `performance.md`,
+  `backlog.md`, and regenerated `decisions/INDEX.md` via the `scripts/decisions_archive.py`
+  shim.
+- `scripts/decisions_archive.py` disposition resolved: mechanism lives upstream
+  (`agents_kit/decision_archive.py`, P3-2); the host path remains a thin
+  forwarding shim/CLI for `--write-index`/`--check` used by skills/docs only;
+  the context-budget consumer is gone.
+- `scripts/agents/test_agents.py` fixture removes the deleted script copy, uses
+  a writable temp docs overlay for inventory sync, asserts `budget_lint` config,
+  and adds `test_budget_inventory_and_docs_are_red` (stale inventory -> sync
+  repair; oversized doc; oversized status -> restore green).
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- Upstream selected suites: `tests.test_budget tests.test_inventory_quota
+  tests.test_root_docs tests.test_repo_templates tests.test_memory_lint
+  tests.test_governance_lint tests.test_json_contracts` -> 24 tests OK;
+  upstream self-check `dev.py --repo . check --json` rc=0.
+- `python3 tools/AgentsKit/scripts/dev.py --repo . check --json`: rc=0,
+  `ok=true errors=0 warnings=8`; `sync` no further drift after inventory regen.
+- `python3 scripts/agents/agents-cli.py check`: rc=0 (8 warnings).
+- `python3 scripts/agents/test_agents.py`: 35 tests OK;
+  `python3 scripts/agents/test_memory_mcp.py`: 10 tests OK.
+- Negative proofs: upstream budget tests cover instructions missing/over cap,
+  file caps, doc exact/prefix/default caps, active decisions/chunk entries/range,
+  missing index, active-tail order, inventory stale/missing + sync repair;
+  host `test_budget_inventory_and_docs_are_red` covers stale inventory -> sync
+  repair, oversized doc (`BUDGET_DOC_EXCEEDED`), oversized status
+  (`BUDGET_FILE_EXCEEDED`) red -> restore green.
+- `scripts/ci/check-agentskit-boundary.py`: ok (local carry pins recorded);
+  `bash scripts/check.sh --strict` -> `ok=38 skip=0 fail=0`; staged/pre-commit
+  and doc gates green; census 38 legs.

@@ -49,7 +49,7 @@ class GeneratorTest(unittest.TestCase):
         os.makedirs(os.path.join(self.tmp, "scripts"))
         _copy_tree(SRC_AGENTS, os.path.join(self.tmp, "scripts", "agents"))
         for rel in ("scripts/check.sh", "scripts/gate-memory-digest.sh",
-                    "scripts/context-budget-check.py", "scripts/decisions_archive.py"):
+                    "scripts/decisions_archive.py"):
             src = os.path.join(REPO, rel)
             dst = os.path.join(self.tmp, rel)
             shutil.copy2(src, dst)
@@ -71,11 +71,29 @@ class GeneratorTest(unittest.TestCase):
             shutil.copy2(os.path.join(REPO, rel), os.path.join(self.tmp, rel))
         # Rule/path checks scan the whole .agents tree against repository paths;
         # link the read-only repo surfaces not copied into the fixture.
-        for rel in ("docs", "tests", "examples"):
+        for rel in ("tests", "examples"):
             src = os.path.join(REPO, rel)
             dst = os.path.join(self.tmp, rel)
             if os.path.exists(src) and not os.path.exists(dst):
                 os.symlink(src, dst)
+        doc_src = os.path.join(REPO, "docs")
+        doc_dst = os.path.join(self.tmp, "docs")
+        if os.path.isdir(doc_src) and not os.path.exists(doc_dst):
+            os.makedirs(doc_dst)
+            for entry in os.listdir(doc_src):
+                src = os.path.join(doc_src, entry)
+                dst = os.path.join(doc_dst, entry)
+                if entry == "governance":
+                    os.makedirs(dst)
+                    for sub in os.listdir(src):
+                        sub_src = os.path.join(src, sub)
+                        sub_dst = os.path.join(dst, sub)
+                        if sub == "CONTEXT-BUDGET.md":
+                            shutil.copy2(sub_src, sub_dst)
+                        else:
+                            os.symlink(sub_src, sub_dst)
+                else:
+                    os.symlink(src, dst)
         scripts_dir = os.path.join(self.tmp, "scripts")
         for entry in os.listdir(os.path.join(REPO, "scripts")):
             src = os.path.join(REPO, "scripts", entry)
@@ -195,6 +213,14 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(quota_lint["caps_file"], ".agents/rules/common/agents.md")
         self.assertEqual(quota_lint["mcp_file"], ".agents/mcp.json")
         self.assertEqual(quota_lint["teams_ignore"], ["routing.md"])
+        budget_lint = targets["budget_lint"]
+        self.assertEqual(budget_lint["profile"], "strict")
+        self.assertEqual(budget_lint["instructions"]["max_total_bytes"], 65536)
+        self.assertEqual(budget_lint["decisions"]["chunk_max_entries"], 64)
+        self.assertEqual(budget_lint["docs"]["default_max_bytes"], 131072)
+        self.assertEqual(
+            budget_lint["inventory"]["path"], "docs/governance/CONTEXT-BUDGET.md"
+        )
         rule_lint = targets["rule_lint"]
         self.assertEqual(rule_lint["profile"], "strict")
         self.assertEqual(rule_lint["mcp_router_rule"], "rules/common/tool-routing.md")
@@ -650,6 +676,32 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(out.returncode, 1, "quota over-cap must be red:\n" + out.stdout)
         self.assertIn("QUOTA_ROLES_EXCEEDED", out.stdout)
         self._write(caps_rel, caps)
+        self.assertEqual(self._cli("check").returncode, 0)
+
+    def test_budget_inventory_and_docs_are_red(self):
+        inventory = "docs/governance/CONTEXT-BUDGET.md"
+        original_inventory = self._read(inventory)
+        self._write(inventory, "stale\n")
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "stale inventory must be red:\n" + out.stdout)
+        self.assertIn("BUDGET_INVENTORY_STALE", out.stdout)
+        self.assertEqual(self._cli("sync").returncode, 0)
+        self.assertEqual(self._read(inventory), original_inventory)
+        self.assertEqual(self._cli("check").returncode, 0)
+        oversize = "docs/oversize-test.md"
+        self._write(oversize, "x" * 131073)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "oversized doc must be red:\n" + out.stdout)
+        self.assertIn("BUDGET_DOC_EXCEEDED", out.stdout)
+        os.unlink(self._path(oversize))
+        self.assertEqual(self._cli("check").returncode, 0)
+        status_rel = ".agents/memorys/status.md"
+        status_original = self._read(status_rel)
+        self._write(status_rel, "x" * 8001)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "oversized status must be red:\n" + out.stdout)
+        self.assertIn("BUDGET_FILE_EXCEEDED", out.stdout)
+        self._write(status_rel, status_original)
         self.assertEqual(self._cli("check").returncode, 0)
 
     def test_manifest_and_gitignore_truthful(self):
