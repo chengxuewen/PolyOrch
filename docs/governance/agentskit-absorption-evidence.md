@@ -53,8 +53,9 @@ Passing on this host:
 - `python3 scripts/ci/check-agentskit-boundary.py --self-test && ...`: ok.
 - `bash scripts/check.sh --list`: 38 legs.
 
-Environment-blocked on this host (not caused by the plan changes; files under
-test were not modified by P1):
+Environment-blocked on the original macOS host (not caused by the plan changes;
+files under test were not modified by P1), **all closed by the Linux-host re-run
+below**:
 
 - `bash scripts/check.sh --strict`: rc=1, `ok=0 skip=0 optional_skip=0 fail=38`.
   Every leg fails at `scripts/lib/gate-protocol.sh:89: local: -A: invalid option`
@@ -74,7 +75,23 @@ test were not modified by P1):
   `TemporaryDirectory` under `/var/folders/...` vs expected `/tmp`); script
   untouched by P1.
 
-P1-4 status: plan/documentation and available local checks green; full strict
-gate and Rust workspace tests remain environment-blocked on this macOS host and
-must be re-run on a supported Linux host (bash >=4, Linux x64) before claiming
-P1 complete end-to-end.
+P1-4 status (macOS host, original record): plan/documentation and available
+local checks green; full strict gate and Rust workspace tests were
+environment-blocked on the macOS host and deferred to a supported Linux host.
+
+### P1-4 Linux-host re-run (2026-12-31, Linux x86_64, GNU bash 5.0.17)
+
+Re-run of the environment-blocked gates on Linux x64 with bash >= 4 (no code or
+script changes; working tree clean at the recorded commits after P1):
+
+- `bash scripts/check.sh --strict`: rc=0,
+  `mode=strict ok=38 skip=0 optional_skip=0 fail=0`.
+- `cargo test --workspace --locked`: rc=0, 67 test binaries, 862 passed,
+  0 failed, 0 ignored.
+- `python3 scripts/agents/test_mcp_usage_cli.py`: rc=0, Ran 6 tests, OK
+  (PTY watch SIGINT cursor-restore test passes on Linux).
+- `python3 scripts/agents/test_memory_mcp.py`: rc=0, Ran 11 tests, OK
+  (probe-root temp-dir validation passes on Linux).
+
+Environment-blocked items: closed. P1-4 is complete end-to-end on the
+supported Linux x64 host.

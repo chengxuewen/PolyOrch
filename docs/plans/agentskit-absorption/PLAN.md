@@ -311,10 +311,11 @@ are listed in Open Items with reason; never silently deleted or marked done.
 - [x] P1-4: Verify (recorded in
   [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)):
   host wrapper/contract tests, `agents-cli.py check`, doc gates and available
-  local legs green; `check.sh --strict` (38 legs) and
-  `cargo test --workspace --locked` are environment-blocked on this macOS host
-  (bash 3.2 `local -A`, macOS `mode_t` type errors) and must be re-run on Linux
-  before claiming end-to-end P1 completion.
+  local legs green; re-run on Linux x64 with bash 5.0.17 closed the macOS
+  environment blockers: `check.sh --strict` rc=0 (ok=38 skip=0 fail=0),
+  `cargo test --workspace --locked` rc=0 (862 passed, 0 failed/ignored),
+  `test_mcp_usage_cli.py` 6 OK, `test_memory_mcp.py` 11 OK. P1-4 complete
+  end-to-end.
 
 ## Phase P2 - Read-only checks to upstream
 
