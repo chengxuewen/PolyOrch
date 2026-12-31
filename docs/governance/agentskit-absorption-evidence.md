@@ -178,3 +178,65 @@ Verification (Linux x86_64, bash 5.0.17):
 - Doc/static gates: `check-docs-links.py` ok, `check-promises.py` ok,
   `check-doc-recon.py` ok, `check-agents-links.py` ok, `scripts_lint.py` ok,
   `context-budget-check.py` ok (`instructions=54931/65536 bytes`).
+
+### P2-2 upstream role/team structural lint (`governance_lint`)
+
+Upstream capability verified in pinned `tools/AgentsKit` (`HEAD b980d858...`,
+matching `docs/governance/agentskit-status.json`): `GovernanceGate` +
+`governance_lint` strict profile already implements role/team structure lint
+(ADR-0055); no upstream edits needed.
+
+Enabled in `.agents/targets.json`:
+
+```json
+"governance_lint": {
+  "profile": "strict",
+  "require_acceptance": true
+}
+```
+
+(`generated_tracked` left false; `check-generated-tracked.py` migration is
+P2-4.)
+
+Parity check against the removed host `agent-lint.py`:
+
+- Covered by upstream strict gate: role name/description/mode non-empty
+  (`ROLE_FIELD_MISSING`), role name matches filename (`ROLE_NAME_MISMATCH`),
+  non-empty `My acceptance:` line (`ROLE_ACCEPTANCE_MISSING`), team
+  name/description/lead/members required (`TEAM_FIELD_MISSING`), and
+  lead/members reference existing roles (`TEAM_ROLE_MISSING`). Missing role/team
+  frontmatter is also reported by upstream `SkillsGate`
+  (`AGENT_FRONTMATTER_MISSING`/`TEAM_FRONTMATTER_MISSING`).
+- Preserved as host policy assertions in `scripts/agents/test_agents.py`
+  (run by `gate-agents`): role frontmatter requires `tools` and `model` keys
+  (upstream strict only requires name/description/mode), team body bullet
+  ``- `role` `` members must exist, and canonical `governance_lint` config values
+  stay asserted. `DEFERRED` remains a host convention (no current role uses it).
+- Deleted `scripts/agents/agent-lint.py`; removed its delegate from
+  `scripts/agents/agents-cli.py` and `scripts/check.sh` `gate-agents` leg;
+  removed its missing-delegate test entry; updated stale references in
+  `.agents/skills/repo-audit/SKILL.md`. `check-quotas.py` remains until P3-3.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- `cd tools/AgentsKit && python3 -m unittest tests.test_governance_lint -v`:
+  4 tests OK.
+- `python3 tools/AgentsKit/scripts/dev.py --repo . check --json`: rc=0,
+  `ok=true errors=0 warnings=8` (pre-existing warnings only).
+- `python3 scripts/agents/agents-cli.py check`: rc=0 (8 warnings).
+- `python3 scripts/agents/test_agents.py`: 30 tests OK.
+- `python3 scripts/agents/test_memory_mcp.py`: 11 tests OK.
+- Negative proof (direct upstream gate): planted wrong role name + removed
+  `My acceptance:` in `code-reviewer.md` and added `ghost-role` to
+  `delivery-review.md` members; `dev.py check --json` returned rc=1 with
+  `ROLE_NAME_MISMATCH`, `ROLE_ACCEPTANCE_MISSING`, `TEAM_ROLE_MISSING`;
+  restored -> rc=0 (only pre-existing warnings).
+- Negative proof (migrated host policy): removed `tools:` from a role ->
+  `test_agents.py` rc=1 (`missing tools`); replaced a team body bullet with
+  `ghost-role` -> rc=1 (`member bullet ghost-role`); restored -> rc=0.
+- Permanent host negative test: `test_role_team_governance_lint_is_red`
+  asserts planted acceptance/team-role violations red then restored green.
+- Phase-end checks: `bash scripts/check.sh --strict` -> `ok=38 skip=0
+  optional_skip=0 fail=0`; `agents-cli.py check --staged` and
+  `sh scripts/hooks/pre-commit` rc=0; doc gates + `scripts-lint` +
+  `context-budget-check.py` green; census 38 legs unchanged.

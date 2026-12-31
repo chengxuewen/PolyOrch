@@ -41,7 +41,7 @@ description: Whole-repo 10-domain engineering audit + eight-asset governance inv
 The scan's local value concentrates in domains 4, 9, 10 (thin/no gate coverage), domain 6's external-source provenance (C2 needs a primary source), and the judgment checks of 1-3, 5-8.
 
 **Agents/teams substrate**: PolyOrch now has `.agents/agents/` (6 roles), `.agents/teams/`
-(3 team files), `.agents/targets.json`, and `.agents/mcp.json`; `agent-lint.py` and the `quotas`
+(3 team files), `.agents/targets.json`, and `.agents/mcp.json`; the AgentsKit `governance_lint` gate and the `quotas`
 leg enforce the role/team/MCP caps. They are inventoried in 2D (the experts and teams rows),
 not duplicated as an 11th domain.
 
@@ -227,8 +227,8 @@ classes: the six asset classes plus experts (roles) and teams.
 | config | `.agents/targets.json` / `.agents/mcp.json` / `scripts/agents/mcp-servers.json` / `.opencode/opencode.json` | gate-agents (single source + projection), gate-mcp, AgentsKit check | over-configured? |
 | scripts | `scripts/**` + `polyorch.sh` | scripts-lint (`bash -n`/ast.parse), scripts/** self-tests | merge? missing gate? |
 | MCP | `.agents/mcp.json` + pins + `.mcp.json` | gate-mcp, AgentsKit check, mcp-probe (handshake/browser) | worth installing? permission scope? |
-| experts | `.agents/agents/*.md` | agent-lint (frontmatter + acceptance), quotas (role cap) | role blast radius / overlap? |
-| teams | `.agents/teams/*.md` + `routing.md` | agent-lint (members exist), quotas (members <= 4) | routing clarity? |
+| experts | `.agents/agents/*.md` | AgentsKit governance_lint (frontmatter + acceptance), quotas (role cap) | role blast radius / overlap? |
+| teams | `.agents/teams/*.md` + `routing.md` | AgentsKit governance_lint (members exist), quotas (members <= 4) | routing clarity? |
 
 **Substrate six-dimension lens** (judgment overlay): cross-map the eight assets onto
 tool / memory / reasoning / policy / context / coordination. `memory` has no 2D home

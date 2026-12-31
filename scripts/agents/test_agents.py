@@ -153,6 +153,10 @@ class GeneratorTest(unittest.TestCase):
             set(skill_lint["allow_commands"]),
             {"ponytail-audit", "ponytail-review", "review-hardcode"},
         )
+        governance_lint = targets["governance_lint"]
+        self.assertEqual(governance_lint["profile"], "strict")
+        self.assertTrue(governance_lint["require_acceptance"])
+        self.assertFalse(governance_lint.get("generated_tracked", False))
         self.assertFalse(os.path.exists(self._path(".agents/agents/targets.json")),
                          "legacy targets file must be deleted")
 
@@ -177,6 +181,11 @@ class GeneratorTest(unittest.TestCase):
         role_dir = self._path(".agents/agents")
         roles = sorted(f[:-3] for f in os.listdir(role_dir) if f.endswith(".md"))
         self.assertEqual(len(roles), 6)
+        for role in roles:
+            with self.subTest(role=role):
+                fm = self._frontmatter(".agents/agents/" + role + ".md")
+                for key in ("name", "description", "mode", "tools", "model"):
+                    self.assertIn(key, fm, role + " missing " + key)
         skills = {d for d in os.listdir(self._path(".agents/skills"))
                   if os.path.isfile(self._path(".agents/skills/" + d + "/SKILL.md"))}
         team_dir = self._path(".agents/teams")
@@ -198,6 +207,9 @@ class GeneratorTest(unittest.TestCase):
                 self.assertTrue(team_skills)
                 for skill in team_skills:
                     self.assertIn(skill, skills, filename + " skill " + skill)
+                team_body = self._read(".agents/teams/" + filename)
+                for bullet in re.findall(r"^- `([a-z0-9-]+)`", team_body, re.M):
+                    self.assertIn(bullet, roles, filename + " member bullet " + bullet)
 
         self.assertEqual(self._git("init", "-q").returncode, 0)
         ignored = self._git("check-ignore", "-q", "--", ".opencode/agents/agent-infra.md")
@@ -367,7 +379,7 @@ class GeneratorTest(unittest.TestCase):
                 self.assertEqual(self._cli("check").returncode, 0)
 
     def test_missing_delegate_generator_is_red(self):
-        for name in ("hubs-links.py", "agent-lint.py"):
+        for name in ("hubs-links.py",):
             with self.subTest(name=name):
                 path = os.path.join(self.tmp, "scripts", "agents", name)
                 os.rename(path, path + ".off")
@@ -461,6 +473,28 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn("SKILL_TRIGGER_OWNER_UNKNOWN", out.stdout)
         self.assertIn("SKILL_TRIGGER_UNROUTED", out.stdout)
         self._write(rel, original)
+        self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
+
+    def test_role_team_governance_lint_is_red(self):
+        role = ".agents/agents/code-reviewer.md"
+        team = ".agents/teams/delivery-review.md"
+        role_orig = self._read(role)
+        team_orig = self._read(team)
+        self._write(role, role_orig.replace("My acceptance:", "Acceptance:", 1))
+        self._write(
+            team,
+            team_orig.replace(
+                "members: [code-reviewer, evidence-critic]",
+                "members: [code-reviewer, ghost-role]",
+                1,
+            ),
+        )
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "governance lint errors must be red:\n" + out.stdout)
+        self.assertIn("ROLE_ACCEPTANCE_MISSING", out.stdout)
+        self.assertIn("TEAM_ROLE_MISSING", out.stdout)
+        self._write(role, role_orig)
+        self._write(team, team_orig)
         self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
 
     def test_manifest_and_gitignore_truthful(self):

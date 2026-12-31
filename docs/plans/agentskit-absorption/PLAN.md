@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2-1 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2-1 and P2-2 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -326,8 +326,12 @@ are listed in Open Items with reason; never silently deleted or marked done.
   P2-1 (strict `skill_lint` config with allowlists; upstream 4 tests OK; host
   29+11 tests OK; planted-violation red/green proofs; script deleted, census
   unchanged at 38 legs).
-- [ ] P2-2: Upstream role/team structural lint (verify `governance.py` parity,
+- [x] P2-2: Upstream role/team structural lint (verify `governance.py` parity,
   host policy values in config); migrate tests, delete `agent-lint.py`.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P2-2 (strict `governance_lint` with `require_acceptance`; upstream 4 tests OK;
+  host 30+11 tests OK; planted role/team red/green proofs; host tools/model and
+  team bullet assertions preserved; script deleted, census unchanged at 38).
 - [ ] P2-3: Upstream rule reference integrity + mount/MCP lock (enable/verify
   existing upstream `rules.py` parity); move `rule-ref-allowlist.txt` IDs into
   `.agents/targets.json` and delete the file; trim `test_memory_mcp.py`'s

@@ -50,6 +50,10 @@
       "scripts/gate.sh"
     ]
   },
+  "governance_lint": {
+    "profile": "strict",
+    "require_acceptance": true
+  },
   "hosts": [
     {
       "label": "opencode",

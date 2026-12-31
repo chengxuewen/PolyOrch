@@ -32,7 +32,6 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 HUBS_LINKS = os.path.join(ROOT, "scripts", "agents", "hubs-links.py")
-AGENT_LINT = os.path.join(ROOT, "scripts", "agents", "agent-lint.py")
 AGENTSKIT_DEV_ENV = "POLYORCH_AGENTSKIT_DEV"
 AGENTSKIT_ROOT_ENV = "POLYORCH_AGENTSKIT_ROOT"
 AGENTSKIT_STAGED_ROOT_ENV = "POLYORCH_AGENTSKIT_STAGED_ROOT"
@@ -284,7 +283,6 @@ def _sync():
 def _check():
     rc = _run_agentskit(["check"])
     rc = max(rc, _run(HUBS_LINKS, "check"))
-    rc = max(rc, _run(AGENT_LINT))
     return rc
 
 
