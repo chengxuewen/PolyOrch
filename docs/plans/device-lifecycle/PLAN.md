@@ -21,8 +21,11 @@
 > scoping (`F5`/Ctrl-R/`view.refresh` only query inventory in device context),
 > `--plain` hides Devices, device chooser modal, confirm + revalidation + `--confirm`,
 > disabled `device pair` palette entry, startup zero device tool calls, frozen/empty/
-> error/compact/mouse PTY coverage; remaining P1/P2/P3 contract hardening/tests
-> pending).** This plan
+> error/compact/mouse PTY coverage; hardening landed locally: chooser F5/Ctrl-R
+> pending-action PTY, start/uninstall/erase/delete PTY, output bounds/control
+> escaping/secret redaction sentinel, iOS physical capability+signing fake-xcrun,
+> device events/query/provenance schema fixtures/goldens, opt-in real-lane read-only
+> checks; remaining P1/P2/P3 contract hardening/tests pending).** This plan
 > records the diagnosis, research, owner rulings, panel remediation, detailed
 > contracts, phase boundaries and implementation tasks for local-device deployment,
 > run and lifecycle operations. No product code, schema, config, CLI/TUI behavior,

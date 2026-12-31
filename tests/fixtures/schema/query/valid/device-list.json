@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "command": "device-list",
+  "profiles": [
+    {
+      "id": "pixel_avd",
+      "provider": "android",
+      "kind": "emulator",
+      "env": "dev",
+      "selectorSummary": "avd=Pixel_8_API_35",
+      "state": "ready",
+      "stale": false,
+      "lastQueried": "2026-12-31T00:00:00Z",
+      "identity": "android:emulator:Pixel_8_API_35",
+      "reason": null
+    }
+  ]
+}

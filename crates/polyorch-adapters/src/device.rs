@@ -43,6 +43,88 @@ pub struct DeviceContext {
     pub host_platform: String,
 }
 
+const MAX_DEVICE_LINE_BYTES: usize = 8 * 1024;
+const MAX_DEVICE_LINES: usize = 4096;
+const MAX_DEVICE_ID_BYTES: usize = 256;
+const MAX_DEVICE_NAME_BYTES: usize = 512;
+
+fn sanitize_control_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '\n' | '\t' => out.push(ch),
+            _ if ch.is_control() => {
+                let code = ch as u32;
+                if code <= 0xff {
+                    out.push_str(&format!("\\x{code:02x}"));
+                } else {
+                    out.push_str(&format!("\\u{{{code:x}}}"));
+                }
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn bounded_tool_text(bytes: &[u8], program: &str) -> Result<String, DeviceError> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut lines = 0usize;
+    for line in text.split('\n') {
+        lines += 1;
+        if line.len() > MAX_DEVICE_LINE_BYTES {
+            return Err(DeviceError::new(
+                "POLYORCH_DEVICE_OPERATION_FAILED",
+                format!(
+                    "`{program}` output line exceeds {MAX_DEVICE_LINE_BYTES} bytes; refusing to parse"
+                ),
+            ));
+        }
+    }
+    if lines > MAX_DEVICE_LINES {
+        return Err(DeviceError::new(
+            "POLYORCH_DEVICE_OPERATION_FAILED",
+            format!("`{program}` output exceeds {MAX_DEVICE_LINES} lines; refusing to parse"),
+        ));
+    }
+    Ok(sanitize_control_text(&text))
+}
+
+fn sanitize_optional(value: &Option<String>) -> Option<String> {
+    value.as_deref().map(sanitize_control_text)
+}
+
+fn validate_inventory_bounds(items: &mut [DeviceInventoryItem]) -> Result<(), DeviceError> {
+    for item in items {
+        item.avd = sanitize_optional(&item.avd);
+        item.serial = sanitize_optional(&item.serial);
+        item.udid = sanitize_optional(&item.udid);
+        item.model = sanitize_optional(&item.model);
+        item.name = sanitize_optional(&item.name);
+        item.runtime = sanitize_optional(&item.runtime);
+        item.os_version = sanitize_optional(&item.os_version);
+        for (field, value, limit) in [
+            ("avd", item.avd.as_deref(), MAX_DEVICE_NAME_BYTES),
+            ("serial", item.serial.as_deref(), MAX_DEVICE_ID_BYTES),
+            ("udid", item.udid.as_deref(), MAX_DEVICE_ID_BYTES),
+            ("model", item.model.as_deref(), MAX_DEVICE_ID_BYTES),
+            ("name", item.name.as_deref(), MAX_DEVICE_NAME_BYTES),
+            ("runtime", item.runtime.as_deref(), MAX_DEVICE_NAME_BYTES),
+            ("osVersion", item.os_version.as_deref(), MAX_DEVICE_ID_BYTES),
+        ] {
+            if let Some(value) = value {
+                if value.len() > limit {
+                    return Err(DeviceError::new(
+                        "POLYORCH_DEVICE_OPERATION_FAILED",
+                        format!("device inventory field `{field}` exceeds {limit} bytes"),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn run_tool(program: &str, args: &[String], ctx: &DeviceContext) -> Result<Output, DeviceError> {
     let out = Command::new(program)
         .args(args)
@@ -72,10 +154,10 @@ fn run_tool(program: &str, args: &[String], ctx: &DeviceContext) -> Result<Outpu
 fn run_ok(program: &str, args: &[String], ctx: &DeviceContext) -> Result<String, DeviceError> {
     let out = run_tool(program, args, ctx)?;
     if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+        bounded_tool_text(&out.stdout, program)
     } else {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let stderr = bounded_tool_text(&out.stderr, program)?.trim().to_string();
+        let stdout = bounded_tool_text(&out.stdout, program)?.trim().to_string();
         let detail = if stderr.is_empty() { stdout } else { stderr };
         Err(DeviceError::new(
             "POLYORCH_DEVICE_OPERATION_FAILED",
@@ -87,20 +169,20 @@ fn run_ok(program: &str, args: &[String], ctx: &DeviceContext) -> Result<String,
 
 impl DeviceError {
     fn with_detail(mut self, detail: String) -> Self {
-        let upper = detail.to_ascii_uppercase();
-        if upper.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE")
-            || upper.contains("INSTALL_FAILED_NO_MATCHING_ABIS")
+        let lower = detail.to_ascii_lowercase();
+        if detail.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE")
+            || detail.contains("INSTALL_FAILED_NO_MATCHING_ABIS")
         {
             self.code = "POLYORCH_DEVICE_OPERATION_FAILED".into();
-        } else if upper.contains("not signed")
-            || upper.contains("signing")
-            || upper.contains("provisioning")
-            || upper.contains("code sign")
+        } else if lower.contains("not signed")
+            || lower.contains("signing")
+            || lower.contains("provisioning")
+            || lower.contains("code sign")
         {
             self.code = "POLYORCH_DEVICE_SIGNING_REQUIRED".into();
-        } else if upper.contains("unauthorized") {
+        } else if lower.contains("unauthorized") {
             self.code = "POLYORCH_DEVICE_UNAUTHORIZED".into();
-        } else if upper.contains("not found") && upper.contains("device") {
+        } else if lower.contains("not found") && lower.contains("device") {
             self.code = "POLYORCH_DEVICE_NOT_FOUND".into();
         }
         self
@@ -202,6 +284,7 @@ pub fn android_inventory(ctx: &DeviceContext) -> Result<Vec<DeviceInventoryItem>
             });
         }
     }
+    validate_inventory_bounds(&mut items)?;
     Ok(items)
 }
 
@@ -332,6 +415,16 @@ pub fn ios_inventory(ctx: &DeviceContext) -> Result<Vec<DeviceInventoryItem>, De
         ctx,
     )?;
     let physical = if out.status.success() {
+        match std::fs::metadata(&temp) {
+            Ok(meta) if meta.len() as usize > MAX_DEVICE_LINES * MAX_DEVICE_LINE_BYTES => {
+                let _ = std::fs::remove_file(&temp);
+                return Err(DeviceError::new(
+                    "POLYORCH_DEVICE_OPERATION_FAILED",
+                    "devicectl inventory output exceeds bounds",
+                ));
+            }
+            _ => {}
+        }
         if let Ok(text) = std::fs::read_to_string(&temp) {
             serde_json::from_str::<Value>(&text)
                 .map(|v| parse_devicectl_devices(&v))
@@ -344,6 +437,7 @@ pub fn ios_inventory(ctx: &DeviceContext) -> Result<Vec<DeviceInventoryItem>, De
     };
     let _ = std::fs::remove_file(&temp);
     items.extend(physical);
+    validate_inventory_bounds(&mut items)?;
     Ok(items)
 }
 
@@ -896,7 +990,9 @@ fn run_with_stdin(
             if err.kind() == std::io::ErrorKind::NotFound {
                 DeviceError::new(
                     "POLYORCH_DEVICE_TOOL_MISSING",
-                    format!("required device tool `{program}` was not found in the selected env PATH"),
+                    format!(
+                        "required device tool `{program}` was not found in the selected env PATH"
+                    ),
                 )
             } else {
                 DeviceError::new(
@@ -927,7 +1023,9 @@ fn run_interactive(program: &str, args: &[String], ctx: &DeviceContext) -> Resul
             if err.kind() == std::io::ErrorKind::NotFound {
                 DeviceError::new(
                     "POLYORCH_DEVICE_TOOL_MISSING",
-                    format!("required device tool `{program}` was not found in the selected env PATH"),
+                    format!(
+                        "required device tool `{program}` was not found in the selected env PATH"
+                    ),
                 )
             } else {
                 DeviceError::new(
@@ -959,7 +1057,13 @@ pub fn logs_device(
                 DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "device has no serial")
             })?;
             let mut args: Vec<String> = if follow {
-                vec!["-s".into(), serial.clone(), "logcat".into(), "-v".into(), "threadtime".into()]
+                vec![
+                    "-s".into(),
+                    serial.clone(),
+                    "logcat".into(),
+                    "-v".into(),
+                    "threadtime".into(),
+                ]
             } else {
                 vec![
                     "-s".into(),
@@ -984,7 +1088,13 @@ pub fn logs_device(
                     ],
                     ctx,
                 )?;
-                let pid = pid_out.trim().lines().next().unwrap_or("").trim().to_string();
+                let pid = pid_out
+                    .trim()
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
                 if pid.is_empty() {
                     return Err(DeviceError::new(
                         "POLYORCH_DEVICE_APP_NOT_RUNNING",
@@ -1016,7 +1126,12 @@ pub fn logs_device(
             let udid = item.udid.ok_or_else(|| {
                 DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "simulator has no UDID")
             })?;
-            let mut args = vec!["simctl".to_string(), "spawn".to_string(), udid, "log".to_string()];
+            let mut args = vec![
+                "simctl".to_string(),
+                "spawn".to_string(),
+                udid,
+                "log".to_string(),
+            ];
             if follow {
                 args.push("stream".into());
                 run_interactive("xcrun", &args, ctx)?;
@@ -1034,7 +1149,11 @@ pub fn logs_device(
     }
 }
 
-pub fn uninstall_app(profile: &DeviceProfile, ctx: &DeviceContext, app_id: &str) -> Result<(), DeviceError> {
+pub fn uninstall_app(
+    profile: &DeviceProfile,
+    ctx: &DeviceContext,
+    app_id: &str,
+) -> Result<(), DeviceError> {
     match profile.provider.as_str() {
         "android" => {
             let item = resolve_ready(profile, ctx)?;
@@ -1084,7 +1203,10 @@ pub fn uninstall_app(profile: &DeviceProfile, ctx: &DeviceContext, app_id: &str)
     }
 }
 
-pub fn forward_list(profile: &DeviceProfile, ctx: &DeviceContext) -> Result<Vec<(u16, u16)>, DeviceError> {
+pub fn forward_list(
+    profile: &DeviceProfile,
+    ctx: &DeviceContext,
+) -> Result<Vec<(u16, u16)>, DeviceError> {
     if profile.provider != "android" {
         return Err(DeviceError::new(
             "POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY",
@@ -1092,12 +1214,16 @@ pub fn forward_list(profile: &DeviceProfile, ctx: &DeviceContext) -> Result<Vec<
         ));
     }
     let item = find_avd_item(profile, ctx)?;
-    let serial = adb_serial_for(&item).ok_or_else(|| {
-        DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "device has no serial")
-    })?;
+    let serial = adb_serial_for(&item)
+        .ok_or_else(|| DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "device has no serial"))?;
     let out = run_ok(
         "adb",
-        &["-s".into(), serial.clone(), "forward".into(), "--list".into()],
+        &[
+            "-s".into(),
+            serial.clone(),
+            "forward".into(),
+            "--list".into(),
+        ],
         ctx,
     )?;
     let mut outv = Vec::new();
@@ -1113,7 +1239,12 @@ pub fn forward_list(profile: &DeviceProfile, ctx: &DeviceContext) -> Result<Vec<
     Ok(outv)
 }
 
-pub fn forward_add(profile: &DeviceProfile, ctx: &DeviceContext, local: u16, remote: u16) -> Result<(), DeviceError> {
+pub fn forward_add(
+    profile: &DeviceProfile,
+    ctx: &DeviceContext,
+    local: u16,
+    remote: u16,
+) -> Result<(), DeviceError> {
     if profile.provider != "android" {
         return Err(DeviceError::new(
             "POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY",
@@ -1121,9 +1252,8 @@ pub fn forward_add(profile: &DeviceProfile, ctx: &DeviceContext, local: u16, rem
         ));
     }
     let item = find_avd_item(profile, ctx)?;
-    let serial = adb_serial_for(&item).ok_or_else(|| {
-        DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "device has no serial")
-    })?;
+    let serial = adb_serial_for(&item)
+        .ok_or_else(|| DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "device has no serial"))?;
     for (l, r) in forward_list(profile, ctx)? {
         if l == local && r != remote {
             return Err(DeviceError::new(
@@ -1149,7 +1279,11 @@ pub fn forward_add(profile: &DeviceProfile, ctx: &DeviceContext, local: u16, rem
     Ok(())
 }
 
-pub fn forward_remove(profile: &DeviceProfile, ctx: &DeviceContext, local: u16) -> Result<(), DeviceError> {
+pub fn forward_remove(
+    profile: &DeviceProfile,
+    ctx: &DeviceContext,
+    local: u16,
+) -> Result<(), DeviceError> {
     if profile.provider != "android" {
         return Err(DeviceError::new(
             "POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY",
@@ -1157,9 +1291,8 @@ pub fn forward_remove(profile: &DeviceProfile, ctx: &DeviceContext, local: u16) 
         ));
     }
     let item = find_avd_item(profile, ctx)?;
-    let serial = adb_serial_for(&item).ok_or_else(|| {
-        DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "device has no serial")
-    })?;
+    let serial = adb_serial_for(&item)
+        .ok_or_else(|| DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "device has no serial"))?;
     run_ok(
         "adb",
         &[
@@ -1181,7 +1314,10 @@ pub fn create_device(profile: &DeviceProfile, ctx: &DeviceContext) -> Result<Str
                 DeviceError::new("POLYORCH_COMPAT", "profile has no provision table")
             })?;
             let avd = profile.selector.avd.clone().ok_or_else(|| {
-                DeviceError::new("POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY", "AVD profile requires avd selector")
+                DeviceError::new(
+                    "POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY",
+                    "AVD profile requires avd selector",
+                )
             })?;
             if let Ok(avds) = run_ok("emulator", &["-list-avds".into()], ctx) {
                 if avds.lines().any(|l| l.trim() == avd) {
@@ -1225,7 +1361,10 @@ pub fn create_device(profile: &DeviceProfile, ctx: &DeviceContext) -> Result<Str
                 ));
             }
             let prov = profile.provision.as_ref().ok_or_else(|| {
-                DeviceError::new("POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY", "profile has no provision table")
+                DeviceError::new(
+                    "POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY",
+                    "profile has no provision table",
+                )
             })?;
             let name = profile
                 .selector
@@ -1233,7 +1372,10 @@ pub fn create_device(profile: &DeviceProfile, ctx: &DeviceContext) -> Result<Str
                 .as_ref()
                 .and_then(|m| m.name.clone())
                 .ok_or_else(|| {
-                    DeviceError::new("POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY", "simulator provision requires name selector")
+                    DeviceError::new(
+                        "POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY",
+                        "simulator provision requires name selector",
+                    )
                 })?;
             let out = run_ok(
                 "xcrun",
@@ -1265,9 +1407,9 @@ pub fn delete_device(profile: &DeviceProfile, ctx: &DeviceContext) -> Result<(),
                     "device must be stopped before deletion",
                 ));
             }
-            let avd = item.avd.ok_or_else(|| {
-                DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "AVD has no name")
-            })?;
+            let avd = item
+                .avd
+                .ok_or_else(|| DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "AVD has no name"))?;
             run_ok(
                 "avdmanager",
                 &["delete".into(), "avd".into(), "-n".into(), avd],
@@ -1302,7 +1444,11 @@ pub fn delete_device(profile: &DeviceProfile, ctx: &DeviceContext) -> Result<(),
     }
 }
 
-pub fn erase_device(profile: &DeviceProfile, ctx: &DeviceContext, raw_log: &Path) -> Result<(), DeviceError> {
+pub fn erase_device(
+    profile: &DeviceProfile,
+    ctx: &DeviceContext,
+    raw_log: &Path,
+) -> Result<(), DeviceError> {
     match profile.provider.as_str() {
         "android" => {
             let item = find_avd_item(profile, ctx)?;
@@ -1312,28 +1458,46 @@ pub fn erase_device(profile: &DeviceProfile, ctx: &DeviceContext, raw_log: &Path
                     "device must be stopped before erase",
                 ));
             }
-            let avd = item.avd.ok_or_else(|| {
-                DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "AVD has no name")
-            })?;
+            let avd = item
+                .avd
+                .ok_or_else(|| DeviceError::new("POLYORCH_DEVICE_NOT_FOUND", "AVD has no name"))?;
             spawn_detached(
                 Path::new("emulator"),
-                &["-avd".into(), avd.clone(), "-wipe-data".into(), "-no-window".into()],
+                &[
+                    "-avd".into(),
+                    avd.clone(),
+                    "-wipe-data".into(),
+                    "-no-window".into(),
+                ],
                 &ctx.workspace_root,
                 &ctx.env,
                 raw_log,
             )
-            .map_err(|e| DeviceError::new("POLYORCH_DEVICE_OPERATION_FAILED", format!("spawn erase emulator: {e}")))?;
+            .map_err(|e| {
+                DeviceError::new(
+                    "POLYORCH_DEVICE_OPERATION_FAILED",
+                    format!("spawn erase emulator: {e}"),
+                )
+            })?;
             let timeout = Duration::from_secs(profile.timeout_secs.unwrap_or(300) as u64);
             let deadline = Instant::now() + timeout;
             let mut serial_to_kill = None;
             loop {
                 if let Ok(inv) = inventory_for(profile, ctx) {
-                    if let DeviceResolution::Single(cur) = polyorch_core::device::resolve_device(profile, &inv) {
+                    if let DeviceResolution::Single(cur) =
+                        polyorch_core::device::resolve_device(profile, &inv)
+                    {
                         if cur.state == DeviceState::Ready {
                             if let Some(serial) = cur.serial.clone() {
                                 if let Ok(out) = run_ok(
                                     "adb",
-                                    &["-s".into(), serial.clone(), "shell".into(), "getprop".into(), "sys.boot_completed".into()],
+                                    &[
+                                        "-s".into(),
+                                        serial.clone(),
+                                        "shell".into(),
+                                        "getprop".into(),
+                                        "sys.boot_completed".into(),
+                                    ],
                                     ctx,
                                 ) {
                                     if out.trim() == "1" {
@@ -1348,13 +1512,20 @@ pub fn erase_device(profile: &DeviceProfile, ctx: &DeviceContext, raw_log: &Path
                 if Instant::now() >= deadline {
                     return Err(DeviceError::new(
                         "POLYORCH_DEVICE_ERASE_PARTIAL",
-                        format!("emulator `{avd}` erase did not complete within {}s", timeout.as_secs()),
+                        format!(
+                            "emulator `{avd}` erase did not complete within {}s",
+                            timeout.as_secs()
+                        ),
                     ));
                 }
                 std::thread::sleep(Duration::from_millis(25));
             }
             if let Some(serial) = serial_to_kill {
-                run_ok("adb", &["-s".into(), serial, "emu".into(), "kill".into()], ctx)?;
+                run_ok(
+                    "adb",
+                    &["-s".into(), serial, "emu".into(), "kill".into()],
+                    ctx,
+                )?;
             }
             Ok(())
         }
@@ -1400,10 +1571,12 @@ pub fn pair_device(
             })?;
             if pair_code_stdin {
                 let mut line = String::new();
-                std::io::stdin()
-                    .lock()
-                    .read_line(&mut line)
-                    .map_err(|e| DeviceError::new("POLYORCH_DEVICE_OPERATION_FAILED", format!("read pairing code: {e}")))?;
+                std::io::stdin().lock().read_line(&mut line).map_err(|e| {
+                    DeviceError::new(
+                        "POLYORCH_DEVICE_OPERATION_FAILED",
+                        format!("read pairing code: {e}"),
+                    )
+                })?;
                 let code = line.trim().to_string();
                 if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
                     return Err(DeviceError::new(
@@ -1413,7 +1586,10 @@ pub fn pair_device(
                 }
                 let out = run_ok("adb", &["pair".into(), addr, code], ctx)?;
                 if !out.to_ascii_lowercase().contains("success") {
-                    return Err(DeviceError::new("POLYORCH_DEVICE_OPERATION_FAILED", format!("adb pair failed: {out}")));
+                    return Err(DeviceError::new(
+                        "POLYORCH_DEVICE_OPERATION_FAILED",
+                        "adb pair failed",
+                    ));
                 }
                 Ok(())
             } else {
@@ -1439,7 +1615,11 @@ pub fn pair_device(
                     "interactive pairing requires a terminal",
                 ));
             }
-            run_interactive("xcrun", &["devicectl".into(), "manage".into(), "pair".into()], ctx)
+            run_interactive(
+                "xcrun",
+                &["devicectl".into(), "manage".into(), "pair".into()],
+                ctx,
+            )
         }
         other => Err(DeviceError::new(
             "POLYORCH_DEVICE_UNSUPPORTED_CAPABILITY",
@@ -1461,7 +1641,10 @@ pub fn connect_device(profile: &DeviceProfile, ctx: &DeviceContext) -> Result<()
             if out.to_ascii_lowercase().contains("failed")
                 || out.to_ascii_lowercase().contains("unable")
             {
-                return Err(DeviceError::new("POLYORCH_DEVICE_OPERATION_FAILED", format!("adb connect failed: {out}")));
+                return Err(DeviceError::new(
+                    "POLYORCH_DEVICE_OPERATION_FAILED",
+                    format!("adb connect failed: {out}"),
+                ));
             }
             Ok(())
         }

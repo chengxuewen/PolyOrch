@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "seq": 3,
+  "type": "taskFinished",
+  "timestamp": "2026-12-31T00:00:00Z",
+  "taskId": "device-install",
+  "status": "success",
+  "exitCode": 0,
+  "durationMs": 5,
+  "ref": "target:app#device-run"
+}

@@ -4432,6 +4432,7 @@ case "$*" in
   "-s emulator-5554 shell getprop sys.boot_completed") printf '1\n' ;;
   "-s emulator-5554 emu kill") printf 'OK\n' ;;
   *"install -r"*) printf 'Success\n' ;;
+  *"uninstall "*) printf 'Success\n' ;;
   *"am start"*) printf 'Starting: Intent\n' ;;
   *) exit 0 ;;
 esac
@@ -4859,6 +4860,220 @@ manifest = "app.toml"
         let status = frozen.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", frozen.screen());
         assert!(fs::read_to_string(&log).unwrap_or_default().is_empty());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    fn lifecycle_scripts(ws: &Path, log: &Path) -> (String, String, String) {
+        let log_s = shell_quote(log);
+        let marker = shell_quote(&ws.join("running.marker"));
+        let adb = format!(
+            r#"#!/bin/sh
+echo "adb $@" >> {log_s}
+case "$*" in
+  "devices -l")
+    printf 'List of devices attached\n'
+    if [ -f {marker} ]; then printf 'emulator-5554\tdevice product:sdk model:Pixel_8 device:emu\n'; fi
+    ;;
+  "-s emulator-5554 emu avd name") printf 'Pixel_8_API_35\nOK\n' ;;
+  "-s emulator-5554 shell getprop sys.boot_completed") printf '1\n' ;;
+  "-s emulator-5554 emu kill") rm -f {marker}; printf 'OK\n' ;;
+  *"install -r"*) printf 'Success\n' ;;
+  *"uninstall "*) printf 'Success\n' ;;
+  *"am start"*) printf 'Starting: Intent\n' ;;
+  *) exit 0 ;;
+esac
+"#
+        );
+        let emulator = format!(
+            r#"#!/bin/sh
+echo "emulator $@" >> {log_s}
+case "$1" in
+  -list-avds) printf 'Pixel_8_API_35\n' ;;
+  -avd) touch {marker} ;;
+  -wipe-data) touch {marker} ;;
+  *) exit 0 ;;
+esac
+"#
+        );
+        let avdmanager = format!(
+            r#"#!/bin/sh
+echo "avdmanager $@" >> {log_s}
+exit 0
+"#
+        );
+        (adb, emulator, avdmanager)
+    }
+
+    #[test]
+    fn tty_fullscreen_device_chooser_f5_keeps_pending_action() {
+        let ws = temp_ws("device-choice-refresh");
+        let log = ws.join("calls.log");
+        let (adb, emulator) = android_scripts(&log);
+        let bin = write_device_workspace(&ws, &adb, &emulator);
+        write_device_ui_config(&ws, None, EXTRA_DEVICES);
+        let path_env = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Devices (3)", Duration::from_secs(5));
+        session.send("\x10");
+        session.send("Run on device");
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Select device for app", Duration::from_secs(5));
+        let before = fs::read_to_string(&log).unwrap_or_default().lines().count();
+        session.send("\x1b[15~");
+        session.expect_screen_for("devices refreshed", Duration::from_secs(10));
+        session.expect_screen_for("Select device for app", Duration::from_secs(5));
+        let after_f5 = fs::read_to_string(&log).unwrap_or_default().lines().count();
+        assert!(after_f5 > before, "chooser F5 did not refresh devices");
+        session.send("\x12");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let lines = fs::read_to_string(&log).unwrap_or_default().lines().count();
+            if lines > after_f5 {
+                break;
+            }
+            if std::time::Instant::now() >= deadline {
+                panic!("chooser Ctrl-R did not refresh devices");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        session.send("\r");
+        session.expect_screen_for("device-run target:app exited 0", Duration::from_secs(15));
+        session.send("q");
+        assert_eq!(session.wait_exit(Duration::from_secs(10)).code(), Some(0));
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_device_start_erase_delete_and_uninstall_actions() {
+        // Start device: stopped -> detached spawn -> ready poll.
+        let ws = temp_ws("device-start");
+        let log = ws.join("calls.log");
+        let (adb, emulator, avdmanager) = lifecycle_scripts(&ws, &log);
+        let bin = write_device_workspace(&ws, &adb, &emulator);
+        write_executable(&bin.join("avdmanager"), &avdmanager);
+        write_device_ui_config(&ws, Some("pixel_avd"), "");
+        let path_env = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Devices (1)", Duration::from_secs(5));
+        for _ in 0..3 {
+            session.send("j");
+        }
+        session.expect_screen_for("device: pixel_avd", Duration::from_secs(5));
+        session.send("\x10");
+        session.send("Start device");
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("device-start pixel_avd exited 0", Duration::from_secs(15));
+        let calls = fs::read_to_string(&log).unwrap_or_default();
+        assert!(calls.contains("emulator -avd Pixel_8_API_35"), "{calls}");
+        session.send("q");
+        assert_eq!(session.wait_exit(Duration::from_secs(10)).code(), Some(0));
+        let _ = fs::remove_dir_all(&ws);
+
+        // Erase device: stopped -> -wipe-data boot -> emu kill.
+        let ws = temp_ws("device-erase");
+        let log = ws.join("calls.log");
+        let (adb, emulator, avdmanager) = lifecycle_scripts(&ws, &log);
+        let bin = write_device_workspace(&ws, &adb, &emulator);
+        write_executable(&bin.join("avdmanager"), &avdmanager);
+        write_device_ui_config(&ws, Some("pixel_avd"), "");
+        let path_env = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Devices (1)", Duration::from_secs(5));
+        for _ in 0..3 {
+            session.send("j");
+        }
+        session.expect_screen_for("device: pixel_avd", Duration::from_secs(5));
+        session.send("\x10");
+        session.send("Erase device");
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Confirm device erase", Duration::from_secs(5));
+        session.send("y");
+        session.expect_screen_for("device-erase pixel_avd exited 0", Duration::from_secs(15));
+        let calls = fs::read_to_string(&log).unwrap_or_default();
+        assert!(calls.contains("-wipe-data -no-window"), "{calls}");
+        assert!(calls.contains("emu kill"), "{calls}");
+        session.send("q");
+        assert_eq!(session.wait_exit(Duration::from_secs(10)).code(), Some(0));
+        let _ = fs::remove_dir_all(&ws);
+
+        // Delete device: stopped -> avdmanager delete after confirm.
+        let ws = temp_ws("device-delete");
+        let log = ws.join("calls.log");
+        let (adb, emulator, avdmanager) = lifecycle_scripts(&ws, &log);
+        let bin = write_device_workspace(&ws, &adb, &emulator);
+        write_executable(&bin.join("avdmanager"), &avdmanager);
+        write_device_ui_config(&ws, Some("pixel_avd"), "");
+        let path_env = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Devices (1)", Duration::from_secs(5));
+        for _ in 0..3 {
+            session.send("j");
+        }
+        session.expect_screen_for("device: pixel_avd", Duration::from_secs(5));
+        session.send("\x10");
+        session.send("Delete device");
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Confirm device delete", Duration::from_secs(5));
+        session.send("y");
+        session.expect_screen_for("device-delete pixel_avd exited 0", Duration::from_secs(15));
+        let calls = fs::read_to_string(&log).unwrap_or_default();
+        assert!(
+            calls.contains("avdmanager delete avd -n Pixel_8_API_35"),
+            "{calls}"
+        );
+        session.send("q");
+        assert_eq!(session.wait_exit(Duration::from_secs(10)).code(), Some(0));
+        let _ = fs::remove_dir_all(&ws);
+
+        // Uninstall app: target action requires confirm then adb uninstall.
+        let ws = temp_ws("device-uninstall");
+        let log = ws.join("calls.log");
+        let (adb, emulator) = android_scripts(&log);
+        let bin = write_device_workspace(&ws, &adb, &emulator);
+        write_device_ui_config(&ws, Some("pixel_avd"), "");
+        let path_env = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Devices (1)", Duration::from_secs(5));
+        session.send("\x10");
+        session.send("Uninstall app from device");
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Confirm device uninstall", Duration::from_secs(5));
+        let before = fs::read_to_string(&log).unwrap_or_default();
+        assert!(!before.contains("uninstall com.example.app"), "{before}");
+        session.send("y");
+        session.expect_screen_for(
+            "device-uninstall target:app exited 0",
+            Duration::from_secs(15),
+        );
+        let calls = fs::read_to_string(&log).unwrap_or_default();
+        assert!(calls.contains("uninstall com.example.app"), "{calls}");
+        session.send("q");
+        assert_eq!(session.wait_exit(Duration::from_secs(10)).code(), Some(0));
         let _ = fs::remove_dir_all(&ws);
     }
 }

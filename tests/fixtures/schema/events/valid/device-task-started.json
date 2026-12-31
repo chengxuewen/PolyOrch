@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "seq": 2,
+  "type": "taskStarted",
+  "timestamp": "2026-12-31T00:00:00Z",
+  "taskId": "device-install",
+  "kind": "device",
+  "ref": "target:app#device-run"
+}

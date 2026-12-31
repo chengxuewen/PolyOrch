@@ -31,4 +31,18 @@ if [[ "$BLOCKED" -eq 1 ]]; then
   echo "RESULT: BLOCKED (no Android tools); see docs/derived/devices.md"
   exit 0
 fi
-echo "RESULT: tools available; run manual device scenarios from docs/derived/devices.md"
+if [[ "${POLYORCH_DEVICE_REAL:-}" == "1" ]]; then
+  if [[ -n "${POLYORCH_BIN:-}" && -n "${POLYORCH_MANIFEST:-}" ]]; then
+    echo "opt-in read-only: device list"
+    "$POLYORCH_BIN" device list --manifest "$POLYORCH_MANIFEST" --json >/dev/null
+    echo "PASS device list"
+    echo "opt-in read-only: doctor --devices"
+    "$POLYORCH_BIN" doctor --devices --manifest "$POLYORCH_MANIFEST" --json >/dev/null
+    echo "PASS doctor --devices"
+  else
+    echo "SKIP opt-in read-only checks: set POLYORCH_BIN and POLYORCH_MANIFEST"
+  fi
+else
+  echo "SKIP opt-in read-only scenarios: set POLYORCH_DEVICE_REAL=1 POLYORCH_BIN=... POLYORCH_MANIFEST=..."
+fi
+echo "RESULT: tools available; manual write scenarios remain explicit opt-in (docs/derived/devices.md)"

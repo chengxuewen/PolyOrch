@@ -29,8 +29,42 @@ fn exit_error(flags: &Flags, cmd: &str, code: &str, message: impl Into<String>) 
     pre_run_error(flags, cmd, &err)
 }
 
+fn device_secret_names(cfg: &Config) -> std::collections::BTreeSet<String> {
+    let mut names = std::collections::BTreeSet::new();
+    for task in cfg.tasks.values() {
+        names.extend(task.secrets.iter().cloned());
+    }
+    for action in cfg.actions.values() {
+        names.extend(action.secrets.iter().cloned());
+    }
+    for plugin in cfg.plugins.values() {
+        names.extend(plugin.secrets.iter().cloned());
+    }
+    for target in cfg.targets.values() {
+        for binding in target.actions.values() {
+            names.extend(binding.secrets.iter().cloned());
+        }
+    }
+    names
+}
+
+fn device_redactor(flags: &Flags) -> polyorch_core::redact::SecretRedactor {
+    let mut secrets = Vec::new();
+    if let Ok((_root, _manifest, cfg)) = load_config(flags) {
+        for name in device_secret_names(&cfg) {
+            if let Ok(value) = std::env::var(&name) {
+                if !value.is_empty() {
+                    secrets.push((name, value));
+                }
+            }
+        }
+    }
+    polyorch_core::redact::SecretRedactor::new(secrets)
+}
+
 fn device_error(flags: &Flags, err: DeviceError) -> ! {
-    exit_error(flags, "device", &err.code, err.message)
+    let message = device_redactor(flags).redact(&err.message);
+    exit_error(flags, "device", &err.code, message)
 }
 
 fn build_context(
@@ -321,19 +355,75 @@ fn record_device_run(
         .join("\n")
         + "\n";
     let _ = std::fs::write(dir.join("events.ndjson"), body);
-    let prov = serde_json::json!({
-        "origin": "polyorch",
-        "runId": run_id,
-        "device": {
-            "op": op,
-            "profileId": profile_id,
-            "targetId": target_id,
-            "appId": app_id,
-            "outcome": outcome,
-        },
-        "artifacts": [],
+    let (provider, device_kind, env_binding, secret_names) = match load_config(flags) {
+        Ok((_r, _m, cfg)) => {
+            let (provider, kind) = cfg
+                .devices
+                .get(profile_id)
+                .map(|profile| (profile.provider.clone(), profile.kind.clone()))
+                .unwrap_or_default();
+            let env = cfg
+                .devices
+                .get(profile_id)
+                .and_then(|profile| profile.env.clone())
+                .or_else(|| cfg.defaults.env.clone());
+            let secrets: Vec<String> = device_secret_names(&cfg).into_iter().collect();
+            (provider, kind, env, secrets)
+        }
+        Err(_) => (String::new(), String::new(), None, Vec::new()),
+    };
+    let run_mode = if flags.frozen {
+        polyorch_core::provenance::RunMode::Frozen
+    } else if flags.locked {
+        polyorch_core::provenance::RunMode::Locked
+    } else {
+        polyorch_core::provenance::RunMode::Default
+    };
+    let run_status = if ok {
+        polyorch_core::provenance::RunStatus::Success
+    } else {
+        polyorch_core::provenance::RunStatus::Failed
+    };
+    let builder = polyorch_core::provenance::ProvenanceBuilder::new(
+        &run_id,
+        format!("device-{op}"),
+        run_mode,
+        platform,
+    )
+    .source(polyorch_core::provenance::Origin::Unverified, false, None)
+    .secrets(secret_names)
+    .env_bindings(env_binding.clone().into_iter())
+    .determinism(Some(&ts), Some("0"));
+    let builder = builder
+        .run_result(run_status, exit_code, Some(&ts), Some(&ts))
+        .unwrap_or_else(|_| {
+            polyorch_core::provenance::ProvenanceBuilder::new(
+                &run_id,
+                format!("device-{op}"),
+                run_mode,
+                platform,
+            )
+        });
+    let mut builder = builder;
+    for task_id in &task_ids {
+        builder = builder.add_task(serde_json::json!({
+            "taskId": task_id,
+            "kind": "device",
+            "classification": {"coreComputed": [], "reported": ["outcome"]},
+        }));
+    }
+    let mut prov = builder.build();
+    prov["device"] = serde_json::json!({
+        "op": op,
+        "profileId": profile_id,
+        "provider": if provider.is_empty() { serde_json::Value::Null } else { serde_json::json!(provider) },
+        "kind": if device_kind.is_empty() { serde_json::Value::Null } else { serde_json::json!(device_kind) },
+        "env": env_binding,
+        "targetId": target_id,
+        "appId": app_id,
+        "outcome": outcome,
     });
-    let _ = std::fs::write(dir.join("provenance.json"), prov.to_string());
+    let _ = polyorch_core::provenance::write_private_json(&dir.join("provenance.json"), &prov);
     if flags.json {
         for event in &events {
             println!("{}", event);
@@ -778,6 +868,7 @@ fn run_device(flags: &Flags) -> i32 {
                 flags.lines.unwrap_or(200),
             ) {
                 Ok(text) => {
+                    let text = device_redactor(flags).redact(&text);
                     if !text.is_empty() {
                         if flags.json {
                             println!(
