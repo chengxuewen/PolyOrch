@@ -1,5 +1,10 @@
 # AgentsKit Upstream Feedback and Optimization Plan
 
+> **Relation:** overlapping upstream batches are extended/absorbed by
+> [`../agentskit-absorption/PLAN.md`](../agentskit-absorption/PLAN.md) (adjudicated
+> 2026-12-31); this plan's upstream intake mapping and per-batch constraints still
+> apply.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `executing-plans` (inline) or
 > `parallel-subagent-delivery` to implement this plan batch-by-batch after explicit
 > user authorization for each upstream change and push. Steps use checkbox (`- [ ]`)

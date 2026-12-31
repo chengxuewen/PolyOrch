@@ -122,3 +122,4 @@
 | D102 | AgentsKit submodule rebased on upstream main and marker ownership split (2026-12-29) | [active](../decisions.md) |
 | D103 | proactive memory MCP workflow, descriptor/env policy, recursive mirror, and adapted memory-curation (2026-12-30, plan-adjudicated 30/30) | [active](../decisions.md) |
 | D104 | local device lifecycle P1-P3 and TUI device UX implemented locally (2026-12-31) | [active](../decisions.md) |
+| D105 | AgentsKit absorption plan adjudicated and panel-reviewed (2026-12-31) | [active](../decisions.md) |

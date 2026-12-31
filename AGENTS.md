@@ -203,8 +203,8 @@ duplicate them here. `bash scripts/check.sh --list` is the single leg census.
 <!-- BEGIN:polyorch-memory -->
 ## MEMORY DIGEST (generated summary; full text on demand)
 
-- D104: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
-- Corpus: 108 D entries (D1-D104); 1 verbatim chunks (D1-D51) + active tail D52-D104; full history via `.agents/memorys/decisions/INDEX.md`.
+- D105: latest decision (see [`.agents/memorys/decisions.md`](.agents/memorys/decisions.md) and [`.agents/memorys/decisions/INDEX.md`](.agents/memorys/decisions/INDEX.md))
+- Corpus: 109 D entries (D1-D105); 1 verbatim chunks (D1-D51) + active tail D52-D105; full history via `.agents/memorys/decisions/INDEX.md`.
 - Read on demand: `.agents/memorys/pitfalls.md`, `.agents/memorys/backlog.md`, full decisions history via chunks/INDEX only.
 <!-- END:polyorch-memory -->
 

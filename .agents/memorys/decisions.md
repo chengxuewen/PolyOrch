@@ -2404,3 +2404,31 @@ Verification: `cargo test --workspace --locked` rc=0; `bash scripts/check.sh --s
 Local commits `c3e191d`, `954fac8`, `dbb08ad`, `55ce2f4`. Remaining: real-device/Xcode host
 execution, raw identity/state-transition fields in device provenance, residual P1-P3
 hardening/tests.
+
+## D105: AgentsKit absorption plan adjudicated and panel-reviewed (2026-12-31)
+
+Adopted a single multi-phase plan `docs/plans/agentskit-absorption/PLAN.md` for
+full absorption of PolyOrch agent-governance mechanisms into the `tools/AgentsKit`
+submodule, leaving the host with data/policy and a thin forwarding entrypoint.
+Two user-adjudicated rounds one by one: round 1 6/6 (mechanism-to-AgentsKit
+boundary; read commands offline fail-closed and write/`--fetch` submodule init;
+one plan multi-phase P1-P5 with per-item verification; risk-ascending phase order;
+MCP lifecycle moved upstream with safety guardrails; per-item closed loop and
+rollback), then a three-lens expert-panel review, round 2 8/8 remediation
+(baseline file/leg/caller inventory; real-path pin check with staged-transport
+and test-only override separation; `bootstrap.sh` untouched with write-command
+init; P1 agents-side forwarding and CLI contract with MCP deferred to P5;
+acceptance matrix + evidence file + negative proofs all phases; seven-step
+loop with upstream authorization/push/pin/status ordering; P5 decomposition and
+upstream capability baselines; per-item reference/doc/help updates and doc
+gates). Two re-review rounds (r3, r4) closed prior blocking/high findings and
+remaining gaps (P5 command parity incl. pins/sync/`--force`, offline launcher
+default, `mcp usage -h` helper exception, P4 caller/test rewiring, launcher
+materialization for initialized repos). Status: plan revised, not started; no
+code, script, gate, or schema change; upstream/host push and item execution
+still need explicit authorization and per-item pin bumps.
+
+Consequences / Status: no implementation claim. Verification for this record:
+plan/documentation checks (`check-docs-links`, `check-doc-recon`,
+`check-promises`, `check-agents-links`, `check-conventions`) green; workspace
+tests and `check.sh --strict` not run for this plan-only change.
