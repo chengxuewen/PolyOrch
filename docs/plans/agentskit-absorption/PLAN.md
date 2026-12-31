@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 through P4 complete locally; P5-1 through P5-4 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2 through P4 complete locally; P5-1 through P5-5 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -504,12 +504,18 @@ are listed in Open Items with reason; never silently deleted or marked done.
   usage frozen contract retained; README/polyorch/runbook/check-entry/tests
   migrated; upstream selected 89 tests OK; host 36+8+11+2 tests OK; local carry
   pin recorded; census 38).
-- [ ] P5-5: Delete `mcp_cli.py`, `mcp_probe.py`, `mcp-launch.sh`,
+- [x] P5-5: Delete `mcp_cli.py`, `mcp_probe.py`, `mcp-launch.sh`,
   `mcp-serve.mjs`, `serena-launch.sh` (when covered) and update
   `.agents/targets.json`, `.agents/mcp.json`, `.agents/pixi.toml`, `.gitignore`
   (if `.npm-prefix` path changes), `polyorch.sh`, `scripts/check.sh` `mcp-probe`
   leg, generated `.mcp.json`/`.opencode/opencode.json` via sync, runbook and
   references.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P5-5 (upstream fix `b8826d1`; host scripts deleted and folded into
+  `agents-cli.py mcp`; configs/memory/serena/probe/check leg/runbook/tests
+  migrated; upstream launchers materialized via sync --launchers; boundary
+  generated-output allowlist with self-test; upstream selected 89 tests OK;
+  host 36+8+11+2 tests, check-entry and strict 38 legs green).
 - [ ] P5-6: Final shrink/close-out + verify (guards extended to MCP entrypoint
   in P5-4): `scripts/agents/` keeps only thin
   forwarding/guard, host data (`mcp-servers.json`, `memory-env-policy.json`,

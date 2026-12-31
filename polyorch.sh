@@ -205,7 +205,7 @@ case "${1:-}" in
     ;;
   mcp)
     shift
-    POLYORCH_INVOKED_PWD="$INVOKED_PWD" exec python3 scripts/agents/mcp_cli.py "${@:-status}"
+    POLYORCH_INVOKED_PWD="$INVOKED_PWD" exec python3 scripts/agents/agents-cli.py mcp "${@:-status}"
     ;;
   check|ci)
     shift

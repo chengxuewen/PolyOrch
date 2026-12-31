@@ -12,12 +12,14 @@
   `tools/AgentsKit/agents_kit/memory_policy.py`), and the 11-tool read-only allowlist is
   the descriptor constant (`tools/AgentsKit/agents_kit/memory.py`). Unknown versions/tool
   drift fail closed.
-- `.agents/targets.json` `memory` is `basic-memory` with `command` pointing at
-  `bash scripts/agents/mcp-launch.sh local-memory-basic-memory` (project-local launcher).
+- `.agents/targets.json` `memory` is `basic-memory` with `command` invoking the upstream
+  policy wrapper (`env PYTHONPATH=tools/AgentsKit python3 -m agents_kit.memory_task --repo .
+  --policy scripts/agents/memory-env-policy.json mcp`) so canonical memory stays policy-enforced.
 - `.agents/pixi.toml` tasks use `task.env` fixed security values and invoke the upstream
   policy wrapper (`python3 -m agents_kit.memory_task --repo .. --policy
   ../scripts/agents/memory-env-policy.json`), which validates paths and rebuilds the exact
-  policy env.
+  policy env. The MCP launcher files under `scripts/agents/mcp-launch.*` are upstream-generated
+  (`agents sync` materializes them from AgentsKit; host launcher/probe scripts are retired).
 
 ## MCP Command Surface (forwarded)
 
@@ -75,8 +77,9 @@ network). Unknown subcommands exit 2.
 - Required deterministic gate (`scripts/agents/test_memory_mcp.py`) is Python-only:
   policy/descriptor/rules/freshness/path/launcher-static tests; no Node, Pixi, basic-memory,
   network, repo cache, or DB.
-- Optional real probe (`scripts/check.sh mcp-probe` / `python3 scripts/agents/mcp_probe.py
-  "$(PYTHONPATH=tools/AgentsKit python3 -m agents_kit.memory_policy --repo . --policy
+- Optional real probe (`scripts/check.sh mcp-probe` / `PYTHONPATH=tools/AgentsKit python3 -m
+  agents_kit.mcp.probe --repo . --memory-policy scripts/agents/memory-env-policy.json
+  --server "$(PYTHONPATH=tools/AgentsKit python3 -m agents_kit.memory_policy --repo . --policy
   scripts/agents/memory-env-policy.json --server)"`) creates a private temp root and
   invokes the real launcher chain via explicit `--probe-mode --probe-root <dir>`; seeds a note,
   runs search-only pre-index, verifies exact 11-tool allowlist, annotation regression signal,
@@ -96,5 +99,6 @@ network). Unknown subcommands exit 2.
 
 ## Owner
 
-PolyOrch maintainer owns this runbook, launcher/policy/probe tests; AgentsKit upstream owns
-generic `memory_descriptor`/`memory_policy`/`memory_task` APIs and generated markers.
+PolyOrch maintainer owns this runbook, host policy values/tests; AgentsKit upstream owns
+generic `memory_descriptor`/`memory_policy`/`memory_task`, offline launcher/launcher
+materialization and `agents_kit.mcp.probe` APIs plus generated markers.

@@ -7,7 +7,7 @@
 
 | Surface | Current | Cap | Rule |
 |---|---|---|---|
-| `instructions[]` total | 54932 | 65536 (64 KiB) | hard cap; only essential core mounted |
+| `instructions[]` total | 54927 | 65536 (64 KiB) | hard cap; only essential core mounted |
 | `.agents/memorys/status.md` | 7815 | 8000 | resident digest cap |
 | `AGENTS.md` | 15853 | 16384 (16 KiB) | compact entry map + generated digest |
 | active `.agents/memorys/decisions.md` | 168278 | 256000 | append ledger tail |
@@ -23,7 +23,7 @@
 | `.agents/memorys/status.md` | 7815 | always-on | maintainer |
 | `.agents/memorys/conventions.md` | 14973 | always-on | maintainer |
 | `.agents/rules/common/constraints.md` | 5647 | always-on | maintainer |
-| `.agents/rules/common/security.md` | 1659 | always-on | maintainer |
+| `.agents/rules/common/security.md` | 1654 | always-on | maintainer |
 | `.agents/rules/common/edit-safety.md` | 3409 | always-on | maintainer |
 | `.agents/rules/common/tool-routing.md` | 3714 | always-on | maintainer |
 | `.agents/rules/common/communication.md` | 854 | always-on | maintainer |
@@ -46,7 +46,7 @@
 | `.agents/rules/common/lesson-memory.md` | 4981 | on-demand | maintainer |
 | `.agents/rules/common/patterns.md` | 1301 | on-demand | maintainer |
 | `.agents/rules/common/performance.md` | 1239 | on-demand | maintainer |
-| `.agents/rules/common/security.md` | 1659 | always-on | maintainer |
+| `.agents/rules/common/security.md` | 1654 | always-on | maintainer |
 | `.agents/rules/common/testing.md` | 1742 | on-demand | maintainer |
 | `.agents/rules/common/tool-routing.md` | 3714 | always-on | maintainer |
 | `.agents/rules/cpp/coding-style.md` | 1229 | on-demand | maintainer |

@@ -3,28 +3,13 @@
   "launcher": "scripts/agents/mcp-launch.sh",
   "servers": {
     "local-codegraph": {
-      "enabled": true,
-      "command": "bash",
-      "args": [
-        "scripts/agents/mcp-launch.sh",
-        "local-codegraph"
-      ]
+      "enabled": true
     },
     "local-playwright": {
-      "enabled": true,
-      "command": "bash",
-      "args": [
-        "scripts/agents/mcp-launch.sh",
-        "local-playwright"
-      ]
+      "enabled": true
     },
     "local-serena": {
-      "enabled": true,
-      "command": "bash",
-      "args": [
-        "scripts/agents/mcp-launch.sh",
-        "local-serena"
-      ]
+      "enabled": true
     },
     "local-mcap": {
       "enabled": false

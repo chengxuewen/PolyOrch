@@ -241,10 +241,7 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(mcp.get("launcher"), "scripts/agents/mcp-launch.sh")
         servers = mcp["servers"]
         for name in ("local-codegraph", "local-playwright", "local-serena"):
-            self.assertEqual(servers[name].get("enabled"), True, name)
-            self.assertEqual(servers[name].get("command"), "bash", name)
-            self.assertEqual(servers[name].get("args"),
-                             ["scripts/agents/mcp-launch.sh", name], name)
+            self.assertEqual(servers[name], {"enabled": True}, name)
         self.assertEqual(servers["local-mcap"], {"enabled": False})
         self.assertEqual(servers["websearch"], {
             "enabled": False,

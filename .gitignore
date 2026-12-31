@@ -145,7 +145,6 @@ CMakeFiles/
 .superpowers/
 .agents/mcp.local.json
 .agents/tmp/
-scripts/agents/.npm-prefix/
 .agents/.pixi/
 .serena/
 .agents/.lsp-prefix/

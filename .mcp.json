@@ -3,34 +3,38 @@
   "mcpServers": {
     "local-codegraph": {
       "type": "stdio",
-      "command": "bash",
+      "command": "scripts/agents/mcp-launch.sh",
       "args": [
-        "scripts/agents/mcp-launch.sh",
         "local-codegraph"
       ]
     },
     "local-playwright": {
       "type": "stdio",
-      "command": "bash",
+      "command": "scripts/agents/mcp-launch.sh",
       "args": [
-        "scripts/agents/mcp-launch.sh",
         "local-playwright"
       ]
     },
     "local-serena": {
       "type": "stdio",
-      "command": "bash",
+      "command": "scripts/agents/mcp-launch.sh",
       "args": [
-        "scripts/agents/mcp-launch.sh",
         "local-serena"
       ]
     },
     "local-memory-basic-memory": {
       "type": "stdio",
-      "command": "bash",
+      "command": "env",
       "args": [
-        "scripts/agents/mcp-launch.sh",
-        "local-memory-basic-memory"
+        "PYTHONPATH=tools/AgentsKit",
+        "python3",
+        "-m",
+        "agents_kit.memory_task",
+        "--repo",
+        ".",
+        "--policy",
+        "scripts/agents/memory-env-policy.json",
+        "mcp"
       ],
       "env": {
         "BASIC_MEMORY_CONFIG_DIR": ".cache/agents-kit/memory/basic-memory/state",

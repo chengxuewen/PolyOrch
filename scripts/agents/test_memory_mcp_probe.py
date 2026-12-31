@@ -16,33 +16,28 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+KIT = os.path.join(ROOT, "tools", "AgentsKit")
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+if KIT not in sys.path:
+    sys.path.insert(0, KIT)
+from agents_kit.mcp import probe as upstream_probe  # noqa: E402
 
 
-def _load(name, filename):
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-mcp_probe = _load("mcp_probe_optional", "mcp_probe.py")
 
 
 class MemoryProbeOptionalTest(unittest.TestCase):
     def test_fake_server_validator_negative_fixtures(self):
         good = [
             {"name": name, "annotations": {"readOnlyHint": True}}
-            for name in sorted(mcp_probe.EXPECTED_MEMORY_TOOLS)
+            for name in sorted(upstream_probe.EXPECTED_MEMORY_TOOLS)
         ]
-        with self.assertRaises(mcp_probe.ProbeError):
-            mcp_probe.validate_memory_tools(good + [{"name": "bm_extra", "annotations": {"readOnlyHint": True}}])
-        with self.assertRaises(mcp_probe.ProbeError):
-            mcp_probe.validate_memory_tools([dict(item, annotations={}) for item in good])
-        with self.assertRaises(mcp_probe.ProbeError):
-            mcp_probe.validate_memory_tools([dict(good[0], name="bm_write")] + good[1:])
+        with self.assertRaises(upstream_probe.ProbeError):
+            upstream_probe.validate_memory_tools(good + [{"name": "bm_extra", "annotations": {"readOnlyHint": True}}])
+        with self.assertRaises(upstream_probe.ProbeError):
+            upstream_probe.validate_memory_tools([dict(item, annotations={}) for item in good])
+        with self.assertRaises(upstream_probe.ProbeError):
+            upstream_probe.validate_memory_tools([dict(good[0], name="bm_write")] + good[1:])
 
     def test_real_memory_probe_when_provisioned(self):
         binary = os.path.join(ROOT, ".agents", ".pixi", "envs", "default", "bin", "basic-memory")
@@ -63,8 +58,13 @@ class MemoryProbeOptionalTest(unittest.TestCase):
         self.assertEqual(desc.returncode, 0, desc.stderr)
         server = desc.stdout.strip()
         proc = subprocess.run(
-            [sys.executable, os.path.join(HERE, "mcp_probe.py"), server],
-            cwd=ROOT, capture_output=True, text=True, timeout=180,
+            [
+                sys.executable, "-m", "agents_kit.mcp.probe",
+                "--repo", ROOT,
+                "--memory-policy", os.path.join(HERE, "memory-env-policy.json"),
+                "--server", server,
+            ],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=180,
         )
         if proc.returncode == 3:
             print("PROBE SKIP:", (proc.stdout + proc.stderr).strip())

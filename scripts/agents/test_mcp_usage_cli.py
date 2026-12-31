@@ -17,7 +17,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 POLYORCH = os.path.join(ROOT, "polyorch.sh")
-MCP_CLI = os.path.join(ROOT, "scripts", "agents", "mcp_cli.py")
+MCP_CLI = os.path.join(ROOT, "scripts", "agents", "agents-cli.py")
 AGENTSKIT_DEV = os.path.join(ROOT, "tools", "AgentsKit", "scripts", "dev.py")
 
 SCRUB_KEYS = (
@@ -326,7 +326,7 @@ class McpUsageForwarderTest(unittest.TestCase):
             os.makedirs(os.path.join(repo, "tools", "AgentsKit", "scripts"))
             os.makedirs(os.path.join(repo, "docs", "governance"))
             import shutil
-            shutil.copy2(MCP_CLI, os.path.join(repo, "scripts", "agents", "mcp_cli.py"))
+            shutil.copy2(MCP_CLI, os.path.join(repo, "scripts", "agents", "agents-cli.py"))
             dev = os.path.join(repo, "tools", "AgentsKit", "scripts", "dev.py")
             with open(dev, "w", encoding="utf-8") as handle:
                 handle.write("#!/usr/bin/env python3\nraise SystemExit(0)\n")
@@ -336,21 +336,21 @@ class McpUsageForwarderTest(unittest.TestCase):
             for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init"]):
                 subprocess.run(["git", "-C", repo] + cmd, check=True)
             env2 = _clean_env(tmp, {"HOME": os.path.join(tmp, "home2")})
-            mcp_script = os.path.join(repo, "scripts", "agents", "mcp_cli.py")
-            proc = _run([sys.executable, mcp_script, "status"], env2, cwd=repo)
+            mcp_script = os.path.join(repo, "scripts", "agents", "agents-cli.py")
+            proc = _run([sys.executable, mcp_script, "mcp", "status"], env2, cwd=repo)
             self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
             self.assertIn("pin mismatch", proc.stderr)
             os.rename(dev, dev + ".off")
-            proc = _run([sys.executable, mcp_script, "status"], env2, cwd=repo)
+            proc = _run([sys.executable, mcp_script, "mcp", "status"], env2, cwd=repo)
             self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
             self.assertIn("missing required AgentsKit", proc.stderr)
-            proc = _run([sys.executable, mcp_script, "setup"], env2, cwd=repo)
+            proc = _run([sys.executable, mcp_script, "mcp", "setup"], env2, cwd=repo)
             self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
             self.assertFalse(os.path.exists(dev), "write auto-init must not create marker")
             os.rename(dev + ".off", dev)
             os.chmod(dev, 0o755)
             ref_env = _clean_env(tmp, {"POLYORCH_AGENTSKIT_DEV": dev, "AGENTS_KIT_FORBID_DEV": "1"})
-            proc = _run([sys.executable, mcp_script, "status"], ref_env, cwd=repo)
+            proc = _run([sys.executable, mcp_script, "mcp", "status"], ref_env, cwd=repo)
             self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
             self.assertIn("refused", proc.stderr)
 
@@ -359,7 +359,7 @@ class McpUsageForwarderTest(unittest.TestCase):
             source = handle.read()
         self.assertEqual(_scan_duplicate_parser(source), [])
         with tempfile.TemporaryDirectory() as tmp:
-            planted = os.path.join(tmp, "mcp_cli.py")
+            planted = os.path.join(tmp, "agents-cli.py")
             with open(planted, "w", encoding="utf-8") as handle:
                 handle.write(source + "\n# plant: --watch\nimport argparse\n")
             with open(planted, encoding="utf-8") as handle:

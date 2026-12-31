@@ -58,20 +58,20 @@ leg_commit_shape() {
 
 leg_mcp_probe() {
   local missing=""
-  [ -x scripts/agents/.npm-prefix/node_modules/.bin/codegraph ] || missing="$missing codegraph"
-  [ -x scripts/agents/.npm-prefix/node_modules/.bin/playwright-mcp ] || missing="$missing playwright-mcp"
+  [ -x .cache/agents-kit/mcp/npm/node_modules/.bin/codegraph ] || missing="$missing codegraph"
+  [ -x .cache/agents-kit/mcp/npm/node_modules/.bin/playwright-mcp ] || missing="$missing playwright-mcp"
   [ -d .agents/.pixi/envs/serena ] || missing="$missing serena-env"
   [ -x .agents/.pixi/envs/default/bin/basic-memory ] || missing="$missing basic-memory"
   if [ -n "$missing" ]; then
     gate_skip "MCP servers not provisioned on this host:$missing" "run: ./polyorch.sh mcp setup"
   fi
-  local memory_server memory_rc
+  local memory_server memory_rc probe="PYTHONPATH=\"$PWD/tools/AgentsKit\" python3 -m agents_kit.mcp.probe --repo \"$PWD\" --memory-policy scripts/agents/memory-env-policy.json"
   memory_server="$(PYTHONPATH="$PWD/tools/AgentsKit" python3 -m agents_kit.memory_policy --repo "$PWD" --policy scripts/agents/memory-env-policy.json --server)"
   memory_rc=$?
   if [ "$memory_rc" -ne 0 ]; then
     gate_fail "memory descriptor resolution failed (exit $memory_rc)"
   fi
-  leg_run_cmd "MCP server handshakes + browser probe" bash -c "python3 scripts/agents/mcp_probe.py local-codegraph && python3 scripts/agents/mcp_probe.py local-serena && python3 scripts/agents/mcp_probe.py local-playwright && if [ -n '$memory_server' ]; then python3 scripts/agents/mcp_probe.py '$memory_server'; fi"
+  leg_run_cmd "MCP server handshakes + browser probe" bash -c "$probe --server local-codegraph && $probe --server local-serena && $probe --server local-playwright && if [ -n '$memory_server' ]; then $probe --server '$memory_server'; fi"
 }
 
 run_leg() {

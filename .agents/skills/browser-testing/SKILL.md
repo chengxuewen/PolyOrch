@@ -6,7 +6,7 @@ description: "Browser-side verification workflow using Playwright MCP: boot the 
 # Browser Testing
 
 Use the enabled `local-playwright` MCP server (see `.agents/mcp.json` and
-`scripts/agents/mcp_cli.py setup`) or an equivalent headless browser.
+`./polyorch.sh mcp setup`) or an equivalent headless browser.
 
 ## Workflow
 

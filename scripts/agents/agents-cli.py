@@ -1,7 +1,17 @@
 #!/usr/bin/env python3
 """Unified agent-config CLI: one entry for every generated host layer.
 
-Subcommands: sync [--fetch] | check [--staged] | status (read-only).
+Subcommands: sync [--fetch] | check [--staged] | status (read-only) |
+mcp <action> [options] (thin forwarder to the pinned AgentsKit helper).
+
+MCP actions: list | status | pins | setup [--force] | sync [--force] | index |
+usage | enable <name> | disable <name> (default status; unknown exits 2).
+Read MCP actions (list/status/pins/usage) are offline/read-only and fail closed on
+a missing/mismatched AgentsKit pin; write actions (setup/sync/index/enable/disable)
+accept the host guard flag --fetch (stripped before forwarding) and auto-initialize
+a missing submodule. `mcp usage` keeps its frozen thin-forwarder contract: a
+missing/invalid AgentsKit helper prints a fixed error and exits 1 even with JSON or
+help output; upstream exit codes/help are propagated unchanged.
 Exit codes: 0 clean, 1 findings/guard failure (check), 2 usage/guard (a write into
 the canonical tree or bad flags).
 
@@ -25,6 +35,7 @@ there; AgentsKit comes from the real checkout so pre-commit never rewrites the w
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -37,7 +48,11 @@ AGENTSKIT_STAGED_ROOT_ENV = "POLYORCH_AGENTSKIT_STAGED_ROOT"
 AGENTSKIT_FORBID_DEV_ENV = "AGENTS_KIT_FORBID_DEV"
 BOOTSTRAP_HINT = "run ./polyorch.sh agents sync or git submodule update --init --recursive"
 
-SUBCOMMANDS = ("sync", "check", "status")
+SUBCOMMANDS = ("sync", "check", "status", "mcp")
+MCP_READ_COMMANDS = ("list", "status", "pins", "usage")
+MCP_WRITE_COMMANDS = ("setup", "sync", "index", "enable", "disable")
+MCP_SUBCOMMANDS = MCP_READ_COMMANDS + MCP_WRITE_COMMANDS
+MCP_USAGE = "usage: agents-cli.py mcp list|status|pins|setup [--force]|sync [--force]|index|usage|enable <name>|disable <name>"
 
 
 def _guard_root():
@@ -212,8 +227,9 @@ def _memory_status_block():
 
 
 def _sync():
-    # --force keeps the canonical full rewrite of generated host MCP configs.
-    rc = _run_agentskit(["sync", "--force"])
+    # --force keeps the canonical full rewrite of generated host MCP configs;
+    # --launchers keeps the materialized AgentsKit MCP launcher scripts fresh.
+    rc = _run_agentskit(["sync", "--force", "--launchers"])
     try:
         desc = _resolve_memory_descriptor()
         if desc.get("backend") == "basic-memory" and desc.get("mcp_enabled") and not desc.get("fail_closed"):
@@ -261,6 +277,92 @@ def _check_staged():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+
+def _mcp_guard(command, args):
+    is_write = command in MCP_WRITE_COMMANDS
+    fetch = "--fetch" in args
+    while "--fetch" in args:
+        args.remove("--fetch")
+    if fetch and not is_write:
+        print("== agents-cli: FAIL --fetch is accepted only on write commands "
+              "(use: mcp setup --fetch) ==", file=sys.stderr)
+        return 2
+    ok, message = _pin_check()
+    if ok:
+        return None
+    missing_marker = message.startswith("missing required AgentsKit dev helper")
+    if is_write and (missing_marker or fetch):
+        if not _submodule_init(fetch):
+            return 1
+        ok, message = _pin_check()
+        if ok:
+            return None
+    print("== agents-cli: FAIL " + message, file=sys.stderr)
+    return 1
+
+
+def _mcp_usage_helper():
+    override = os.environ.get(AGENTSKIT_DEV_ENV)
+    path = override or os.path.join(ROOT, "tools", "AgentsKit", "scripts", "dev.py")
+    if not os.path.isabs(path):
+        base = os.environ.get("POLYORCH_INVOKED_PWD") or os.getcwd()
+        path = os.path.abspath(os.path.join(base, path))
+    return path
+
+
+def _valid_regular_file(path):
+    try:
+        if os.path.islink(path) or not os.path.isfile(path):
+            return False
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _mcp_usage(rest):
+    helper = _mcp_usage_helper()
+    if not _valid_regular_file(helper):
+        print(
+            "== [mcp]: usage: missing or invalid AgentsKit dev helper (%s); restore tools/AgentsKit or set POLYORCH_AGENTSKIT_DEV"
+            % helper,
+            file=sys.stderr,
+        )
+        return 1
+    invoked = os.environ.get("POLYORCH_INVOKED_PWD")
+    if invoked and os.path.isdir(invoked):
+        try:
+            os.chdir(invoked)
+        except OSError:
+            pass
+    argv = [sys.executable, helper, "--repo", ROOT, "mcp", "usage"] + list(rest)
+    if os.name != "nt":
+        os.execv(sys.executable, argv)
+    try:
+        return subprocess.run(argv).returncode
+    except KeyboardInterrupt:
+        return 130
+
+
+def _mcp_main(rest):
+    if not rest:
+        rest = ["status"]
+    if rest[0] in ("-h", "--help"):
+        print(MCP_USAGE.strip())
+        print("thin forwarder to the pinned AgentsKit MCP lifecycle helper; "
+              "read commands fail closed offline; write commands accept --fetch")
+        return 0
+    cmd = rest[0]
+    action_args = list(rest[1:])
+    if cmd not in MCP_SUBCOMMANDS:
+        print(MCP_USAGE, file=sys.stderr)
+        return 2
+    if cmd == "usage":
+        return _mcp_usage(action_args)
+    guard = _mcp_guard(cmd, action_args)
+    if guard is not None:
+        return guard
+    return _run_agentskit(["mcp", cmd] + action_args)
+
 def main(argv):
     if len(argv) < 2 or argv[1] in ("-h", "--help"):
         print(__doc__.strip())
@@ -270,6 +372,8 @@ def main(argv):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     rest = list(argv[2:])
+    if command == "mcp":
+        return _mcp_main(rest)
     guard = _guard(command, rest)
     if guard is not None:
         return guard

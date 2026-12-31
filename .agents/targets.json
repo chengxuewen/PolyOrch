@@ -7,9 +7,16 @@
   "memory": {
     "backend": "basic-memory",
     "command": [
-      "bash",
-      "scripts/agents/mcp-launch.sh",
-      "local-memory-basic-memory"
+      "env",
+      "PYTHONPATH=tools/AgentsKit",
+      "python3",
+      "-m",
+      "agents_kit.memory_task",
+      "--repo",
+      ".",
+      "--policy",
+      "scripts/agents/memory-env-policy.json",
+      "mcp"
     ]
   },
   "root_docs": {

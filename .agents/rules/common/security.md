@@ -39,7 +39,7 @@ else
   echo "PASS: no suspected secret literals"
 fi
 # Verify: no vendor/toolchain directory accidentally staged
-if git ls-files --error-unmatch .agents/.pixi scripts/agents/.npm-prefix 2>/dev/null; then
+if git ls-files --error-unmatch .agents/.pixi .cache/agents-kit/mcp 2>/dev/null; then
   echo "FAIL: ignored toolchain artifacts are tracked"; exit 1
 else
   echo "PASS: toolchain artifacts remain ignored"

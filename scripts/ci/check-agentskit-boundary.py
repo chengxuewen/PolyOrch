@@ -73,6 +73,11 @@ def scan(root, release_gate=False):
                     if p.is_file():
                         pack_hashes.setdefault(hashlib.sha256(p.read_bytes()).hexdigest(), str(p.relative_to(sub)))
         overlap=set((status.get("allowed_pre_existing_overlap") or {}).get("paths", []))
+        generated = {
+            item.get("path")
+            for item in (status.get("allowed_generated_template_outputs") or [])
+            if isinstance(item, dict) and item.get("path") and item.get("generator") and item.get("template")
+        }
         for rel in tracked_files(root):
             if rel.startswith("tools/AgentsKit/"):
                 continue
@@ -82,6 +87,8 @@ def scan(root, release_gate=False):
             if p.is_file():
                 h = hashlib.sha256(p.read_bytes()).hexdigest()
                 if h in pack_hashes:
+                    if rel in generated:
+                        continue
                     bad.append("pack/template copy detected in %s (from %s)" % (rel, pack_hashes[h]))
     # fetchable pin: pin commit must be reachable from configured remote-tracking main,
     # unless an explicit user-approved carry policy is recorded.
