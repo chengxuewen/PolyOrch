@@ -118,7 +118,7 @@ run_leg() {
     doc-links) leg_run_cmd "docs links" bash -c 'python3 scripts/check-docs-links.py --self-test && python3 scripts/check-docs-links.py' ;;
     check-promises) leg_run_cmd "doc promises" bash -c 'python3 scripts/check-promises.py --self-test && python3 scripts/check-promises.py' ;;
     scripts-lint) leg_run_cmd "scripts lint" python3 scripts/scripts_lint.py ;;
-    generated-tracked) leg_run_cmd "generated tracked" python3 scripts/agents/check-generated-tracked.py ;;
+    generated-tracked) leg_run_cmd "generated tracked" python3 scripts/agents/agents-cli.py check ;;
     manifest) leg_run_cmd "manifest discipline" python3 scripts/agents/check-manifest.py ;;
     tree-hygiene) leg_run_cmd "tracked tree hygiene" bash -c 'python3 scripts/check-tree-hygiene.py --self-test && python3 scripts/check-tree-hygiene.py' ;;
     commit-shape) leg_commit_shape ;;

@@ -108,7 +108,21 @@
   },
   "governance_lint": {
     "profile": "strict",
-    "require_acceptance": true
+    "require_acceptance": true,
+    "generated_tracked": true,
+    "generated_paths": [
+      "AGENTS.md",
+      "CONSTRAINTS.md",
+      "SKILL.md",
+      ".mcp.json",
+      ".opencode/opencode.json",
+      ".opencode/agents/agent-infra.md",
+      ".opencode/agents/build-ci.md",
+      ".opencode/agents/cmake-surface.md",
+      ".opencode/agents/code-reviewer.md",
+      ".opencode/agents/evidence-critic.md",
+      ".opencode/agents/release-captain.md"
+    ]
   },
   "hosts": [
     {

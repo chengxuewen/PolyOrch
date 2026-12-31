@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2-1 through P2-3 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2-1 through P2-4 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -342,9 +342,14 @@ are listed in Open Items with reason; never silently deleted or marked done.
   upstream 3 tests OK; host 31+11 tests OK; planted ref/path/router red/green
   proofs; host `tools[...]`/descriptor router policy test retained; both scripts
   and allowlist file deleted, census unchanged at 38).
-- [ ] P2-4: Upstream generated-file tracked/not-ignored check (verify existing
+- [x] P2-4: Upstream generated-file tracked/not-ignored check (verify existing
   `governance.py` parity); migrate tests, delete `check-generated-tracked.py`,
   rewire leg.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P2-4 (strict `governance_lint.generated_tracked` with 11 explicit generated
+  paths; upstream 4 tests OK; host 32+11 tests OK; untracked/missing/ignored/
+  unavailable red/green proofs; staged snapshot `.git` pointer; script deleted,
+  census unchanged at 38).
 - [ ] P2-5: Verify each item and phase end per matrix; negative proofs recorded.
 
 ## Phase P3 - Rendering and generation to upstream

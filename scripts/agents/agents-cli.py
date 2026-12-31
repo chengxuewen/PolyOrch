@@ -309,6 +309,10 @@ def _check_staged():
         if not os.path.exists(cli):
             print("== agents-cli: FAIL staged index lacks scripts/agents/agents-cli.py ==")
             return 1
+        git_marker = os.path.join(ROOT, ".git")
+        snapshot_git = os.path.join(tmp, ".git")
+        if os.path.exists(git_marker) and not os.path.exists(snapshot_git):
+            os.symlink(git_marker, snapshot_git)
         env = dict(os.environ)
         env[AGENTSKIT_STAGED_ROOT_ENV] = ROOT
         return subprocess.run([sys.executable, cli, "check"], cwd=tmp, env=env).returncode

@@ -321,3 +321,63 @@ Verification (Linux x86_64, bash 5.0.17):
   optional_skip=0 fail=0`; `agents-cli.py check --staged` and
   `sh scripts/hooks/pre-commit` rc=0; doc gates + `scripts-lint` +
   `context-budget-check.py` green; census 38 legs unchanged.
+
+### P2-4 upstream generated-file tracked/not-ignored check (`governance_lint`)
+
+Upstream capability verified in pinned `tools/AgentsKit` (`HEAD b980d858...`,
+matching `docs/governance/agentskit-status.json`): `GovernanceGate` already
+implements `generated_tracked` (ADR-0055) with missing/untracked/ignored/
+unavailable findings and staged `git_repo` plumbing; no upstream edits needed.
+
+Enabled in `.agents/targets.json`:
+
+```json
+"governance_lint": {
+  "profile": "strict",
+  "require_acceptance": true,
+  "generated_tracked": true,
+  "generated_paths": [
+    "AGENTS.md", "CONSTRAINTS.md", "SKILL.md", ".mcp.json",
+    ".opencode/opencode.json",
+    ".opencode/agents/agent-infra.md", ".opencode/agents/build-ci.md",
+    ".opencode/agents/cmake-surface.md", ".opencode/agents/code-reviewer.md",
+    ".opencode/agents/evidence-critic.md", ".opencode/agents/release-captain.md"
+  ]
+}
+```
+
+Parity check against the removed host `check-generated-tracked.py`:
+
+- Covered by upstream `governance_lint.generated_tracked`: missing
+  (`GENERATED_TRACKED_MISSING`), untracked (`GENERATED_TRACKED_UNTRACKED`),
+  ignored (`GENERATED_TRACKED_IGNORED`), plus missing/non-git worktree
+  (`GENERATED_TRACKED_UNAVAILABLE`). Paths are explicit host policy data; the
+  six role-card paths match `.agents/agents/*.md` sources (role count/source
+  presence stays asserted in `test_agents.py`).
+- Host `check --staged` transport (P1 staged snapshot) now creates a temporary
+  `.git` symlink in the snapshot directory so upstream `generated_tracked` sees
+  the staged git index; the real worktree remains untouched.
+- Deleted `scripts/agents/check-generated-tracked.py`; rewired `check.sh`
+  `generated-tracked` leg to `agents-cli.py check`; migrated `test_agents.py`
+  fixture to initialize a git index with the generated paths staged and
+  replaced the script test with upstream-code red/green coverage for untracked,
+  missing, ignored, and unavailable (no-git) cases.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- `cd tools/AgentsKit && python3 -m unittest tests.test_governance_lint -v`:
+  4 tests OK.
+- `python3 tools/AgentsKit/scripts/dev.py --repo . check --json`: rc=0,
+  `ok=true errors=0 warnings=8` (pre-existing warnings only).
+- `python3 scripts/agents/agents-cli.py check`: rc=0 (8 warnings).
+- `python3 scripts/agents/test_agents.py`: 32 tests OK.
+- `python3 scripts/agents/test_memory_mcp.py`: 11 tests OK.
+- Negative proof (permanent `test_agents.py` cases): `git rm --cached`
+  role card -> red `GENERATED_TRACKED_UNTRACKED`; delete role card -> red
+  `GENERATED_TRACKED_MISSING`; ignore untracked role card -> red
+  `GENERATED_TRACKED_IGNORED`; remove `.git` -> red
+  `GENERATED_TRACKED_UNAVAILABLE`; restore after each -> green.
+- Phase-end checks: `bash scripts/check.sh --strict` -> `ok=38 skip=0
+  optional_skip=0 fail=0`; `agents-cli.py check --staged` and
+  `sh scripts/hooks/pre-commit` rc=0; doc gates + `scripts-lint` +
+  `context-budget-check.py` green; census 38 legs unchanged.

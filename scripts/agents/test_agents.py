@@ -82,6 +82,13 @@ class GeneratorTest(unittest.TestCase):
             dst = os.path.join(scripts_dir, entry)
             if not os.path.exists(dst):
                 os.symlink(src, dst)
+        # generated_tracked requires a git index; stage only the generated paths so
+        # tests that exercise untracked/ignored behavior can mutate them freely.
+        self._git("init", "-q")
+        self._git(
+            "add", "AGENTS.md", "CONSTRAINTS.md", "SKILL.md", ".mcp.json",
+            ".opencode/opencode.json", ".opencode/agents",
+        )
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -169,7 +176,10 @@ class GeneratorTest(unittest.TestCase):
         governance_lint = targets["governance_lint"]
         self.assertEqual(governance_lint["profile"], "strict")
         self.assertTrue(governance_lint["require_acceptance"])
-        self.assertFalse(governance_lint.get("generated_tracked", False))
+        self.assertTrue(governance_lint.get("generated_tracked", False))
+        for rel in ("AGENTS.md", "CONSTRAINTS.md", "SKILL.md", ".mcp.json",
+                    ".opencode/opencode.json"):
+            self.assertIn(rel, governance_lint["generated_paths"])
         rule_lint = targets["rule_lint"]
         self.assertEqual(rule_lint["profile"], "strict")
         self.assertEqual(rule_lint["mcp_router_rule"], "rules/common/tool-routing.md")
@@ -209,6 +219,9 @@ class GeneratorTest(unittest.TestCase):
         team_dir = self._path(".agents/teams")
         team_files = sorted(f for f in os.listdir(team_dir) if f.endswith(".md"))
         self.assertEqual(len(team_files), 3)
+        generated_paths = json.loads(self._read(".agents/targets.json"))["governance_lint"]["generated_paths"]
+        for role in roles:
+            self.assertIn(".opencode/agents/" + role + ".md", generated_paths)
         for filename in team_files:
             with self.subTest(team=filename):
                 fm = self._frontmatter(".agents/teams/" + filename)
@@ -436,20 +449,36 @@ class GeneratorTest(unittest.TestCase):
                          "duplicate host JSON re-emit must be gone")
         self.assertRegex(out.stdout, r"(?m)^\[(error|warning)\] [A-Z0-9_]+ .+: ")
 
-    def test_generated_tracked_detects_untracked_role_card(self):
-        self.assertEqual(self._git("init", "-q").returncode, 0)
-        self.assertEqual(self._git("add", "-A").returncode, 0)
-        script = self._path("scripts/agents/check-generated-tracked.py")
-        out = subprocess.run([sys.executable, script], cwd=self.tmp, capture_output=True, text=True)
-        self.assertEqual(out.returncode, 0, out.stdout)
-        self.assertEqual(self._git("rm", "--cached", "-q", ".opencode/agents/release-captain.md").returncode, 0)
-        out = subprocess.run([sys.executable, script], cwd=self.tmp, capture_output=True, text=True)
-        self.assertEqual(out.returncode, 1, "untracked role card must be red")
-        self.assertIn("untracked: .opencode/agents/release-captain.md", out.stdout)
-        os.remove(self._path(".opencode/agents/release-captain.md"))
-        out = subprocess.run([sys.executable, script], cwd=self.tmp, capture_output=True, text=True)
-        self.assertEqual(out.returncode, 1, "missing role card must be red")
-        self.assertIn("missing generated file: .opencode/agents/release-captain.md", out.stdout)
+    def test_generated_tracked_detects_untracked_missing_ignored(self):
+        rel = ".opencode/agents/release-captain.md"
+        self.assertEqual(self._cli("check").returncode, 0)
+        self.assertEqual(self._git("rm", "--cached", "-q", rel).returncode, 0)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "untracked role card must be red:\n" + out.stdout)
+        self.assertIn("GENERATED_TRACKED_UNTRACKED", out.stdout)
+        self.assertIn(rel, out.stdout)
+        self.assertEqual(self._git("add", rel).returncode, 0)
+        original = self._read(rel)
+        os.remove(self._path(rel))
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "missing role card must be red:\n" + out.stdout)
+        self.assertIn("GENERATED_TRACKED_MISSING", out.stdout)
+        self._write(rel, original)
+        self.assertEqual(self._git("rm", "--cached", "-q", rel).returncode, 0)
+        gi = self._read(".gitignore")
+        self._write(".gitignore", gi + "\n" + rel + "\n")
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "ignored role card must be red:\n" + out.stdout)
+        self.assertIn("GENERATED_TRACKED_IGNORED", out.stdout)
+        self._write(".gitignore", gi)
+        self.assertEqual(self._git("add", rel).returncode, 0)
+        self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
+
+    def test_generated_tracked_unavailable_without_git(self):
+        shutil.rmtree(self._path(".git"))
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "missing git worktree must be red:\n" + out.stdout)
+        self.assertIn("GENERATED_TRACKED_UNAVAILABLE", out.stdout)
 
     # 8. local overlay is ignored ----------------------------------------
     def test_local_overlay_is_ignored(self):
