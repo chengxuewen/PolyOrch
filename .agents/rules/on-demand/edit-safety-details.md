@@ -8,7 +8,7 @@
 > removed here (D1); they are historical markers, NOT references to this repository's
 > `.agents/memorys/pitfalls.md` (PIT-1..68). In particular, external historical PIT-54/56/68
 > references below share numbers with unrelated local pitfalls; always read the date/source.
-> Check `scripts/agents/rule-ref-allowlist.txt` for external markers.
+> Check `rule_lint.allow_ids` in `.agents/targets.json` for external markers.
 
 ## Tool Selection
 

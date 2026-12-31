@@ -32,8 +32,9 @@
 ## Lock-in convention
 
 `local-codegraph`, `local-serena`, and `local-playwright` are locked to their matrix rows above:
-`scripts/agents/gate-mcp.py` enforces that every server in `.agents/mcp.json` is named here, every
-server named here exists in `.agents/mcp.json`, and this file is mounted in
-`.opencode/opencode.json` `instructions[]`. Derived memory server names come from `.agents/targets.json`
-via the descriptor (not `.agents/mcp.json`); `gate-mcp.py` locks that route both ways too and rejects
-references to inactive/unsupported memory servers.
+the AgentsKit `rule_lint` strict gate (`mcp_router_rule` in `.agents/targets.json`) enforces that
+every server in `.agents/mcp.json` is named here, every server named here exists in
+`.agents/mcp.json`, and this file is mounted in `.opencode/opencode.json` `instructions[]`.
+Derived memory server names come from `.agents/targets.json` via the descriptor (not
+`.agents/mcp.json`); the same gate locks that route both ways and rejects unknown/inactive server
+references.

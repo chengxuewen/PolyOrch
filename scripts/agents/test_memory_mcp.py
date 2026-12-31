@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-import io
 import json
 import os
 import re
@@ -20,8 +19,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
-from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -41,7 +38,6 @@ memory_task = _load("memory_task", "memory_task.py")
 memory_descriptor = _load("memory_descriptor", "memory_descriptor.py")
 mcp_probe = _load("mcp_probe", "mcp_probe.py")
 agents_cli = _load("agents_cli", "agents-cli.py")
-gate_mcp = _load("gate_mcp", "gate-mcp.py")
 
 
 class PolicyAndDescriptorTest(unittest.TestCase):
@@ -108,52 +104,37 @@ class PolicyAndDescriptorTest(unittest.TestCase):
                     self.assertFalse(d["supported"])
                     self.assertTrue(d["problems"])
 
-    def test_gate_mcp_two_way_derived_memory_custom_unknown_and_inactive(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            mcp_path = os.path.join(tmp, "mcp.json")
-            rule_path = os.path.join(tmp, "tool-routing.md")
-            opencode = os.path.join(tmp, "opencode.json")
-            with open(mcp_path, "w", encoding="utf-8") as handle:
-                json.dump({"schema": 2, "servers": {"local-codegraph": {"enabled": True}}}, handle)
-            with open(opencode, "w", encoding="utf-8") as handle:
-                json.dump({"instructions": ["x/tool-routing.md"]}, handle)
+    def test_tool_routing_rule_matches_mcp_config_and_memory_descriptor(self):
+        mcp_cfg = json.load(open(os.path.join(ROOT, ".agents/mcp.json"), encoding="utf-8"))
+        servers = {
+            name for name, spec in mcp_cfg.get("servers", {}).items()
+            if isinstance(spec, dict) and spec.get("enabled")
+        }
+        desc = memory_descriptor.resolve(ROOT)
+        self.assertFalse(desc["fail_closed"])
+        self.assertEqual(desc["backend"], "basic-memory")
+        allowed = set(servers)
+        if desc.get("supported") and desc.get("mcp_enabled") and desc.get("server_name"):
+            allowed.add(desc["server_name"])
+            if desc.get("registry_alias"):
+                allowed.add(desc["registry_alias"])
+        rule_text = open(
+            os.path.join(ROOT, ".agents/rules/common/tool-routing.md"), encoding="utf-8"
+        ).read()
 
-            def run(rule_text, descriptor):
-                with open(rule_path, "w", encoding="utf-8") as handle:
-                    handle.write(rule_text)
-                with mock.patch.object(gate_mcp, "MCP", mcp_path), \
-                        mock.patch.object(gate_mcp, "RULE", rule_path), \
-                        mock.patch.object(gate_mcp, "OPENCODE", opencode), \
-                        mock.patch.object(gate_mcp.memory_descriptor, "resolve", return_value=descriptor):
-                    out = io.StringIO()
-                    with redirect_stdout(out):
-                        rc = gate_mcp.main()
-                    return rc, out.getvalue()
+        def word_present(name, text):
+            return bool(re.search(r"(?<![A-Za-z0-9._-])%s(?![A-Za-z0-9._-])" % re.escape(name), text))
 
-            base_rule = (
-                "`local-codegraph` codegraph_explore; "
-                "`custom-memory` tools[\"custom-memory\"].bm_search memory\n"
-            )
-            good = {"supported": True, "mcp_enabled": True, "server_name": "custom-memory",
-                    "registry_alias": "local-memory-basic-memory", "problems": [], "fail_closed": False}
-            rc, out = run(base_rule, good)
-            self.assertEqual(rc, 0, out)
-            rc, out = run("`local-codegraph` only\n", good)
-            self.assertEqual(rc, 1)
-            self.assertIn("custom-memory", out)
-            rc, out = run(base_rule + ' tools["unknown-server"].x\n', good)
-            self.assertEqual(rc, 1)
-            self.assertIn("unknown-server", out)
-            inactive = dict(good, supported=True, mcp_enabled=False, server_name="", problems=[])
-            rc, out = run("`local-codegraph` `local-memory-basic-memory`\n", inactive)
-            self.assertEqual(rc, 1)
-            self.assertIn("inactive/unsupported memory server", out)
-            unsupported = dict(good, supported=False, mcp_enabled=False, server_name="local-memory-reme",
-                               problems=["unsupported"], fail_closed=True)
-            rc, out = run("`local-codegraph` only\n", unsupported)
-            self.assertEqual(rc, 1)
-            self.assertIn("fail-closed", out)
-
+        for name in sorted(allowed):
+            self.assertTrue(word_present(name, rule_text), "active server missing from router: " + name)
+        routed = set(re.findall(r"\blocal-[a-z0-9-]+\b", rule_text))
+        routed.update(re.findall(r'tools\["([A-Za-z0-9][A-Za-z0-9._-]*)"\]', rule_text))
+        self.assertEqual(sorted(routed - allowed), [], "router names unknown/inactive server")
+        opencode = json.load(open(os.path.join(ROOT, ".opencode/opencode.json"), encoding="utf-8"))
+        self.assertTrue(
+            any(str(i).endswith("tool-routing.md") for i in opencode.get("instructions", [])),
+            "tool-routing.md must be mounted in opencode instructions[]",
+        )
 
 class LauncherAndWrapperTest(unittest.TestCase):
     def test_launcher_forwards_probe_flags_and_rejects_bad_args_with_fake_node(self):
@@ -409,10 +390,7 @@ class FreshnessAndRulesTest(unittest.TestCase):
         self.assertNotIn("--probe-mode", json.dumps(probes))
         self.assertNotIn("--probe-root", json.dumps(probes))
 
-    def test_gate_mcp_real_repo_passes_and_quota_parser(self):
-        proc = subprocess.run([sys.executable, os.path.join(HERE, "gate-mcp.py")],
-                              capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+    def test_quota_parser_real_repo_passes(self):
         quota = subprocess.run(
             [sys.executable, os.path.join(ROOT, "scripts/agents/check-quotas.py")],
             cwd=ROOT, capture_output=True, text=True,

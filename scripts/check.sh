@@ -111,7 +111,7 @@ run_leg() {
     i18n-selftest) leg_run_cmd "i18n self-test" bash scripts/gate-i18n.sh --self-test ;;
     skill-lint) leg_run_cmd "skills activation check" python3 scripts/agents/agents-cli.py check ;;
     gate-agents) leg_run_cmd "agent layer checks" bash -c 'python3 scripts/agents/agents-cli.py check && python3 scripts/agents/test_agents.py && python3 scripts/agents/test_mcp_usage_cli.py && python3 scripts/agents/test_memory_mcp.py' ;;
-    gate-mcp) leg_run_cmd "MCP server/rule lock" python3 scripts/agents/gate-mcp.py ;;
+    gate-mcp) leg_run_cmd "MCP server/rule lock" python3 scripts/agents/agents-cli.py check ;;
     numbering) leg_run_cmd "memory numbering" bash scripts/check-numbering.sh ;;
     context-budget) leg_run_cmd "context budget" bash scripts/gate-context-budget.sh ;;
     memory-digest) leg_run_cmd "memory digest" bash scripts/gate-memory-digest.sh ;;
@@ -123,7 +123,7 @@ run_leg() {
     tree-hygiene) leg_run_cmd "tracked tree hygiene" bash -c 'python3 scripts/check-tree-hygiene.py --self-test && python3 scripts/check-tree-hygiene.py' ;;
     commit-shape) leg_commit_shape ;;
     gate-selftest) leg_run_cmd "gate protocol selftest" bash scripts/gate-selftest.sh ;;
-    rule-ref-lint) leg_run_cmd "rule reference lint" bash -c 'python3 scripts/agents/rule-ref-lint.py --self-test && python3 scripts/agents/rule-ref-lint.py' ;;
+    rule-ref-lint) leg_run_cmd "rule reference lint" python3 scripts/agents/agents-cli.py check ;;
     inventory) leg_run_cmd "governance inventory drift" bash -c 'python3 scripts/agents/check-inventory.py --self-test && python3 scripts/agents/check-inventory.py' ;;
     ruling-evidence) leg_run_cmd "decision evidence floor" bash scripts/gate-ruling-evidence.sh ;;
     agents-links) leg_run_cmd "agent local paths and links" bash -c 'python3 scripts/check-agents-links.py --self-test && python3 scripts/check-agents-links.py' ;;

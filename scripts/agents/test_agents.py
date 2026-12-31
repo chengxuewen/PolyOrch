@@ -69,6 +69,19 @@ class GeneratorTest(unittest.TestCase):
                      os.path.join(kit_dst, "scripts", "dev.py"))
         for rel in GENERATED + [".gitignore"]:
             shutil.copy2(os.path.join(REPO, rel), os.path.join(self.tmp, rel))
+        # Rule/path checks scan the whole .agents tree against repository paths;
+        # link the read-only repo surfaces not copied into the fixture.
+        for rel in ("docs", "tests", "examples"):
+            src = os.path.join(REPO, rel)
+            dst = os.path.join(self.tmp, rel)
+            if os.path.exists(src) and not os.path.exists(dst):
+                os.symlink(src, dst)
+        scripts_dir = os.path.join(self.tmp, "scripts")
+        for entry in os.listdir(os.path.join(REPO, "scripts")):
+            src = os.path.join(REPO, "scripts", entry)
+            dst = os.path.join(scripts_dir, entry)
+            if not os.path.exists(dst):
+                os.symlink(src, dst)
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -157,6 +170,11 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(governance_lint["profile"], "strict")
         self.assertTrue(governance_lint["require_acceptance"])
         self.assertFalse(governance_lint.get("generated_tracked", False))
+        rule_lint = targets["rule_lint"]
+        self.assertEqual(rule_lint["profile"], "strict")
+        self.assertEqual(rule_lint["mcp_router_rule"], "rules/common/tool-routing.md")
+        for allow_id in ("PIT-81", "PIT-84", "PIT-85", "PIT-88", "PIT-98", "PIT-120"):
+            self.assertIn(allow_id, rule_lint["allow_ids"])
         self.assertFalse(os.path.exists(self._path(".agents/agents/targets.json")),
                          "legacy targets file must be deleted")
 
@@ -495,6 +513,27 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn("TEAM_ROLE_MISSING", out.stdout)
         self._write(role, role_orig)
         self._write(team, team_orig)
+        self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
+
+    def test_rule_reference_and_mcp_router_lock_are_red(self):
+        rule_rel = ".agents/rules/common/security.md"
+        original = self._read(rule_rel)
+        self._write(rule_rel, original + "\nSee PIT-999 and `scripts/missing-p23.sh`.\n")
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "missing rule ref/path must be red:\n" + out.stdout)
+        self.assertIn("RULE_REFERENCE_MISSING", out.stdout)
+        self.assertIn("RULE_PATH_MISSING", out.stdout)
+        self._write(rule_rel, original)
+        router_rel = ".agents/rules/common/tool-routing.md"
+        router_original = self._read(router_rel)
+        broken = router_original.replace("local-playwright", "local-ghost-server")
+        self.assertNotEqual(broken, router_original, "fixture must have changed the router rule")
+        self._write(router_rel, broken)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "router lock errors must be red:\n" + out.stdout)
+        self.assertIn("RULE_MCP_SERVER_UNKNOWN", out.stdout)
+        self.assertIn("RULE_MCP_SERVER_UNROUTED", out.stdout)
+        self._write(router_rel, router_original)
         self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
 
     def test_manifest_and_gitignore_truthful(self):

@@ -240,3 +240,84 @@ Verification (Linux x86_64, bash 5.0.17):
   optional_skip=0 fail=0`; `agents-cli.py check --staged` and
   `sh scripts/hooks/pre-commit` rc=0; doc gates + `scripts-lint` +
   `context-budget-check.py` green; census 38 legs unchanged.
+
+### P2-3 upstream rule reference + MCP router/mount lock (`rule_lint`)
+
+Upstream capability verified in pinned `tools/AgentsKit` (`HEAD b980d858...`,
+matching `docs/governance/agentskit-status.json`): `RulesGate` +
+`rule_lint` strict profile (ADR-0054) covers C/D/PIT citation resolution,
+backticked repository path checks, MCP router lock (`mcp_router_rule`), enabled
+server routing, unknown/inactive server references, and opencode
+`instructions[]` mount checks; no upstream edits needed.
+
+Enabled in `.agents/targets.json`:
+
+```json
+"rule_lint": {
+  "profile": "strict",
+  "allow_ids": [
+    "PIT-81", "PIT-84", "PIT-85", "PIT-88", "PIT-98", "PIT-120",
+    "D3", "D49", "PIT-199", "D0001", "D0051"
+  ],
+  "allow_paths": ["<37 existing historical/runtime path tokens>"],
+  "mcp_router_rule": "rules/common/tool-routing.md"
+}
+```
+
+The six PIT external IDs came from `scripts/agents/rule-ref-allowlist.txt`
+(deleted). Upstream `rule_lint` scans the whole `.agents/**/*.md` tree (host
+`rule-ref-lint.py` scanned only `.agents/rules/**`) and its heading regexes use
+colon/zero-padding rules; the extra IDs (`D3`, `D49`, `PIT-199`, `D0001`,
+`D0051`) and 37 existing path tokens (archive/old-line references and ignored
+runtime dirs `.agents/.pixi`/`.agents/.lsp-prefix`) preserve the historical
+non-failing references while keeping new missing refs/paths red. Upstream
+intentionally ignores fenced code blocks for ref/path checks.
+
+Parity check against the removed host scripts:
+
+- `rule-ref-lint.py` covered by upstream `rule_lint`:
+  `RULE_REFERENCE_MISSING` + `RULE_PATH_MISSING`; allow IDs now live in
+  `.agents/targets.json` (`rule_lint.allow_ids`).
+- `gate-mcp.py` covered by upstream `rule_lint`: enabled `.agents/mcp.json`
+  servers and derived memory server must be named in `tool-routing.md`
+  (`RULE_MCP_SERVER_UNROUTED`), unknown `local-*` names rejected
+  (`RULE_MCP_SERVER_UNKNOWN`), router file missing
+  (`RULE_MCP_ROUTER_MISSING`), router not mounted/instructions missing
+  (`RULE_MCP_ROUTER_NOT_MOUNTED`/`RULE_INSTRUCTION_MISSING`).
+- Host-only policy retained in `scripts/agents/test_memory_mcp.py` (run by
+  `gate-agents`): real-repo router lock asserts every enabled + active derived
+  memory server is named, `tools["..."]` tokens (upstream only matches
+  `local-*`) are known/active, `tool-routing.md` is mounted, and the live memory
+  descriptor is not fail-closed. Descriptor custom/disabled/unsupported tests
+  remain; upgraded `test_agents.py` fixture links read-only repo surfaces so
+  upstream whole-`.agents` path checks work in the isolated fixture.
+- Deleted `scripts/agents/rule-ref-lint.py`, `scripts/agents/gate-mcp.py`,
+  `scripts/agents/rule-ref-allowlist.txt`; rewired `check.sh`
+  `rule-ref-lint`/`gate-mcp` legs to `agents-cli.py check`; removed the stale
+  `.agents/pixi.toml` `gate-mcp` task; updated `tool-routing.md`,
+  `edit-safety-details.md`, `repo-audit/SKILL.md`; migrated `test_memory_mcp.py`
+  (removed `gate-mcp` load/mock test, added host router policy test and quota
+  test) and added `test_rule_reference_and_mcp_router_lock_are_red` in
+  `test_agents.py`.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- `cd tools/AgentsKit && python3 -m unittest tests.test_rule_lint -v`: 3 tests OK.
+- `python3 tools/AgentsKit/scripts/dev.py --repo . check --json`: rc=0,
+  `ok=true errors=0 warnings=8` (pre-existing warnings only).
+- `python3 scripts/agents/agents-cli.py check`: rc=0 (8 warnings).
+- `python3 scripts/agents/test_agents.py`: 31 tests OK.
+- `python3 scripts/agents/test_memory_mcp.py`: 11 tests OK.
+- Negative proofs (direct upstream gate): planted `PIT-999` +
+  `` `scripts/missing-p23.sh` `` in `.agents/rules/common/security.md` ->
+  rc=1 `RULE_REFERENCE_MISSING` + `RULE_PATH_MISSING`; planted
+  `local-ghost-server` replacing `local-playwright` in `tool-routing.md` ->
+  rc=1 `RULE_MCP_SERVER_UNKNOWN` + `RULE_MCP_SERVER_UNROUTED`; restored -> rc=0.
+- Negative proof (migrated host policy): planted
+  `tools["unknown-server"].x` in `tool-routing.md` -> `test_memory_mcp.py` rc=1;
+  restored -> rc=0. Permanent host negative test in `test_agents.py` for
+  missing rule ref/path + router lock.
+- Phase-end checks: `bash scripts/check.sh --strict` -> `ok=38 skip=0
+  optional_skip=0 fail=0`; `agents-cli.py check --staged` and
+  `sh scripts/hooks/pre-commit` rc=0; doc gates + `scripts-lint` +
+  `context-budget-check.py` green; census 38 legs unchanged.
