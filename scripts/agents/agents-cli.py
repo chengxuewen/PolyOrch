@@ -145,38 +145,6 @@ def _run_agentskit(args):
     return subprocess.run([sys.executable, dev, "--repo", ROOT] + list(args), cwd=ROOT).returncode
 
 
-def _agentskit_check():
-    dev = _agentskit_dev()
-    if not os.path.exists(dev):
-        print("== agents-cli: FAIL missing required AgentsKit dev helper (%s) ==" % dev)
-        return 1
-    proc = subprocess.run(
-        [sys.executable, dev, "--repo", ROOT, "check", "--json"],
-        cwd=ROOT, capture_output=True, text=True)
-    if proc.returncode not in (0, 1) or not proc.stdout.strip():
-        print("== agents-cli: FAIL AgentsKit check failed to run (exit %d) ==" % proc.returncode)
-        if proc.stderr.strip():
-            print(proc.stderr.strip())
-        return 1
-    try:
-        data = json.loads(proc.stdout)
-    except ValueError as exc:
-        print("== agents-cli: FAIL invalid AgentsKit check JSON: %s ==" % exc)
-        return 1
-    findings = data.get("findings") or []
-    errors = [f for f in findings if f.get("severity") == "error"]
-    for finding in findings:
-        print("== agents-kit: [%s] %s %s: %s" % (
-            finding.get("severity"), finding.get("code"),
-            finding.get("path"), finding.get("message")))
-    if errors or not data.get("ok", False):
-        print("== agents-cli: AgentsKit check failed (%d error(s), %d warning(s)) =="
-              % (len(errors), len(findings) - len(errors)))
-        return 1
-    print("== agents-cli: AgentsKit check ok (%d warning(s)) ==" % len(findings))
-    return 0
-
-
 def memory_freshness(canonical_dir, mirror_dir, index_file):
     """Read-only freshness comparison; no engine/sqlite/DB access or writes."""
     def hashes(base):
@@ -315,7 +283,7 @@ def _sync():
 
 
 def _check():
-    rc = _agentskit_check()
+    rc = _run_agentskit(["check"])
     rc = max(rc, _run(SKILLS_LINKS, "check"))
     rc = max(rc, _run(HUBS_LINKS, "check"))
     rc = max(rc, _run(AGENT_LINT))
@@ -359,8 +327,8 @@ def main(argv):
         return 0
     command = argv[1]
     if command not in SUBCOMMANDS:
-        print(__doc__.strip())
-        return 0
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
     rest = list(argv[2:])
     guard = _guard(command, rest)
     if guard is not None:

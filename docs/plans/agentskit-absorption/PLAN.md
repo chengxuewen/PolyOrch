@@ -296,7 +296,7 @@ are listed in Open Items with reason; never silently deleted or marked done.
   makes no network/write, `POLYORCH_AGENTSKIT_DEV` override documented test-only.
   Update `test_agents.py` fixture override contract; add first-init steps to
   `CONTRIBUTING.md` and the guard hint.
-- [ ] P1-2: Slim `agents-cli.py` incrementally: remove duplicate AgentsKit JSON
+- [x] P1-2: Slim `agents-cli.py` incrementally: remove duplicate AgentsKit JSON
   re-emit with output-shape golden/parser tests; unknown subcommand exits
   non-zero (2) with updated test; `-h`/no-args/exit-code behavior pinned by
   tests. **Keep** composite delegate calls (`skills-links`, `hubs-links`,

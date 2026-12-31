@@ -380,6 +380,24 @@ class GeneratorTest(unittest.TestCase):
             os.rename(dev + ".off", dev)
         self.assertEqual(self._cli("check").returncode, 0)
 
+    def test_cli_help_noargs_unknown_contract(self):
+        help_out = self._cli("-h")
+        self.assertEqual(help_out.returncode, 0)
+        self.assertIn("Subcommands: sync", help_out.stdout)
+        noargs = self._cli()
+        self.assertEqual(noargs.returncode, 0)
+        self.assertIn("Subcommands: sync", noargs.stdout)
+        unknown = self._cli("bogus")
+        self.assertEqual(unknown.returncode, 2, "unknown subcommand must exit 2")
+        self.assertIn("Subcommands: sync", unknown.stderr)
+
+    def test_agentskit_check_output_is_forwarded_shape(self):
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 0, out.stdout)
+        self.assertNotIn("== agents-kit:", out.stdout,
+                         "duplicate host JSON re-emit must be gone")
+        self.assertRegex(out.stdout, r"(?m)^\[(error|warning)\] [A-Z0-9_]+ .+: ")
+
     def test_generated_tracked_detects_untracked_role_card(self):
         self.assertEqual(self._git("init", "-q").returncode, 0)
         self.assertEqual(self._git("add", "-A").returncode, 0)
@@ -569,6 +587,17 @@ class GuardContractTest(unittest.TestCase):
             ok, msg = self.mod._pin_check()
             self.assertFalse(ok)
             self.assertIn("refused", msg)
+
+    def test_help_and_noargs_are_offline_even_without_submodule(self):
+        from unittest import mock
+        os.rename(self.dev, self.dev + ".off")
+        with mock.patch.dict(os.environ, self._env(), clear=True):
+            for args in (["-h"], ["--help"], []):
+                proc = subprocess.run([sys.executable, self.cli, *args],
+                                      cwd=self.tmp, capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn("Subcommands: sync", proc.stdout)
+        self.assertFalse(os.path.exists(self.dev), "help must not initialize submodule")
 
     def test_staged_transport_root_is_strict_pin_checked(self):
         from unittest import mock
