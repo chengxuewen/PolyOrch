@@ -93,6 +93,10 @@ network). Unknown subcommands exit 2.
 - `PROBE FAIL: tool allowlist drift` / version mismatch: fail closed; bump pin only after
   `tools/list` snapshot/diff review and descriptor/tests/docs update; do not widen silently.
 - Freshness says `stale`/`index-behind`: run step 3 then step 4; check mirror/cache ownership.
+- `bm_search` fails or reports `Project not found`: run `./polyorch.sh agents sync`, then
+  `pixi run --manifest-path .agents/pixi.toml -e default memory-index`, and verify a real
+  `bm_search`; if the disposable cache project DB is still inconsistent, remove
+  `.cache/agents-kit/memory/basic-memory` and re-run sync + index (never edit canonical `.agents/memorys`).
 - Missing `basic-memory` / Pixi: `./polyorch.sh mcp setup`; unprovisioned probe is a visible SKIP.
 - Repo cache changed during isolated probe: stop; treat as containment bug and investigate before
   trusting the launcher. Never edit `.cache` as canonical memory.

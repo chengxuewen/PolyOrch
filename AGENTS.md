@@ -214,6 +214,7 @@ duplicate them here. `bash scripts/check.sh --list` is the single leg census.
 - Use enabled MCP servers when available; otherwise fall back to native tools.
 - `local-codegraph`: use `local-codegraph_codegraph_explore` (Code Mode: `tools["local-codegraph"].codegraph_explore`) before broad grep/read; fallback: rg/read.
 - `local-playwright`: use Playwright MCP (`local-playwright_*`; Code Mode: `tools["local-playwright"]`) for browser verification; fallback: project tests.
+- `local-serena`: call `initial_instructions` once per session; use `serena_repl` when exposed, otherwise Serena classic symbol tools (Code Mode: `tools["local-serena"].serena_repl`); fallback: native edit tools.
 <!-- END:agents-mcp -->
 
 <!-- BEGIN:agents-memory -->

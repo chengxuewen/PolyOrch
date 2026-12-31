@@ -1,5 +1,5 @@
 {
-  "pin": "b8826d1a3399b088ba1da01233b64e13b9e777d5",
+  "pin": "a2d6c2e0a482e34c1793f799300a226682e9b56c",
   "upstream_remote": "https://gitee.com/chengxuewen/AgentsKit.git",
   "upstream_remote_main": "b980d8588e571aa8be00f838bc12d4dc28ae592a",
   "local_commits_not_on_remote": [
@@ -13,10 +13,11 @@
     "cb3b2238e68b769c36f6f951919c744572c2f606",
     "08b8e28a53a4650346c97d71189a4587adb95156",
     "70a5699ddd7b3f0ec1f0989f9eea7d1f9298ed3a",
-    "b8826d1a3399b088ba1da01233b64e13b9e777d5"
+    "b8826d1a3399b088ba1da01233b64e13b9e777d5",
+    "a2d6c2e0a482e34c1793f799300a226682e9b56c"
   ],
   "pin_in_remote": false,
-  "fetch_check": "pin b8826d1 is a local AgentsKit commit (absorption P1-P5 complete; 11 local commits 9b4d540..b8826d1 not pushed to origin/main); upstream push requires explicit authorization (checked 2026-12-31)",
+  "fetch_check": "pin a2d6c2e is a local AgentsKit commit (post-absorption fix: .agents pixi eligibility + repo-env tool probes; 12 local commits 9b4d540..a2d6c2e not pushed); upstream push requires explicit authorization (checked 2026-12-31)",
   "license": "MIT (owner ruling 2026-12-22; same author)",
   "license_status": "confirmed",
   "public_distribution_allowed": true,
@@ -25,7 +26,7 @@
   "carry_policy": {
     "approved_by_user": true,
     "approved_date": "2026-12-31",
-    "record": "AgentsKit absorption P1-P5 committed locally on tools/AgentsKit main (9b4d540, 007b725, 3e864ad, 6aa1ceb, fdfbdc0, ab61c73, dbb7aa4, cb3b223, 08b8e28, 70a5699, b8826d1); host P1-P6 implementation landed locally; not pushed; host pin carried locally pending explicit upstream push authorization (user approved per-item P1-P5 on 2026-12-31)."
+    "record": "AgentsKit absorption P1-P5 committed locally on tools/AgentsKit main (9b4d540, 007b725, 3e864ad, 6aa1ceb, fdfbdc0, ab61c73, dbb7aa4, cb3b223, 08b8e28, 70a5699, b8826d1, a2d6c2e) plus post-absorption compatibility fix; host implementation landed locally; not pushed; pin carried locally pending explicit upstream push authorization."
   },
   "open_items": [
     "future opt-in AgentsKit packs/template copies still require a new ruling and THIRD_PARTY_NOTICES/license review (pack_copy_allowed remains false)",

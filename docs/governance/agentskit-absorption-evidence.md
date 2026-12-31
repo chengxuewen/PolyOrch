@@ -1324,3 +1324,27 @@ Final verification (Linux x86_64, bash 5.0.17, 2026-12-31):
   historical `.agents/targets.json` `rule_lint.allow_paths` entries remain.
 - Close-out status: P1-P5 complete locally; upstream 11 local commits not
   pushed (`pin_in_remote=false`, carry policy approved); no host push/tag/release.
+
+
+### Post-close-out compatibility fixes (2026-12-31)
+
+Follow-up fixes after MCP usage review:
+
+- Upstream `tools/AgentsKit` commit `a2d6c2e0a482e34c1793f799300a226682e9b56c`
+  (`fix(mcp): support .agents pixi manifests and repo-env tool probes`):
+  pixi eligibility now prefers `.agents/pixi.toml` (host MCP manifest) over a
+  root product `pixi.toml` lacking the MCP env/task, eliminating the
+  `MCP_PIXI_TASK_MISSING` warning and restoring `local-serena` in the generated
+  MCP router; `probe_dependency`/`mcp status`/`doctor` discover `node`/`pixi`
+  in repo pixi-env `bin` directories like the launcher does, so codegraph and
+  playwright truthfully report available.
+- Host state refreshed: `./polyorch.sh mcp setup` -> 4/4 ready (project-local
+  npm prefix `.cache/agents-kit/mcp/npm`, new `install-state.json` schema,
+  pixi envs at pin); `agents sync` + `memory-index` rebuilt the Basic Memory
+  index and real `bm_search` now returns scored results (previously failed
+  ~75% with project-resolution errors).
+- Token-adoption guidance strengthened in
+  `.agents/rules/common/tool-routing.md` (token-saving triggers for
+  codegraph/memory/playwright and index-failure fallback) and runbook cache
+  recovery note; `AGENTS.md` regenerated with `local-serena` router guidance;
+  host pin/status updated to `a2d6c2e` local carry.
