@@ -381,3 +381,31 @@ Verification (Linux x86_64, bash 5.0.17):
   optional_skip=0 fail=0`; `agents-cli.py check --staged` and
   `sh scripts/hooks/pre-commit` rc=0; doc gates + `scripts-lint` +
   `context-budget-check.py` green; census 38 legs unchanged.
+
+### P2-5 phase-end verification
+
+Phase P2 complete locally on Linux x86_64 (bash 5.0.17); all four items migrated
+to upstream config with host policy assertions retained and negative proofs
+recorded above (P2-1 skill, P2-2 role/team, P2-3 rules/MCP router, P2-4
+generated-tracked).
+
+- Upstream focused suites: `python3 -m unittest tests.test_skill_lint
+  tests.test_governance_lint tests.test_rule_lint -v` from `tools/AgentsKit`:
+  11 tests OK.
+- `cargo test --workspace --locked`: rc=0, 67 test binaries, 862 passed,
+  0 failed, 0 ignored.
+- `bash scripts/check.sh --strict`: rc=0, `mode=strict ok=38 skip=0
+  optional_skip=0 fail=0`; `bash scripts/check.sh --list`: 38 legs (census
+  unchanged since P1).
+- `python3 scripts/agents/agents-cli.py check`: rc=0 (8 pre-existing warnings);
+  `agents-cli.py check --staged` + `sh scripts/hooks/pre-commit`: rc=0.
+- Doc/static gates: `check-docs-links.py`, `check-promises.py`,
+  `check-doc-recon.py`, `check-agents-links.py`, `scripts_lint.py`,
+  `context-budget-check.py` all green (`instructions=54967/65536 bytes`).
+- Residual-scan: no active references to deleted P2 host scripts
+  (`skills-links.py`, `agent-lint.py`, `rule-ref-lint.py`, `gate-mcp.py`,
+  `rule-ref-allowlist.txt`, `check-generated-tracked.py`) in `scripts/agents`,
+  `scripts/check.sh`, `.agents/skills`, `.agents/rules`, `.agents/pixi.toml`,
+  `.agents/targets.json`, root docs, or `docs/derived`; historical plans/records
+  keep prior names intentionally.
+- P2-5 status: complete; ready for P3-1 after explicit authorization.
