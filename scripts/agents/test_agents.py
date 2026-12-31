@@ -180,6 +180,12 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(hosts["mcp"]["file"], ".mcp.json")
         self.assertEqual(hosts["mcp"]["surfaces"], ["mcp"])
         self.assertIn(".troe/skills", targets["forbidden_paths"])
+        memory_lint = targets["memory_lint"]
+        self.assertEqual(memory_lint["profile"], "structured")
+        self.assertEqual(
+            set(memory_lint["allow_ids"]),
+            {"D3", "D49", "PIT-84", "PIT-120", "PIT-199"},
+        )
         skill_lint = targets["skill_lint"]
         self.assertEqual(skill_lint["profile"], "strict")
         self.assertEqual(skill_lint["triggers_file"], "TRIGGERS.md")
@@ -572,6 +578,16 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn("TEAM_ROLE_MISSING", out.stdout)
         self._write(role, role_orig)
         self._write(team, team_orig)
+        self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
+
+    def test_memory_lint_parity_and_planted_dangling_is_red(self):
+        status_rel = ".agents/memorys/status.md"
+        original = self._read(status_rel)
+        self._write(status_rel, original + "\n\nSee D999999.\n")
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "dangling memory reference must be red:\n" + out.stdout)
+        self.assertIn("MEMORY_DANGLING_REFERENCE", out.stdout)
+        self._write(status_rel, original)
         self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
 
     def test_rule_reference_and_mcp_router_lock_are_red(self):

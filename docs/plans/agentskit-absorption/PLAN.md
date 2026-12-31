@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 and P3 complete locally; P4-1 through P4-3 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2 and P3 complete locally; P4-1 through P4-4 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -437,9 +437,13 @@ are listed in Open Items with reason; never silently deleted or marked done.
   + tests/docs; upstream selected 30 tests OK; host wrapper deleted, Pixi tasks
   and probe rewired; host 35+6+11 tests OK and optional probe 2 OK; planted
   forced-env red/green proof; census 38).
-- [ ] P4-4: Upstream optional generic memory lint verification (upstream
+- [x] P4-4: Upstream optional generic memory lint verification (upstream
   `gates/memory.py` already exists; enable/verify parity vs host policy, host
   policy stays host data); declined items listed in Open Items explicitly.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P4-4 (no upstream change; host `memory_lint` policy locked in tests; upstream
+  selected 30 tests OK; host planted dangling red/green proof; no host lint
+  implementation; no declined items).
 - [ ] P4-5: Verify each item and phase end per matrix including negative proofs.
 
 ## Phase P5 - MCP lifecycle to upstream
@@ -557,7 +561,10 @@ the host can revert a pin independently of upstream history.
   still apply.
 - Upstream may decline generic memory lint, inventory/quota/budget checks, or MCP
   lifecycle positioning; any declined item stays host-implemented and is listed
-  here explicitly with reason.
+  here explicitly with reason. Current status: none declined — upstream accepted
+  structured memory lint and inventory/quota/budget checks (P3-3/P3-4/P4-4);
+  optional `evidence_lint` remains off by host policy choice, not a declined
+  mechanism.
 - Upstream suite baseline failures recorded in D102 are environmental; each pin
   bump reports the comparison honestly.
 - `pack_copy_allowed` stays false; any future pack/template copy needs a new

@@ -895,3 +895,49 @@ Verification (Linux x86_64, bash 5.0.17):
   carry pin `ab61c73` recorded).
 - Census: `bash scripts/check.sh --list` remains 38 legs; `check.sh --strict`
   rc=0 `ok=38 skip=0 optional_skip=0 fail=0`; staged/pre-commit/doc gates green.
+
+### P4-4 optional generic memory lint parity verification
+
+No upstream code change was required (AgentsKit `gates/memory.py` and
+`memory_lint` config already exist from the upstream-feedback Task 3 batch;
+submodule pin remains `ab61c734d25343c768c862d3a8da97fd543a8fe3`).
+
+Policy/parity verification:
+
+- Host policy stays in `.agents/targets.json`: `memory_lint.profile =
+  "structured"` with host `allow_ids` `D3`, `D49`, `PIT-84`, `PIT-120`,
+  `PIT-199`; `evidence_lint` remains opt-in off by host policy choice (upstream
+  supports it; not a declined mechanism). No host memory-lint implementation
+  remains under `scripts/` (`MEMORY_*` diagnostics are produced only by upstream
+  `agents_kit/gates/memory.py`; host delegates via `agents-cli.py check`).
+- Upstream parity covers all host structured checks: duplicate C/D/PIT IDs,
+  decision chunk ranges/entry bounds, chunk/INDEX freshness, file/status size
+  bounds, local citation resolution with `allow_ids`, optional evidence claims,
+  and root-doc memory digest consistency (`MEMORY_*` codes).
+- Current host check `python3 tools/AgentsKit/scripts/dev.py --repo . check
+  --json`: rc=0, `ok=true errors=0 warnings=8` with `memory findings []`
+  (warnings are unrelated role-field/pixi/skill-body advisories).
+- Host parity test added: `test_agents.py`
+  `test_canonical_targets_and_mcp_schema` locks the host `memory_lint` policy
+  values (`profile`/`allow_ids`); new
+  `test_memory_lint_parity_and_planted_dangling_is_red` plants an unresolved
+  `D999999` reference in `.agents/memorys/status.md` -> `check` rc=1 with
+  `MEMORY_DANGLING_REFERENCE`; restoring the file returns rc=0.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- Upstream selected memory suites (`test_memory_lint`, `test_memory_task`,
+  `test_memory_policy`, `test_memory_descriptor`, `test_memory_integration`,
+  `test_memory_security`): 30 tests OK; upstream self-check `dev.py --repo .
+  check --json`: `ok=true errors=0 warnings=0`; upstream `check-doc-links.py`:
+  OK (links/parity/style).
+- Negative proof: host planted dangling reference red (`MEMORY_DANGLING_REFERENCE`)
+  -> restored green (see test above); upstream `test_memory_lint` covers the
+  remaining structured codes with planted violations.
+- Host tests: `test_agents.py` 36 tests OK; `test_mcp_usage_cli.py` 6 OK;
+  `test_memory_mcp.py` 11 OK; optional `test_memory_mcp_probe.py` 2 OK;
+  `check-agentskit-boundary.py` ok (`ab61c73` local carry pin).
+- Census: `bash scripts/check.sh --list` remains 38 legs; `check.sh --strict`
+  rc=0 `ok=38 skip=0 optional_skip=0 fail=0`; staged/pre-commit/doc gates green.
+- Open items: no upstream-declined P4 item; upstream accepted and enabled the
+  generic structured memory lint (optional `evidence_lint` stays host-policy off).
