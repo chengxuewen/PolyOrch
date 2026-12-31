@@ -49,7 +49,7 @@ notes: "project skill authoring contract"
 6. **Lint and gates**:
    ```bash
    python3 scripts/agents/skills-links.py check
-   python3 scripts/agents/check-agents-links.py
+   python3 scripts/check-agents-links.py
    bash scripts/check.sh skill-lint gate-agents
    ```
 7. **Host activation**: `python3 scripts/agents/agents-cli.py sync` updates the declared host
@@ -59,7 +59,7 @@ notes: "project skill authoring contract"
    - `inoperative`: keep the directory and say why in `notes`/body; do not route to it.
    - `deprecated alias`: keep the directory, name the replacement, and never add a second routing
      table.
-9. **Exit**: `skills-links.py check` clean, `check-agents-links.py` clean, `gate-agents` green,
+9. **Exit**: `skills-links.py check` clean, `scripts/check-agents-links.py` clean, `gate-agents` green,
    `git ls-files -ci --exclude-standard` empty.
 
 ## Anti-patterns

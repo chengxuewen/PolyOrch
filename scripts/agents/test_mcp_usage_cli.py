@@ -148,6 +148,12 @@ class McpUsageForwarderTest(unittest.TestCase):
             proc = _run(["bash", POLYORCH, "-h"], env)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("usage", proc.stdout)
+            self.assertIn("sync [--fetch]", proc.stdout)
+            self.assertIn("auto-initializes the tools/AgentsKit submodule", proc.stdout)
+            proc = _run(["bash", POLYORCH, "agents", "-h"], env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("Subcommands: sync [--fetch]", proc.stdout)
+            self.assertIn("--fetch", proc.stdout)
             proc = _run(["bash", POLYORCH, "mcp", "-h"], env)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("usage", proc.stdout)
@@ -162,6 +168,10 @@ class McpUsageForwarderTest(unittest.TestCase):
             ):
                 with open(os.path.join(ROOT, rel), encoding="utf-8") as handle:
                     self.assertIn(needle, handle.read())
+            with open(os.path.join(ROOT, "README_zh.md"), encoding="utf-8") as handle:
+                zh = handle.read()
+            self.assertNotIn("POLYORCH_TOOLCHAIN", zh)
+            self.assertNotIn("`version`", zh)
 
     def test_missing_or_invalid_helper_exit_1_even_with_json_and_help(self):
         with tempfile.TemporaryDirectory() as tmp:

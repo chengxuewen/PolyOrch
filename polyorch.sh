@@ -4,7 +4,7 @@
 #
 #   ./polyorch.sh cli [args...]  self-host/example product CLI from repo root
 #   ./polyorch.sh tui [args...]  self-host/example full-screen TUI from repo root
-#   ./polyorch.sh agents <sub>   agent layer generator: sync | check | status
+#   ./polyorch.sh agents <sub>   agent layer generator: sync [--fetch] | check | status
 #   ./polyorch.sh mcp <sub>      MCP registry: status | pins | setup | sync | index | usage
 #   ./polyorch.sh check [legs]   local gate (single census: scripts/check.sh)
 #   ./polyorch.sh ci [legs]      alias of check
@@ -24,10 +24,14 @@ commands:
   -h, --help          this help
   cli [args...]       run product CLI against repo-root dogfood config
   tui [args...]       run full-screen TUI (or --plain line mode) on repo-root config
-  agents <sub>        agent layer generator: sync | check [--staged] | status
+  agents <sub>        agent layer generator: sync [--fetch] | check [--staged] | status
   mcp <sub>           MCP registry: status | pins | setup [--force] | sync | index | usage
   check [legs...]     local governance/CI gate (single census: scripts/check.sh)
   ci [legs...]        alias of check
+
+agents sync auto-initializes the tools/AgentsKit submodule when missing; read-only
+agents commands fail closed offline with a bootstrap hint. --fetch is accepted only
+on agents sync and forces the pinned submodule update.
 
 cli/tui run from the repository root, discover polyorch.toml or accept
 --manifest <path>; tui also accepts a positional manifest file or directory

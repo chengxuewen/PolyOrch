@@ -42,9 +42,9 @@ Edit `memory` in `.agents/targets.json` (or use `agents-kit init --memory` for a
 
 ## Verification And Runbook
 
-Run `python3 scripts/agents/agents-cli.py check --json` and `sync` as needed; `python3 scripts/agents/test_memory_mcp.py` is the deterministic memory lane; optional real probe is `scripts/check.sh mcp-probe` (visible SKIP when unprovisioned). Full operator runbook (prereqs, exact commands, FastEmbed cache/prewarm/offline, failure/escalation, owner): `docs/governance/memory-mcp-runbook.md`.
+Run `python3 scripts/agents/agents-cli.py check` and `sync` as needed; `python3 scripts/agents/test_memory_mcp.py` is the deterministic memory lane; optional real probe is `scripts/check.sh mcp-probe` (visible SKIP when unprovisioned). Full operator runbook (prereqs, exact commands, FastEmbed cache/prewarm/offline, failure/escalation, owner): `docs/governance/memory-mcp-runbook.md`.
 
 ## Optional Tooling
 
-- Reference sidecar: `scripts/agents/memory-cache.py` with `index`/`rebuild`/`search`/`context`/`status`/`propose`/`serve` (upstream AgentsKit tooling; not used for the current PolyOrch basic-memory workflow).
+- Reference sidecar: upstream AgentsKit memory-cache tooling (not used for the current PolyOrch basic-memory workflow).
 - External MCP backends: Basic Memory (current default; external AGPL-3.0 tool, never bundled/vendored/modified/auto-installed) and ReMe (Apache-2.0 external service/tool, unsupported here pending ruling). Pin versions (`basic-memory == 1.1.0`) and keep cache/workspaces separate.

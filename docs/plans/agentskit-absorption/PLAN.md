@@ -302,7 +302,7 @@ are listed in Open Items with reason; never silently deleted or marked done.
   tests. **Keep** composite delegate calls (`skills-links`, `hubs-links`,
   `agent-lint`, memory freshness) and the `_check_staged` host wrapper until
   each corresponding P2-P4 item lands; only then remove that delegate.
-- [ ] P1-3: CLI contract and documentation sweep: `polyorch.sh` usage text, script
+- [x] P1-3: CLI contract and documentation sweep: `polyorch.sh` usage text, script
   help/docstrings, `--fetch` documented/accepted only on write commands and
   stripped by guard, `README.md`/`README_zh.md` strings, `scripts/check-entry.sh`
   assertions, `test_mcp_usage_cli.py` help assertions; clean stale references

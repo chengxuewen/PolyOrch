@@ -48,7 +48,9 @@ fi
 
 "$ENTRY" -h >/dev/null 2>&1; chk "-h" 0 $?
 "$ENTRY" >/dev/null 2>&1; chk "no-args" 2 $?
+"$ENTRY" agents -h >/dev/null 2>&1; chk "agents-help" 0 $?
 "$ENTRY" agents status >/dev/null 2>&1; chk "agents-status" 0 $?
+"$ENTRY" agents __unknown_agents_sub__ >/dev/null 2>&1; chk "agents-unknown" 2 $?
 "$ENTRY" mcp status >/dev/null 2>&1; chk "mcp-status" 0 $?
 "$ENTRY" check --list >/dev/null 2>&1; chk "check-list" 0 $?
 "$ENTRY" __unknown_command__ >/dev/null 2>&1; chk "unknown-command" 2 $?
