@@ -983,3 +983,64 @@ upstream Mechanisms with host values/policy remaining in `.agents/` and
   `.agents/targets.json` `rule_lint.allow_paths` historical entries
   (`check-inventory.py`, `check-quotas.py`, `memory_task.py`) remain.
 - P4-5 status: complete; ready for P5-1 after explicit authorization.
+
+### P5-1 upstream MCP pin registry schema and lifecycle commands
+
+Upstream AgentsKit change landed locally in `tools/AgentsKit` commit
+`dbb7aa4114e9812435054a2eb318cd5cc19ee8bf` (`feat(mcp): add pin registry
+schema and lifecycle commands`; local submodule commit, **not pushed**; host
+pin/status records local carry policy for `9b4d540` + `007b725` + `3e864ad` +
+`6aa1ceb` + `fdfbdc0` + `ab61c73` + `dbb7aa4`; upstream push needs explicit
+authorization).
+
+Upstream implementation:
+
+- Added `agents_kit/mcp/lifecycle.py` with the closed `mcp-servers.json` pin
+  registry schema: flat object server-name -> pinned spec, `kind` `npm`
+  (`pkg`/`bin`/exact `version`) or `pixi` (`pixi_env`/`task`/exact `version`),
+  optional `args`/`browser`/`probe_mode`/`headless`/`probe`/`index_task`/
+  `description`; unknown fields, empty/`latest` versions and malformed types
+  fail closed (exit 2).
+- Added upstream MCP lifecycle commands: `mcp pins` (verbatim host registry,
+  default `<repo>/scripts/agents/mcp-servers.json`, `--pins PATH` override),
+  `mcp setup [--force]` and `mcp sync [--force]` alias (project-local
+  provisioning into `.cache/agents-kit/mcp/npm` and state
+  `.cache/agents-kit/mcp/install-state.json`, pixi env install, Playwright
+  browser install via local CLI, minimal allowlisted child env, no `-g`,
+  idempotent/force, missing toolchain SKIP exit 3), and `mcp index` (pinned
+  local codegraph binary with PATH fallback, `init` only when `.codegraph`
+  absent then `index`, missing binary SKIP exit 3). Updated CLI parser/dispatch
+  and EN/zh-CN i18n/help/error lists (`mcp requires one of: ... pins, setup,
+  sync, index ...`).
+- Host exposure decision recorded in upstream EN/zh-CN
+  `docs/12-cli-reference.md`: exposed `list`, `status`, `usage`, `pins`,
+  `setup`, `sync`, `index`, `enable`, `disable`; `enable`/`disable` are
+  `.agents/mcp.json`-only writes; `setup`/`sync`/`index` are explicit
+  provisioning/build writes; `probe` and `launch` are helper protocols/gates,
+  not `mcp` CLI actions.
+- Added upstream `tests/test_mcp_lifecycle.py` (pin schema valid/invalid matrix
+  + default path; pins verbatim/missing; setup/sync idempotent/force/clean env/
+  no `-g`/project-local prefix; missing toolchain SKIP 3; invalid registry exit
+  2; index init/index/later index/SKIP 3; EN/zh-CN help and missing-action error).
+
+Host state: host `scripts/agents/mcp_cli.py` and `mcp-servers.json` unchanged
+until P5-4 switch; host pin/status updated to `dbb7aa4` (`pin_in_remote=false`).
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- Upstream selected CLI/MCP suites (`test_mcp_lifecycle tests.test_mcp
+  tests.test_mcp_usage_cli tests.test_mcp_migration tests.test_json_contracts`):
+  68 tests OK; upstream self-check `dev.py --repo . check --json`: `ok=true
+  errors=0 warnings=0`; upstream `check-doc-links.py`: OK (links/parity/style).
+  Known environmental baseline `tests.test_cli` worktree failures (old host
+  git lacks `worktree list -z`) remain unrelated.
+- Negative proof: planted `-g` into upstream npm install argv ->
+  `LifecycleCliTest.test_setup_and_sync_idempotent_force_clean_env_and_skip`
+  failed (`1 != 0`); restored -> OK.
+- Host CLI smoke: `tools/AgentsKit/scripts/dev.py --repo . mcp --help` lists
+  new actions; `mcp pins` rc=0 and output byte-identical to
+  `scripts/agents/mcp-servers.json`.
+- Host tests: `test_agents.py` 36 OK; `test_mcp_usage_cli.py` 6 OK;
+  `test_memory_mcp.py` 11 OK; `check-agentskit-boundary.py` ok; `check.sh
+  --strict` rc=0 `ok=38 skip=0 optional_skip=0 fail=0`; doc gates/scripts-lint
+  green; working tree clean before close-out.

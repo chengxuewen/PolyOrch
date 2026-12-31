@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 through P4 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2 through P4 complete locally; P5-1 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -453,13 +453,19 @@ are listed in Open Items with reason; never silently deleted or marked done.
 
 ## Phase P5 - MCP lifecycle to upstream
 
-- [ ] P5-1: Upstream pin registry schema (`mcp-servers.json` shape) and MCP
+- [x] P5-1: Upstream pin registry schema (`mcp-servers.json` shape) and MCP
   lifecycle CLI command parity: upstream already has `list/status/usage/
   enable/disable`; add or map upstream equivalents for every host command
   before host switch — `pins`, `sync` alias, `setup --force`, `index` — and
   decide host exposure of upstream-only commands/helper actions
   (`list/enable/disable` writes, `probe/launch`); help/error contract; docs
   (EN/zh-CN), tests.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P5-1 (upstream local commit `dbb7aa4`: pin schema + `pins/setup/sync/index`
+  commands, EN/zh docs and tests; host exposure ruled: list/status/usage/pins/
+  setup/sync/index/enable/disable CLI, enable/disable config-only writes,
+  probe/launch not CLI actions; upstream selected 68 tests OK; planted `-g`
+  red/green proof; local carry pin recorded; census 38).
 - [ ] P5-2: Upstream project-local provisioning: npm/pixi/Playwright installs
   only project-locally (no `-g`), explicit command required for network, clean
   child env, SKIP exit 3 parity, install-state path; tests + docs.
