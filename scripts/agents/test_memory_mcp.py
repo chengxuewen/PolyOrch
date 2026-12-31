@@ -13,6 +13,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -41,7 +42,6 @@ memory_descriptor = _load("memory_descriptor", "memory_descriptor.py")
 mcp_probe = _load("mcp_probe", "mcp_probe.py")
 agents_cli = _load("agents_cli", "agents-cli.py")
 gate_mcp = _load("gate_mcp", "gate-mcp.py")
-skills_links = _load("skills_links", "skills-links.py")
 
 
 class PolicyAndDescriptorTest(unittest.TestCase):
@@ -347,11 +347,44 @@ class FreshnessAndRulesTest(unittest.TestCase):
         self.assertIn("MIT", local_skill)
         self.assertIn("e786258", local_skill)
         self.assertNotIn("Propose before promoting", local_skill)
-        self.assertIn("memory-curation", open(os.path.join(ROOT, ".agents/skills/TRIGGERS.md"), encoding="utf-8").read())
+        triggers = open(os.path.join(ROOT, ".agents/skills/TRIGGERS.md"), encoding="utf-8").read()
+        self.assertIn("memory-curation", triggers)
         notices = open(os.path.join(ROOT, "THIRD_PARTY_NOTICES"), encoding="utf-8").read()
         self.assertIn("memory-curation", notices)
         self.assertIn("e7862589037af74b5deaa6082da4935044c473d3", notices)
-        self.assertEqual(skills_links._self_test(), 0)
+        # Host skill policy preserved after the upstream skill gate migration:
+        # globally unique and the memory-curation description carries its frozen
+        # trigger phrases without propose/staging wording; skill files stay <=800 lines.
+        rows = []
+        for line in triggers.splitlines():
+            if not line.startswith("|"):
+                continue
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) < 3:
+                continue
+            owner = re.search(r"`([a-z0-9-]+)`", cells[2])
+            if owner:
+                rows.append((owner.group(1), re.findall(r"`([^`]+)`", cells[1])))
+        owners = [owner for owner, _phrases in rows]
+        self.assertEqual(len(owners), len(set(owners)), "duplicate TRIGGERS.md owner")
+        phrases = [p.strip().lower() for _owner, ps in rows for p in ps if p.strip()]
+        self.assertEqual(len(phrases), len(set(phrases)), "duplicate TRIGGERS.md phrase")
+        mem_phrases = [p for owner, ps in rows if owner == "memory-curation" for p in ps]
+        self.assertTrue(mem_phrases)
+        fm = re.match(r"^---\s*\n(.*?)\n---", local_skill, re.S).group(1)
+        desc_match = re.search(r"^description:\s*(.+)$", fm, re.M)
+        self.assertIsNotNone(desc_match)
+        desc = desc_match.group(1).strip().strip('"').strip("'")
+        for phrase in mem_phrases:
+            self.assertIn(phrase.lower(), desc.lower())
+        self.assertNotIn("propose", desc.lower())
+        self.assertNotIn("staging", desc.lower())
+        for name in sorted(os.listdir(os.path.join(ROOT, ".agents/skills"))):
+            skill_path = os.path.join(ROOT, ".agents/skills", name, "SKILL.md")
+            if os.path.isfile(skill_path):
+                with open(skill_path, encoding="utf-8") as handle:
+                    line_count = len(handle.read().splitlines())
+                self.assertLessEqual(line_count, 800, name + "/SKILL.md exceeds 800 lines")
 
     def test_generated_configs_pixi_static_and_no_inline_default(self):
         policy = json.load(open(os.path.join(HERE, "memory-env-policy.json"), encoding="utf-8"))

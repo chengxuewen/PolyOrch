@@ -95,3 +95,86 @@ script changes; working tree clean at the recorded commits after P1):
 
 Environment-blocked items: closed. P1-4 is complete end-to-end on the
 supported Linux x64 host.
+
+## P2 - Read-only checks to upstream
+
+### P2-1 upstream skill checks (strict `skill_lint`)
+
+Upstream capability verified against pinned submodule `tools/AgentsKit`
+(`HEAD b980d8588e571aa8be00f838bc12d4dc28ae592a`, matching
+`docs/governance/agentskit-status.json` pin and `origin/main`). Upstream
+already provides `SkillLintSpec` + `agents_kit/gates/skills.py` strict profile
+(ADR-0053); no upstream edits were needed.
+
+Enabled in `.agents/targets.json`:
+
+```json
+"skill_lint": {
+  "profile": "strict",
+  "triggers_file": "TRIGGERS.md",
+  "triggers_severity": "error",
+  "allow_commands": ["ponytail-audit", "ponytail-review", "review-hardcode"],
+  "allow_paths": [
+    "./x.md",
+    "scripts/agents/",
+    "scripts/agents/agent_common.py",
+    "scripts/agents/hubs-links.py",
+    "scripts/agents/mcp-servers.json",
+    "scripts/check-agents-links.py",
+    "scripts/check-entry.sh",
+    "scripts/check.sh",
+    "scripts/ctest.sh",
+    "scripts/gate.sh"
+  ]
+}
+```
+
+Parity check against the removed host `skills-links.py`:
+
+- Covered by upstream strict gate: skill name/dir match, description required
+  and <=1024 chars, strict YAML frontmatter escapes (`SKILL_FRONTMATTER_INVALID`),
+  `@file` refs (`SKILL_REFERENCE_MISSING`), backticked `/skill` refs with the
+  three-command allowlist (`SKILL_COMMAND_REF_MISSING`), skill-local relative
+  links/paths (`SKILL_LINK_BROKEN`/`SKILL_PATH_MISSING`), TRIGGERS.md single
+  owner per skill/unknown/duplicate owner/unrouted at error severity and missing
+  TRIGGERS file. `allow_paths` preserves the prior behavior for repo-root path
+  tokens in skill prose (upstream strict otherwise treats any `scripts/...`
+  token as skill-local).
+- Retained as host policy assertions in `scripts/agents/test_memory_mcp.py`
+  (run by the `gate-agents` leg): table-wide duplicate trigger-phrase scan,
+  memory-curation description frozen trigger-phrase alignment and no
+  propose/staging wording, and the host <=800-line skill file cap (upstream
+  only warns at >500 body lines). These are project policy data/assertions, not
+  duplicated mechanism scripts.
+- Deleted `scripts/agents/skills-links.py`; removed its delegate calls from
+  `scripts/agents/agents-cli.py` and its missing-delegate test entry; rewired
+  `scripts/check.sh` `skill-lint` leg to `python3 scripts/agents/agents-cli.py check`;
+  removed its load from `test_memory_mcp.py`; updated stale references in
+  `.agents/skills/TRIGGERS.md`, `repo-audit/SKILL.md`, `skill-authoring/SKILL.md`.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- `cd tools/AgentsKit && python3 -m unittest tests.test_skill_lint -v`: 4 tests OK.
+- `python3 tools/AgentsKit/scripts/dev.py --repo . check --json`: rc=0,
+  `ok=true errors=0 warnings=8` (6 pre-existing `ROLE_FIELD_DROPPED`, 1
+  `MCP_PIXI_TASK_MISSING`, 1 `SKILL_BODY_TOO_LONG` warning for book-to-skill).
+- `python3 scripts/agents/agents-cli.py check`: rc=0 (8 warnings).
+- `python3 scripts/agents/test_agents.py`: 29 tests OK.
+- `python3 scripts/agents/test_memory_mcp.py`: 11 tests OK.
+- Negative proof (direct upstream gate): planted in `.agents/skills/skill-router/SKILL.md`
+  an invalid `\q` escape, dangling `@missing-asset.md` and `/ghost-skill`, and
+  renamed the TRIGGERS owner to `ghost-skill`; `dev.py check --json` returned
+  rc=1 with `SKILL_FRONTMATTER_INVALID`, `SKILL_REFERENCE_MISSING`,
+  `SKILL_COMMAND_REF_MISSING`, `SKILL_TRIGGER_OWNER_UNKNOWN`,
+  `SKILL_TRIGGER_UNROUTED`; restored -> rc=0 (only pre-existing warnings).
+- Negative proof (migrated host policy): planted duplicate `think first` phrase
+  in `TRIGGERS.md` -> `test_memory_mcp.py` rc=1 (`duplicate TRIGGERS.md phrase`);
+  planted changed memory-curation trigger phrase -> rc=1; restored -> rc=0.
+- `bash scripts/check.sh --strict`: rc=0, `mode=strict ok=38 skip=0
+  optional_skip=0 fail=0`; `bash scripts/check.sh --list`: 38 legs (census
+  unchanged).
+- `python3 scripts/agents/agents-cli.py check --staged`: rc=0;
+  `sh scripts/hooks/pre-commit`: rc=0.
+- Doc/static gates: `check-docs-links.py` ok, `check-promises.py` ok,
+  `check-doc-recon.py` ok, `check-agents-links.py` ok, `scripts_lint.py` ok,
+  `context-budget-check.py` ok (`instructions=54931/65536 bytes`).

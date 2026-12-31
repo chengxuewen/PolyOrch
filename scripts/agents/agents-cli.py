@@ -31,7 +31,6 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-SKILLS_LINKS = os.path.join(ROOT, "scripts", "agents", "skills-links.py")
 HUBS_LINKS = os.path.join(ROOT, "scripts", "agents", "hubs-links.py")
 AGENT_LINT = os.path.join(ROOT, "scripts", "agents", "agent-lint.py")
 AGENTSKIT_DEV_ENV = "POLYORCH_AGENTSKIT_DEV"
@@ -284,7 +283,6 @@ def _sync():
 
 def _check():
     rc = _run_agentskit(["check"])
-    rc = max(rc, _run(SKILLS_LINKS, "check"))
     rc = max(rc, _run(HUBS_LINKS, "check"))
     rc = max(rc, _run(AGENT_LINT))
     return rc
@@ -292,7 +290,6 @@ def _check():
 
 def _status():
     rc = _run_agentskit(["status"])
-    rc = max(rc, _run(SKILLS_LINKS, "status"))
     rc = max(rc, _run(HUBS_LINKS, "status"))
     for line in _memory_status_block():
         print("== " + line)

@@ -26,7 +26,7 @@ description: Whole-repo 10-domain engineering audit + eight-asset governance inv
 
 | # | Domain | Surface | Enforcement owner (gates) | The scan adds |
 |---|--------|---------|---------------------------|---------------|
-| 1 | **skills** | `.agents/skills/` | skill-lint (`skills-links.py`), gate-agents (`SKILL.md` registry, SKILLS-INDEX) | duplicate detection, community comparison, utilization |
+| 1 | **skills** | `.agents/skills/` | skill-lint (AgentsKit `skill_lint` strict), gate-agents (`SKILL.md` registry, SKILLS-INDEX) | duplicate detection, community comparison, utilization |
 | 2 | **rules** | `.agents/rules/` | rule-ref-lint, gate-i18n, agents-links, gate-agents | semantic dedup, runnable-command check, quality |
 | 3 | **mcp** | `.agents/mcp.json`, `.mcp.json`, host mirrors, `scripts/agents/mcp-*` | gate-mcp (server/rule lock), AgentsKit/agents-cli check, gate-agents | launcher portability, pin drift, per-host parity |
 | 4 | **scripts** | `scripts/` (py/sh) + root front doors | scripts-lint (`bash -n` / `ast.parse`) | orphan detection (not referenced by gates/docs/front door), CRLF/LF consistency, shebang + exec bits |
@@ -221,7 +221,7 @@ classes: the six asset classes plus experts (roles) and teams.
 
 | Asset | True source | Mechanical (gate/script) | Judgment (conclusion) |
 |---|---|---|---|
-| skills | `.agents/skills/*` | skill-lint (`skills-links.py`, incl. TRIGGERS coverage), gate-agents SKILLS-INDEX | duplicate? promote or retire? |
+| skills | `.agents/skills/*` | skill-lint (AgentsKit `skill_lint` strict, incl. TRIGGERS coverage), gate-agents SKILLS-INDEX | duplicate? promote or retire? |
 | rules | `.agents/rules/**` | rule-ref-lint, gate-i18n, agents-links, gate-agents | semantic dup? stale? |
 | constraints | `CONSTRAINTS.md` (generated from `.agents/templates/CONSTRAINTS.md` + `scripts/check.sh --list`) | gate-agents (`hubs-links.py` check) | bypassable? |
 | config | `.agents/targets.json` / `.agents/mcp.json` / `scripts/agents/mcp-servers.json` / `.opencode/opencode.json` | gate-agents (single source + projection), gate-mcp, AgentsKit check | over-configured? |

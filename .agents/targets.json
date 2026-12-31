@@ -28,6 +28,28 @@
       "PIT-199"
     ]
   },
+  "skill_lint": {
+    "profile": "strict",
+    "triggers_file": "TRIGGERS.md",
+    "triggers_severity": "error",
+    "allow_commands": [
+      "ponytail-audit",
+      "ponytail-review",
+      "review-hardcode"
+    ],
+    "allow_paths": [
+      "./x.md",
+      "scripts/agents/",
+      "scripts/agents/agent_common.py",
+      "scripts/agents/hubs-links.py",
+      "scripts/agents/mcp-servers.json",
+      "scripts/check-agents-links.py",
+      "scripts/check-entry.sh",
+      "scripts/check.sh",
+      "scripts/ctest.sh",
+      "scripts/gate.sh"
+    ]
+  },
   "hosts": [
     {
       "label": "opencode",

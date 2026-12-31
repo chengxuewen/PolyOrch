@@ -145,6 +145,14 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(hosts["mcp"]["file"], ".mcp.json")
         self.assertEqual(hosts["mcp"]["surfaces"], ["mcp"])
         self.assertIn(".troe/skills", targets["forbidden_paths"])
+        skill_lint = targets["skill_lint"]
+        self.assertEqual(skill_lint["profile"], "strict")
+        self.assertEqual(skill_lint["triggers_file"], "TRIGGERS.md")
+        self.assertEqual(skill_lint["triggers_severity"], "error")
+        self.assertEqual(
+            set(skill_lint["allow_commands"]),
+            {"ponytail-audit", "ponytail-review", "review-hardcode"},
+        )
         self.assertFalse(os.path.exists(self._path(".agents/agents/targets.json")),
                          "legacy targets file must be deleted")
 
@@ -359,7 +367,7 @@ class GeneratorTest(unittest.TestCase):
                 self.assertEqual(self._cli("check").returncode, 0)
 
     def test_missing_delegate_generator_is_red(self):
-        for name in ("skills-links.py", "hubs-links.py", "agent-lint.py"):
+        for name in ("hubs-links.py", "agent-lint.py"):
             with self.subTest(name=name):
                 path = os.path.join(self.tmp, "scripts", "agents", name)
                 os.rename(path, path + ".off")
@@ -440,6 +448,19 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn("dangling @reference", out.stdout)
         with open(skill, "w", encoding="utf-8") as fh:
             fh.write(original)
+        self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
+
+    def test_skill_trigger_matrix_errors_are_red(self):
+        rel = ".agents/skills/TRIGGERS.md"
+        original = self._read(rel)
+        broken = original.replace("| `skill-router` |", "| `ghost-skill` |", 1)
+        self.assertNotEqual(broken, original, "fixture must have changed the file")
+        self._write(rel, broken)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "trigger matrix errors must be red:\n" + out.stdout)
+        self.assertIn("SKILL_TRIGGER_OWNER_UNKNOWN", out.stdout)
+        self.assertIn("SKILL_TRIGGER_UNROUTED", out.stdout)
+        self._write(rel, original)
         self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
 
     def test_manifest_and_gitignore_truthful(self):

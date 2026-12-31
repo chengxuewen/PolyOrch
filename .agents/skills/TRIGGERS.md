@@ -1,7 +1,7 @@
 # Skill Trigger Matrix
 
 > Boundary map, not a skill. A phrase has exactly ONE owning skill.
-> `scripts/agents/skills-links.py` machine-checks ownership.
+> Run `python3 scripts/agents/agents-cli.py check`; AgentsKit `skill_lint` strict machine-checks ownership.
 
 | Intent | Trigger phrases | Owning skill | Hand-off / non-goal |
 |---|---|---|---|
