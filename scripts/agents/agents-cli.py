@@ -142,77 +142,13 @@ def _run_agentskit(args):
     return subprocess.run([sys.executable, dev, "--repo", ROOT] + list(args), cwd=ROOT).returncode
 
 
-def memory_freshness(canonical_dir, mirror_dir, index_file):
-    """Read-only freshness comparison; no engine/sqlite/DB access or writes."""
-    def hashes(base):
-        out = {}
-        if not os.path.isdir(base):
-            return out
-        for dirpath, _dirs, files in os.walk(base):
-            for filename in sorted(files):
-                if not filename.endswith(".md"):
-                    continue
-                full = os.path.join(dirpath, filename)
-                rel = os.path.relpath(full, base).replace(os.sep, "/")
-                try:
-                    with open(full, "rb") as handle:
-                        data = handle.read()
-                except OSError:
-                    continue
-                import hashlib
+def _upstream_memory():
+    kit = os.path.dirname(os.path.dirname(_agentskit_dev()))
+    if kit not in sys.path:
+        sys.path.insert(0, kit)
+    from agents_kit import memory as upstream_memory
 
-                out[rel] = (hashlib.sha256(data).hexdigest(), len(data))
-        return out
-
-    canon = hashes(canonical_dir)
-    mirror = hashes(mirror_dir)
-    missing = sorted(set(canon) - set(mirror))
-    extra = sorted(set(mirror) - set(canon))
-    changed = sorted(
-        rel for rel in set(canon) & set(mirror) if canon[rel][0] != mirror[rel][0]
-    )
-    state = "fresh"
-    if not canon:
-        state = "missing"
-    elif missing or extra or changed:
-        state = "stale"
-    index_stat = None
-    try:
-        index_stat = os.stat(index_file)
-    except OSError:
-        index_stat = None
-    if state == "fresh":
-        if index_stat is None:
-            state = "index-behind"
-        else:
-            newest_mirror = 0.0
-            for dirpath, _dirs, files in os.walk(mirror_dir):
-                for filename in files:
-                    if filename.endswith(".md"):
-                        try:
-                            newest_mirror = max(newest_mirror, os.stat(os.path.join(dirpath, filename)).st_mtime)
-                        except OSError:
-                            pass
-            if newest_mirror > index_stat.st_mtime:
-                state = "index-behind"
-    canonical_bytes = sum(size for _digest, size in canon.values())
-    decisions_bytes = sum(size for rel, (_d, size) in canon.items() if rel.startswith("decisions/"))
-    warnings = []
-    if decisions_bytes > 100000:
-        warnings.append("decisions/ exceeds 100000 bytes; consider archiving per C8")
-    return {
-        "state": state,
-        "canonical": sorted(canon),
-        "missing": missing,
-        "extra": extra,
-        "changed": changed,
-        "canonical_files": len(canon),
-        "mirror_files": len(mirror),
-        "canonical_bytes": canonical_bytes,
-        "decisions_bytes": decisions_bytes,
-        "index_present": index_stat is not None,
-        "warnings": warnings,
-    }
+    return upstream_memory
 
 
 def _memory_status_block():
@@ -230,10 +166,11 @@ def _memory_status_block():
             "workspace", ".cache/agents-kit/memory/basic-memory"
         )
         ws = os.path.join(ROOT, *workspace.split("/"))
-        info = memory_freshness(
+        info = _upstream_memory().memory_freshness(
             os.path.join(ROOT, ".agents", "memorys"),
             os.path.join(ws, "notes"),
             os.path.join(ws, "state", "memory.db"),
+            decisions_warn_bytes=100000,
         )
     except Exception as exc:  # advisory only
         return ["memory freshness: unavailable (%s)" % exc]
@@ -254,6 +191,8 @@ def _memory_status_block():
     if info["changed"]:
         lines.append("  changed in mirror: %s" % ", ".join(info["changed"]))
     for warning in info["warnings"]:
+        if warning.endswith("; consider archiving"):
+            warning += " per C8"
         lines.append("  advisory: %s" % warning)
     lines.append(
         "  refresh: python3 scripts/agents/agents-cli.py sync && "

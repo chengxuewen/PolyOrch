@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 and P3 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2 and P3 complete locally; P4-1 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -405,11 +405,16 @@ are listed in Open Items with reason; never silently deleted or marked done.
 
 ## Phase P4 - Memory mechanics to upstream
 
-- [ ] P4-1: Upstream read-only memory freshness comparison absorbing
+- [x] P4-1: Upstream read-only memory freshness comparison absorbing
   `memory_freshness()`; name and rewire its host callers — `agents-cli.py`
   `_memory_status_block`/`_sync`/`_status` (status freshness line output frozen
   or replaced with upstream status) and `test_memory_mcp.py:278-320` — migrate
   tests, remove host comparison.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P4-1 (upstream local commit `6aa1ceb`: `memory_freshness` + tests/docs;
+  upstream selected 23 tests OK; host removes `memory_freshness`, rewires
+  status block; host 35+6+11 tests OK; planted mtime/mirror red/green proofs;
+  local carry pin recorded; census 38).
 - [ ] P4-2: Upstream generic env-policy/descriptor mechanics absorbing
   `memory_descriptor.py` and policy schema of `memory-env-policy.json` (values
   stay host data); adapt `mcp_probe.py` imports/calls that load

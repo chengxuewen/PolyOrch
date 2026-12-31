@@ -24,6 +24,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+KIT = os.path.join(ROOT, "tools", "AgentsKit")
+if KIT not in sys.path:
+    sys.path.insert(0, KIT)
+
+from agents_kit.memory import memory_freshness  # noqa: E402
 
 
 def _load(name, filename):
@@ -258,6 +263,7 @@ class LauncherAndWrapperTest(unittest.TestCase):
 
 class FreshnessAndRulesTest(unittest.TestCase):
     def test_freshness_injectable_root_temp_fixtures(self):
+        self.assertFalse(hasattr(agents_cli, "memory_freshness"))
         with tempfile.TemporaryDirectory() as tmp:
             canon = os.path.join(tmp, "canon")
             mirror = os.path.join(tmp, "mirror")
@@ -268,7 +274,7 @@ class FreshnessAndRulesTest(unittest.TestCase):
                 h.write("# Status\n")
             with open(os.path.join(canon, "decisions", "D1.md"), "w", encoding="utf-8") as h:
                 h.write("# D1\n")
-            info = agents_cli.memory_freshness(canon, mirror, idx)
+            info = memory_freshness(canon, mirror, idx)
             self.assertEqual(info["state"], "stale")
             self.assertIn("status.md", info["missing"])
             for rel in ("status.md", "decisions/D1.md"):
@@ -276,29 +282,67 @@ class FreshnessAndRulesTest(unittest.TestCase):
                 dst = os.path.join(mirror, *rel.split("/"))
                 shutil.copy2(src, dst)
             # index absent -> index-behind
-            info = agents_cli.memory_freshness(canon, mirror, idx)
+            info = memory_freshness(canon, mirror, idx)
             self.assertEqual(info["state"], "index-behind")
             open(idx, "w").close()
-            info = agents_cli.memory_freshness(canon, mirror, idx)
+            info = memory_freshness(canon, mirror, idx)
             self.assertEqual(info["state"], "fresh")
             # mirror newer than index
             os.utime(idx, (1, 1))
-            info = agents_cli.memory_freshness(canon, mirror, idx)
+            info = memory_freshness(canon, mirror, idx)
             self.assertEqual(info["state"], "index-behind")
             # changed content
             with open(os.path.join(mirror, "status.md"), "w", encoding="utf-8") as h:
                 h.write("# Changed\n")
-            info = agents_cli.memory_freshness(canon, mirror, idx)
+            info = memory_freshness(canon, mirror, idx)
             self.assertIn("status.md", info["changed"])
             # extra file
             with open(os.path.join(mirror, "extra.md"), "w", encoding="utf-8") as h:
                 h.write("# Extra\n")
-            info = agents_cli.memory_freshness(canon, mirror, idx)
+            info = memory_freshness(canon, mirror, idx)
             self.assertIn("extra.md", info["extra"])
             # missing canonical -> missing
             empty = os.path.join(tmp, "empty")
             os.makedirs(empty)
-            self.assertEqual(agents_cli.memory_freshness(empty, mirror, idx)["state"], "missing")
+            self.assertEqual(memory_freshness(empty, mirror, idx)["state"], "missing")
+
+    def test_status_block_uses_upstream_freshness_and_keeps_output(self):
+        old_root = agents_cli.ROOT
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, ".agents", "memorys"))
+            with open(os.path.join(tmp, ".agents", "memorys", "status.md"), "w", encoding="utf-8") as h:
+                h.write("# Status\n")
+            with open(os.path.join(tmp, ".agents", "targets.json"), "w", encoding="utf-8") as h:
+                json.dump({"schema": 3, "memory": "basic-memory"}, h)
+            os.makedirs(os.path.join(tmp, "tools"))
+            os.symlink(
+                os.path.join(ROOT, "tools", "AgentsKit"),
+                os.path.join(tmp, "tools", "AgentsKit"),
+            )
+            ws = os.path.join(tmp, ".cache", "agents-kit", "memory", "basic-memory")
+            os.makedirs(os.path.join(ws, "notes"))
+            os.makedirs(os.path.join(ws, "state"))
+            mirror = os.path.join(ws, "notes", "status.md")
+            with open(mirror, "w", encoding="utf-8") as h:
+                h.write("# Status\n")
+            idx = os.path.join(ws, "state", "memory.db")
+            open(idx, "w").close()
+            os.utime(mirror, (100, 100))
+            os.utime(idx, (200, 200))
+            agents_cli.ROOT = tmp
+            try:
+                lines = agents_cli._memory_status_block()
+                self.assertTrue(lines[0].startswith("memory freshness: fresh"), lines)
+                self.assertIn("canonical=1 files", lines[0])
+                self.assertIn("index=present", lines[0])
+                self.assertTrue(lines[-1].startswith("  refresh: "), lines)
+                # Planted violation: drop the mirror note -> stale with missing path.
+                os.unlink(mirror)
+                lines = agents_cli._memory_status_block()
+                self.assertTrue(lines[0].startswith("memory freshness: stale"), lines)
+                self.assertIn("  missing in mirror: status.md", lines)
+            finally:
+                agents_cli.ROOT = old_root
 
     def test_always_on_rules_agents_quota_and_skill_attribution(self):
         routing = open(os.path.join(ROOT, ".agents/rules/common/tool-routing.md"), encoding="utf-8").read()

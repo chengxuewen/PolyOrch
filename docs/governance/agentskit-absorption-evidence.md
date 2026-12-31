@@ -713,3 +713,57 @@ P3-3 inventory/quota lint, P3-4 budget lint/inventory).
   append-only memory citations. `scripts/decisions_archive.py` forwarding shim
   disposition recorded in P3-4.
 - P3-5 status: complete; ready for P4-1 after explicit authorization.
+
+### P4-1 upstream read-only memory freshness comparison
+
+Upstream AgentsKit change landed locally in `tools/AgentsKit` commit
+`6aa1ceb7e5bbb6cf3c864ec629b31b55c7a53caa` (`feat(memory): add read-only mirror
+freshness comparison`; local submodule commit, **not pushed**; host pin/status
+records local carry policy for `9b4d540` + `007b725` + `3e864ad` + `6aa1ceb`;
+upstream push needs explicit authorization).
+
+Upstream implementation:
+
+- Added `agents_kit.memory.memory_freshness(canonical_dir, mirror_dir,
+  index_file, decisions_warn_bytes=None)`: read-only canonical/mirror hash and
+  mtime comparison returning `fresh`/`stale`/`missing`/`index-behind`, sorted
+  canonical/missing/extra/changed relative paths, canonical/mirror counts and
+  bytes, decisions bytes, index presence, and optional decisions-size warning.
+  Ignores symlinked markdown, never writes, and never touches engine/database/
+  network.
+- Added upstream `MemoryFreshnessTest` in `tests/test_memory_descriptor.py`
+  covering missing/stale/index-behind/fresh/changed/extra states, warning
+  threshold, symlink/missing-dir handling; updated EN + zh-CN
+  `docs/10-memory-architecture.md`.
+
+Host migration:
+
+- Removed host `memory_freshness()` from `scripts/agents/agents-cli.py`; added
+  `_upstream_memory()` to import upstream `agents_kit.memory` from the pinned
+  checkout and rewired `_memory_status_block()` to call upstream with host
+  policy threshold `decisions_warn_bytes=100000` (keeping status freshness line
+  and advisory text, appending host `per C8` reference).
+- Migrated `scripts/agents/test_memory_mcp.py` freshness test to upstream
+  `memory_freshness`, asserts host `agents_cli.memory_freshness` is gone, and
+  adds `test_status_block_uses_upstream_freshness_and_keeps_output` (temp repo
+  fresh status line + planted missing mirror note -> stale/missing red then
+  restored).
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- Upstream selected memory suites (`tests.test_memory_descriptor
+  tests.test_memory_integration tests.test_memory_lint tests.test_memory_security`):
+  23 tests OK; upstream self-check `dev.py --repo . check --json` rc=0
+  (`ok=true errors=0 warnings=0`); upstream `check-doc-links.py`: OK
+  (links/parity/style).
+- Negative proof: planted inverted mirror/index mtime comparison in upstream
+  `memory_freshness` -> `MemoryFreshnessTest` failed (`1 != 0`); restored ->
+  2 tests OK. Host status block planted missing mirror file -> `stale` with
+  `missing in mirror: status.md`; restored -> `fresh`.
+- Host `agents-cli.py check` rc=0; `test_agents.py` 35 tests OK;
+  `test_mcp_usage_cli.py` 6 tests OK; `test_memory_mcp.py` 11 tests OK;
+  `check-agentskit-boundary.py`: ok (local carry pin `6aa1ceb` recorded);
+  `agents-cli.py status` prints upstream freshness line with `index-behind`
+  advisory unchanged.
+- Census: `bash scripts/check.sh --list` remains 38 legs; `check.sh --strict`
+  rc=0 `ok=38 skip=0 fail=0`; staged/pre-commit/doc gates green.
