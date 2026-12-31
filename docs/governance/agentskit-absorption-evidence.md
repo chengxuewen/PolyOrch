@@ -1085,3 +1085,73 @@ Verification (Linux x86_64, bash 5.0.17):
   `check-agentskit-boundary.py` ok (local carry pin `cb3b223`); `check.sh
   --strict` rc=0 `ok=38 skip=0 optional_skip=0 fail=0`; doc gates/scripts-lint
   green.
+
+### P5-3 upstream offline launcher, probe helper and materialization
+
+Upstream AgentsKit change landed locally in `tools/AgentsKit` commit
+`08b8e28a53a4650346c97d71189a4587adb95156` (`feat(mcp): add offline launcher,
+probe helper and sync materialization`; local submodule commit, **not pushed**;
+host pin/status records local carry policy for all prior local commits +
+`08b8e28`; upstream push needs explicit authorization).
+
+Upstream implementation:
+
+- Launcher (`templates/mcp-launch.py.tmpl`, regenerated self-hosted
+  `scripts/agents/mcp-launch.py`): offline by default (`allow_fetch` default
+  false in config/resolve/template; `AGENTS_KIT_MCP_OFFLINE=1` still forces
+  offline); npm servers prefer project-local
+  `.cache/agents-kit/mcp/npm/node_modules/.bin/<bin>` installs, otherwise
+  offline preflight (`npm exec --offline` + `npx --offline --yes`) with clear
+  failure and no implicit fetch/install; pixi uses `pixi run --as-is`; prepends
+  repo pixi-env `bin` dirs (node/npm/npx/pixi discovery), uses
+  `.agents/pixi.toml` manifest when present, sets
+  `POLYORCH_AGENT_ROOT`/`AGENTS_KIT_AGENT_ROOT`; `--probe-mode --probe-root`
+  only allowed for the derived memory server with private temp-root validation
+  (pairing/mode/owner/symlink checks); catalogs include serena/memory entries.
+- Probe helper (`agents_kit/mcp/probe.py`, module CLI, not an `mcp` action):
+  generic JSON-RPC initialize/tools/list smoke probe plus playwright
+  browser_navigate snapshot; memory probe validates probe root, exact 11-tool
+  read-only allowlist, hidden `bm_write` rejection and text search sentinel,
+  with optional `--memory-policy` descriptor/version/reindex checks; exit
+  0/3/1/2 success/SKIP/fail/usage semantics.
+- Materialization: `agents-kit sync --launchers` renders kit-managed launcher
+  files into an already-initialized repo without running `init`
+  (`--dry-run`/`--diff` supported; plain `sync` unchanged). Existing
+  kit-generated launchers are updated; non-kit files (for example host-custom
+  launchers) raise a fail-closed collision error (exit 2) with zero writes.
+  Self-hosted launcher files/`kit.lock`/`mcp.local.json.example` refreshed;
+  EN/zh-CN docs (README/MANUAL/PROTOCOL/docs 03/05/12/13/14) updated for
+  offline default, discovery/agent root/probe protocol and materialization.
+- Name-collision resolution and D66 ruling 3 preconditions discharged
+  explicitly: (1) upstream owns launcher/probe/provisioning mechanisms with
+  parity tests; (2) host launcher files (`scripts/agents/mcp-launch.sh` etc.)
+  are still used until P5-4/P5-5 and are never overwritten — `sync --launchers`
+  fails closed on the host custom file; (3) materialization is explicit
+  `sync --launchers` on an already-initialized repo, never `agents-kit init`;
+  (4) P5-5 will delete the host launcher/wrapper/probe scripts, then materialize
+  upstream launchers at the same paths and switch host config/data accordingly.
+- Added upstream `tests/test_mcp_launcher.py` and `tests/test_mcp_probe.py`
+  (offline local-prefix launch/no-fetch, repo pixi-env node discovery,
+  pixi serena manifest + `POLYORCH_AGENT_ROOT`, probe protocol negative/positive
+  roots, probe validator/generic/memory/skip/usage, sync `--launchers`
+  idempotent/dry-run/collision zero-write); updated `tests/test_mcp.py` for the
+  offline default.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- Upstream selected suites (`test_mcp_launcher test_mcp_probe
+  test_mcp_lifecycle test_mcp test_mcp_usage_cli test_mcp_migration
+  test_mcp_guidance test_memory_command test_json_contracts`): 88 tests OK;
+  upstream self-check `dev.py --repo . check --json`: `ok=true errors=0
+  warnings=0`; upstream `check-doc-links.py`: OK (links/parity/style).
+  Known environmental baselines: old host git lacks `worktree list -z` (test_cli
+  worktree tests) and umask 0002 leaves 0664 modes in two mode-only upstream
+  tests (`test_upgrade`/`test_packs_adapters`).
+- Negative proof: planted removal of the non-kit launcher collision guard in
+  upstream `services/sync.py` -> `test_sync_launchers_materializes_idempotently_and_refuses_collision`
+  failed (`1 != 0`); restored -> OK. Default-offline launcher test proves no
+  `npx --yes`/fetch invocation without explicit `allow_fetch: true`.
+- Host tests: `test_agents.py` 36 OK; `test_mcp_usage_cli.py` 6 OK;
+  `test_memory_mcp.py` 11 OK; `check-agentskit-boundary.py` ok (local carry pin
+  `08b8e28`); `check.sh --strict` rc=0 `ok=38 skip=0 optional_skip=0 fail=0`;
+  doc gates/scripts-lint green.

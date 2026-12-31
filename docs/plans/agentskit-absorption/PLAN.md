@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 through P4 complete locally; P5-1 and P5-2 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2 through P4 complete locally; P5-1 through P5-3 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -474,7 +474,7 @@ are listed in Open Items with reason; never silently deleted or marked done.
   env/install-state/mixed-SKIP/read-only-no-provision tests, docs; upstream
   selected 70 tests OK; planted env-leak red/green proof; local carry pin
   recorded; census 38).
-- [ ] P5-3: Upstream probe + offline launcher: pixi-env node discovery,
+- [x] P5-3: Upstream probe + offline launcher: pixi-env node discovery,
   `POLYORCH_AGENT_ROOT`, `--probe-mode --probe-root` protocol, serena/memory
   entries, index command; launcher default must be offline
   (`allow_fetch` default false / `AGENTS_KIT_MCP_OFFLINE`, no implicit
@@ -485,6 +485,13 @@ are listed in Open Items with reason; never silently deleted or marked done.
   render launchers; upstream must expose launcher rendering via sync/upgrade
   or a dedicated command, without running `agents-kit init` per D66 ruling 3);
   discharge D66 ruling 3 preconditions explicitly; tests + docs.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P5-3 (upstream local commit `08b8e28`: offline default launcher, pixi-env
+  discovery/agent-root/probe protocol, `mcp.probe` module helper, `sync
+  --launchers` collision-safe materialization, docs/self-host refresh; upstream
+  selected 88 tests OK; planted collision-guard red/green proof; D66r3
+  preconditions discharged with P5-5 host retirement sequence; local carry pin
+  recorded; census 38).
 - [ ] P5-4: Host switches all MCP commands to forwarded calls with ruled CLI
   contract (status parity oracle including host pin/install state; read/write
   split derived from real host set `status/pins/setup/sync/index/usage` plus
