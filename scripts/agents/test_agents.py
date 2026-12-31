@@ -48,7 +48,7 @@ class GeneratorTest(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="polyorch-gen-")
         os.makedirs(os.path.join(self.tmp, "scripts"))
         _copy_tree(SRC_AGENTS, os.path.join(self.tmp, "scripts", "agents"))
-        for rel in ("scripts/check.sh",
+        for rel in ("scripts/check.sh", "scripts/gate-memory-digest.sh",
                     "scripts/context-budget-check.py", "scripts/decisions_archive.py"):
             src = os.path.join(REPO, rel)
             dst = os.path.join(self.tmp, rel)
@@ -180,6 +180,15 @@ class GeneratorTest(unittest.TestCase):
         for rel in ("AGENTS.md", "CONSTRAINTS.md", "SKILL.md", ".mcp.json",
                     ".opencode/opencode.json"):
             self.assertIn(rel, governance_lint["generated_paths"])
+        root_docs = targets["root_docs"]
+        self.assertEqual(root_docs["markers"], {
+            "skills": "polyorch-skills",
+            "memory": "agents-memory",
+            "mcp": "agents-mcp",
+        })
+        self.assertEqual(root_docs["managed"], ["memory", "mcp"])
+        self.assertEqual(root_docs["skills_summary"], "compact")
+        self.assertEqual(root_docs["max_bytes"], 16384)
         rule_lint = targets["rule_lint"]
         self.assertEqual(rule_lint["profile"], "strict")
         self.assertEqual(rule_lint["mcp_router_rule"], "rules/common/tool-routing.md")
@@ -564,6 +573,62 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn("RULE_MCP_SERVER_UNROUTED", out.stdout)
         self._write(router_rel, router_original)
         self.assertEqual(self._cli("check").returncode, 0, "restored tree must be green")
+
+    def test_root_docs_ownership_budget_and_memory_digest_parity(self):
+        agents_rel = "AGENTS.md"
+        original = self._read(agents_rel)
+        # Project-owned polyorch-memory stays under hubs-links/gate-memory-digest;
+        # upstream must not treat it as a managed marker region.
+        digest_gate = os.path.join(self.tmp, "scripts", "gate-memory-digest.sh")
+        ok = subprocess.run(["bash", digest_gate], cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        begin = original.index("<!-- BEGIN:polyorch-memory -->")
+        end = original.index("<!-- END:polyorch-memory -->", begin)
+        region = original[begin:end]
+        broken = original[:begin] + region.replace("- D", "- D0 ", 1) + original[end:]
+        self.assertNotEqual(broken, original)
+        self._write(agents_rel, broken)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "stale project digest must be red:\n" + out.stdout)
+        self.assertNotIn("DRIFT_MARKER_CONTENT", out.stdout,
+                         "upstream must leave project-owned polyorch-memory unmanaged")
+        bad = subprocess.run(["bash", digest_gate], cwd=self.tmp, capture_output=True, text=True)
+        self.assertNotEqual(bad.returncode, 0, "gate-memory-digest must red stale digest")
+        self._write(agents_rel, original)
+        self.assertEqual(self._cli("check").returncode, 0)
+        # Project-owned polyorch-skills stays under hubs-links; upstream ignores it.
+        skill_begin = original.index("<!-- BEGIN:polyorch-skills -->")
+        skill_end = original.index("<!-- END:polyorch-skills -->", skill_begin)
+        stale_skills = (
+            original[:skill_end] + "\nstale project skill row\n" + original[skill_end:]
+        )
+        self._write(agents_rel, stale_skills)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "stale project skills region must be red:\n" + out.stdout)
+        self.assertNotIn("DRIFT_MARKER_CONTENT", out.stdout,
+                         "upstream must leave project-owned polyorch-skills unmanaged")
+        self._write(agents_rel, original)
+        self.assertEqual(self._cli("check").returncode, 0)
+        # Managed upstream marker regions remain drift-checked.
+        stale_upstream = original.replace(
+            "### MCP Server Guidance", "### MCP Server Guidance\nstale probe", 1
+        )
+        self.assertNotEqual(stale_upstream, original)
+        self._write(agents_rel, stale_upstream)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "stale upstream marker must be red:\n" + out.stdout)
+        self.assertIn("DRIFT_MARKER_CONTENT", out.stdout)
+        self._write(agents_rel, original)
+        self.assertEqual(self._cli("check").returncode, 0)
+        # Per-document root_docs.max_bytes budget matches the host 16 KiB cap.
+        padded = original + "\n" + ("x" * 1024) + "\n"
+        self._write(agents_rel, padded)
+        out = self._cli("check")
+        self.assertEqual(out.returncode, 1, "over-budget AGENTS.md must be red:\n" + out.stdout)
+        self.assertIn("ROOT_DOC_BUDGET_EXCEEDED", out.stdout)
+        self.assertIn("AGENTS.md", out.stdout)
+        self._write(agents_rel, original)
+        self.assertEqual(self._cli("check").returncode, 0)
 
     def test_manifest_and_gitignore_truthful(self):
         cfg = json.loads(self._read(".agents/targets.json"))

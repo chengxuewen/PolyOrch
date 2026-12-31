@@ -409,3 +409,66 @@ generated-tracked).
   `.agents/targets.json`, root docs, or `docs/derived`; historical plans/records
   keep prior names intentionally.
 - P2-5 status: complete; ready for P3-1 after explicit authorization.
+
+## P3 - Rendering and generation to upstream
+
+### P3-1 upstream root-doc per-marker ownership and compact/budget markers
+
+Upstream capability verified in pinned `tools/AgentsKit` (`HEAD b980d858...`,
+matching `docs/governance/agentskit-status.json`): `RootDocsSpec` already
+implements ADR-0050 marker role mapping, managed subset, compact skills summary,
+and per-root-document `max_bytes`; no upstream edits needed.
+
+Updated `.agents/targets.json` `root_docs` host config data:
+
+```json
+"root_docs": {
+  "markers": {
+    "skills": "polyorch-skills",
+    "memory": "agents-memory",
+    "mcp": "agents-mcp"
+  },
+  "managed": ["memory", "mcp"],
+  "skills_summary": "compact",
+  "max_bytes": 16384
+}
+```
+
+Parity verified for host-owned regions and gate input:
+
+- `polyorch-skills` and `polyorch-memory` stay project-owned/unmanaged by
+  upstream (upstream drift ignores their stale content; host `hubs-links.py`
+  and `gate-memory-digest.sh` still detect drift). Mapping `skills` to
+  `polyorch-skills` while keeping it out of `managed` documents ownership in
+  config data; `managed` remains `memory`/`mcp` so upstream still renders and
+  drift-checks `agents-memory`/`agents-mcp`.
+- `skills_summary: compact` is set for the future upstream skills-region
+  takeover; `max_bytes: 16384` mirrors the host C8 AGENTS.md cap and produces
+  upstream `ROOT_DOC_BUDGET_EXCEEDED` when exceeded.
+- `gate-memory-digest.sh` input (`polyorch-memory` region latest D number vs
+  active+chunk ledger) verified unchanged; script not rewired/deleted yet
+  (upstream decision-digest generation is P3-2).
+- `hubs-links.py` retained as required; upstream
+  `python3 tools/AgentsKit/scripts/dev.py --repo . sync --dry-run --diff` shows
+  no changes for the config change, and host `agents-cli.py sync` reports
+  `GATE-HUBS: no change`.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- `cd tools/AgentsKit && python3 -m unittest tests.test_root_docs -v`: 6 tests OK.
+- `python3 tools/AgentsKit/scripts/dev.py --repo . check --json`: rc=0,
+  `ok=true errors=0 warnings=8` (pre-existing warnings only).
+- `python3 scripts/agents/agents-cli.py check`: rc=0 (8 warnings).
+- `python3 scripts/agents/test_agents.py`: 33 tests OK.
+- `python3 scripts/agents/test_memory_mcp.py`: 11 tests OK.
+- `bash scripts/gate-memory-digest.sh`: ok (`digest D105 = ledger D105`).
+- Negative proofs (`test_root_docs_ownership_budget_and_memory_digest_parity`):
+  stale `polyorch-memory` -> host check + `gate-memory-digest.sh` red while
+  upstream emits no `DRIFT_MARKER_CONTENT`; stale `polyorch-skills` -> host red
+  while upstream emits no `DRIFT_MARKER_CONTENT`; stale managed `agents-mcp` ->
+  upstream `DRIFT_MARKER_CONTENT` red; padded AGENTS.md over 16 KiB -> upstream
+  `ROOT_DOC_BUDGET_EXCEEDED` red; restore after each -> green.
+- Phase-end checks: `bash scripts/check.sh --strict` -> `ok=38 skip=0
+  optional_skip=0 fail=0`; `agents-cli.py check --staged` and
+  `sh scripts/hooks/pre-commit` rc=0; doc gates + `scripts-lint` +
+  `context-budget-check.py` green; census 38 legs unchanged.

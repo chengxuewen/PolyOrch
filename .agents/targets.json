@@ -13,10 +13,17 @@
     ]
   },
   "root_docs": {
+    "markers": {
+      "skills": "polyorch-skills",
+      "memory": "agents-memory",
+      "mcp": "agents-mcp"
+    },
     "managed": [
       "memory",
       "mcp"
-    ]
+    ],
+    "skills_summary": "compact",
+    "max_bytes": 16384
   },
   "memory_lint": {
     "profile": "structured",
