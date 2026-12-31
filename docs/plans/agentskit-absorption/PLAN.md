@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 through P4 complete locally; P5-1 through P5-3 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2 through P4 complete locally; P5-1 through P5-4 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -492,12 +492,18 @@ are listed in Open Items with reason; never silently deleted or marked done.
   selected 88 tests OK; planted collision-guard red/green proof; D66r3
   preconditions discharged with P5-5 host retirement sequence; local carry pin
   recorded; census 38).
-- [ ] P5-4: Host switches all MCP commands to forwarded calls with ruled CLI
+- [x] P5-4: Host switches all MCP commands to forwarded calls with ruled CLI
   contract (status parity oracle including host pin/install state; read/write
   split derived from real host set `status/pins/setup/sync/index/usage` plus
   any ruled new commands); version pins and `.agents/mcp.json` launcher data
   stay host; migrate `test_mcp_usage_cli.py`/MCP tests; update `-h`/README/
   runbook; fix `check-entry.sh` assertions.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P5-4 (upstream local commit `70a5699`: `mcp status` pin/toolchain/canonical
+  state; host `mcp_cli.py` thin forwarder + guard/read-write split/--fetch;
+  usage frozen contract retained; README/polyorch/runbook/check-entry/tests
+  migrated; upstream selected 89 tests OK; host 36+8+11+2 tests OK; local carry
+  pin recorded; census 38).
 - [ ] P5-5: Delete `mcp_cli.py`, `mcp_probe.py`, `mcp-launch.sh`,
   `mcp-serve.mjs`, `serena-launch.sh` (when covered) and update
   `.agents/targets.json`, `.agents/mcp.json`, `.agents/pixi.toml`, `.gitignore`

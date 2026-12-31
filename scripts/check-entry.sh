@@ -52,6 +52,8 @@ fi
 "$ENTRY" agents status >/dev/null 2>&1; chk "agents-status" 0 $?
 "$ENTRY" agents __unknown_agents_sub__ >/dev/null 2>&1; chk "agents-unknown" 2 $?
 "$ENTRY" mcp status >/dev/null 2>&1; chk "mcp-status" 0 $?
+"$ENTRY" mcp -h >/dev/null 2>&1; chk "mcp-help" 0 $?
+"$ENTRY" mcp __unknown_mcp_sub__ >/dev/null 2>&1; chk "mcp-unknown" 2 $?
 "$ENTRY" check --list >/dev/null 2>&1; chk "check-list" 0 $?
 "$ENTRY" __unknown_command__ >/dev/null 2>&1; chk "unknown-command" 2 $?
 

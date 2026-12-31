@@ -1155,3 +1155,60 @@ Verification (Linux x86_64, bash 5.0.17):
   `test_memory_mcp.py` 11 OK; `check-agentskit-boundary.py` ok (local carry pin
   `08b8e28`); `check.sh --strict` rc=0 `ok=38 skip=0 optional_skip=0 fail=0`;
   doc gates/scripts-lint green.
+
+### P5-4 host MCP commands switch to forwarded calls
+
+Upstream AgentsKit change landed locally in `tools/AgentsKit` commit
+`70a5699ddd7b3f0ec1f0989f9eea7d1f9298ed3a` (`feat(mcp): include pin registry
+state in mcp status`; local submodule commit, **not pushed**):
+`mcp status [--json] [--pins PATH]` now includes a `pins` section
+(`registry`, `toolchain {npm,pixi}`, per-server pin/resolution/browser or pixi
+env state, canonical `.agents/mcp.json` enabled names) plus human
+`[mcp] registry/toolchain/<server>/canonical` lines when the pin registry exists
+(default `scripts/agents/mcp-servers.json`; missing default omits `pins`,
+missing explicit `--pins` exits 2); `collect_pin_status` exported from
+`agents_kit/mcp/lifecycle.py`; EN/zh-CN CLI docs and lifecycle tests updated.
+
+Host switch:
+
+- Replaced host lifecycle implementation in `scripts/agents/mcp_cli.py` with a
+  thin forwarding entrypoint to the pinned AgentsKit helper for
+  `list | status | pins | setup [--force] | sync [--force] | index |
+  usage | enable <name> | disable <name>` (default `status`, unknown exit 2;
+  no args default status). Removed duplicated host provisioning/status/index
+  implementation; version pins (`scripts/agents/mcp-servers.json`) and
+  `.agents/mcp.json` launcher/config data stay host-owned.
+- Host guard extended to MCP entrypoint: read commands (`list/status/pins/usage`)
+  fail closed offline on missing helper/pin mismatch; write commands
+  (`setup/sync/index/enable/disable`) auto-initialize a missing submodule and
+  accept host `--fetch` (stripped before forwarding); read `--fetch` exits 2;
+  `POLYORCH_AGENTSKIT_DEV` is test-only with `AGENTS_KIT_FORBID_DEV=1` refusal.
+  `mcp usage` keeps its frozen thin-forwarder contract (missing/invalid helper
+  fixed exit 1 message even with JSON/help, upstream exit codes/help propagated).
+- Host exposure per P5-1 ruling realized: `list/status/usage/pins/setup/sync/index/
+  enable/disable`; `probe` remains the external check leg (host `mcp_probe.py`
+  until P5-5) and is not a CLI action.
+- Updated `polyorch.sh` help, `README.md`/`README_zh.md` command list,
+  `docs/governance/memory-mcp-runbook.md` forwarded-command/guard/status section,
+  and `scripts/check-entry.sh` (`mcp -h` 0, `mcp __unknown_mcp_sub__` 2 alongside
+  `mcp status` 0).
+- Migrated/extended `scripts/agents/test_mcp_usage_cli.py`: status pin-state
+  human/JSON oracle, `mcp pins` verbatim, forwarded argv contract for all
+  lifecycle commands, `--fetch` write stripping/read rejection, temp-repo guard
+  pin-mismatch/missing-marker/write-auto-init/dev-override-refusal negative
+  proofs, frozen usage/missing-helper/PTY tests retained.
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- Upstream selected suites (`test_mcp_lifecycle test_mcp_launcher test_mcp_probe
+  test_mcp test_mcp_usage_cli test_mcp_migration test_mcp_guidance
+  test_memory_command test_json_contracts`): 89 tests OK; upstream self-check
+  `dev.py --repo . check --json`: `ok=true errors=0 warnings=0`; upstream
+  `check-doc-links.py`: OK (links/parity/style).
+- Host smoke: `./polyorch.sh mcp status` and `status --json` show pins/toolchain/
+  canonical `.agents/mcp.json`; `mcp pins` output byte-identical to host pin data.
+- Host tests: `test_agents.py` 36 OK; `test_mcp_usage_cli.py` 8 OK;
+  `test_memory_mcp.py` 11 OK; optional `test_memory_mcp_probe.py` 2 OK;
+  `check-agentskit-boundary.py` ok (local carry pin `70a5699`); `check.sh
+  --strict` rc=0 `ok=38 skip=0 optional_skip=0 fail=0`; doc gates/scripts-lint
+  green. Working tree clean before close-out.

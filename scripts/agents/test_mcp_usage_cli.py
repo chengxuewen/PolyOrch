@@ -163,8 +163,8 @@ class McpUsageForwarderTest(unittest.TestCase):
             for text in ("--since", "--watch", "--interval", "--db", "--repo"):
                 self.assertIn(text, proc.stdout)
             for rel, needle in (
-                ("README.md", "mcp status|pins|setup|sync|index|usage"),
-                ("README_zh.md", "mcp status|pins|setup|sync|index|usage"),
+                ("README.md", "mcp list|status|pins|setup|sync|index|enable|disable|usage"),
+                ("README_zh.md", "mcp list|status|pins|setup|sync|index|enable|disable|usage"),
             ):
                 with open(os.path.join(ROOT, rel), encoding="utf-8") as handle:
                     self.assertIn(needle, handle.read())
@@ -262,6 +262,97 @@ class McpUsageForwarderTest(unittest.TestCase):
             with open(sentinel, encoding="utf-8") as handle:
                 forwarded = handle.read()
             self.assertIn("--repo|%s|mcp|usage|extra-arg|--json" % ROOT, forwarded)
+
+    def test_mcp_forwarded_lifecycle_contract_and_status_pin_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = _clean_env(tmp)
+            proc = _run(["bash", POLYORCH, "mcp", "-h"], env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            for word in ("list", "status", "pins", "setup", "sync", "index", "usage", "enable", "disable", "--fetch", "forwarder"):
+                self.assertIn(word, proc.stdout)
+            proc = _run(["bash", POLYORCH, "mcp", "__unknown__"], env)
+            self.assertEqual(proc.returncode, 2)
+            proc = _run(["bash", POLYORCH, "mcp", "status"], env)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("[mcp] registry: scripts/agents/mcp-servers.json (4 server(s))", proc.stdout)
+            self.assertIn("[mcp] toolchain:", proc.stdout)
+            self.assertIn("canonical .agents/mcp.json:", proc.stdout)
+            proc = _run(["bash", POLYORCH, "mcp", "status", "--json"], env)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["pins"]["registry"], "scripts/agents/mcp-servers.json")
+            self.assertEqual(len(data["pins"]["servers"]), 4)
+            self.assertEqual(data["pins"]["canonical"]["schema"], 2)
+            self.assertIn("local-codegraph", data["pins"]["canonical"]["enabled"])
+            proc = _run(["bash", POLYORCH, "mcp", "pins"], env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            with open(os.path.join(ROOT, "scripts", "agents", "mcp-servers.json"), encoding="utf-8") as handle:
+                self.assertEqual(proc.stdout, handle.read())
+
+    def test_forwarded_argv_and_guard_fetch_and_pin_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sentinel = os.path.join(tmp, "argv.txt")
+            helper = os.path.join(tmp, "helper.py")
+            with open(helper, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "#!/usr/bin/env python3\n"
+                    "import os, pathlib, sys\n"
+                    "pathlib.Path(os.environ['MCP_ARGV_SENTINEL']).write_text('|'.join(sys.argv[1:]), encoding='utf-8')\n"
+                )
+            env = _clean_env(tmp, {"POLYORCH_AGENTSKIT_DEV": helper, "MCP_ARGV_SENTINEL": sentinel})
+            cases = (
+                (["pins"], "--repo|%s|mcp|pins" % ROOT),
+                (["setup", "--force"], "--repo|%s|mcp|setup|--force" % ROOT),
+                (["sync", "--force", "--fetch"], "--repo|%s|mcp|sync|--force" % ROOT),
+                (["index"], "--repo|%s|mcp|index" % ROOT),
+                (["enable", "local-playwright"], "--repo|%s|mcp|enable|local-playwright" % ROOT),
+                (["disable", "local-playwright"], "--repo|%s|mcp|disable|local-playwright" % ROOT),
+                (["status"], "--repo|%s|mcp|status" % ROOT),
+            )
+            for args, expected in cases:
+                proc = _run(["bash", POLYORCH, "mcp"] + args, env)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                with open(sentinel, encoding="utf-8") as handle:
+                    self.assertEqual(handle.read(), expected, args)
+            os.unlink(sentinel)
+            proc = _run(["bash", POLYORCH, "mcp", "status", "--fetch"], env)
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("--fetch is accepted only on write commands", proc.stdout + proc.stderr)
+            self.assertFalse(os.path.exists(sentinel))
+            # Guard negative proof in a temp git repo: pin mismatch fails closed for reads,
+            # write auto-init does not create the missing marker; dev override refusal works.
+            repo = os.path.join(tmp, "guard-repo")
+            os.makedirs(os.path.join(repo, "scripts", "agents"))
+            os.makedirs(os.path.join(repo, "tools", "AgentsKit", "scripts"))
+            os.makedirs(os.path.join(repo, "docs", "governance"))
+            import shutil
+            shutil.copy2(MCP_CLI, os.path.join(repo, "scripts", "agents", "mcp_cli.py"))
+            dev = os.path.join(repo, "tools", "AgentsKit", "scripts", "dev.py")
+            with open(dev, "w", encoding="utf-8") as handle:
+                handle.write("#!/usr/bin/env python3\nraise SystemExit(0)\n")
+            os.chmod(dev, 0o755)
+            with open(os.path.join(repo, "docs", "governance", "agentskit-status.json"), "w", encoding="utf-8") as handle:
+                json.dump({"pin": "0" * 40}, handle)
+            for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init"]):
+                subprocess.run(["git", "-C", repo] + cmd, check=True)
+            env2 = _clean_env(tmp, {"HOME": os.path.join(tmp, "home2")})
+            mcp_script = os.path.join(repo, "scripts", "agents", "mcp_cli.py")
+            proc = _run([sys.executable, mcp_script, "status"], env2, cwd=repo)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertIn("pin mismatch", proc.stderr)
+            os.rename(dev, dev + ".off")
+            proc = _run([sys.executable, mcp_script, "status"], env2, cwd=repo)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertIn("missing required AgentsKit", proc.stderr)
+            proc = _run([sys.executable, mcp_script, "setup"], env2, cwd=repo)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertFalse(os.path.exists(dev), "write auto-init must not create marker")
+            os.rename(dev + ".off", dev)
+            os.chmod(dev, 0o755)
+            ref_env = _clean_env(tmp, {"POLYORCH_AGENTSKIT_DEV": dev, "AGENTS_KIT_FORBID_DEV": "1"})
+            proc = _run([sys.executable, mcp_script, "status"], ref_env, cwd=repo)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertIn("refused", proc.stderr)
 
     def test_no_duplicate_parser_scan_and_negative_proof(self):
         with open(MCP_CLI, encoding="utf-8") as handle:

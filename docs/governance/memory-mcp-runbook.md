@@ -19,6 +19,20 @@
   ../scripts/agents/memory-env-policy.json`), which validates paths and rebuilds the exact
   policy env.
 
+## MCP Command Surface (forwarded)
+
+`./polyorch.sh mcp <sub>` is a thin forwarding entrypoint to the pinned AgentsKit helper
+(`status | pins | setup [--force] | sync [--force] | index | usage | list | enable <name> | disable <name>`).
+Read commands (`list`/`status`/`pins`/`usage`) are offline/read-only and fail closed on a
+missing/mismatched AgentsKit pin; write commands (`setup`/`sync`/`index`/`enable`/`disable`)
+are explicit writes and accept `--fetch` (stripped by the guard) to force the pinned update.
+`mcp status` includes the host pin registry state (`pins`: registry/toolchain/per-server
+resolution/browser or pixi env/canonical `.agents/mcp.json` enabled names) plus the
+upstream generated-layer consistency summary. Host pin data remains `scripts/agents/mcp-servers.json`
+and `.agents/mcp.json` launcher/config data; provisioning installs project-locally under
+`.cache/agents-kit/mcp/` and the launcher is offline by default (`allow_fetch: true` opts into
+network). Unknown subcommands exit 2.
+
 ## Update Workflow (canonical -> mirror -> index)
 
 1. Search first: use read-only MCP (`bm_search` / `bm_list` / `bm_read` / `bm_context`) or
