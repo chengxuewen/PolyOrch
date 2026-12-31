@@ -30,13 +30,27 @@ KIT = os.path.join(ROOT, "tools", "AgentsKit")
 if KIT not in sys.path:
     sys.path.insert(0, KIT)
 from agents_kit import memory_policy as upstream_memory_policy  # noqa: E402
-import memory_task  # noqa: E402
+from agents_kit import memory_task as upstream_memory_task  # noqa: E402
 
 POLICY_PATH = os.path.join(HERE, "memory-env-policy.json")
 
 
 def _resolve_memory_descriptor():
     return upstream_memory_policy.resolve_memory_descriptor(ROOT, policy_path=POLICY_PATH)
+
+
+def _kit_env():
+    env = dict(os.environ)
+    existing = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = KIT + (os.pathsep + existing if existing else "")
+    return env
+
+
+def _task_command(*args):
+    return [
+        sys.executable, "-m", "agents_kit.memory_task",
+        "--repo", ROOT, "--policy", POLICY_PATH, *args,
+    ]
 
 READ_ONLY_MEMORY_WRITE_TOOLS = {
     "bm_write", "bm_edit", "bm_delete", "bm_move",
@@ -163,6 +177,7 @@ def _probe_memory(server, explicit_root):
         print("PROBE FAIL: server %s is not descriptor-resolved memory server %s"
               % (requested, desc["server_name"]))
         return 1
+    policy = desc["policy"]
     binary = os.path.join(ROOT, ".agents", ".pixi", "envs", "default", "bin", "basic-memory")
     if not os.access(binary, os.X_OK):
         print("PROBE SKIP: basic-memory not provisioned (run: ./polyorch.sh mcp setup)")
@@ -170,14 +185,14 @@ def _probe_memory(server, explicit_root):
     created_root = False
     if explicit_root:
         try:
-            root = memory_task.validate_probe_root(explicit_root)
-        except memory_task.TaskError as exc:
+            root = upstream_memory_task.validate_probe_root(explicit_root, policy)
+        except upstream_memory_task.TaskError as exc:
             print("PROBE FAIL: %s" % exc)
             return 2
     else:
         root = tempfile.mkdtemp(prefix="polyorch-memory-probe-", dir=tempfile.gettempdir())
         os.chmod(root, 0o700)
-        root = memory_task.validate_probe_root(root)
+        root = upstream_memory_task.validate_probe_root(root, policy)
         created_root = True
     try:
         notes = os.path.join(root, "notes")
@@ -188,15 +203,14 @@ def _probe_memory(server, explicit_root):
         cache_before = _repo_cache_snapshot()
         # Version + search-only pre-index run through the same policy wrapper.
         ver = subprocess.run(
-            [sys.executable, os.path.join(HERE, "memory_task.py"), "version"],
-            cwd=ROOT, capture_output=True, text=True, timeout=60,
+            _task_command("version"),
+            cwd=ROOT, env=_kit_env(), capture_output=True, text=True, timeout=60,
         )
         if ver.returncode != 0 or "1.1.0" not in (ver.stdout + ver.stderr):
             raise ProbeError("basic-memory version check failed: %s" % ((ver.stdout + ver.stderr).strip()[:300]))
         reindex = subprocess.run(
-            [sys.executable, os.path.join(HERE, "memory_task.py"),
-             "reindex-search", "--probe-mode", "--probe-root", root],
-            cwd=ROOT, capture_output=True, text=True, timeout=120,
+            _task_command("reindex-search", "--probe-mode", "--probe-root", root),
+            cwd=ROOT, env=_kit_env(), capture_output=True, text=True, timeout=120,
         )
         if reindex.returncode != 0:
             raise ProbeError("search-only pre-index failed: %s" % ((reindex.stdout + reindex.stderr).strip()[:400]))

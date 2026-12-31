@@ -93,6 +93,7 @@
       "scripts/.gate-c1c6.tmp.sh",
       "scripts/agents/check-inventory.py",
       "scripts/agents/check-quotas.py",
+      "scripts/agents/memory_task.py",
       "scripts/bootstrap.sh",
       "scripts/ctest.sh",
       "scripts/gate-gen.py",

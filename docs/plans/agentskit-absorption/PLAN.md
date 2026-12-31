@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 and P3 complete locally; P4-1 and P4-2 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1 complete locally (Linux-host verified); P2 and P3 complete locally; P4-1 through P4-3 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -428,10 +428,15 @@ are listed in Open Items with reason; never silently deleted or marked done.
   tests/docs; upstream selected 26 tests OK; host script deleted and all callers
   rewired; `check.sh` probe drop removed; host 35+6+11 tests OK and optional
   probe 2 OK; planted version-pin red/green proof; census 38).
-- [ ] P4-3: Upstream generic memory task wrapper absorbing `memory_task.py`;
+- [x] P4-3: Upstream generic memory task wrapper absorbing `memory_task.py`;
   pixi tasks stay host entries pointing to upstream command; adapt
   `mcp_probe.py` usages; migrate/retire `test_memory_mcp.py`/`test_memory_mcp_probe.py`;
   delete wrapper.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P4-3 (upstream local commit `ab61c73`: `memory_task` wrapper + policy fields
+  + tests/docs; upstream selected 30 tests OK; host wrapper deleted, Pixi tasks
+  and probe rewired; host 35+6+11 tests OK and optional probe 2 OK; planted
+  forced-env red/green proof; census 38).
 - [ ] P4-4: Upstream optional generic memory lint verification (upstream
   `gates/memory.py` already exists; enable/verify parity vs host policy, host
   policy stays host data); declined items listed in Open Items explicitly.

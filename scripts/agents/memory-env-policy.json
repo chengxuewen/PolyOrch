@@ -52,6 +52,11 @@
     "BASIC_MEMORY_DEFAULT_PROJECT": "main",
     "BASIC_MEMORY_MCP_PROJECT": "main"
   },
+  "agent_root_env": "POLYORCH_AGENT_ROOT",
+  "binary_candidates": [
+    ".agents/.pixi/envs/default/bin/basic-memory",
+    ".pixi/envs/default/bin/basic-memory"
+  ],
   "fastembed": {
     "allow_operator_path": true,
     "allowed_roots": []

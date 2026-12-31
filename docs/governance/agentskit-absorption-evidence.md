@@ -827,3 +827,71 @@ Verification (Linux x86_64, bash 5.0.17):
   carry pin `fdfbdc0` recorded).
 - Census: `bash scripts/check.sh --list` remains 38 legs; `check.sh --strict`
   rc=0 `ok=38 skip=0 optional_skip=0 fail=0`; staged/pre-commit/doc gates green.
+
+### P4-3 upstream policy-enforcing memory task wrapper
+
+Upstream AgentsKit change landed locally in `tools/AgentsKit` commit
+`ab61c734d25343c768c862d3a8da97fd543a8fe3` (`feat(memory): add
+policy-enforcing task wrapper`; local submodule commit, **not pushed**; host
+pin/status records local carry policy for `9b4d540` + `007b725` + `3e864ad` +
+`6aa1ceb` + `fdfbdc0` + `ab61c73`; upstream push needs explicit authorization).
+
+Upstream implementation:
+
+- Added `agents_kit/memory_task.py`: policy-enforcing wrapper for `mcp`,
+  `index`, `reindex-search`, `version`; rebuilds the exact allowlisted/forced
+  environment (ignoring ambient path/probe overrides and hostile env), validates
+  `FASTEMBED_CACHE_PATH` and isolated probe roots using policy `probe`/`fastembed`
+  values, supports policy `agent_root_env`/`binary_candidates`, and exposes the
+  read-only configuration CLI `python3 -m agents_kit.memory_task --repo PATH
+  --policy FILE <subcommand> [--probe-mode --probe-root DIR]`.
+- Extended closed policy schema in `memory_policy.py` for optional
+  `agent_root_env` and `binary_candidates`; added upstream
+  `tests/test_memory_task.py` (probe/fastembed validation, hostile env
+  isolation/forced values/agent root/probe paths, parse_args negatives, module
+  CLI subcommands/version mismatch/missing binary/missing policy) and updated
+  EN + zh-CN memory docs.
+
+Host migration:
+
+- Deleted `scripts/agents/memory_task.py`; host values live in
+  `scripts/agents/memory-env-policy.json` (`agent_root_env:
+  POLYORCH_AGENT_ROOT`; `binary_candidates` for `.agents/.pixi` and `.pixi`).
+- `.agents/pixi.toml` tasks (`mcp-memory`, `memory-index`,
+  `memory-reindex-search`, `memory-version`) stay host entries pointing at
+  `python3 -m agents_kit.memory_task --repo .. --policy
+  ../scripts/agents/memory-env-policy.json <subcommand>` with
+  `PYTHONPATH = "../tools/AgentsKit"` in `task.env`.
+- `scripts/agents/mcp_probe.py` imports upstream `agents_kit.memory_task` for
+  probe-root validation and invokes version/search-only pre-index through the
+  upstream module CLI with explicit repo/policy flags and `PYTHONPATH`.
+- `scripts/agents/test_memory_mcp.py` uses upstream `memory_task` APIs with
+  explicit `repo_root`/`policy`, asserts the host script is deleted, and asserts
+  Pixi tasks point at upstream commands; optional `test_memory_mcp_probe.py`
+  continues to pass through upstream descriptor/task paths.
+- Updated `docs/governance/memory-mcp-runbook.md` wrapper ownership and command;
+  added `scripts/agents/memory_task.py` to `rule_lint.allow_paths` for the
+  append-only historical decision citation (same precedent as P3 deleted-script
+  citations).
+- `docs/governance/agentskit-status.json` updated local carry pin to `ab61c73`
+  (`pin_in_remote=false`).
+
+Verification (Linux x86_64, bash 5.0.17):
+
+- Upstream selected suites (`test_memory_task`, `test_memory_policy`,
+  `test_memory_descriptor`, `test_memory_integration`, `test_memory_lint`,
+  `test_memory_security`): 30 tests OK; upstream self-check `dev.py --repo .
+  check --json` rc=0 (`ok=true errors=0 warnings=0`); upstream
+  `check-doc-links.py`: OK (links/parity/style).
+- Negative proof: planted removal of forced-env application in upstream
+  `memory_task.build_env` -> `MemoryTaskTest` failed (`1 != 0`); restored ->
+  4 tests OK.
+- Host tests: `test_agents.py` 35 OK; `test_mcp_usage_cli.py` 6 OK;
+  `test_memory_mcp.py` 11 OK; optional `test_memory_mcp_probe.py` 2 OK;
+  host Pixi command form run from `.agents`:
+  `PYTHONPATH=../tools/AgentsKit python3 -m agents_kit.memory_task --repo ..
+  --policy ../scripts/agents/memory-env-policy.json version` -> exit 0
+  (`Basic Memory version: 1.1.0`); `check-agentskit-boundary.py` ok (local
+  carry pin `ab61c73` recorded).
+- Census: `bash scripts/check.sh --list` remains 38 legs; `check.sh --strict`
+  rc=0 `ok=38 skip=0 optional_skip=0 fail=0`; staged/pre-commit/doc gates green.

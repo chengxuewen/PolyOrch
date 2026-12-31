@@ -14,8 +14,10 @@
   drift fail closed.
 - `.agents/targets.json` `memory` is `basic-memory` with `command` pointing at
   `bash scripts/agents/mcp-launch.sh local-memory-basic-memory` (project-local launcher).
-- `.agents/pixi.toml` tasks use `task.env` fixed security values; the Python wrapper
-  (`scripts/agents/memory_task.py`) validates paths and rebuilds the exact policy env.
+- `.agents/pixi.toml` tasks use `task.env` fixed security values and invoke the upstream
+  policy wrapper (`python3 -m agents_kit.memory_task --repo .. --policy
+  ../scripts/agents/memory-env-policy.json`), which validates paths and rebuilds the exact
+  policy env.
 
 ## Update Workflow (canonical -> mirror -> index)
 
@@ -81,4 +83,4 @@
 ## Owner
 
 PolyOrch maintainer owns this runbook, launcher/policy/probe tests; AgentsKit upstream owns
-generic `memory-descriptor` API, generated markers, and the tracked generic wrapper follow-up.
+generic `memory_descriptor`/`memory_policy`/`memory_task` APIs and generated markers.

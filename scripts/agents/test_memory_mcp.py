@@ -29,6 +29,7 @@ if KIT not in sys.path:
     sys.path.insert(0, KIT)
 
 from agents_kit import memory_policy  # noqa: E402
+from agents_kit import memory_task  # noqa: E402
 from agents_kit.memory import memory_freshness  # noqa: E402
 
 POLICY_PATH = os.path.join(HERE, "memory-env-policy.json")
@@ -46,7 +47,6 @@ def _load(name, filename):
     return module
 
 
-memory_task = _load("memory_task", "memory_task.py")
 mcp_probe = _load("mcp_probe", "mcp_probe.py")
 agents_cli = _load("agents_cli", "agents-cli.py")
 
@@ -190,20 +190,22 @@ class LauncherAndWrapperTest(unittest.TestCase):
         self.assertEqual(bad3.returncode, 2)
 
     def test_probe_root_validation_and_ambient_env_isolation(self):
+        self.assertFalse(os.path.exists(os.path.join(HERE, "memory_task.py")))
+        policy = memory_policy.load_memory_env_policy(POLICY_PATH)
         tmp = tempfile.mkdtemp(prefix="memory-test-", dir="/tmp")
         os.chmod(tmp, 0o700)
         try:
-            real = memory_task.validate_probe_root(tmp)
+            real = memory_task.validate_probe_root(tmp, policy)
             self.assertEqual(real, os.path.realpath(tmp))
             with self.assertRaises(memory_task.TaskError):
-                memory_task.validate_probe_root("relative/root")
+                memory_task.validate_probe_root("relative/root", policy)
             with self.assertRaises(memory_task.TaskError):
-                memory_task.validate_probe_root(ROOT)
+                memory_task.validate_probe_root(ROOT, policy)
             loose = tempfile.mkdtemp(prefix="memory-loose-", dir="/tmp")
             try:
                 os.chmod(loose, 0o755)
                 with self.assertRaises(memory_task.TaskError):
-                    memory_task.validate_probe_root(loose)
+                    memory_task.validate_probe_root(loose, policy)
             finally:
                 shutil.rmtree(loose, ignore_errors=True)
             if os.name != "nt":
@@ -211,7 +213,7 @@ class LauncherAndWrapperTest(unittest.TestCase):
                 os.symlink(tmp, link)
                 try:
                     with self.assertRaises(memory_task.TaskError):
-                        memory_task.validate_probe_root(link)
+                        memory_task.validate_probe_root(link, policy)
                 finally:
                     os.unlink(link)
             hostile = {
@@ -225,7 +227,9 @@ class LauncherAndWrapperTest(unittest.TestCase):
                 "PATH": "/usr/bin:/bin",
                 "HOME": "/home/evil",
             }
-            env = memory_task.build_env(probe_root=tmp, base_env=hostile)
+            env = memory_task.build_env(
+                probe_root=tmp, base_env=hostile, repo_root=ROOT, policy=policy
+            )
             self.assertEqual(env["BASIC_MEMORY_READ_ONLY"], "true")
             self.assertEqual(env["BASIC_MEMORY_FORCE_LOCAL"], "true")
             self.assertEqual(env["BASIC_MEMORY_EXPLICIT_ROUTING"], "true")
@@ -235,14 +239,16 @@ class LauncherAndWrapperTest(unittest.TestCase):
             self.assertTrue(env["BASIC_MEMORY_CONFIG_DIR"].startswith(os.path.realpath(tmp)))
             self.assertTrue(env["BASIC_MEMORY_HOME"].startswith(os.path.realpath(tmp)))
             self.assertTrue(env["FASTEMBED_CACHE_PATH"].startswith(os.path.realpath(tmp)))
-            normal = memory_task.build_env(base_env=hostile)
+            normal = memory_task.build_env(
+                base_env=hostile, repo_root=ROOT, policy=policy
+            )
             self.assertTrue(normal["BASIC_MEMORY_CONFIG_DIR"].startswith(ROOT))
             self.assertNotIn("BASIC_MEMORY_CLOUD_API_KEY", normal)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_fastembed_path_validation_hostile_values_rejected(self):
-        policy = memory_task.load_policy()
+        policy = memory_policy.load_memory_env_policy(POLICY_PATH)
         with tempfile.TemporaryDirectory() as tmp:
             os.chmod(tmp, 0o700)
             self.assertEqual(memory_task.validate_fastembed_path(tmp, policy), os.path.realpath(tmp))
@@ -259,7 +265,8 @@ class LauncherAndWrapperTest(unittest.TestCase):
                 finally:
                     os.unlink(link)
             env = memory_task.build_env(
-                base_env={"FASTEMBED_CACHE_PATH": "relative/bad", "PATH": "/usr/bin:/bin"}
+                base_env={"FASTEMBED_CACHE_PATH": "relative/bad", "PATH": "/usr/bin:/bin"},
+                repo_root=ROOT, policy=policy,
             )
             self.assertNotIn("FASTEMBED_CACHE_PATH", env)
 
@@ -443,7 +450,12 @@ class FreshnessAndRulesTest(unittest.TestCase):
         )
         pixi = open(os.path.join(ROOT, ".agents/pixi.toml"), encoding="utf-8").read()
         self.assertNotIn("${", pixi)
-        self.assertIn("memory_task.py mcp", pixi)
+        self.assertIn(
+            "python3 -m agents_kit.memory_task --repo .. --policy "
+            "../scripts/agents/memory-env-policy.json mcp",
+            pixi,
+        )
+        self.assertNotIn("memory_task.py", pixi)
         self.assertIn("BASIC_MEMORY_FORCE_LOCAL = \"true\"", pixi)
         self.assertIn("BASIC_MEMORY_EXPLICIT_ROUTING = \"true\"", pixi)
         self.assertIn("BASIC_MEMORY_INDEX_CHANGES = \"false\"", pixi)
