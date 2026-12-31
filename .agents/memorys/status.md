@@ -12,7 +12,7 @@
 | Brand / CLI / acronym | `PolyOrch` / `polyorch` / **PBOS** |
 | Target stack | Rust workspace CLI + closed static TOML (`polyorch.toml`), embedded Bellard QuickJS `2026-06-04` + `polyorch.fs`, single Rust `copy`/`link` registry + fd-relative fs layer, four extension faces + protocol v1.0, portable per-platform lock, core-computed provenance/artifacts, four versioned contracts; Linux x64 + Pixi v1; phases 0a/0b/1a/1b/2a-1/2a-2/2b/2c/3 |
 | Current source tree | Branch `next`: workspace crates, `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/`, `bootstrap.sh`, v1.0 docs, phases 1-2c local + D78-D100 docs/plans/examples; old CMake line only on old line |
-| Vendored deps | QuickJS `2026-06-04` (`vendor/quickjs/`, SHA-256 `b376e839...`, MIT); direct `unicode-width 0.2` for TUI display-width wrapping; 58 Xmake agent skills retired under `docs/reference/xmake-skills/` (D31, C5-verified) |
+| Vendored deps | QuickJS `2026-06-04` (`vendor/quickjs/`, SHA-256 `b376e839...`, MIT); 58 Xmake agent skills retired under `docs/reference/xmake-skills/` (D31, C5-verified) |
 | Language policy | English for all artifacts; Chinese only AI chat, `.omo/` plan docs, `README_zh.md` — C4 |
 | Git | `main`; `feat/agent-governance-port`; replacement line branch `next` |
 
@@ -20,7 +20,7 @@
 
 ## Phase
 
-**G2b local 2026-12-22; Phase 2c local; D78-D103 TUI/toolchain/state/install/bindings/parallel/memory governance; D104 local device lifecycle P1-P3 + TUI slices A-C + hardening implemented locally 2026-12-31 (fake-tool/PTY/schema fixtures; real-device lane locally BLOCKED).** G0a-G2b passed locally: `cargo test --workspace --locked` rc=0, `check.sh --strict` 38 legs, clippy clean; protocol v1.0 frozen; schemas 6/91 fixtures/7 JSON, diagnostics 176 codes; v0.1.0 unpublished. T2B-8/T2B-10 deferred (LR7); T3-1..8 pending. Evidence under `docs/governance/` and `docs/plans/device-lifecycle/PLAN.md`.
+**G2b local 2026-12-22; Phase 2c local; D78-D103 TUI/toolchain/state/install/bindings/parallel/memory governance; D104 local device lifecycle P1-P3 + TUI slices A-C + hardening (real-device lane locally BLOCKED); AgentsKit absorption P1-P5 implemented locally 2026-12-31 (D106; evidence docs/governance/agentskit-absorption-evidence.md; upstream local carry pin b8826d1, 11 commits not pushed).** G0a-G2b passed locally: `cargo test --workspace --locked` rc=0, `check.sh --strict` 38 legs; protocol v1.0 frozen; schemas 6/91 fixtures/7 JSON, diagnostics 176 codes; v0.1.0 unpublished. T2B-8/T2B-10 deferred (LR7); T3-1..8 pending.
 
 ## Modules (Target vs Current)
 
@@ -29,14 +29,14 @@
 | Target core modules | `polyorch-config` closed TOML schema v1; `polyorch-core` graph/planner/scheduler/fs/provenance/platform/ELF; `polyorch-script` embedded QuickJS runner/host API; `polyorch-adapters` CMake/Cargo/process + Phase 2b language adapters; `polyorch-providers` Pixi/conda/vcpkg/Conan/Docker-Podman/system; `polyorch-cli`/`polyorch-lock`; see `docs/modules/00-overview.md`, DESIGN §1/§12 |
 | Current `next` tree | Workspace crates, `vendor/quickjs/`, schemas/fixtures/golden, `scripts/ci/`, `bootstrap.sh`, v1.0 docs, Phase 1+2a-1+2a-2+2b + Phase 2c local + D78 examples/tutorial + D80-D82 TUI/config nodes + D93 hardening + D99 install lifecycle + D100 bindings follow-up + D104 device CLI/providers/TUI/schema fixtures |
 | Old line | `cmake/PolyOrch*.cmake`, old `tests/`/`examples/` — old line only, maintenance-only 90 days after v0.1.0 (LR2); history in git/`history-archive.md` |
-| Governance | `.agents/` rules/memory/skills/roles/teams, `scripts/agents/` (AgentsKit submodule + PolyOrch extension), `scripts/check.sh` 38-leg census |
+| Governance | `.agents/` rules/memory/skills/roles/teams, `scripts/agents/` (thin forwarding/guard + host data/policy; AgentsKit submodule), `scripts/check.sh` 38-leg census |
 
 ## Verification
 
 | Check | Command | Result |
 |---|---|---|
-| Workspace tests | `cargo test --workspace --locked` | rc=0 (2026-12-31; D104) |
-| Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 fail=0 (2026-12-31; D104) |
+| Workspace tests | `cargo test --workspace --locked` | rc=0 (2026-12-31; P5-6) |
+| Governance gates | `bash scripts/check.sh --strict` | ok=38 skip=0 fail=0 (2026-12-31; P5-6) |
 | Bindings real smoke | `bash scripts/ci/test-examples-real.sh bindings` | 136 PASS / 0 FAIL / 0 BLOCKED (2026-12-29; D100) |
 | Schema/diagnostics/docs | schema/golden/diagnostics/doc-example scripts via `check.sh` | 6 schemas/91 fixtures/7 JSON; 176 codes; PASS |
 | Device coverage | device CLI/PTY/schema tests; `scripts/ci/test-device-real.sh` | fake-tool + PTY PASS; real lane BLOCKED (no adb/xcrun) |
@@ -61,6 +61,7 @@
 - [ ] **Deferred platform runners**: named CI runner ownership/cost for Linux arm64, macOS x64/arm64, Windows x64; T2C-1 runner evidence and T2C-2/T2C-3 pending.
 - [ ] **Phase 3 T3-1..8**: trigger assessment (D83) found no trigger met; T3-1 needs real declared-input evidence; remaining require measured trigger + new ruling; G3 pending.
 - [ ] **Operational follow-ups**: GitHub release credentials/protected environment setup (D71 backup policy); exact v0.1.0 cutover date (`migration.md` exists); real remote attestation verification and Make 4.4/Ninja inner jobserver child semantics.
+- [x] **AgentsKit absorption P1-P5 (2026-12-31)**: local complete; evidence `docs/governance/agentskit-absorption-evidence.md`; upstream 11 local commits not pushed (pin `b8826d1` carry).
 - [ ] **Device lifecycle real-host follow-ups (D104)**: run opt-in `scripts/ci/test-device-real.sh` on hosts with `adb`/`emulator`/`xcrun`; add device provenance raw identity/state transitions; residual P1-P3 contract hardening/tests.
 
 ## History

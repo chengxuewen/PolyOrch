@@ -16,7 +16,7 @@
     "b8826d1a3399b088ba1da01233b64e13b9e777d5"
   ],
   "pin_in_remote": false,
-  "fetch_check": "pin b8826d1 is a local AgentsKit commit (P5-5 sync --launchers eligibility fix; including all prior local commits 9b4d540..70a5699) not yet pushed to origin/main; upstream push requires explicit authorization (checked 2026-12-31)",
+  "fetch_check": "pin b8826d1 is a local AgentsKit commit (absorption P1-P5 complete; 11 local commits 9b4d540..b8826d1 not pushed to origin/main); upstream push requires explicit authorization (checked 2026-12-31)",
   "license": "MIT (owner ruling 2026-12-22; same author)",
   "license_status": "confirmed",
   "public_distribution_allowed": true,
@@ -25,13 +25,14 @@
   "carry_policy": {
     "approved_by_user": true,
     "approved_date": "2026-12-31",
-    "record": "P3-2..P5-3 local commits plus P5-4 mcp status pin state and P5-5 sync --launchers eligibility fix committed locally on tools/AgentsKit main (9b4d540, 007b725, 3e864ad, 6aa1ceb, fdfbdc0, ab61c73, dbb7aa4, cb3b223, 08b8e28, 70a5699, b8826d1); not pushed; host pin carried locally pending explicit upstream push authorization (user approved through P5-5 start 2026-12-31)."
+    "record": "AgentsKit absorption P1-P5 committed locally on tools/AgentsKit main (9b4d540, 007b725, 3e864ad, 6aa1ceb, fdfbdc0, ab61c73, dbb7aa4, cb3b223, 08b8e28, 70a5699, b8826d1); host P1-P6 implementation landed locally; not pushed; host pin carried locally pending explicit upstream push authorization (user approved per-item P1-P5 on 2026-12-31)."
   },
   "open_items": [
     "future opt-in AgentsKit packs/template copies still require a new ruling and THIRD_PARTY_NOTICES/license review (pack_copy_allowed remains false)",
     "root-doc marker ownership ratified 2026-12-30 (D103): PolyOrch owns polyorch-skills/polyorch-memory; AgentsKit owns agents-memory/agents-mcp",
+    "push the 11 local AgentsKit commits to origin/main only after explicit user authorization, then update pin/pin_in_remote to fetchable",
     "later AgentsKit MCP launcher/catalog and codegraph 1.6.7 evaluation",
-    "upstream AgentsKit generic memory wrapper launcher follow-up (Adjudication 20 C); PolyOrch local modified memory-curation adaptation recorded in THIRD_PARTY_NOTICES, compare tied to AgentsKit pin bumps"
+    "PolyOrch local modified memory-curation adaptation recorded in THIRD_PARTY_NOTICES, compare tied to AgentsKit pin bumps"
   ],
   "owner": "PolyOrch maintainer",
   "checked": "2026-12-31",

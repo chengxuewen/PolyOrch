@@ -4,7 +4,7 @@
 > expert-panel review 2026-12-31 with 3 read-only lenses; round 2: 8/8
 > findings-remediation items user-adjudicated one by one; third re-review r3
 > closed prior findings and r4 fixes applied to remaining high/medium gaps);
-> P1 complete locally (Linux-host verified); P2 through P4 complete locally; P5-1 through P5-5 complete locally.** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
+> P1-P5 complete locally (Linux-host verified; final close-out P5-6).** Single plan, multi-phase P1-P5, full absorption of PolyOrch's
 > agent-governance mechanisms into the `tools/AgentsKit` submodule so the host
 > keeps only data, policy, and a thin forwarding entrypoint. Supersedes D66
 > ruling 3 (MCP provisioning kept in PolyOrch) and extends
@@ -516,7 +516,7 @@ are listed in Open Items with reason; never silently deleted or marked done.
   migrated; upstream launchers materialized via sync --launchers; boundary
   generated-output allowlist with self-test; upstream selected 89 tests OK;
   host 36+8+11+2 tests, check-entry and strict 38 legs green).
-- [ ] P5-6: Final shrink/close-out + verify (guards extended to MCP entrypoint
+- [x] P5-6: Final shrink/close-out + verify (guards extended to MCP entrypoint
   in P5-4): `scripts/agents/` keeps only thin
   forwarding/guard, host data (`mcp-servers.json`, `memory-env-policy.json`,
   `check-manifest.py`) and retained host tests (`test_agents.py`,
@@ -525,6 +525,10 @@ are listed in Open Items with reason; never silently deleted or marked done.
   proofs (no global install, network gating, SKIP exit 3, clean env); update
   `agentskit-status.json`, plan indexes, status/memory notes; final
   `cargo test --workspace --locked` + `check.sh --strict` green.
+  Evidence: [`../../governance/agentskit-absorption-evidence.md`](../../governance/agentskit-absorption-evidence.md)
+  P5-6 (`agent_common.py` retired + thin-layer test; final inventory/negative
+  proofs; D106/status/plan index/status JSON updated; cargo + strict + sync
+  idempotent + check read-only + upstream/host suites green).
 
 ## Automated Test and Acceptance Matrix
 
@@ -594,6 +598,10 @@ the host can revert a pin independently of upstream history.
   upstream long-range 0.2/0.3.x sequencing constraints from
   [`../agentskit-upstream-feedback/PLAN.md`](../agentskit-upstream-feedback/PLAN.md)
   still apply.
+- **Upstream push pending explicit authorization:** 11 local AgentsKit commits
+  (`9b4d540`, `007b725`, `3e864ad`, `6aa1ceb`, `fdfbdc0`, `ab61c73`, `dbb7aa4`,
+  `cb3b223`, `08b8e28`, `70a5699`, `b8826d1`; pin `b8826d1`, local carry policy
+  approved) are not pushed; `pin_in_remote=false`.
 - Upstream may decline generic memory lint, inventory/quota/budget checks, or MCP
   lifecycle positioning; any declined item stays host-implemented and is listed
   here explicitly with reason. Current status: none declined — upstream accepted

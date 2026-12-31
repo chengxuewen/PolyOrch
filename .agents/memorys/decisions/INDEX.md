@@ -123,3 +123,4 @@
 | D103 | proactive memory MCP workflow, descriptor/env policy, recursive mirror, and adapted memory-curation (2026-12-30, plan-adjudicated 30/30) | [active](../decisions.md) |
 | D104 | local device lifecycle P1-P3 and TUI device UX implemented locally (2026-12-31) | [active](../decisions.md) |
 | D105 | AgentsKit absorption plan adjudicated and panel-reviewed (2026-12-31) | [active](../decisions.md) |
+| D106 | AgentsKit absorption P1-P5 implemented locally (2026-12-31) | [active](../decisions.md) |

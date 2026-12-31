@@ -373,19 +373,23 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(after, self._snapshot(), "second sync must not change any file")
         self.assertEqual(self._cli("check").returncode, 0)
 
-    # 3. guard -------------------------------------------------------------
-    def test_guard_flags_canonical_tree(self):
-        sys.path.insert(0, os.path.join(self.tmp, "scripts", "agents"))
-        try:
-            import agent_common as ac
-        finally:
-            sys.path.pop(0)
-        self.assertTrue(ac.guard_canonical(os.path.join(self.tmp, ".agents", "mcp.json")),
-                        "a write inside .agents/ must be guarded")
-        self.assertTrue(ac.guard_canonical(os.path.join(self.tmp, ".agents")),
-                        "the canonical root itself is guarded")
-        self.assertFalse(ac.guard_canonical(os.path.join(self.tmp, ".opencode", "opencode.json")),
-                         "a host layer is not canonical")
+    # 3. final thin host agent layer --------------------------------------
+    def test_host_agent_layer_is_thin_forwarding_and_data_only(self):
+        for retired in (
+            "agent_common.py", "hubs-links.py", "skills-links.py", "agent-lint.py",
+            "rule-ref-lint.py", "gate-mcp.py", "check-generated-tracked.py",
+            "check-inventory.py", "check-quotas.py", "context-budget-check.py",
+            "memory_descriptor.py", "memory_task.py", "mcp_cli.py", "mcp_probe.py",
+            "mcp-serve.mjs", "serena-launch.sh", "memory_task.py",
+        ):
+            self.assertFalse(os.path.exists(os.path.join(SRC_AGENTS, retired)), retired)
+        for kept in (
+            "agents-cli.py", "check-manifest.py", "mcp-launch.py", "mcp-launch.sh",
+            "mcp-launch.cmd", "mcp-servers.json", "memory-env-policy.json",
+            "test_agents.py", "test_mcp_usage_cli.py", "test_memory_mcp.py",
+            "test_memory_mcp_probe.py",
+        ):
+            self.assertTrue(os.path.exists(os.path.join(SRC_AGENTS, kept)), kept)
 
     # 4. MCP full-object rewrite ------------------------------------------
     def test_ghost_server_removed_by_rewrite(self):

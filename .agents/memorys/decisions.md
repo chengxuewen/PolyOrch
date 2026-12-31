@@ -2432,3 +2432,29 @@ Consequences / Status: no implementation claim. Verification for this record:
 plan/documentation checks (`check-docs-links`, `check-doc-recon`,
 `check-promises`, `check-agents-links`, `check-conventions`) green; workspace
 tests and `check.sh --strict` not run for this plan-only change.
+
+## D106: AgentsKit absorption P1-P5 implemented locally (2026-12-31)
+
+Completed the AgentsKit absorption plan (`docs/plans/agentskit-absorption/PLAN.md`)
+P1-P5 locally: host agent governance now keeps data/policy and thin forwarding
+(`scripts/agents/agents-cli.py`, `check-manifest.py`, `mcp-servers.json`,
+`memory-env-policy.json`, materialized upstream launcher files and host tests);
+mechanisms moved to AgentsKit (root docs/templates/decision archive, inventory/quota/
+budget lint, memory freshness/env-policy/task wrapper/structured lint, MCP pin registry/
+lifecycle/provisioning/offline launcher/probe/status/materialization). Host MCP commands
+`./polyorch.sh mcp ...` forward through `agents-cli.py mcp` with read/write + `--fetch`
+guard and frozen `mcp usage` contract; host `mcp_cli.py`, `mcp_probe.py`,
+`mcp-launch.sh`, `mcp-serve.mjs`, `serena-launch.sh` and `agent_common.py` were retired;
+memory command invokes upstream `memory_task`; serena task invokes serena directly;
+upstream launchers materialize via `sync --launchers` (boundary gate allows recorded
+generated outputs only).
+
+Verification: `cargo test --workspace --locked` rc=0 (862 passed/0 failed/0 ignored);
+`bash scripts/check.sh --strict` ok=38 skip=0 optional_skip=0 fail=0; sync idempotent;
+check read-only; host tests test_agents 37, test_mcp_usage_cli 8, test_memory_mcp 11,
+optional probe 2; upstream selected suites 89 OK + self-check; evidence in
+`docs/governance/agentskit-absorption-evidence.md`.
+
+Consequences / Status: local implementation complete; upstream submodule has 11 local
+commits (pin `b8826d1`, `pin_in_remote=false`, carry policy approved) not pushed; upstream
+push requires explicit authorization; no gate census change (38 legs).

@@ -54,7 +54,6 @@
     "allow_paths": [
       "./x.md",
       "scripts/agents/",
-      "scripts/agents/agent_common.py",
       "scripts/agents/mcp-servers.json",
       "scripts/check-agents-links.py",
       "scripts/check-entry.sh",

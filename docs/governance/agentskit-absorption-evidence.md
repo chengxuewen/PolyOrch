@@ -1275,3 +1275,52 @@ Verification (Linux x86_64, bash 5.0.17):
   idempotent; check read-only/staged/pre-commit/doc gates/scripts-lint green.
 - Residual scan: active code/docs reference only intentional test assertions for
   retired script names and append-only historical memory text.
+
+### P5-6 final shrink, close-out and final verification
+
+Final host shrink:
+
+- Deleted `scripts/agents/agent_common.py` (no runtime callers remained; old
+  canonical-guard test replaced by `test_host_agent_layer_is_thin_forwarding_and_data_only`),
+  removed its `skill_lint.allow_paths` entry and generic skill reference.
+- Final `scripts/agents/` inventory: `agents-cli.py` (thin forwarding + guard),
+  `check-manifest.py` (host product policy), `mcp-servers.json` and
+  `memory-env-policy.json` (host data/policy), materialized upstream launcher
+  outputs `mcp-launch.py`/`mcp-launch.sh`/`mcp-launch.cmd`, and retained host
+  tests `test_agents.py`, `test_mcp_usage_cli.py`, `test_memory_mcp.py`,
+  `test_memory_mcp_probe.py`. No duplicated mechanism implementations remain.
+- Updated `.agents/memorys/decisions.md` with D106 and regenerated
+  `decisions/INDEX.md`; updated `.agents/memorys/status.md` (within 7,994 B <
+  8,000 B budget; decision/status/memory digest and `CONTEXT-BUDGET.md` synced);
+  updated `docs/plans/agentskit-absorption/PLAN.md`, `docs/plans/README.md`,
+  and `docs/governance/agentskit-status.json` (final pin `b8826d1`, 11 local
+  commits carry policy, pending upstream push open item, generated-output
+  allowlist note).
+- Safety negative proofs retained and re-run: no global install/project-local
+  prefix/clean env/no `-g`/SKIP exit 3 (upstream `test_mcp_lifecycle`), offline
+  default/no fetch/probe protocol (upstream `test_mcp_launcher`/`test_mcp_probe`),
+  pin mismatch/missing marker/read `--fetch`/dev-override refusal
+  (`test_mcp_usage_cli`), retired host files + materialized launcher headers
+  (`test_memory_mcp.py`), boundary gate self-test + generated-output exception.
+
+Final verification (Linux x86_64, bash 5.0.17, 2026-12-31):
+
+- `cargo test --workspace --locked`: rc=0, 67 binaries, 862 passed, 0 failed,
+  0 ignored.
+- `bash scripts/check.sh --strict`: rc=0 `mode=strict ok=38 skip=0
+  optional_skip=0 fail=0`; `bash scripts/check.sh --list`: 38 legs (unchanged).
+- Host tests: `test_agents.py` 36 OK; `test_mcp_usage_cli.py` 8 OK;
+  `test_memory_mcp.py` 11 OK; optional `test_memory_mcp_probe.py` 2 OK;
+  `check-entry.sh` rc=0; `check-agentskit-boundary.py --self-test` + main ok.
+- Upstream selected suites (`test_mcp_*`, memory_task/policy/descriptor/lint,
+  budget/inventory_quota/root_docs/repo_templates/governance_lint/
+  json_contracts): 124 tests OK; upstream self-check `dev.py --repo . check
+  --json`: `ok=true errors=0 warnings=0`; upstream `check-doc-links.py`: OK.
+- Sync idempotent (`agents-cli.py sync` no changes; status snapshot identical);
+  `agents-cli.py check` read-only (status snapshot identical); staged check,
+  pre-commit hook, doc gates (`check-docs-links`/`check-promises`/`check-doc-recon`/
+  `check-agents-links`/`scripts-lint`) green.
+- Residual scan: only intentional negative-assertion strings in host tests and
+  historical `.agents/targets.json` `rule_lint.allow_paths` entries remain.
+- Close-out status: P1-P5 complete locally; upstream 11 local commits not
+  pushed (`pin_in_remote=false`, carry policy approved); no host push/tag/release.
