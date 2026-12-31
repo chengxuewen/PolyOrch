@@ -161,6 +161,8 @@ pub(crate) fn device_subcommand(verb: &str) -> Option<&'static str> {
         "device-stop" => Some("stop"),
         "device-start" => Some("start"),
         "device-uninstall" => Some("uninstall"),
+        "device-erase" => Some("erase"),
+        "device-delete" => Some("delete"),
         "device-logs" => Some("logs"),
         _ => None,
     }

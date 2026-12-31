@@ -2873,7 +2873,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("Targets (3)", Duration::from_secs(5));
         session.expect_screen_for("selector: target:app", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (56/56)", Duration::from_secs(5));
         session.expect_screen_for("Configure target", Duration::from_secs(5));
         session.send("q/j/r");
         session.expect_screen_for("> q/j/r_", Duration::from_secs(5));
@@ -2889,14 +2889,14 @@ manifest = "alpha.toml"
         );
         session.send("\x15");
         session.send("refresh");
-        session.expect_screen_for("Actions (2/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (2/56)", Duration::from_secs(5));
         session.expect_screen_for("Refresh workspace", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("refreshed", Duration::from_secs(5));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
         session.send(":");
-        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (56/56)", Duration::from_secs(5));
         session.send("follow");
         session.send("\r");
         session.expect_screen_for("[paused]", Duration::from_secs(5));
@@ -2910,7 +2910,7 @@ manifest = "alpha.toml"
         session.send("cancel");
         session.expect_screen_for("(disabled: no running execution)", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (1/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_for(
             "action disabled: no running execution",
@@ -2918,10 +2918,10 @@ manifest = "alpha.toml"
         );
         session.send("\x10");
         session.send("zz");
-        session.expect_screen_for("Actions (0/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/56)", Duration::from_secs(5));
         session.expect_screen_for("No matching actions", Duration::from_secs(5));
         session.send("\r");
-        session.expect_screen_for("Actions (0/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (0/56)", Duration::from_secs(5));
         session.send("\x1b");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
 
@@ -2937,7 +2937,7 @@ manifest = "alpha.toml"
 
         // Click outside the palette closes it without selecting the outline row underneath.
         session.send("\x10");
-        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (56/56)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
@@ -2946,7 +2946,7 @@ manifest = "alpha.toml"
         // Click the first filtered action row (popup inner row 1 -> y=7 in 100x30).
         session.send("\x10");
         session.send("refresh");
-        session.expect_screen_for("Actions (2/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (2/56)", Duration::from_secs(5));
         session.send(&mouse_down(14, 7));
         session.send(&mouse_up(14, 7));
         session.expect_screen_for("refreshed", Duration::from_secs(5));
@@ -2961,7 +2961,7 @@ manifest = "alpha.toml"
         session.expect_screen_for("selector: task:prep", Duration::from_secs(5));
         session.send("\x10");
         session.send("run task");
-        session.expect_screen_for("Actions (1/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("run task:prep exited 0", Duration::from_secs(15));
         session.expect_screen_for("prep [ok]", Duration::from_secs(5));
@@ -2976,11 +2976,11 @@ manifest = "alpha.toml"
         let mut session = spawn_tui(&ws, &["tui", "--no-mouse"], &[]);
         session.expect_screen_for("Targets (2)", Duration::from_secs(5));
         session.send("\x10");
-        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (56/56)", Duration::from_secs(5));
         session.expect_screen_for("mouse:off (--no-mouse)", Duration::from_secs(5));
         session.send(&mouse_down(2, 2));
         session.send(&mouse_up(2, 2));
-        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (56/56)", Duration::from_secs(5));
         session.send("\x15");
         session.send("refresh");
         session.send("\r");
@@ -3048,7 +3048,7 @@ manifest = "alpha.toml"
         );
 
         session.send(":");
-        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (56/56)", Duration::from_secs(5));
         session.send("\x03");
         session.expect_screen_not_for("Actions (", Duration::from_secs(5));
         assert!(
@@ -4306,7 +4306,7 @@ triplet = "x64-linux"
 
         // Open Parallel settings, then Esc cancels without writing config.
         session.send("\x10");
-        session.expect_screen_for("Actions (51/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (56/56)", Duration::from_secs(5));
         session.send("parallel");
         session.send("\r");
         session.expect_screen_for(
@@ -4430,6 +4430,7 @@ case "$*" in
   "devices -l") printf 'List of devices attached\nemulator-5554\tdevice product:sdk model:Pixel_8 device:emu\n' ;;
   "-s emulator-5554 emu avd name") printf 'Pixel_8_API_35\nOK\n' ;;
   "-s emulator-5554 shell getprop sys.boot_completed") printf '1\n' ;;
+  "-s emulator-5554 emu kill") printf 'OK\n' ;;
   *"install -r"*) printf 'Success\n' ;;
   *"am start"*) printf 'Starting: Intent\n' ;;
   *) exit 0 ;;
@@ -4464,7 +4465,7 @@ esac
         session.expect_screen_for("selector: target:app", Duration::from_secs(5));
         session.send("\x10");
         session.send("Run on device");
-        session.expect_screen_for("Actions (1/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
         session.expect_screen_for("Run on device", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("device-run target:app exited 0", Duration::from_secs(15));
@@ -4520,7 +4521,7 @@ esac
         session.expect_screen_for("Targets (1)", Duration::from_secs(5));
         session.send("\x10");
         session.send("Run on device");
-        session.expect_screen_for("Actions (1/51)", Duration::from_secs(5));
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
         session.send("\r");
         session.expect_screen_for("running device-run target:app", Duration::from_secs(5));
         session.send("x");
@@ -4534,6 +4535,330 @@ esac
         let status = session.wait_exit(Duration::from_secs(10));
         assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
         assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    fn write_device_ui_config(ws: &Path, default_device: Option<&str>, devices_extra: &str) {
+        let device_line = default_device
+            .map(|device| format!("device = \"{device}\"\n"))
+            .unwrap_or_default();
+        fs::write(
+            ws.join("polyorch.toml"),
+            format!(
+                r#"[workspace]
+name = "device-ui"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[devices.pixel_avd]
+provider = "android"
+kind = "emulator"
+selector = {{ avd = "Pixel_8_API_35" }}
+timeout_secs = 1
+{devices_extra}
+[targets.app]
+adapter = "process"
+manifest = "app.toml"
+
+[targets.app.device]
+{device_line}artifact = {{ kind = "apk", verb = "build", ref = "artifact:app/app-debug.apk" }}
+app_id = "com.example.app"
+activity = ".MainActivity"
+"#
+            ),
+        )
+        .unwrap();
+    }
+
+    const EXTRA_DEVICES: &str = r#"
+[devices.tablet_avd]
+provider = "android"
+kind = "emulator"
+selector = { avd = "Tablet_API_35" }
+timeout_secs = 1
+
+[devices.iphone_sim]
+provider = "ios"
+kind = "simulator"
+selector = { match = { name = "iPhone 15", runtime = "iOS-17" } }
+timeout_secs = 1
+"#;
+
+    #[test]
+    fn tty_fullscreen_devices_chooser_refresh_scope_and_session_switch() {
+        let ws = temp_ws("device-choice");
+        let log = ws.join("calls.log");
+        let (adb, emulator) = android_scripts(&log);
+        let bin = write_device_workspace(&ws, &adb, &emulator);
+        write_device_ui_config(&ws, None, EXTRA_DEVICES);
+        let before = fs::read(ws.join("polyorch.toml")).unwrap();
+        let path_env = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Devices (3)", Duration::from_secs(5));
+        session.expect_screen_for("device:(not selected)", Duration::from_secs(5));
+        session.expect_screen_for("? iphone_sim", Duration::from_secs(5));
+        assert!(
+            fs::read_to_string(&log).unwrap_or_default().is_empty(),
+            "TUI startup must not query device tools"
+        );
+
+        // Workspace refresh outside device context never queries devices.
+        session.send("\x12");
+        session.expect_screen_for("refreshed", Duration::from_secs(5));
+        assert!(
+            fs::read_to_string(&log).unwrap_or_default().is_empty(),
+            "workspace refresh must not query device tools"
+        );
+
+        // No effective device: app action opens explicit chooser.
+        session.send("\x10");
+        session.send("Run on device");
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Select device for app", Duration::from_secs(5));
+        session.expect_screen_for("iphone_sim", Duration::from_secs(5));
+        session.expect_screen_for("(disabled: artifact mismatch)", Duration::from_secs(5));
+        session.expect_screen_for("(selected)", Duration::from_secs(5));
+        assert!(
+            !fs::read_to_string(&log).unwrap_or_default().is_empty(),
+            "opening chooser performs explicit device query"
+        );
+        session.send("\r");
+        session.expect_screen_for("device-run target:app exited 0", Duration::from_secs(15));
+        session.expect_screen_for("device:pixel_avd (session)", Duration::from_secs(5));
+        let calls = fs::read_to_string(&log).unwrap_or_default();
+        assert!(calls.contains("install -r"), "{calls}");
+
+        // Change device switches only the session and skips incompatible rows.
+        session.send("\x10");
+        session.send("Change device");
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Select device for app", Duration::from_secs(5));
+        session.send("j");
+        session.expect_screen_for("tablet_avd", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("device:tablet_avd (session)", Duration::from_secs(5));
+        assert_eq!(fs::read(ws.join("polyorch.toml")).unwrap(), before);
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn tty_fullscreen_device_mouse_refresh_confirm_revalidation_pair_and_compact() {
+        let ws = temp_ws("device-confirm-pty");
+        let log = ws.join("calls.log");
+        let (adb, emulator) = android_scripts(&log);
+        let bin = write_device_workspace(&ws, &adb, &emulator);
+        write_device_ui_config(&ws, Some("pixel_avd"), "");
+        let path_env = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut session = spawn_tui(&ws, &["tui"], &[("PATH", path_env.as_str())]);
+        session.expect_screen_for("Devices (1)", Duration::from_secs(5));
+        session.expect_screen_for("device:pixel_avd (default)", Duration::from_secs(5));
+        // Outline inner starts at x=1,y=4; rows: Targets, app, Tasks, -, Devices, pixel_avd.
+        session.send(&mouse_down(8, 9));
+        session.send(&mouse_up(8, 9));
+        session.expect_screen_for("device: pixel_avd", Duration::from_secs(5));
+        assert!(fs::read_to_string(&log).unwrap_or_default().is_empty());
+
+        // Refresh in Devices context queries inventory and shows fresh state.
+        session.send("\x1b[15~");
+        session.expect_screen_for("devices refreshed", Duration::from_secs(10));
+        session.expect_screen_for("state: ready (queried", Duration::from_secs(5));
+        assert!(!fs::read_to_string(&log).unwrap_or_default().is_empty());
+
+        // Stop device requires confirmation; cancel spawns nothing.
+        session.send("\x10");
+        session.send("Stop device");
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Confirm device stop", Duration::from_secs(5));
+        session.expect_screen_for("Y/Enter confirm", Duration::from_secs(5));
+        let before_kill = fs::read_to_string(&log).unwrap_or_default();
+        assert!(!before_kill.contains("emu kill"), "{before_kill}");
+        session.send("n");
+        session.expect_screen_for("device action cancelled", Duration::from_secs(5));
+        let cancelled = fs::read_to_string(&log).unwrap_or_default();
+        assert!(!cancelled.contains("emu kill"), "{cancelled}");
+
+        // Confirm appends --confirm and runs stop.
+        session.send("\x10");
+        session.send("Stop device");
+        session.send("\r");
+        session.expect_screen_for("Confirm device stop", Duration::from_secs(5));
+        session.send("y");
+        session.expect_screen_for("device-stop pixel_avd exited 0", Duration::from_secs(15));
+        let calls = fs::read_to_string(&log).unwrap_or_default();
+        assert!(calls.contains("emu kill"), "{calls}");
+
+        // Config change between prompt and confirm revalidation: spawn nothing.
+        fs::write(&log, "").unwrap();
+        session.send("\x10");
+        session.send("Stop device");
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
+        session.send("\r");
+        session.expect_screen_for("Confirm device stop", Duration::from_secs(5));
+        write_device_ui_config_without_devices(&ws);
+        session.send("y");
+        session.expect_screen_for("device confirmation invalidated", Duration::from_secs(5));
+        let after = fs::read_to_string(&log).unwrap_or_default();
+        assert!(
+            after.is_empty(),
+            "invalidated confirm must not spawn: {after}"
+        );
+
+        // Pair entry is visible but disabled (CLI-only).
+        session.send("\x10");
+        session.send("Pair device");
+        session.expect_screen_for("Pair device", Duration::from_secs(5));
+        session.expect_screen_for(
+            "(disabled: requires interactive terminal; use CLI)",
+            Duration::from_secs(5),
+        );
+        session.send("\r");
+        session.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
+        session.send("\x1b");
+        session.expect_screen_not_for("Actions (", Duration::from_secs(5));
+
+        // Compact/narrow layout stays usable.
+        session.resize(60, 18);
+        session.expect_screen_for("edit:off", Duration::from_secs(5));
+        session.expect_screen_for("m:on", Duration::from_secs(5));
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        assert!(session.termios_restored(), "termios not restored");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    fn write_device_ui_config_without_devices(ws: &Path) {
+        fs::write(
+            ws.join("polyorch.toml"),
+            r#"[workspace]
+name = "device-ui"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.app]
+adapter = "process"
+manifest = "app.toml"
+"#,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn tty_fullscreen_device_refresh_error_empty_plain_and_frozen() {
+        let ws = temp_ws("device-errors");
+        let log = ws.join("calls.log");
+        let (adb, emulator) = android_scripts(&log);
+        let _bin = write_device_workspace(&ws, &adb, &emulator);
+        write_device_ui_config(&ws, Some("pixel_avd"), "");
+        let empty_bin = ws.join("emptybin");
+        fs::create_dir_all(&empty_bin).unwrap();
+        let mut session = spawn_tui(
+            &ws,
+            &["tui"],
+            &[("PATH", empty_bin.to_string_lossy().as_ref())],
+        );
+        session.expect_screen_for("Devices (1)", Duration::from_secs(5));
+        for _ in 0..3 {
+            session.send("j");
+        }
+        session.expect_screen_for("device: pixel_avd", Duration::from_secs(5));
+        session.send("\x12");
+        session.expect_screen_for("devices refreshed", Duration::from_secs(10));
+        session.expect_screen_for("state: unknown (stale)", Duration::from_secs(5));
+        session.expect_screen_for(
+            "reason: POLYORCH_DEVICE_TOOL_MISSING",
+            Duration::from_secs(5),
+        );
+        session.send("q");
+        let status = session.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", session.screen());
+        let _ = fs::remove_dir_all(&ws);
+
+        // Empty workspace has no Devices section.
+        let empty = fs_workspace("device-empty");
+        let mut session = spawn_tui(&empty, &["tui"], &[]);
+        session.expect_screen_for("Targets (2)", Duration::from_secs(5));
+        session.expect_screen_not_for("Devices (", Duration::from_secs(2));
+        session.send("q");
+        assert_eq!(session.wait_exit(Duration::from_secs(10)).code(), Some(0));
+        let _ = fs::remove_dir_all(&empty);
+
+        // --plain line mode hides Devices.
+        let ws = temp_ws("device-plain");
+        let log = ws.join("calls.log");
+        let (adb, emulator) = android_scripts(&log);
+        let bin = write_device_workspace(&ws, &adb, &emulator);
+        write_device_ui_config(&ws, Some("pixel_avd"), "");
+        let path_env = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut plain = spawn_tui(&ws, &["tui", "--plain"], &[("PATH", path_env.as_str())]);
+        plain.expect_screen_for("PolyOrch TUI", Duration::from_secs(5));
+        assert!(!plain.screen().contains("Devices"), "{}", plain.screen());
+        plain.send("quit\n");
+        assert_eq!(plain.wait_exit(Duration::from_secs(10)).code(), Some(0));
+
+        // --frozen disables device actions and keeps zero device tool calls.
+        fs::write(&log, "").unwrap();
+        let mut frozen = spawn_tui(&ws, &["tui", "--frozen"], &[("PATH", path_env.as_str())]);
+        frozen.expect_screen_for("Devices (1)", Duration::from_secs(5));
+        for _ in 0..3 {
+            frozen.send("j");
+        }
+        frozen.expect_screen_for("device: pixel_avd", Duration::from_secs(5));
+        frozen.send("\x12");
+        frozen.expect_screen_for("action disabled: frozen", Duration::from_secs(5));
+        assert!(
+            fs::read_to_string(&log).unwrap_or_default().is_empty(),
+            "frozen device refresh must not call tools"
+        );
+        frozen.send("\x10");
+        frozen.send("Run on device");
+        frozen.expect_screen_for("(disabled: frozen)", Duration::from_secs(5));
+        frozen.send("\r");
+        frozen.expect_screen_for("Actions (1/56)", Duration::from_secs(5));
+        frozen.send("\x1b");
+        frozen.expect_screen_not_for("Actions (", Duration::from_secs(5));
+        frozen.send("q");
+        let status = frozen.wait_exit(Duration::from_secs(10));
+        assert_eq!(status.code(), Some(0), "screen:\n{}", frozen.screen());
+        assert!(fs::read_to_string(&log).unwrap_or_default().is_empty());
         let _ = fs::remove_dir_all(&ws);
     }
 }

@@ -161,20 +161,30 @@ fn parse_flags(argv: &[String]) -> Result<Flags, PolyError> {
                         f.device_lock_timeout = Some(n);
                     }
                     "--lines" => {
-                        let n: u32 = v.parse().map_err(|_| usage_err("--lines must be 1..=10000"))?;
+                        let n: u32 = v
+                            .parse()
+                            .map_err(|_| usage_err("--lines must be 1..=10000"))?;
                         if !(1..=10000).contains(&n) {
                             return Err(usage_err("--lines must be 1..=10000"));
                         }
                         f.lines = Some(n);
                     }
                     "--local" => {
-                        let n: u16 = v.parse().map_err(|_| usage_err("--local must be 1..=65535"))?;
-                        if n == 0 { return Err(usage_err("--local must be 1..=65535")); }
+                        let n: u16 = v
+                            .parse()
+                            .map_err(|_| usage_err("--local must be 1..=65535"))?;
+                        if n == 0 {
+                            return Err(usage_err("--local must be 1..=65535"));
+                        }
                         f.local_port = Some(n);
                     }
                     "--remote" => {
-                        let n: u16 = v.parse().map_err(|_| usage_err("--remote must be 1..=65535"))?;
-                        if n == 0 { return Err(usage_err("--remote must be 1..=65535")); }
+                        let n: u16 = v
+                            .parse()
+                            .map_err(|_| usage_err("--remote must be 1..=65535"))?;
+                        if n == 0 {
+                            return Err(usage_err("--remote must be 1..=65535"));
+                        }
                         f.remote_port = Some(n);
                     }
                     "--jobs" => f.jobs = Some(parallel_policy::parse_cli_setting("--jobs", v)?),
@@ -423,6 +433,7 @@ pub(crate) fn build_target_capabilities_from_config(
     map
 }
 
+#[allow(dead_code)]
 pub(crate) fn target_capabilities(
     flags: &Flags,
 ) -> Result<std::collections::HashMap<NodeKey, TargetCapability>, String> {

@@ -532,8 +532,8 @@ fn output_artifacts(root: &Path, owner: &str, outputs: &[String]) -> Vec<Artifac
         let is_dir = fs::symlink_metadata(root.join(&normalized))
             .map(|m| m.is_dir())
             .unwrap_or(false);
-        let kind = polyorch_core::device_artifact::classify_output_kind(&normalized, is_dir)
-            .to_string();
+        let kind =
+            polyorch_core::device_artifact::classify_output_kind(&normalized, is_dir).to_string();
         let digest = digest_locator(root, &normalized);
         out.push(ArtifactInfo {
             id,

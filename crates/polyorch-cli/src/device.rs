@@ -998,6 +998,71 @@ fn run_device(flags: &Flags) -> i32 {
     }
 }
 
+pub(crate) fn query_device_inventory(flags: &Flags) -> Result<serde_json::Value, PolyError> {
+    let (root, _manifest, cfg) = load_config(flags)?;
+    let mut ids: Vec<String> = cfg.devices.keys().cloned().collect();
+    ids.sort();
+    let ts = crate::util::now_rfc3339();
+    let mut entries = Vec::new();
+    for id in ids {
+        let profile = &cfg.devices[&id];
+        let env_id = profile.env.clone().or_else(|| cfg.defaults.env.clone());
+        let mut entry = json!({
+            "id": id,
+            "provider": profile.provider,
+            "kind": profile.kind,
+            "env": env_id,
+            "selectorSummary": profile_selector_summary(&profile.selector),
+            "state": "unknown",
+            "stale": true,
+            "lastQueried": serde_json::Value::Null,
+            "reason": serde_json::Value::Null,
+        });
+        match build_context(&cfg, &root, profile) {
+            Ok(ctx) => match device::inventory_for(profile, &ctx) {
+                Ok(inv) => match resolve_device(profile, &inv) {
+                    DeviceResolution::Single(item) => {
+                        entry["state"] = json!(item.state.as_str());
+                        entry["stale"] = json!(false);
+                        entry["lastQueried"] = json!(ts);
+                    }
+                    DeviceResolution::NotFound => {
+                        entry["state"] = json!("not_found");
+                        entry["stale"] = json!(false);
+                        entry["lastQueried"] = json!(ts);
+                        entry["reason"] = json!("POLYORCH_DEVICE_NOT_FOUND");
+                    }
+                    DeviceResolution::Ambiguous(_) => {
+                        entry["state"] = json!("unknown");
+                        entry["stale"] = json!(false);
+                        entry["lastQueried"] = json!(ts);
+                        entry["reason"] = json!("POLYORCH_DEVICE_AMBIGUOUS");
+                    }
+                    DeviceResolution::UnsupportedHost => {
+                        entry["state"] = json!("unsupported_host");
+                        entry["stale"] = json!(false);
+                        entry["lastQueried"] = json!(ts);
+                        entry["reason"] = json!("POLYORCH_DEVICE_UNSUPPORTED_HOST");
+                    }
+                },
+                Err(err) => {
+                    entry["state"] = json!(if err.code == "POLYORCH_DEVICE_UNSUPPORTED_HOST" {
+                        "unsupported_host"
+                    } else {
+                        "unknown"
+                    });
+                    entry["reason"] = json!(err.code);
+                }
+            },
+            Err(err) => {
+                entry["reason"] = json!(err.code());
+            }
+        }
+        entries.push(entry);
+    }
+    Ok(json!({"schemaVersion": 1, "command": "device-list", "profiles": entries}))
+}
+
 pub(crate) fn cmd_device(flags: &Flags) -> i32 {
     run_device(flags)
 }

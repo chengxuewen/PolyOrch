@@ -16,7 +16,12 @@
 > tests incl. P2/P3 integration and iOS fake-xcrun; TUI slice A landed locally:
 > device exec request/argv (`--device`/`--confirm`), NDJSON device events, device
 > action registry/palette + target-scoped session override + Run on device PTY
-> success/cancel; remaining TUI slices B/C, P1/P2/P3 contract hardening/tests
+> success/cancel; TUI slices B/C landed locally: Devices section/static metadata,
+> target Device Details block, session switching/static compatibility, refresh
+> scoping (`F5`/Ctrl-R/`view.refresh` only query inventory in device context),
+> `--plain` hides Devices, device chooser modal, confirm + revalidation + `--confirm`,
+> disabled `device pair` palette entry, startup zero device tool calls, frozen/empty/
+> error/compact/mouse PTY coverage; remaining P1/P2/P3 contract hardening/tests
 > pending).** This plan
 > records the diagnosis, research, owner rulings, panel remediation, detailed
 > contracts, phase boundaries and implementation tasks for local-device deployment,

@@ -2,7 +2,7 @@
 //! engine. Terminal/session ownership and rendering live here; scheduling and
 //! secret redaction stay in the CLI child engine.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::io::{self, IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe};
@@ -61,6 +61,7 @@ pub(crate) fn color_enabled(flag_no_color: bool, no_color_val: Option<&OsStr>) -
 pub(crate) enum NodeKind {
     Target,
     Task,
+    Device,
     Env,
     Deps,
     Exec,
@@ -71,6 +72,7 @@ impl NodeKind {
         match self {
             NodeKind::Target => "target",
             NodeKind::Task => "task",
+            NodeKind::Device => "device",
             NodeKind::Env => "env",
             NodeKind::Deps => "deps",
             NodeKind::Exec => "exec",
@@ -81,6 +83,7 @@ impl NodeKind {
         match self {
             NodeKind::Target => "Targets",
             NodeKind::Task => "Tasks",
+            NodeKind::Device => "Devices",
             NodeKind::Env => "Environments",
             NodeKind::Deps => "Dependencies",
             NodeKind::Exec => "Execution",
@@ -216,9 +219,44 @@ struct TargetMeta {
 }
 
 #[derive(Clone, Debug, Default)]
+struct DeviceMeta {
+    provider: String,
+    kind: String,
+    selector_summary: String,
+    env: Option<String>,
+    requires_host: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DeviceRuntime {
+    state: String,
+    stale: bool,
+    last_queried: Option<String>,
+    reason: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TargetDeviceMeta {
+    device: Option<String>,
+    artifact_kind: String,
+    artifact_verb: String,
+    artifact_ref: String,
+    app_id: String,
+    activity: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct DeviceChooser {
+    target_id: String,
+    pending_action: Option<String>,
+    selected: usize,
+}
+
+#[derive(Clone, Debug, Default)]
 struct WorkspaceModel {
     target_ids: Vec<String>,
     task_ids: Vec<String>,
+    device_ids: Vec<String>,
     env_ids: Vec<String>,
     deps_ids: Vec<String>,
     exec_ids: Vec<String>,
@@ -358,6 +396,7 @@ impl WorkspaceModel {
         let mut model = Self {
             target_ids: target_ids.clone(),
             task_ids: task_ids.clone(),
+            device_ids: Vec::new(),
             env_ids: env_ids.clone(),
             deps_ids: deps_ids.clone(),
             exec_ids: exec_ids.clone(),
@@ -475,6 +514,7 @@ impl WorkspaceModel {
         match kind {
             NodeKind::Target => &self.target_ids,
             NodeKind::Task => &self.task_ids,
+            NodeKind::Device => &self.device_ids,
             NodeKind::Env => &self.env_ids,
             NodeKind::Deps => &self.deps_ids,
             NodeKind::Exec => &self.exec_ids,
@@ -716,6 +756,7 @@ fn config_detail_lines(key: &NodeKey, model: &WorkspaceModel) -> Vec<String> {
         .and_then(Value::as_bool)
         .unwrap_or(false);
     match key.kind {
+        NodeKind::Device => Vec::new(),
         NodeKind::Env => {
             let mut lines = vec![
                 format!("selector: {}", sanitize_or_dash(&key.selector())),
@@ -2118,6 +2159,31 @@ enum Selection {
     },
 }
 
+fn device_profile_static_reason(
+    artifact_kind: &str,
+    device_id: &str,
+    profile: &polyorch_config::DeviceProfile,
+) -> Option<String> {
+    if !polyorch_core::device::artifact_kind_compatible(artifact_kind, &profile.provider) {
+        return Some("artifact mismatch".to_string());
+    }
+    let host = polyorch_core::platform::host_platform_id();
+    if profile.provider == "ios" && !host.starts_with("macos") {
+        return Some("unsupported host".to_string());
+    }
+    if let Some(required) = &profile.requires_host {
+        let host_ok = required == host
+            || (required == "macos" && host.starts_with("macos"))
+            || (required == "linux" && host.starts_with("linux"))
+            || (required == "windows" && host.starts_with("windows"));
+        if !host_ok {
+            return Some("unsupported host".to_string());
+        }
+    }
+    let _ = device_id;
+    None
+}
+
 fn selection_parent_target(selection: &Selection) -> Option<&NodeKey> {
     match selection {
         Selection::Node(key) if key.kind == NodeKind::Target => Some(key),
@@ -2162,6 +2228,7 @@ fn selection_key_from_selector(selector: &str, model: &WorkspaceModel) -> Option
     let kind = match prefix {
         "target" => NodeKind::Target,
         "task" => NodeKind::Task,
+        "device" => NodeKind::Device,
         "env" => NodeKind::Env,
         "deps" => NodeKind::Deps,
         "exec" => NodeKind::Exec,
@@ -2213,6 +2280,7 @@ fn section_heading(kind: NodeKind, total: usize, visible: usize, filtered: bool)
 enum InputMode {
     Confirm,
     Prompt,
+    DeviceChooser,
     Edit,
     Normal,
     Filter,
@@ -2282,6 +2350,12 @@ enum ConfirmKind {
     },
     CleanStaging {
         entries: Vec<String>,
+    },
+    DeviceAction {
+        action_id: String,
+        target_id: Option<String>,
+        device_id: String,
+        message: String,
     },
 }
 
@@ -2548,6 +2622,15 @@ fn palette_prompt(app: &App) -> String {
                     sanitize_terminal_text(&entries.join(", "))
                 );
             }
+            ConfirmKind::DeviceAction {
+                action_id, message, ..
+            } => {
+                let label = action_id.strip_prefix("device.").unwrap_or(action_id);
+                return format!(
+                    "Confirm device {label}: {} Y/Enter confirm, N/Esc cancel",
+                    sanitize_terminal_text(message)
+                );
+            }
             _ => {}
         }
     }
@@ -2595,6 +2678,14 @@ struct App {
     disabled: Option<&'static str>,
     session_override: Option<String>,
     session_devices: HashMap<String, String>,
+    device_meta: BTreeMap<String, DeviceMeta>,
+    target_devices: HashMap<String, TargetDeviceMeta>,
+    device_states: HashMap<String, DeviceRuntime>,
+    default_env: Option<String>,
+    device_chooser: Option<DeviceChooser>,
+    device_section_expanded: bool,
+    frozen: bool,
+    plain: bool,
     startup_env: Option<String>,
     startup_toolchain: Option<String>,
     parallel_override: Option<(
@@ -2741,6 +2832,14 @@ impl App {
             disabled: crate::tui_exec::disabled_reason(flags),
             session_override: None,
             session_devices: HashMap::new(),
+            device_meta: BTreeMap::new(),
+            target_devices: HashMap::new(),
+            device_states: HashMap::new(),
+            default_env: None,
+            device_chooser: None,
+            device_section_expanded: true,
+            frozen: flags.frozen,
+            plain: flags.plain,
             startup_env: flags.env.clone(),
             startup_toolchain: flags.toolchain.clone(),
             parallel_override: None,
@@ -2853,7 +2952,85 @@ impl App {
         if let Some(error) = graph_error {
             app.append_error_line(error);
         }
+        if let Ok((_root, _manifest, cfg)) = crate::load_config(flags) {
+            app.apply_config_devices(&cfg);
+        }
         app
+    }
+
+    fn apply_config_devices(&mut self, cfg: &polyorch_config::Config) {
+        let mut ids: Vec<String> = cfg.devices.keys().cloned().collect();
+        ids.sort();
+        self.model
+            .nodes
+            .retain(|key, _| key.kind != NodeKind::Device || ids.iter().any(|id| id == &key.id));
+        self.model
+            .config_meta
+            .retain(|key, _| key.kind != NodeKind::Device || ids.iter().any(|id| id == &key.id));
+        let mut meta = BTreeMap::new();
+        for id in &ids {
+            let profile = &cfg.devices[id];
+            self.model
+                .nodes
+                .entry(NodeKey::new(NodeKind::Device, id.clone()))
+                .or_insert_with(|| NodeInfo {
+                    needs_raw: Vec::new(),
+                });
+            self.model.config_meta.insert(
+                NodeKey::new(NodeKind::Device, id.clone()),
+                serde_json::json!({
+                    "provider": profile.provider,
+                    "kind": profile.kind,
+                    "selectorSummary": polyorch_core::device::profile_selector_summary(&profile.selector),
+                    "env": profile.env.clone().or_else(|| cfg.defaults.env.clone()),
+                }),
+            );
+            meta.insert(
+                id.clone(),
+                DeviceMeta {
+                    provider: profile.provider.clone(),
+                    kind: profile.kind.clone(),
+                    selector_summary: polyorch_core::device::profile_selector_summary(
+                        &profile.selector,
+                    ),
+                    env: profile.env.clone().or_else(|| cfg.defaults.env.clone()),
+                    requires_host: profile.requires_host.clone(),
+                },
+            );
+        }
+        self.model.device_ids = ids;
+        self.device_meta = meta;
+        self.default_env = cfg.defaults.env.clone();
+        self.target_devices = cfg
+            .targets
+            .iter()
+            .filter_map(|(id, target)| {
+                let binding = target.device.as_ref()?;
+                Some((
+                    id.clone(),
+                    TargetDeviceMeta {
+                        device: binding.device.clone(),
+                        artifact_kind: binding.artifact.kind.clone(),
+                        artifact_verb: binding.artifact.verb.clone(),
+                        artifact_ref: binding.artifact.ref_.clone(),
+                        app_id: binding.app_id.clone(),
+                        activity: binding.activity.clone(),
+                    },
+                ))
+            })
+            .collect();
+        self.session_devices.retain(|target_id, device_id| {
+            cfg.targets.contains_key(target_id) && cfg.devices.contains_key(device_id)
+        });
+        self.device_states
+            .retain(|device_id, _| cfg.devices.contains_key(device_id));
+        if let Some(chooser) = &self.device_chooser {
+            if !cfg.targets.contains_key(&chooser.target_id)
+                || !self.target_devices.contains_key(&chooser.target_id)
+            {
+                self.device_chooser = None;
+            }
+        }
     }
 
     fn effective_flags(&self, flags: &Flags) -> Flags {
@@ -2896,6 +3073,460 @@ impl App {
         KeyOutcome::Continue
     }
 
+    fn device_action_enabled_reason(&self, action_id: &str) -> Result<(), String> {
+        if action_id == "device.pair" {
+            return Err("requires interactive terminal; use CLI".to_string());
+        }
+        if let Some(reason) = self.disabled {
+            return Err(reason.to_string());
+        }
+        if self.frozen {
+            return Err("frozen".to_string());
+        }
+        if self.running.is_some() {
+            return Err("execution already running".to_string());
+        }
+        if action_id == "device.refresh" {
+            return Ok(());
+        }
+        if matches!(
+            action_id,
+            "device.start" | "device.stop" | "device.erase" | "device.delete"
+        ) {
+            let Some(device_id) = self.selected_device_id() else {
+                return Err("select a device".to_string());
+            };
+            let Some(meta) = self.device_meta.get(&device_id) else {
+                return Err("unknown device profile".to_string());
+            };
+            if matches!(action_id, "device.start" | "device.stop") && meta.kind == "physical" {
+                return Err("unsupported capability".to_string());
+            }
+            return Ok(());
+        }
+        let selection = execution_context(self).map_err(str::to_string)?;
+        let Some(target) = selection_parent_target(&selection) else {
+            return Err("no target binding".to_string());
+        };
+        if !self.target_devices.contains_key(&target.id) {
+            return Err("no device binding".to_string());
+        }
+        if action_id == "device.change" {
+            return Ok(());
+        }
+        if let Some((device_id, _)) = self.effective_device_for_target(&target.id) {
+            if let Some(reason) = self.device_static_disabled_reason(&target.id, &device_id) {
+                return Err(reason);
+            }
+        }
+        Ok(())
+    }
+
+    fn selected_device_id(&self) -> Option<String> {
+        match &self.selection {
+            Selection::Node(key) if key.kind == NodeKind::Device => Some(key.id.clone()),
+            _ => None,
+        }
+    }
+
+    fn effective_device_for_target(&self, target_id: &str) -> Option<(String, bool)> {
+        self.target_devices.get(target_id)?;
+        if let Some(session) = self.session_devices.get(target_id) {
+            return Some((session.clone(), true));
+        }
+        self.target_devices
+            .get(target_id)
+            .and_then(|binding| binding.device.clone())
+            .map(|device| (device, false))
+    }
+
+    fn device_static_disabled_reason(&self, target_id: &str, device_id: &str) -> Option<String> {
+        let binding = self.target_devices.get(target_id)?;
+        let Some(meta) = self.device_meta.get(device_id) else {
+            return Some("unknown device profile".to_string());
+        };
+        if !polyorch_core::device::artifact_kind_compatible(&binding.artifact_kind, &meta.provider)
+        {
+            return Some("artifact mismatch".to_string());
+        }
+        let host = polyorch_core::platform::host_platform_id();
+        if meta.provider == "ios" && !host.starts_with("macos") {
+            return Some("unsupported host".to_string());
+        }
+        if let Some(required) = &meta.requires_host {
+            let host_ok = required == host
+                || (required == "macos" && host.starts_with("macos"))
+                || (required == "linux" && host.starts_with("linux"))
+                || (required == "windows" && host.starts_with("windows"));
+            if !host_ok {
+                return Some("unsupported host".to_string());
+            }
+        }
+        None
+    }
+
+    fn device_row_state(&self, device_id: &str) -> (&'static str, String) {
+        let Some(runtime) = self.device_states.get(device_id) else {
+            return ("?", "unknown (stale)".to_string());
+        };
+        let glyph = match runtime.state.as_str() {
+            "ready" => "●",
+            "stopped" => "○",
+            "booting" => "◐",
+            _ => "◌",
+        };
+        let text = if runtime.stale {
+            format!("{} (stale)", runtime.state)
+        } else if let Some(reason) = &runtime.reason {
+            format!("{} ({})", runtime.state, reason)
+        } else {
+            runtime.state.clone()
+        };
+        (glyph, text)
+    }
+
+    fn device_detail_lines_for(&self, device_id: &str) -> Vec<String> {
+        let Some(meta) = self.device_meta.get(device_id) else {
+            return vec![format!("device: {}", sanitize_or_dash(device_id))];
+        };
+        let runtime = self.device_states.get(device_id);
+        let state = runtime
+            .map(|runtime| runtime.state.as_str())
+            .unwrap_or("unknown");
+        let state_text = match runtime {
+            Some(runtime) if !runtime.stale => format!(
+                "{} (queried {}, fresh)",
+                state,
+                runtime.last_queried.as_deref().unwrap_or("-")
+            ),
+            Some(_) => format!("{state} (stale)"),
+            None => "unknown (stale)".to_string(),
+        };
+        let env = meta
+            .env
+            .as_deref()
+            .map(|env| {
+                if self.default_env.as_deref() == Some(env) {
+                    format!("{env} (default)")
+                } else {
+                    env.to_string()
+                }
+            })
+            .unwrap_or_else(|| "-".to_string());
+        let mut lines = vec![
+            format!("device: {}", sanitize_or_dash(device_id)),
+            format!(
+                "provider: {} / {}",
+                sanitize_or_dash(&meta.provider),
+                sanitize_or_dash(&meta.kind)
+            ),
+            format!("selector: {}", sanitize_or_dash(&meta.selector_summary)),
+            format!("env: {env}"),
+            format!("state: {state_text}"),
+            "lease: free".to_string(),
+        ];
+        if let Some(reason) = runtime.and_then(|runtime| runtime.reason.as_deref()) {
+            lines.push(format!("reason: {}", sanitize_or_dash(reason)));
+        }
+        lines
+    }
+
+    fn target_device_detail_lines(&self, target_id: &str) -> Vec<String> {
+        let Some(binding) = self.target_devices.get(target_id) else {
+            return Vec::new();
+        };
+        let mut lines = vec!["Device".to_string()];
+        match self.effective_device_for_target(target_id) {
+            Some((device_id, session)) => {
+                let label = if session { "session" } else { "default" };
+                lines.push(format!(
+                    "  device    {} ({label})",
+                    sanitize_or_dash(&device_id)
+                ));
+                if let Some(meta) = self.device_meta.get(&device_id) {
+                    lines.push(format!(
+                        "  provider  {} / {}",
+                        sanitize_or_dash(&meta.provider),
+                        sanitize_or_dash(&meta.kind)
+                    ));
+                    let env = meta
+                        .env
+                        .as_deref()
+                        .map(|env| {
+                            if self.default_env.as_deref() == Some(env) {
+                                format!("{env} (default)")
+                            } else {
+                                env.to_string()
+                            }
+                        })
+                        .unwrap_or_else(|| "-".to_string());
+                    lines.push(format!("  env       {env}"));
+                }
+                if let Some(reason) = self.device_static_disabled_reason(target_id, &device_id) {
+                    lines.push(format!("  status    (disabled: {reason})"));
+                }
+            }
+            None => lines.push("  device    (not selected)".to_string()),
+        }
+        if self.frozen {
+            lines.push("  status    (disabled: frozen)".to_string());
+        }
+        lines.push(format!("  app_id    {}", sanitize_or_dash(&binding.app_id)));
+        lines.push(format!(
+            "  artifact  {}: {}",
+            sanitize_or_dash(&binding.artifact_kind),
+            sanitize_or_dash(&binding.artifact_ref)
+        ));
+        if let Some(activity) = &binding.activity {
+            lines.push(format!("  activity  {}", sanitize_or_dash(activity)));
+        }
+        lines
+    }
+
+    fn selected_device_status_text(&self) -> Option<String> {
+        let target = selection_parent_target(&self.selection)?;
+        self.target_devices.get(&target.id)?;
+        match self.effective_device_for_target(&target.id) {
+            Some((device_id, session)) => Some(format!(
+                "device:{} ({})",
+                sanitize_or_dash(&device_id),
+                if session { "session" } else { "default" }
+            )),
+            None => Some("device:(not selected)".to_string()),
+        }
+    }
+
+    fn in_device_context(&self) -> bool {
+        self.device_chooser.is_some()
+            || matches!(
+                self.selection,
+                Selection::Section(NodeKind::Device)
+                    | Selection::Node(NodeKey {
+                        kind: NodeKind::Device,
+                        ..
+                    })
+            )
+    }
+
+    fn refresh_devices(&mut self, flags: &Flags) -> Result<(), String> {
+        if self.frozen {
+            return Err("frozen".to_string());
+        }
+        let data = crate::device::query_device_inventory(flags)
+            .map_err(|error| error.diagnostic.message.clone())?;
+        let ts = crate::util::now_rfc3339();
+        if let Some(profiles) = data.get("profiles").and_then(Value::as_array) {
+            for profile in profiles {
+                let Some(id) = profile.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                let state = profile
+                    .get("state")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown")
+                    .to_string();
+                let stale = profile
+                    .get("stale")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let reason = profile
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let last_queried = if stale {
+                    None
+                } else {
+                    Some(
+                        profile
+                            .get("lastQueried")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| ts.clone()),
+                    )
+                };
+                self.device_states.insert(
+                    id.to_string(),
+                    DeviceRuntime {
+                        state,
+                        stale,
+                        last_queried,
+                        reason,
+                    },
+                );
+            }
+        }
+        self.invalidate_all_actions();
+        Ok(())
+    }
+
+    fn device_refresh_action(&mut self, flags: &Flags) {
+        if self.frozen {
+            self.set_status_error("action disabled: frozen");
+            return;
+        }
+        if self.device_meta.is_empty() {
+            self.set_status_info("no device profiles configured");
+            return;
+        }
+        match self.refresh_devices(flags) {
+            Ok(()) => self.set_status_success("devices refreshed"),
+            Err(error) => self.set_status_error(format!(
+                "device refresh failed: {}",
+                sanitize_terminal_text(&error)
+            )),
+        }
+    }
+
+    fn device_chooser_rows(&self) -> Vec<(String, Option<String>)> {
+        let Some(chooser) = &self.device_chooser else {
+            return Vec::new();
+        };
+        self.model
+            .device_ids
+            .iter()
+            .map(|id| {
+                (
+                    id.clone(),
+                    self.device_static_disabled_reason(&chooser.target_id, id),
+                )
+            })
+            .collect()
+    }
+
+    fn open_device_chooser(
+        &mut self,
+        target_id: &str,
+        pending_action: Option<String>,
+        flags: &Flags,
+    ) {
+        if self.frozen {
+            self.set_status_error("action disabled: frozen");
+            return;
+        }
+        let refresh_error = self.refresh_devices(flags).err();
+        let previous = self
+            .effective_device_for_target(target_id)
+            .map(|(device, _)| device);
+        let rows: Vec<(String, Option<String>)> = self
+            .model
+            .device_ids
+            .iter()
+            .map(|id| {
+                (
+                    id.clone(),
+                    self.device_static_disabled_reason(target_id, id),
+                )
+            })
+            .collect();
+        let compatible: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, reason))| reason.is_none())
+            .map(|(index, _)| index)
+            .collect();
+        let selected = previous
+            .and_then(|id| rows.iter().position(|(candidate, _)| *candidate == id))
+            .filter(|index| rows[*index].1.is_none())
+            .or_else(|| compatible.first().copied())
+            .unwrap_or(0);
+        self.device_chooser = Some(DeviceChooser {
+            target_id: target_id.to_string(),
+            pending_action,
+            selected,
+        });
+        self.palette_open = false;
+        self.help_open = false;
+        self.filter_active = false;
+        self.files_filter_active = false;
+        self.cancel_drag();
+        if let Some(error) = refresh_error {
+            self.set_status_error(format!(
+                "device refresh failed: {}",
+                sanitize_terminal_text(&error)
+            ));
+        } else {
+            self.set_status_info(format!(
+                "select device for {}",
+                sanitize_terminal_text(target_id)
+            ));
+        }
+    }
+
+    fn move_device_chooser(&mut self, delta: isize) {
+        let rows = self.device_chooser_rows();
+        let Some(chooser) = self.device_chooser.as_mut() else {
+            return;
+        };
+        if rows.is_empty() {
+            return;
+        }
+        let compatible: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, reason))| reason.is_none())
+            .map(|(index, _)| index)
+            .collect();
+        if compatible.is_empty() {
+            chooser.selected = chooser.selected.min(rows.len().saturating_sub(1));
+            return;
+        }
+        let current_pos = compatible
+            .iter()
+            .position(|index| *index == chooser.selected)
+            .unwrap_or(0);
+        let next_pos =
+            (current_pos as isize + delta).rem_euclid(compatible.len() as isize) as usize;
+        chooser.selected = compatible[next_pos];
+    }
+
+    fn cancel_device_chooser(&mut self) {
+        self.device_chooser = None;
+        self.set_status_info("device selection cancelled");
+    }
+
+    fn accept_device_chooser(&mut self, flags: &Flags, now_ms: u64) -> KeyOutcome {
+        let Some(chooser) = self.device_chooser.clone() else {
+            return KeyOutcome::Continue;
+        };
+        let rows = self.device_chooser_rows();
+        let Some((device_id, reason)) = rows.get(chooser.selected).cloned() else {
+            return KeyOutcome::Continue;
+        };
+        if let Some(reason) = reason {
+            self.set_status_error(format!("action disabled: {reason}"));
+            return KeyOutcome::Continue;
+        }
+        self.session_devices
+            .insert(chooser.target_id.clone(), device_id.clone());
+        self.device_chooser = None;
+        self.invalidate_all_actions();
+        self.set_status_success(format!(
+            "device selected for {}: {} (session)",
+            sanitize_terminal_text(&chooser.target_id),
+            sanitize_terminal_text(&device_id)
+        ));
+        if let Some(action_id) = chooser.pending_action {
+            return self.request_device_action(&action_id, flags, now_ms);
+        }
+        KeyOutcome::Continue
+    }
+
+    fn refresh_device_chooser(&mut self, flags: &Flags) {
+        match self.refresh_devices(flags) {
+            Ok(()) => {
+                let rows = self.device_chooser_rows();
+                if let Some(chooser) = self.device_chooser.as_mut() {
+                    chooser.selected = chooser.selected.min(rows.len().saturating_sub(1));
+                }
+                self.set_status_success("devices refreshed");
+            }
+            Err(error) => self.set_status_error(format!(
+                "device refresh failed: {}",
+                sanitize_terminal_text(&error)
+            )),
+        }
+    }
+
     fn ensure_selected_describe(&mut self, flags: &Flags) {
         let flags = self.effective_flags(flags);
         self.ensure_describe_for_selection(&self.selection.clone(), &flags);
@@ -2910,7 +3541,7 @@ impl App {
             _ => None,
         };
         if let Some(key) = key {
-            if key.kind.is_config() {
+            if key.kind.is_config() || key.kind == NodeKind::Device {
                 return;
             }
             let needs_retry = match self.details.get(&key) {
@@ -2973,6 +3604,8 @@ impl App {
     fn input_mode(&self) -> InputMode {
         if self.confirm.is_some() {
             InputMode::Confirm
+        } else if self.device_chooser.is_some() {
+            InputMode::DeviceChooser
         } else if self.parallel_modal || self.file_prompt.is_some() {
             InputMode::Prompt
         } else if self.edit.is_some() {
@@ -3283,30 +3916,11 @@ impl App {
                     Ok(())
                 }
             }
-            "device.run" | "device.install" | "device.stop_app" | "device.change" => {
-                if let Some(reason) = self.disabled {
-                    Err(reason.to_string())
-                } else if running {
-                    Err("execution already running".to_string())
-                } else {
-                    let selection = execution_context(self).map_err(str::to_string)?;
-                    if selection_parent_target(&selection).is_some() {
-                        Ok(())
-                    } else {
-                        Err("no target selected".to_string())
-                    }
-                }
+            "device.run" | "device.install" | "device.stop_app" | "device.uninstall"
+            | "device.change" | "device.start" | "device.stop" | "device.erase"
+            | "device.delete" | "device.refresh" | "device.pair" => {
+                self.device_action_enabled_reason(action_id)
             }
-            "device.refresh" => {
-                if let Some(reason) = self.disabled {
-                    Err(reason.to_string())
-                } else if running {
-                    Err("execution already running".to_string())
-                } else {
-                    Ok(())
-                }
-            }
-            "device.pair" => Err("requires interactive terminal; use CLI".to_string()),
             "files.open" => match self.selected_file_row() {
                 Some(row) => match row.kind {
                     FileRowKind::File => Ok(()),
@@ -3574,13 +4188,29 @@ impl App {
                 }
             }
             "view.refresh" => self.refresh(flags),
-            "device.run" | "device.install" | "device.stop_app" => {
+            "device.run" | "device.install" | "device.stop_app" | "device.uninstall" => {
                 let _ = self.request_device_action(action_id, flags, now_ms);
             }
             "device.change" => {
-                self.set_status_info("device selection is target-scoped (session)");
+                if self.frozen {
+                    self.set_status_error("action disabled: frozen");
+                } else if let Some(target) = selection_parent_target(&self.selection).cloned() {
+                    if !self.target_devices.contains_key(&target.id) {
+                        self.set_status_error("action disabled: no device binding");
+                    } else if !self.guard_edit(PendingAction::ExecutionStart(action_id.to_string()))
+                    {
+                        // unchanged: guard edit handles dirty prompts
+                    } else {
+                        self.open_device_chooser(&target.id, None, flags);
+                    }
+                } else {
+                    self.set_status_error("action disabled: no target selected");
+                }
             }
-            "device.refresh" => self.refresh(flags),
+            "device.start" | "device.stop" | "device.erase" | "device.delete" => {
+                let _ = self.request_device_object_action(action_id, flags, now_ms);
+            }
+            "device.refresh" => self.device_refresh_action(flags),
             "view.filter" => self.open_filter(),
             "view.focus_files" => {
                 if self.current_layout_mode() == LayoutMode::Ide {
@@ -3741,6 +4371,7 @@ impl App {
         match kind {
             NodeKind::Target => self.targets_section_expanded,
             NodeKind::Task => self.tasks_section_expanded,
+            NodeKind::Device => self.device_section_expanded,
             NodeKind::Env => self.env_section_expanded,
             NodeKind::Deps => self.deps_section_expanded,
             NodeKind::Exec => self.exec_section_expanded,
@@ -3751,6 +4382,7 @@ impl App {
         match kind {
             NodeKind::Target => self.targets_section_expanded = expanded,
             NodeKind::Task => self.tasks_section_expanded = expanded,
+            NodeKind::Device => self.device_section_expanded = expanded,
             NodeKind::Env => self.env_section_expanded = expanded,
             NodeKind::Deps => self.deps_section_expanded = expanded,
             NodeKind::Exec => self.exec_section_expanded = expanded,
@@ -4069,18 +4701,23 @@ impl App {
                 .and_then(Value::as_str)
                 .map(|provider| provider.to_lowercase().contains(&query))
                 .unwrap_or(false)
+            || (key.kind == NodeKind::Device
+                && self.device_meta.get(&key.id).is_some_and(|meta| {
+                    meta.provider.to_lowercase().contains(&query)
+                        || meta.kind.to_lowercase().contains(&query)
+                        || meta.selector_summary.to_lowercase().contains(&query)
+                }))
     }
 
     fn flatten_rows(&self) -> Vec<Row> {
         let filtered = !self.filter_query.is_empty();
         let mut rows = Vec::new();
-        for kind in [
-            NodeKind::Target,
-            NodeKind::Task,
-            NodeKind::Env,
-            NodeKind::Deps,
-            NodeKind::Exec,
-        ] {
+        let mut kinds = vec![NodeKind::Target, NodeKind::Task];
+        if !self.plain && !self.model.device_ids.is_empty() {
+            kinds.push(NodeKind::Device);
+        }
+        kinds.extend([NodeKind::Env, NodeKind::Deps, NodeKind::Exec]);
+        for kind in kinds {
             let ids = self.model.ids(kind);
             let visible: Vec<&String> = ids
                 .iter()
@@ -4223,8 +4860,20 @@ impl App {
 
     fn hydrate_capabilities(&mut self, flags: &Flags) {
         let flags = self.effective_flags(flags);
-        let result = crate::target_capabilities(&flags);
-        self.apply_capability_result(result);
+        match crate::load_config(&flags) {
+            Ok((root, _manifest, cfg)) => {
+                let result = Ok(crate::build_target_capabilities_from_config(
+                    &root,
+                    &cfg,
+                    flags.prefix.as_deref(),
+                ));
+                self.apply_capability_result(result);
+                self.apply_config_devices(&cfg);
+            }
+            Err(error) => {
+                self.apply_capability_result(Err(crate::tui::render_error("config", &error)));
+            }
+        }
     }
 
     fn retry_selected_capability(&mut self, flags: &Flags) {
@@ -4233,7 +4882,7 @@ impl App {
     }
 
     fn ensure_describe(&mut self, key: &NodeKey, flags: &Flags) {
-        if key.kind.is_config() || self.details.contains_key(key) {
+        if key.kind.is_config() || key.kind == NodeKind::Device || self.details.contains_key(key) {
             return;
         }
         let flags = self.effective_flags(flags);
@@ -4380,9 +5029,23 @@ impl App {
     fn detail_lines(&self) -> Vec<String> {
         let mut lines = match &self.selection {
             Selection::Section(_) => vec!["no node selected".to_string()],
-            Selection::Node(key) => detail_lines_for_node(key, self.details.get(key), &self.model),
+            Selection::Node(key) if key.kind == NodeKind::Device => {
+                self.device_detail_lines_for(&key.id)
+            }
+            Selection::Node(key) => {
+                let mut lines = detail_lines_for_node(key, self.details.get(key), &self.model);
+                if key.kind == NodeKind::Target {
+                    lines.extend(self.target_device_detail_lines(&key.id));
+                }
+                lines
+            }
             Selection::ActionGroup { target } | Selection::TargetAction { target, .. } => {
-                detail_lines_for_node(target, self.details.get(target), &self.model)
+                let mut lines =
+                    detail_lines_for_node(target, self.details.get(target), &self.model);
+                if target.kind == NodeKind::Target {
+                    lines.extend(self.target_device_detail_lines(&target.id));
+                }
+                lines
             }
             Selection::Reference { raw, .. } => {
                 let resolved = normalize_reference(raw, &self.model.nodes);
@@ -4928,6 +5591,7 @@ impl App {
                     confirm: false,
                 }),
                 NodeKind::Task => Err("task supports run only (r)".to_string()),
+                NodeKind::Device => Err("select a target".to_string()),
                 NodeKind::Env | NodeKind::Deps | NodeKind::Exec => {
                     Err("read-only config node selected".to_string())
                 }
@@ -5181,6 +5845,10 @@ impl App {
 
     fn refresh(&mut self, flags: &Flags) {
         if !self.guard_edit(PendingAction::Refresh) {
+            return;
+        }
+        if self.in_device_context() {
+            self.device_refresh_action(flags);
             return;
         }
         self.refresh_effective(flags);
@@ -6105,6 +6773,93 @@ impl App {
         KeyOutcome::Continue
     }
 
+    fn request_device_object_action(
+        &mut self,
+        action_id: &str,
+        flags: &Flags,
+        _now_ms: u64,
+    ) -> KeyOutcome {
+        if let Some(reason) = self.disabled {
+            self.set_status_error(format!("action disabled: {reason}"));
+            return KeyOutcome::Continue;
+        }
+        if flags.frozen || self.frozen {
+            self.set_status_error("action disabled: frozen");
+            return KeyOutcome::Continue;
+        }
+        if self.running.is_some() {
+            self.set_status_error("action disabled: execution already running");
+            return KeyOutcome::Continue;
+        }
+        let Some(device_id) = self.selected_device_id() else {
+            self.set_status_error("action disabled: select a device");
+            return KeyOutcome::Continue;
+        };
+        let effective = self.effective_flags(flags);
+        let (_root, _manifest, cfg) = match crate::load_config(&effective) {
+            Ok(value) => value,
+            Err(error) => {
+                self.set_status_error(format!(
+                    "device action failed: {}",
+                    sanitize_terminal_text(&error.diagnostic.message)
+                ));
+                return KeyOutcome::Continue;
+            }
+        };
+        let Some(profile) = cfg.devices.get(&device_id) else {
+            self.set_status_error(format!(
+                "action disabled: unknown device profile `{}`",
+                sanitize_terminal_text(&device_id)
+            ));
+            return KeyOutcome::Continue;
+        };
+        if matches!(action_id, "device.start" | "device.stop") && profile.kind == "physical" {
+            self.set_status_error("action disabled: unsupported capability");
+            return KeyOutcome::Continue;
+        }
+        if !self.guard_edit(PendingAction::ExecutionStart(action_id.to_string())) {
+            return KeyOutcome::Continue;
+        }
+        if action_id == "device.start" {
+            let plan = ExecPlan {
+                verb: "device-start".to_string(),
+                selector: device_id.clone(),
+                node: NodeKey::new(NodeKind::Device, device_id),
+                device: None,
+                confirm: false,
+            };
+            self.spawn_execution(plan, flags);
+            return KeyOutcome::Continue;
+        }
+        let message = match action_id {
+            "device.stop" => format!(
+                "stop {} \"{}\"? Running apps will be stopped; app data is not deleted.",
+                sanitize_or_dash(&profile.kind),
+                sanitize_or_dash(&device_id)
+            ),
+            "device.erase" => format!(
+                "erase {} \"{}\"? Device data will be wiped.",
+                sanitize_or_dash(&profile.kind),
+                sanitize_or_dash(&device_id)
+            ),
+            "device.delete" => format!(
+                "delete {} \"{}\"? Synthetic device object will be removed.",
+                sanitize_or_dash(&profile.kind),
+                sanitize_or_dash(&device_id)
+            ),
+            _ => return KeyOutcome::Continue,
+        };
+        self.modal_error = None;
+        self.clear_confirm_hits();
+        self.confirm = Some(ConfirmKind::DeviceAction {
+            action_id: action_id.to_string(),
+            target_id: None,
+            device_id,
+            message,
+        });
+        KeyOutcome::Continue
+    }
+
     fn request_device_action(
         &mut self,
         action_id: &str,
@@ -6115,7 +6870,7 @@ impl App {
             self.set_status_error(format!("action disabled: {reason}"));
             return KeyOutcome::Continue;
         }
-        if flags.frozen {
+        if flags.frozen || self.frozen {
             self.set_status_error("action disabled: frozen");
             return KeyOutcome::Continue;
         }
@@ -6166,7 +6921,7 @@ impl App {
             .cloned()
             .or_else(|| binding.device.clone());
         let Some(device_id) = device_id else {
-            self.set_status_error("action disabled: no device selected");
+            self.open_device_chooser(&target_id, Some(action_id.to_string()), flags);
             return KeyOutcome::Continue;
         };
         let Some(profile) = cfg.devices.get(&device_id) else {
@@ -6176,14 +6931,26 @@ impl App {
             ));
             return KeyOutcome::Continue;
         };
-        if !polyorch_core::device::artifact_kind_compatible(
-            &binding.artifact.kind,
-            &profile.provider,
-        ) {
-            self.set_status_error(format!(
-                "action disabled: artifact mismatch for device `{}`",
-                sanitize_terminal_text(&device_id)
-            ));
+        if let Some(reason) =
+            device_profile_static_reason(&binding.artifact.kind, &device_id, profile)
+        {
+            self.set_status_error(format!("action disabled: {reason}"));
+            return KeyOutcome::Continue;
+        }
+        if action_id == "device.uninstall" {
+            self.modal_error = None;
+            self.clear_confirm_hits();
+            self.palette_open = false;
+            self.confirm = Some(ConfirmKind::DeviceAction {
+                action_id: action_id.to_string(),
+                target_id: Some(target_id),
+                device_id: device_id.clone(),
+                message: format!(
+                    "uninstall {} from {}? App data will be removed.",
+                    sanitize_or_dash(&binding.app_id),
+                    sanitize_or_dash(&device_id)
+                ),
+            });
             return KeyOutcome::Continue;
         }
         let verb = match action_id {
@@ -6246,7 +7013,97 @@ impl App {
         KeyOutcome::Continue
     }
 
+    fn revalidate_device_confirm(
+        &self,
+        action_id: &str,
+        target_id: Option<&str>,
+        device_id: &str,
+        flags: &Flags,
+    ) -> Result<ExecPlan, String> {
+        if let Some(reason) = self.disabled {
+            return Err(reason.to_string());
+        }
+        if flags.frozen || self.frozen {
+            return Err("frozen".to_string());
+        }
+        if self.running.is_some() {
+            return Err("execution already running".to_string());
+        }
+        let effective = self.effective_flags(flags);
+        let (_root, _manifest, cfg) =
+            crate::load_config(&effective).map_err(|error| error.diagnostic.message.clone())?;
+        if let Some(target_id) = target_id {
+            let selection_target = selection_parent_target(&self.selection)
+                .map(|key| key.id.as_str())
+                .ok_or_else(|| "selection changed".to_string())?;
+            if selection_target != target_id {
+                return Err("selection changed".to_string());
+            }
+            let target = cfg
+                .targets
+                .get(target_id)
+                .ok_or_else(|| "target removed".to_string())?;
+            let binding = target
+                .device
+                .as_ref()
+                .ok_or_else(|| "device binding removed".to_string())?;
+            let effective_device = self
+                .session_devices
+                .get(target_id)
+                .cloned()
+                .or_else(|| binding.device.clone())
+                .ok_or_else(|| "device selection removed".to_string())?;
+            if effective_device != device_id {
+                return Err("device selection changed".to_string());
+            }
+            let profile = cfg
+                .devices
+                .get(device_id)
+                .ok_or_else(|| "device profile removed".to_string())?;
+            if let Some(reason) =
+                device_profile_static_reason(&binding.artifact.kind, device_id, profile)
+            {
+                return Err(reason);
+            }
+            let verb = match action_id {
+                "device.uninstall" => "device-uninstall",
+                _ => return Err("unsupported device action".to_string()),
+            };
+            return Ok(ExecPlan {
+                verb: verb.to_string(),
+                selector: format!("target:{target_id}"),
+                node: NodeKey::new(NodeKind::Target, target_id),
+                device: Some(device_id.to_string()),
+                confirm: true,
+            });
+        }
+        if self.selected_device_id().as_deref() != Some(device_id) {
+            return Err("selection changed".to_string());
+        }
+        let profile = cfg
+            .devices
+            .get(device_id)
+            .ok_or_else(|| "device profile removed".to_string())?;
+        if profile.kind == "physical" {
+            return Err("unsupported capability".to_string());
+        }
+        let verb = match action_id {
+            "device.stop" => "device-stop",
+            "device.erase" => "device-erase",
+            "device.delete" => "device-delete",
+            _ => return Err("unsupported device action".to_string()),
+        };
+        Ok(ExecPlan {
+            verb: verb.to_string(),
+            selector: device_id.to_string(),
+            node: NodeKey::new(NodeKind::Device, device_id),
+            device: None,
+            confirm: true,
+        })
+    }
+
     fn confirm_cancel(&mut self) {
+        let device_cancel = matches!(self.confirm, Some(ConfirmKind::DeviceAction { .. }));
         let install_overwrite = matches!(self.confirm, Some(ConfirmKind::InstallOverwrite { .. }));
         if matches!(
             self.confirm,
@@ -6266,6 +7123,9 @@ impl App {
         if install_overwrite {
             self.set_status_info("install replacement cancelled; destination unchanged");
         }
+        if device_cancel {
+            self.set_status_info("device action cancelled");
+        }
     }
 
     fn confirm_accept(&mut self, flags: &Flags, now_ms: u64) -> KeyOutcome {
@@ -6273,6 +7133,29 @@ impl App {
             return KeyOutcome::Continue;
         };
         match confirm {
+            ConfirmKind::DeviceAction {
+                action_id,
+                target_id,
+                device_id,
+                ..
+            } => {
+                self.confirm = None;
+                self.modal_error = None;
+                self.clear_confirm_hits();
+                self.palette_open = false;
+                match self.revalidate_device_confirm(
+                    &action_id,
+                    target_id.as_deref(),
+                    &device_id,
+                    flags,
+                ) {
+                    Ok(plan) => self.spawn_execution(plan, flags),
+                    Err(reason) => {
+                        self.set_status_error(format!("device confirmation invalidated: {reason}"));
+                    }
+                }
+                KeyOutcome::Continue
+            }
             ConfirmKind::Delete { rel, .. } => {
                 self.confirm = None;
                 self.modal_error = None;
@@ -6907,6 +7790,15 @@ fn modal_prompt(app: &App) -> Option<String> {
                 "Clean stale staging entries ({})? y/Y confirm, Enter/N/Esc cancel",
                 sanitize_terminal_text(&entries.join(", "))
             )),
+            ConfirmKind::DeviceAction {
+                action_id, message, ..
+            } => {
+                let label = action_id.strip_prefix("device.").unwrap_or(action_id);
+                Some(format!(
+                    "Confirm device {label}: {} Y/Enter confirm, N/Esc cancel",
+                    sanitize_terminal_text(message)
+                ))
+            }
         }
     } else if app.parallel_modal {
         Some(format!(
@@ -6963,10 +7855,14 @@ fn state_suffix(app: &App, compact: bool) -> String {
     let edit = if app.edit_enabled { "on" } else { "off" };
     let all = if app.show_all { "on" } else { "off" };
     let zoom = app.panel.zoomed.map(|pane| pane.name()).unwrap_or("none");
+    let device = app
+        .selected_device_status_text()
+        .map(|text| format!("  {text}"))
+        .unwrap_or_default();
     if compact {
-        format!("  e:{edit} a:{all} z:{zoom}")
+        format!("  e:{edit} a:{all} z:{zoom}{device}")
     } else {
-        format!("  edit:{edit}  all:{all}  zoom:{zoom}")
+        format!("  edit:{edit}  all:{all}  zoom:{zoom}{device}")
     }
 }
 
@@ -7027,6 +7923,18 @@ fn footer_token_plan(
             ]
         };
         return (required, Vec::new(), leading);
+    }
+    if app.device_chooser.is_some() {
+        return (
+            vec![
+                FooterHint::plain("Up/Down select"),
+                FooterHint::plain("Enter select"),
+                FooterHint::plain("Esc cancel"),
+                FooterHint::plain("F5 refresh"),
+            ],
+            Vec::new(),
+            leading,
+        );
     }
     if app.file_prompt.is_some() {
         return (
@@ -7215,6 +8123,29 @@ fn outline_lines(app: &App) -> Vec<Line<'static>> {
                 );
                 lines.push(Line::styled(text, base));
             }
+            Row::Node(key) if key.kind == NodeKind::Device => {
+                let (glyph, state) = app.device_row_state(&key.id);
+                let disabled = if app.frozen {
+                    "  (disabled: frozen)"
+                } else {
+                    ""
+                };
+                let meta = app
+                    .device_meta
+                    .get(&key.id)
+                    .map(|meta| format!("  {}/{}", meta.provider, meta.kind))
+                    .unwrap_or_default();
+                lines.push(Line::styled(
+                    format!(
+                        "  {glyph} {}  {}{}{}",
+                        sanitize_or_dash(&key.id),
+                        state,
+                        meta,
+                        disabled
+                    ),
+                    base,
+                ));
+            }
             Row::Node(key) => {
                 let expander = if app.has_children(key) {
                     if app.node_expanded(key) {
@@ -7356,11 +8287,43 @@ fn details_action_ids(app: &App) -> Vec<String> {
     match &app.selection {
         Selection::Node(key) if key.kind == NodeKind::Target => {
             ids.extend(app.target_action_ids_for(key));
+            if app.target_devices.contains_key(&key.id) {
+                for id in [
+                    "device.run",
+                    "device.install",
+                    "device.stop_app",
+                    "device.uninstall",
+                    "device.change",
+                ] {
+                    ids.push(id.to_string());
+                }
+            }
         }
         Selection::ActionGroup { target } | Selection::TargetAction { target, .. }
             if target.kind == NodeKind::Target =>
         {
             ids.extend(app.target_action_ids_for(target));
+            if app.target_devices.contains_key(&target.id) {
+                for id in [
+                    "device.run",
+                    "device.install",
+                    "device.stop_app",
+                    "device.uninstall",
+                    "device.change",
+                ] {
+                    ids.push(id.to_string());
+                }
+            }
+        }
+        Selection::Node(key) if key.kind == NodeKind::Device => {
+            for id in [
+                "device.start",
+                "device.stop",
+                "device.erase",
+                "device.delete",
+            ] {
+                ids.push(id.to_string());
+            }
         }
         Selection::Node(key) if key.kind == NodeKind::Task => ids.push("task.run".to_string()),
         Selection::Node(key) if key.kind == NodeKind::Deps => {
@@ -9044,6 +10007,62 @@ fn draw(frame: &mut Frame, app: &mut App) {
         frame.render_widget(Paragraph::new(Line::from(spans)), hints_area);
     }
 
+    if let Some(chooser) = app.device_chooser.clone() {
+        if let Some(geom) = popup_geometry(area) {
+            let rows = app.device_chooser_rows();
+            let title = format!(
+                "Select device for {}",
+                sanitize_terminal_text(&chooser.target_id)
+            );
+            let mut lines = Vec::new();
+            let viewport = (geom.inner.height as usize).saturating_sub(1);
+            if rows.is_empty() {
+                lines.push(Line::from("no device profiles configured"));
+            } else {
+                for (index, (id, reason)) in rows.iter().enumerate() {
+                    if lines.len() >= viewport {
+                        break;
+                    }
+                    let selected = index == chooser.selected;
+                    let marker = if selected { "▸ " } else { "  " };
+                    let meta = app.device_meta.get(id);
+                    let provider = meta
+                        .map(|meta| format!("{}/{}", meta.provider, meta.kind))
+                        .unwrap_or_else(|| "-".to_string());
+                    let state = app
+                        .device_states
+                        .get(id)
+                        .map(|runtime| runtime.state.clone())
+                        .unwrap_or_else(|| "unknown".to_string());
+                    let mut text = format!("{marker}{}  {provider}  {state}", sanitize_or_dash(id));
+                    if let Some(reason) = reason {
+                        text.push_str(&format!("  (disabled: {reason})"));
+                    } else if selected {
+                        text.push_str("  (selected)");
+                    }
+                    lines.push(Line::from(text));
+                }
+            }
+            lines.push(Line::from(
+                "[Cancel Esc] [Select Enter] [Refresh devices F5]",
+            ));
+            let border_style = if app.color {
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().add_modifier(Modifier::BOLD)
+            };
+            let paragraph = Paragraph::new(lines).block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(border_style)
+                    .title(Line::styled(title, border_style)),
+            );
+            frame.render_widget(ratatui::widgets::Clear, geom.outer);
+            frame.render_widget(paragraph, geom.outer);
+        }
+    }
     app.help_popup = None;
     if app.help_open && !app.palette_open && app.confirm.is_none() && app.file_prompt.is_none() {
         if let Some(geom) = popup_geometry(area) {
@@ -9453,8 +10472,38 @@ fn repeat_allowed(app: &App, key: &KeyEvent) -> bool {
             KeyCode::Char('j') | KeyCode::Char('k') if !ctrl => true,
             _ => false,
         },
-        InputMode::Filter | InputMode::Help | InputMode::Palette => true,
+        InputMode::Filter | InputMode::Help | InputMode::Palette | InputMode::DeviceChooser => true,
     }
+}
+
+fn handle_device_chooser_key(
+    app: &mut App,
+    key: KeyEvent,
+    flags: &Flags,
+    now_ms: u64,
+) -> KeyOutcome {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    if ctrl && !alt && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R')) {
+        app.refresh_device_chooser(flags);
+        return KeyOutcome::Continue;
+    }
+    if ctrl && !alt && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
+        app.cancel_device_chooser();
+        return KeyOutcome::Continue;
+    }
+    if ctrl || alt {
+        return KeyOutcome::Continue;
+    }
+    match key.code {
+        KeyCode::Up | KeyCode::Char('k') => app.move_device_chooser(-1),
+        KeyCode::Down | KeyCode::Char('j') => app.move_device_chooser(1),
+        KeyCode::Enter => return app.accept_device_chooser(flags, now_ms),
+        KeyCode::Esc => app.cancel_device_chooser(),
+        KeyCode::F(5) => app.refresh_device_chooser(flags),
+        _ => {}
+    }
+    KeyOutcome::Continue
 }
 
 fn handle_confirm_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOutcome {
@@ -9775,6 +10824,9 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
     }
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let mode = app.input_mode();
+    if mode == InputMode::DeviceChooser {
+        return handle_device_chooser_key(app, key, flags, now_ms);
+    }
     if ctrl && matches!(key.code, KeyCode::Char('z') | KeyCode::Char('Z')) {
         if mode == InputMode::Edit {
             return handle_edit_key(app, key, flags, now_ms);
@@ -9841,10 +10893,17 @@ fn handle_key(app: &mut App, key: KeyEvent, flags: &Flags, now_ms: u64) -> KeyOu
                 app.close_palette();
                 return KeyOutcome::Continue;
             }
+            InputMode::DeviceChooser => {
+                app.cancel_device_chooser();
+                return KeyOutcome::Continue;
+            }
         }
     }
     match mode {
         InputMode::Confirm => return handle_confirm_key(app, key, flags, now_ms),
+        InputMode::DeviceChooser => {
+            return handle_device_chooser_key(app, key, flags, now_ms);
+        }
         InputMode::Prompt => {
             handle_prompt_key(app, key, flags);
             return KeyOutcome::Continue;

@@ -772,6 +772,7 @@ fn describe_error_marks_unknown_adapter_and_sanitizes_event() {
     let model = WorkspaceModel {
         target_ids: vec!["demo".into()],
         task_ids: Vec::new(),
+        device_ids: Vec::new(),
         env_ids: Vec::new(),
         deps_ids: Vec::new(),
         exec_ids: Vec::new(),
@@ -5801,7 +5802,8 @@ fn modal_key_precedence_matrix() {
             InputMode::Filter => app.open_filter(),
             InputMode::Help => app.open_help(),
             InputMode::Palette => app.open_palette(),
-            InputMode::Confirm | InputMode::Prompt | InputMode::Edit => {}
+            InputMode::Confirm | InputMode::Prompt | InputMode::Edit | InputMode::DeviceChooser => {
+            }
         }
         assert_eq!(
             handle_key(
@@ -5840,7 +5842,8 @@ fn modal_key_precedence_matrix() {
             InputMode::Filter => app.open_filter(),
             InputMode::Help => app.open_help(),
             InputMode::Palette => app.open_palette(),
-            InputMode::Confirm | InputMode::Prompt | InputMode::Edit => {}
+            InputMode::Confirm | InputMode::Prompt | InputMode::Edit | InputMode::DeviceChooser => {
+            }
         }
         assert_eq!(
             handle_key(
@@ -6237,7 +6240,7 @@ fn action_registry_covers_40_actions_and_derives_target_verbs() {
     assert_eq!(focus.title, "Focus Files");
     assert_eq!(focus.shortcut, None);
     assert_eq!(focus.footer_label, "Files");
-    assert_eq!(actions.len(), 51);
+    assert_eq!(actions.len(), 56);
     let expected_ids = [
         "target.configure",
         "target.build",
@@ -6289,6 +6292,11 @@ fn action_registry_covers_40_actions_and_derives_target_verbs() {
         "device.change",
         "device.refresh",
         "device.pair",
+        "device.start",
+        "device.stop",
+        "device.uninstall",
+        "device.erase",
+        "device.delete",
         "view.focus_files",
     ];
     let ids: Vec<&str> = actions.iter().map(|action| action.id).collect();
@@ -6324,11 +6332,31 @@ fn action_registry_covers_40_actions_and_derives_target_verbs() {
     );
     assert_eq!(app.palette_action_enabled("view.refresh"), Ok(()));
     assert_eq!(app.palette_action_enabled("view.filter"), Ok(()));
-    assert_eq!(app.palette_action_enabled("device.run"), Ok(()));
-    assert_eq!(app.palette_action_enabled("device.install"), Ok(()));
-    assert_eq!(app.palette_action_enabled("device.stop_app"), Ok(()));
-    assert_eq!(app.palette_action_enabled("device.change"), Ok(()));
+    assert_eq!(
+        app.palette_action_enabled("device.run"),
+        Err("no device binding".to_string())
+    );
+    assert_eq!(
+        app.palette_action_enabled("device.install"),
+        Err("no device binding".to_string())
+    );
+    assert_eq!(
+        app.palette_action_enabled("device.stop_app"),
+        Err("no device binding".to_string())
+    );
+    assert_eq!(
+        app.palette_action_enabled("device.change"),
+        Err("no device binding".to_string())
+    );
     assert_eq!(app.palette_action_enabled("device.refresh"), Ok(()));
+    assert_eq!(
+        app.palette_action_enabled("device.start"),
+        Err("select a device".to_string())
+    );
+    assert_eq!(
+        app.palette_action_enabled("device.stop"),
+        Err("select a device".to_string())
+    );
     assert_eq!(
         app.palette_action_enabled("device.pair"),
         Err("requires interactive terminal; use CLI".to_string())
@@ -6520,14 +6548,14 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     assert_eq!(app.input_mode(), InputMode::Palette);
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (51/51)"), "{text}");
+    assert!(text.contains("Actions (56/56)"), "{text}");
     assert!(text.contains("Build target"), "{text}");
     assert!(text.contains("[b]"), "{text}");
     assert!(!text.contains("No matching actions"));
     type_text(&mut app, &flags, "refresh");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (2/51)"), "{text}");
+    assert!(text.contains("Actions (2/56)"), "{text}");
     assert!(text.contains("Refresh workspace"), "{text}");
     let _ = handle_key(
         &mut app,
@@ -6544,7 +6572,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     let text = buffer_text(&terminal);
     assert!(text.contains("Run task"), "{text}");
     assert!(text.contains("(disabled: select a task)"), "{text}");
-    assert!(text.contains("Actions (1/51)"), "{text}");
+    assert!(text.contains("Actions (1/56)"), "{text}");
     let _ = handle_key(
         &mut app,
         key_event(KeyCode::Enter, KeyModifiers::NONE),
@@ -6566,7 +6594,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     type_text(&mut app, &flags, "zzzz");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (0/51)"), "{text}");
+    assert!(text.contains("Actions (0/56)"), "{text}");
     assert!(text.contains("No matching actions"), "{text}");
     let before_status = app.status.clone();
     let _ = handle_key(
@@ -6600,7 +6628,7 @@ fn palette_filter_select_execute_disabled_and_no_results() {
     type_text(&mut app, &flags, "F5");
     let terminal = draw_at(&mut app, 100, 30);
     let text = buffer_text(&terminal);
-    assert!(text.contains("Actions (1/51)"), "{text}");
+    assert!(text.contains("Actions (1/56)"), "{text}");
     assert!(text.contains("Refresh workspace"), "{text}");
     let _ = handle_key(
         &mut app,
@@ -13389,4 +13417,426 @@ fn parallel_settings_modal_cancel_reset_errors_and_worker_args() {
     assert!(app.parallel_override.is_none());
     assert!(!app.parallel_modal);
     assert_eq!(std::fs::read(&manifest).unwrap(), before);
+}
+
+fn device_manifest_text(devices: &str, bindings: &str) -> String {
+    format!(
+        r#"[workspace]
+name = "unit"
+schema = 1
+polyorch = ">=0.1,<0.2"
+
+[defaults]
+env = "dev"
+exec = "host"
+
+[env.dev]
+provider = "system"
+
+[exec.host]
+provider = "host"
+
+[targets.alpha]
+adapter = "process"
+manifest = "alpha.toml"
+
+[targets.beta]
+adapter = "process"
+manifest = "beta.toml"
+{devices}
+{bindings}
+"#
+    )
+}
+
+fn device_flags(tag: &str, devices: &str, bindings: &str) -> Flags {
+    let flags = workspace_flags(tag, "");
+    let manifest = std::path::PathBuf::from(flags.manifest.clone().unwrap());
+    std::fs::write(&manifest, device_manifest_text(devices, bindings)).unwrap();
+    flags
+}
+
+fn device_manifest_path(flags: &Flags) -> std::path::PathBuf {
+    std::path::PathBuf::from(flags.manifest.clone().unwrap())
+}
+
+#[test]
+fn device_section_details_session_override_lifecycle_and_plain() {
+    let devices = r#"
+[devices.pixel_avd]
+provider = "android"
+kind = "emulator"
+selector = { avd = "Pixel_8_API_35" }
+
+[devices.tablet_avd]
+provider = "android"
+kind = "emulator"
+selector = { avd = "Tablet_API_35" }
+
+[devices.iphone_sim]
+provider = "ios"
+kind = "simulator"
+selector = { match = { name = "iPhone 15", runtime = "iOS-17" } }
+"#;
+    let bindings = r#"
+[targets.alpha.device]
+artifact = { kind = "apk", verb = "build", ref = "artifact:alpha/app.apk" }
+app_id = "com.example.app"
+activity = ".MainActivity"
+
+[targets.beta.device]
+artifact = { kind = "app", verb = "build", ref = "artifact:beta/App.app" }
+app_id = "com.example.ios"
+"#;
+    let flags = device_flags("device-ui", devices, bindings);
+    let manifest = device_manifest_path(&flags);
+    let before = std::fs::read(&manifest).unwrap();
+    let mut app = App::from_queries(
+        &flags,
+        &list_json(&["alpha", "beta"], &[]),
+        Ok(sample_graph()),
+    );
+    assert_eq!(
+        app.model.device_ids,
+        vec!["iphone_sim", "pixel_avd", "tablet_avd"]
+    );
+    let text = buffer_text(&draw_at(&mut app, 100, 30));
+    assert!(text.contains("Devices (3)"), "{text}");
+    assert!(text.contains("pixel_avd"), "{text}");
+    assert!(text.contains("device:(not selected)"), "{text}");
+    assert!(text.contains("device:(not selected)"), "{text}");
+    let details = app.detail_lines().join("\n");
+    assert!(details.contains("Device"), "{details}");
+    assert!(details.contains("device    (not selected)"), "{details}");
+    assert!(details.contains("app_id    com.example.app"), "{details}");
+    assert!(
+        details.contains("artifact  apk: artifact:alpha/app.apk"),
+        "{details}"
+    );
+    assert_eq!(app.palette_action_enabled("device.run"), Ok(()));
+    assert_eq!(app.palette_action_enabled("device.change"), Ok(()));
+
+    // Selecting a profile updates only that target and never writes config.
+    let alpha = NodeKey::new(NodeKind::Target, "alpha");
+    app.selection = Selection::Node(alpha.clone());
+    app.session_devices
+        .insert("alpha".to_string(), "pixel_avd".to_string());
+    let text = buffer_text(&draw_at(&mut app, 100, 30));
+    assert!(text.contains("device:pixel_avd (session)"), "{text}");
+    let details = app.detail_lines().join("\n");
+    assert!(
+        details.contains("device    pixel_avd (session)"),
+        "{details}"
+    );
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
+
+    // Target isolation: beta keeps its own default/none.
+    assert_eq!(app.effective_device_for_target("beta"), None);
+    assert_eq!(
+        app.effective_device_for_target("alpha"),
+        Some(("pixel_avd".to_string(), true))
+    );
+
+    // Default change never overrides a live session selection.
+    let defaulted = device_manifest_text(
+        devices,
+        &bindings.replace(
+            "[targets.alpha.device]\nartifact",
+            "[targets.alpha.device]\ndevice = \"pixel_avd\"\nartifact",
+        ),
+    );
+    std::fs::write(&manifest, &defaulted).unwrap();
+    app.refresh_from_queries(
+        Ok(list_json(&["alpha", "beta"], &[])),
+        Ok(sample_graph()),
+        &flags,
+    );
+    assert_eq!(
+        app.effective_device_for_target("alpha"),
+        Some(("pixel_avd".to_string(), true))
+    );
+    app.session_devices
+        .insert("alpha".to_string(), "tablet_avd".to_string());
+    app.refresh_from_queries(
+        Ok(list_json(&["alpha", "beta"], &[])),
+        Ok(sample_graph()),
+        &flags,
+    );
+    assert_eq!(
+        app.effective_device_for_target("alpha"),
+        Some(("tablet_avd".to_string(), true))
+    );
+
+    // A profile edit making the live session override incompatible retains it
+    // (disabled with reason) instead of silently switching devices.
+    let incompatible = device_manifest_text(
+        devices,
+        &bindings.replace(
+            r#"artifact = { kind = "apk", verb = "build", ref = "artifact:alpha/app.apk" }"#,
+            r#"artifact = { kind = "app", verb = "build", ref = "artifact:alpha/app.app" }"#,
+        ),
+    );
+    std::fs::write(&manifest, incompatible).unwrap();
+    app.refresh_from_queries(
+        Ok(list_json(&["alpha", "beta"], &[])),
+        Ok(sample_graph()),
+        &flags,
+    );
+    assert_eq!(
+        app.effective_device_for_target("alpha"),
+        Some(("tablet_avd".to_string(), true))
+    );
+    assert_eq!(
+        app.palette_action_enabled("device.run"),
+        Err("artifact mismatch".to_string())
+    );
+    let details = app.detail_lines().join("\n");
+    assert!(
+        details.contains("(disabled: artifact mismatch)"),
+        "{details}"
+    );
+
+    // Removing a profile clears its stale session override.
+    let without_tablet = device_manifest_text(
+        devices.replace(
+            "[devices.tablet_avd]\nprovider = \"android\"\nkind = \"emulator\"\nselector = { avd = \"Tablet_API_35\" }\n",
+            "",
+        )
+        .as_str(),
+        &bindings.replace(
+            "[targets.alpha.device]\nartifact",
+            "[targets.alpha.device]\ndevice = \"pixel_avd\"\nartifact",
+        ),
+    );
+    std::fs::write(&manifest, without_tablet).unwrap();
+    app.refresh_from_queries(
+        Ok(list_json(&["alpha", "beta"], &[])),
+        Ok(sample_graph()),
+        &flags,
+    );
+    assert!(!app.session_devices.contains_key("alpha"));
+    assert_eq!(
+        app.effective_device_for_target("alpha"),
+        Some(("pixel_avd".to_string(), false))
+    );
+
+    // --plain hides the Devices section.
+    let plain_flags = Flags {
+        plain: true,
+        ..flags.clone()
+    };
+    let plain = App::from_queries(
+        &plain_flags,
+        &list_json(&["alpha", "beta"], &[]),
+        Ok(sample_graph()),
+    );
+    let plain_text = buffer_text(&draw_at(&mut { plain }, 100, 30));
+    assert!(!plain_text.contains("Devices ("), "{plain_text}");
+}
+
+#[test]
+fn device_chooser_filters_static_compat_and_skips_disabled() {
+    let devices = r#"
+[devices.pixel_avd]
+provider = "android"
+kind = "emulator"
+selector = { avd = "Pixel_8_API_35" }
+
+[devices.tablet_avd]
+provider = "android"
+kind = "emulator"
+selector = { avd = "Tablet_API_35" }
+
+[devices.iphone_sim]
+provider = "ios"
+kind = "simulator"
+selector = { match = { name = "iPhone 15", runtime = "iOS-17" } }
+"#;
+    let bindings = r#"
+[targets.alpha.device]
+artifact = { kind = "apk", verb = "build", ref = "artifact:alpha/app.apk" }
+app_id = "com.example.app"
+
+[targets.beta.device]
+artifact = { kind = "app", verb = "build", ref = "artifact:beta/App.app" }
+app_id = "com.example.ios"
+"#;
+    let flags = device_flags("device-chooser", devices, bindings);
+    let mut app = App::from_queries(
+        &flags,
+        &list_json(&["alpha", "beta"], &[]),
+        Ok(sample_graph()),
+    );
+    app.selection = Selection::Node(NodeKey::new(NodeKind::Target, "alpha"));
+    app.open_device_chooser("alpha", None, &flags);
+    let rows = app.device_chooser_rows();
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "iphone_sim".to_string(),
+                Some("artifact mismatch".to_string())
+            ),
+            ("pixel_avd".to_string(), None),
+            ("tablet_avd".to_string(), None),
+        ]
+    );
+    assert_eq!(app.device_chooser.as_ref().unwrap().selected, 1);
+    app.move_device_chooser(1);
+    assert_eq!(app.device_chooser.as_ref().unwrap().selected, 2);
+    app.move_device_chooser(1);
+    assert_eq!(app.device_chooser.as_ref().unwrap().selected, 1);
+    app.move_device_chooser(-1);
+    assert_eq!(app.device_chooser.as_ref().unwrap().selected, 2);
+
+    let iphone_reason = app.device_static_disabled_reason("beta", "iphone_sim");
+    if polyorch_core::platform::host_platform_id().starts_with("macos") {
+        assert_eq!(iphone_reason, None);
+    } else {
+        assert_eq!(iphone_reason.as_deref(), Some("unsupported host"));
+    }
+
+    let text = buffer_text(&draw_at(&mut app, 100, 30));
+    assert!(text.contains("Select device for alpha"), "{text}");
+    assert!(
+        text.contains("iphone_sim") && text.contains("(disabled: artifact mismatch)"),
+        "{text}"
+    );
+    assert!(text.contains("[Refresh devices F5]"), "{text}");
+
+    // Accept moves selection to the session override only.
+    app.device_chooser.as_mut().unwrap().selected = 2;
+    let outcome = app.accept_device_chooser(&flags, 0);
+    assert_eq!(outcome, KeyOutcome::Continue);
+    assert!(app.device_chooser.is_none());
+    assert_eq!(
+        app.effective_device_for_target("alpha"),
+        Some(("tablet_avd".to_string(), true))
+    );
+    assert!(app.status.contains("(session)"), "{}", app.status);
+
+    // Frozen disables all device actions.
+    let frozen_flags = Flags {
+        frozen: true,
+        ..flags.clone()
+    };
+    let frozen = App::from_queries(
+        &frozen_flags,
+        &list_json(&["alpha", "beta"], &[]),
+        Ok(sample_graph()),
+    );
+    assert_eq!(
+        frozen.palette_action_enabled("device.run"),
+        Err("frozen".to_string())
+    );
+    assert_eq!(
+        frozen.palette_action_enabled("device.refresh"),
+        Err("frozen".to_string())
+    );
+    let mut frozen = frozen;
+    frozen.set_selection(
+        Selection::Node(NodeKey::new(NodeKind::Target, "alpha")),
+        &frozen_flags,
+    );
+    let details = frozen.detail_lines().join("\n");
+    assert!(details.contains("(disabled: frozen)"), "{details}");
+    frozen.open_palette();
+    frozen.palette_query = "Run on device".to_string();
+    let frozen_text = buffer_text(&draw_at(&mut frozen, 100, 30));
+    assert!(frozen_text.contains("(disabled: frozen)"), "{frozen_text}");
+}
+
+#[test]
+fn device_confirm_revalidates_and_cancels_without_spawning() {
+    let devices = r#"
+[devices.pixel_avd]
+provider = "android"
+kind = "emulator"
+selector = { avd = "Pixel_8_API_35" }
+"#;
+    let bindings = r#"
+[targets.alpha.device]
+device = "pixel_avd"
+artifact = { kind = "apk", verb = "build", ref = "artifact:alpha/app.apk" }
+app_id = "com.example.app"
+"#;
+    let flags = device_flags("device-confirm", devices, bindings);
+    let manifest = device_manifest_path(&flags);
+    let mut app = App::from_queries(
+        &flags,
+        &list_json(&["alpha", "beta"], &[]),
+        Ok(sample_graph()),
+    );
+    app.selection = Selection::Node(NodeKey::new(NodeKind::Device, "pixel_avd"));
+    let _ = app.dispatch_action("device.stop", &flags, 0);
+    let prompt = modal_prompt(&app).unwrap_or_default();
+    assert!(prompt.contains("Confirm device stop"), "{prompt}");
+    assert!(prompt.contains("Y/Enter confirm"), "{prompt}");
+    assert!(app.running.is_none());
+    // Cancel spawns nothing.
+    let _ = handle_key(
+        &mut app,
+        key_event(KeyCode::Char('n'), KeyModifiers::NONE),
+        &flags,
+        0,
+    );
+    assert!(app.confirm.is_none());
+    assert!(
+        app.status.contains("device action cancelled"),
+        "{}",
+        app.status
+    );
+    assert!(app.running.is_none());
+
+    // Config change between prompt and confirm invalidates the action.
+    let _ = app.dispatch_action("device.stop", &flags, 0);
+    assert!(app.confirm.is_some());
+    std::fs::write(&manifest, device_manifest_text("", "")).unwrap();
+    let _ = app.confirm_accept(&flags, 0);
+    assert!(app.confirm.is_none());
+    assert!(app.running.is_none());
+    assert!(
+        app.status.contains("device confirmation invalidated"),
+        "{}",
+        app.status
+    );
+
+    // Target-scoped uninstall also requires confirmation.
+    std::fs::write(&manifest, device_manifest_text(devices, bindings)).unwrap();
+    app.refresh_from_queries(
+        Ok(list_json(&["alpha", "beta"], &[])),
+        Ok(sample_graph()),
+        &flags,
+    );
+    app.selection = Selection::Node(NodeKey::new(NodeKind::Target, "alpha"));
+    app.details.insert(
+        NodeKey::new(NodeKind::Target, "alpha"),
+        Ok(DescribeInfo::from_value(
+            &serde_json::json!({"selector":"target:alpha","kind":"target","id":"alpha","adapter":"process","verbs":["build"],"needs":[]}),
+            "target:alpha",
+        )),
+    );
+    app.capabilities.insert(
+        NodeKey::new(NodeKind::Target, "alpha"),
+        crate::tui_action::TargetCapability::known(vec!["build".to_string()]),
+    );
+    let _ = app.dispatch_action("device.uninstall", &flags, 0);
+    let prompt = modal_prompt(&app).unwrap_or_default();
+    assert!(prompt.contains("Confirm device uninstall"), "{prompt}");
+    assert!(prompt.contains("com.example.app"), "{prompt}");
+    assert!(app.running.is_none());
+    let plan = app
+        .revalidate_device_confirm("device.uninstall", Some("alpha"), "pixel_avd", &flags)
+        .expect("valid target-scoped confirm revalidation");
+    assert_eq!(plan.verb, "device-uninstall");
+    assert_eq!(plan.selector, "target:alpha");
+    assert_eq!(plan.device.as_deref(), Some("pixel_avd"));
+    assert!(plan.confirm);
+    let _ = app.confirm_cancel();
+    std::fs::write(&manifest, device_manifest_text(devices, "")).unwrap();
+    assert_eq!(
+        app.revalidate_device_confirm("device.uninstall", Some("alpha"), "pixel_avd", &flags)
+            .unwrap_err(),
+        "device binding removed"
+    );
 }

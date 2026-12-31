@@ -372,6 +372,36 @@ static NON_TARGET_ACTIONS: &[ActionDef] = &[
         shortcut: None,
         footer_label: "Pair device",
     },
+    ActionDef {
+        id: "device.start",
+        title: "Start device",
+        shortcut: None,
+        footer_label: "Start device",
+    },
+    ActionDef {
+        id: "device.stop",
+        title: "Stop device",
+        shortcut: None,
+        footer_label: "Stop device",
+    },
+    ActionDef {
+        id: "device.uninstall",
+        title: "Uninstall app from device",
+        shortcut: None,
+        footer_label: "Uninstall on device",
+    },
+    ActionDef {
+        id: "device.erase",
+        title: "Erase device",
+        shortcut: None,
+        footer_label: "Erase device",
+    },
+    ActionDef {
+        id: "device.delete",
+        title: "Delete device",
+        shortcut: None,
+        footer_label: "Delete device",
+    },
 ];
 
 static FOCUS_FILES_ACTION: ActionDef = ActionDef {
